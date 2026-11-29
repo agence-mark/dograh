@@ -111,7 +111,7 @@ def _figer(monkeypatch, tmp_path, avant: dict, apres: dict) -> tuple[int, dict]:
     monkeypatch.setattr(G, "BASE_RUFF", ruff)
     monkeypatch.setattr(G, "BASE_INVENTAIRE", inventaire)
     monkeypatch.setattr(G, "PERIMETRE", perimetre)
-    monkeypatch.setattr(G, "comptes_ruff", lambda: {})
+    monkeypatch.setattr(G, "comptes_ruff", dict)
     monkeypatch.setattr(G, "_compter_les_ignores", lambda: 0)
     monkeypatch.setattr(G.I, "inventaire", lambda: {"fichiers": {f: {**ligne, **c} for f, c in apres.items()}})
     return G.figer(), json.loads(inventaire.read_text(encoding="utf-8"))

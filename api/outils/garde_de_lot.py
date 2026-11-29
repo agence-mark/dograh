@@ -349,7 +349,7 @@ def figer() -> int:
     hausses = [f"{f} {r}" for f, regles in courant.items() for r, n in regles.items()
                if f in existants and n > base["fichiers"].get(f, {}).get(r, 0)]
     inv, base_i = I.inventaire(), I.charger(BASE_INVENTAIRE)
-    hausses += I.comparer(inv, base_i, I.charger(PERIMETRE))
+    hausses += I.comparer(inv, base_i, I.charger(PERIMETRE), existants)
     if hausses:
         print("figer refusé : un compte a monté", hausses[:20])
         return 1
