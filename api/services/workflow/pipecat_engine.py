@@ -236,6 +236,20 @@ class NodeOpeningResult:
     playback: SpeechPlayback | None = None
 
 
+@dataclass(frozen=True)
+class _ArriveeDeLaPorte:
+    """Ce que la porte écrite prépare AVANT de changer d'étape, et que la suite relit."""
+
+    fin: bool
+    garanti: bool
+    outil_a_l_arrivee: bool
+    phrase_d_arrivee: SpeechPlayback | None
+    phrase_de_fin: SpeechPlayback | None
+    phrase_garantie: SpeechPlayback | None
+    phrase_figee: Optional[str]
+    closing: SpeechPlayback | None
+
+
 class PipecatEngine:
     def __init__(
         self,
@@ -993,157 +1007,222 @@ class PipecatEngine:
             logger.info(f"[porte] « {nom} » : la condition sur la fiche est fausse, porte fermée")
             return "fermee"
         try:
-            logger.info(f"[porte] porte écrite prise : {nom} -> {arete.target}")
-            # [.mark] Lot 7 (K1) : une porte réécrite vers l'étape de retour laisse sa trace.
-            cible_dite = agent.workflow.nodes[arete.target]
-            if arete.get_function_name() != nom and est_une_etape_de_retour(cible_dite):
-                if transition_tool_name(cible_dite.name) != nom:
-                    self._gathered_context.setdefault("porte_reecrite", []).append(
-                        {
-                            "ecrite": nom,
-                            "etape": getattr(agent.current_node, "name", None),
-                            "vers": cible_dite.name,
-                            "tour": self._gathered_context.get(CLE_TOUR),
-                        }
-                    )
+            self._noter_la_porte_reecrite(nom, agent, arete)
             await self._perform_variable_extraction_if_needed(
                 agent.current_node,
                 run_in_background=self._run_transition_variable_extraction_in_background,
             )
-            if (
-                (arete.data.transition_speech_type or "text") == "audio"
-                and arete.data.transition_speech_recording_id
-                and self._fetch_recording_audio
+            await self._dire_la_transition(arete, transition_dite)
+            arrivee = self._preparer_l_arrivee(agent, arete, reponse, relancer, au_revoir_dit)
+            await self._changer_d_etape_par_la_porte(agent, arete)
+            if await self._arrivee_qui_rend_la_main(
+                agent, arete, arrivee, nom, fin_demandee, au_revoir_dit
             ):
-                await self.queue_speech(
-                    recording_pk=int(arete.data.transition_speech_recording_id),
-                    mute_user=True,
-                )
-            elif arete.transition_speech and not transition_dite:
-                await self.queue_text_message(arete.transition_speech, mute_user=True)
-            fin = agent.workflow.nodes[arete.target].is_end
-            # [.mark] Plan postscriptum-note-d-abord (C4, Q5, run 1034) : l'étape d'arrivée
-            # porte un outil (un transfert) : une fois la phrase d'arrivée jouée, le modèle
-            # reparle UNE fois dans cette étape pour l'appeler, sans attendre la personne.
-            # Revue du 08/10 : en « porte, note, phrase » seulement (comportement d'avant).
-            # [.mark] Lot E de greffier-conversation (C4, D6) : case allumée, entreprise
-            # ouverte (``OUVERT``), c'est le code qui lance le transfert.
-            garanti = not fin and self._transfert_garanti_s_applique(agent, arete.target)
-            outil_a_l_arrivee = (
-                not fin
-                and not relancer
-                and getattr(self._fiche, "note_d_abord", False)
-                and bool(agent.workflow.nodes[arete.target].tool_uuids)
-            )
-            phrase_d_arrivee = (
-                self.speech_playback.suivre_une_reponse(reponse)
-                if outil_a_l_arrivee and reponse
-                else None
-            )
-            phrase_de_fin = (
-                self.speech_playback.suivre_une_reponse(reponse)
-                if fin and reponse and not relancer
-                else None
-            )
-            phrase_garantie = (
-                self.speech_playback.suivre_une_reponse(reponse)
-                if garanti and reponse and not relancer
-                else None
-            )
-            # [.mark] Chantier agents-specialises (A17) : un nœud de fin aux phrases
-            # figées ne demande aucune réponse au modèle.
-            phrase_figee = self._phrase_de_fin_figee(agent, arete.target) if fin and not au_revoir_dit else None
-            # Comme `_create_transition_func` : l'attente de la réponse de fin est
-            # posée avant de changer d'étape, jamais après (revue du 05/10).
-            closing = (
-                self.speech_playback.expect_response(source=agent.llm)
-                if fin and relancer and phrase_figee is None
-                else None
-            )
-            # C12 : le nom de la porte part avec l'événement du changement d'étape.
-            self._porte_ecrite_annoncee = arete.get_function_name()
-            try:
-                await self.set_node(arete.target, origin_visit_id=agent.visit_id)
-            finally:
-                self._porte_ecrite_annoncee = None
-            # [.mark] Chantier agents-specialises (lot 2) : retour au principal (A1),
-            # ou fin figée (A17) dite après la réplique en cours, sans relance du modèle.
-            principal = self._principal_du_retour(agent, arete.target)
-            if principal is not None:
-                # Lot 1 (K4) : le collègue a voulu finir l'appel (filet, ou ``fin`` réécrite en
-                # ``retour``) : l'accueil prendra sa sortie ``fin`` sans tour de modèle.
-                fin_voulue = fin_demandee or (
-                    arete.get_function_name() != nom
-                    and porte_ecrite_est_une_fin(agent.workflow, nom)
-                )
-                if self._rendre_au_principal(
-                    agent, principal, fin_demandee=fin_voulue, au_revoir_dit=au_revoir_dit
-                ):
-                    return "prise"
-            # [.mark] Builder partie 3, lot P (P3) : l'étape d'arrivée est réglée « passation par le code » (éteint par
-            # défaut) : le code passe la main tout de suite, sans redemander une réponse au modèle de l'accueil.
-            if not fin and await self._passation_par_le_code(agent, arete.target):
                 return "prise"
-            if phrase_figee is not None:
-                self._mute_pipeline = True
-                self._tache_du_groupe(
-                    self._dire_la_fin_figee(agent, phrase_figee, avant=phrase_de_fin)
-                )
-                return "prise"
-            if fin and not relancer:
-                self._mute_pipeline = True
-
-                async def raccrocher() -> None:
-                    if phrase_de_fin is not None:
-                        await phrase_de_fin.wait()
-                    if self.agent_can_act(agent):
-                        await self.end_call_with_reason(EndTaskReason.END_CALL.value)
-
-                tache = asyncio.get_running_loop().create_task(raccrocher())
-                self._taches_de_porte.add(tache)
-                tache.add_done_callback(self._taches_de_porte.discard)
-            elif garanti and not relancer:
-                # Revue du 13/10 : sans outil de transfert dans l'étape, le repli est la
-                # relance d'avant (« outil à l'arrivée »), jamais un silence.
-                self._lancer_le_transfert_garanti(
-                    agent, arete.target, phrase_garantie, repli=outil_a_l_arrivee
-                )
-            elif outil_a_l_arrivee:
-
-                async def appeler_l_outil() -> None:
-                    if phrase_d_arrivee is not None:
-                        await phrase_d_arrivee.wait()
-                    if self.agent_can_act(agent):
-                        logger.info("[porte] étape d'arrivée avec un outil : le modèle reparle")
-                        await agent.queue_frame(LLMRunFrame())
-
-                tache = asyncio.get_running_loop().create_task(appeler_l_outil())
-                self._taches_de_porte.add(tache)
-                tache.add_done_callback(self._taches_de_porte.discard)
-            elif relancer:
-                if closing is not None:
-                    self._mute_pipeline = True
-
-                    async def raccrocher_apres() -> None:
-                        await closing.wait()
-                        if self.agent_can_act(agent):
-                            await self.end_call_with_reason(
-                                EndTaskReason.END_CALL.value
-                            )
-
-                    tache = asyncio.get_running_loop().create_task(raccrocher_apres())
-                    self._taches_de_porte.add(tache)
-                    tache.add_done_callback(self._taches_de_porte.discard)
-                if garanti:
-                    # La première réplique de l'étape sera celle que le modèle va dire.
-                    self._lancer_le_transfert_garanti(
-                        agent, arete.target, self._attendre_la_reponse(agent)
-                    )
-                await agent.queue_frame(LLMRunFrame())
+            await self._suite_de_l_arrivee(agent, arete, arrivee, relancer)
             return "prise"
         except Exception as e:  # noqa: BLE001 -- une porte ne coûte jamais l'appel
             logger.error(f"[porte] porte écrite « {nom} » en échec : {e!r}")
             return "echec"
+
+    def _noter_la_porte_reecrite(self, nom: str, agent: AgentRuntime, arete) -> None:
+        """Journal de la porte prise ; une porte réécrite vers l'étape de retour laisse sa trace (K1)."""
+        logger.info(f"[porte] porte écrite prise : {nom} -> {arete.target}")
+        # [.mark] Lot 7 (K1) : une porte réécrite vers l'étape de retour laisse sa trace.
+        cible_dite = agent.workflow.nodes[arete.target]
+        if arete.get_function_name() != nom and est_une_etape_de_retour(cible_dite):
+            if transition_tool_name(cible_dite.name) != nom:
+                self._gathered_context.setdefault("porte_reecrite", []).append(
+                    {
+                        "ecrite": nom,
+                        "etape": getattr(agent.current_node, "name", None),
+                        "vers": cible_dite.name,
+                        "tour": self._gathered_context.get(CLE_TOUR),
+                    }
+                )
+
+    async def _dire_la_transition(self, arete, transition_dite: bool) -> None:
+        """La phrase de transition de la porte : l'enregistrement s'il y en a un, sinon le texte (sauf s'il est déjà dit)."""
+        if (
+            (arete.data.transition_speech_type or "text") == "audio"
+            and arete.data.transition_speech_recording_id
+            and self._fetch_recording_audio
+        ):
+            await self.queue_speech(
+                recording_pk=int(arete.data.transition_speech_recording_id),
+                mute_user=True,
+            )
+        elif arete.transition_speech and not transition_dite:
+            await self.queue_text_message(arete.transition_speech, mute_user=True)
+
+    def _preparer_l_arrivee(
+        self,
+        agent: AgentRuntime,
+        arete,
+        reponse: Optional[str],
+        relancer: bool,
+        au_revoir_dit: bool,
+    ) -> _ArriveeDeLaPorte:
+        """Pose les attentes de lecture de l'étape d'arrivée, AVANT de changer d'étape (revue du 05/10)."""
+        fin = agent.workflow.nodes[arete.target].is_end
+        # [.mark] Plan postscriptum-note-d-abord (C4, Q5, run 1034) : l'étape d'arrivée
+        # porte un outil (un transfert) : une fois la phrase d'arrivée jouée, le modèle
+        # reparle UNE fois dans cette étape pour l'appeler, sans attendre la personne.
+        # Revue du 08/10 : en « porte, note, phrase » seulement (comportement d'avant).
+        # [.mark] Lot E de greffier-conversation (C4, D6) : case allumée, entreprise
+        # ouverte (``OUVERT``), c'est le code qui lance le transfert.
+        garanti = not fin and self._transfert_garanti_s_applique(agent, arete.target)
+        outil_a_l_arrivee = (
+            not fin
+            and not relancer
+            and getattr(self._fiche, "note_d_abord", False)
+            and bool(agent.workflow.nodes[arete.target].tool_uuids)
+        )
+        phrase_d_arrivee = (
+            self.speech_playback.suivre_une_reponse(reponse)
+            if outil_a_l_arrivee and reponse
+            else None
+        )
+        phrase_de_fin = (
+            self.speech_playback.suivre_une_reponse(reponse)
+            if fin and reponse and not relancer
+            else None
+        )
+        phrase_garantie = (
+            self.speech_playback.suivre_une_reponse(reponse)
+            if garanti and reponse and not relancer
+            else None
+        )
+        # [.mark] Chantier agents-specialises (A17) : un nœud de fin aux phrases
+        # figées ne demande aucune réponse au modèle.
+        phrase_figee = self._phrase_de_fin_figee(agent, arete.target) if fin and not au_revoir_dit else None
+        # Comme `_create_transition_func` : l'attente de la réponse de fin est
+        # posée avant de changer d'étape, jamais après (revue du 05/10).
+        closing = (
+            self.speech_playback.expect_response(source=agent.llm)
+            if fin and relancer and phrase_figee is None
+            else None
+        )
+        return _ArriveeDeLaPorte(
+            fin=fin,
+            garanti=garanti,
+            outil_a_l_arrivee=outil_a_l_arrivee,
+            phrase_d_arrivee=phrase_d_arrivee,
+            phrase_de_fin=phrase_de_fin,
+            phrase_garantie=phrase_garantie,
+            phrase_figee=phrase_figee,
+            closing=closing,
+        )
+
+    async def _changer_d_etape_par_la_porte(self, agent: AgentRuntime, arete) -> None:
+        """Change d'étape en annonçant le nom de la porte (C12), remis à rien même si le changement échoue."""
+        # C12 : le nom de la porte part avec l'événement du changement d'étape.
+        self._porte_ecrite_annoncee = arete.get_function_name()
+        try:
+            await self.set_node(arete.target, origin_visit_id=agent.visit_id)
+        finally:
+            self._porte_ecrite_annoncee = None
+
+    async def _arrivee_qui_rend_la_main(
+        self,
+        agent: AgentRuntime,
+        arete,
+        arrivee: _ArriveeDeLaPorte,
+        nom: str,
+        fin_demandee: bool,
+        au_revoir_dit: bool,
+    ) -> bool:
+        """Vrai quand l'arrivée est déjà réglée (retour au principal, passation par le code, fin figée) : la porte est prise."""
+        fin = arrivee.fin
+        phrase_de_fin = arrivee.phrase_de_fin
+        phrase_figee = arrivee.phrase_figee
+        # [.mark] Chantier agents-specialises (lot 2) : retour au principal (A1),
+        # ou fin figée (A17) dite après la réplique en cours, sans relance du modèle.
+        principal = self._principal_du_retour(agent, arete.target)
+        if principal is not None:
+            # Lot 1 (K4) : le collègue a voulu finir l'appel (filet, ou ``fin`` réécrite en
+            # ``retour``) : l'accueil prendra sa sortie ``fin`` sans tour de modèle.
+            fin_voulue = fin_demandee or (
+                arete.get_function_name() != nom
+                and porte_ecrite_est_une_fin(agent.workflow, nom)
+            )
+            if self._rendre_au_principal(
+                agent, principal, fin_demandee=fin_voulue, au_revoir_dit=au_revoir_dit
+            ):
+                return True
+        # [.mark] Builder partie 3, lot P (P3) : l'étape d'arrivée est réglée « passation par le code » (éteint par
+        # défaut) : le code passe la main tout de suite, sans redemander une réponse au modèle de l'accueil.
+        if not fin and await self._passation_par_le_code(agent, arete.target):
+            return True
+        if phrase_figee is not None:
+            self._mute_pipeline = True
+            self._tache_du_groupe(
+                self._dire_la_fin_figee(agent, phrase_figee, avant=phrase_de_fin)
+            )
+            return True
+        return False
+
+    async def _suite_de_l_arrivee(
+        self, agent: AgentRuntime, arete, arrivee: _ArriveeDeLaPorte, relancer: bool
+    ) -> None:
+        """Ce que l'étape d'arrivée fait ensuite : raccrocher, transfert garanti, outil à appeler ou relance du modèle."""
+        fin = arrivee.fin
+        garanti = arrivee.garanti
+        outil_a_l_arrivee = arrivee.outil_a_l_arrivee
+        phrase_d_arrivee = arrivee.phrase_d_arrivee
+        phrase_de_fin = arrivee.phrase_de_fin
+        phrase_garantie = arrivee.phrase_garantie
+        closing = arrivee.closing
+        if fin and not relancer:
+            self._mute_pipeline = True
+
+            async def raccrocher() -> None:
+                if phrase_de_fin is not None:
+                    await phrase_de_fin.wait()
+                if self.agent_can_act(agent):
+                    await self.end_call_with_reason(EndTaskReason.END_CALL.value)
+
+            tache = asyncio.get_running_loop().create_task(raccrocher())
+            self._taches_de_porte.add(tache)
+            tache.add_done_callback(self._taches_de_porte.discard)
+        elif garanti and not relancer:
+            # Revue du 13/10 : sans outil de transfert dans l'étape, le repli est la
+            # relance d'avant (« outil à l'arrivée »), jamais un silence.
+            self._lancer_le_transfert_garanti(
+                agent, arete.target, phrase_garantie, repli=outil_a_l_arrivee
+            )
+        elif outil_a_l_arrivee:
+
+            async def appeler_l_outil() -> None:
+                if phrase_d_arrivee is not None:
+                    await phrase_d_arrivee.wait()
+                if self.agent_can_act(agent):
+                    logger.info("[porte] étape d'arrivée avec un outil : le modèle reparle")
+                    await agent.queue_frame(LLMRunFrame())
+
+            tache = asyncio.get_running_loop().create_task(appeler_l_outil())
+            self._taches_de_porte.add(tache)
+            tache.add_done_callback(self._taches_de_porte.discard)
+        elif relancer:
+            if closing is not None:
+                self._mute_pipeline = True
+
+                async def raccrocher_apres() -> None:
+                    await closing.wait()
+                    if self.agent_can_act(agent):
+                        await self.end_call_with_reason(
+                            EndTaskReason.END_CALL.value
+                        )
+
+                tache = asyncio.get_running_loop().create_task(raccrocher_apres())
+                self._taches_de_porte.add(tache)
+                tache.add_done_callback(self._taches_de_porte.discard)
+            if garanti:
+                # La première réplique de l'étape sera celle que le modèle va dire.
+                self._lancer_le_transfert_garanti(
+                    agent, arete.target, self._attendre_la_reponse(agent)
+                )
+            await agent.queue_frame(LLMRunFrame())
 
     async def _passation_par_le_code(self, agent: AgentRuntime, cible: str) -> bool:
         """[.mark] Builder partie 3, lot P (P3) : une passe de moins. L'étape ``cible`` est réglée
