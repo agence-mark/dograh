@@ -4,6 +4,7 @@ tant qu'elle n'est pas partie en caisse ; restée ``retenue`` (appel planté, fi
 | Test | Ce qu'il prouve |
 |---|---|
 | purge | une ``retenue`` purgée n'entre ni dans le chiffre d'affaires, ni dans les frais, ni dans les remises du récapitulatif ; elle reste comptée parmi les commandes |
+| purge, par taux | (T51) elle n'entre pas non plus dans le récapitulatif par taux de TVA |
 | remises de l'écran | une ``retenue`` ne compte ni une utilisation de la remise, ni son chiffre d'affaires |
 | commandes planifiées | une ``retenue`` pour demain n'est pas « à venir » pour le restaurant, ni dans son chiffre d'affaires à venir |
 """
@@ -51,6 +52,15 @@ async def test_t29_une_retenue_purgee_n_entre_pas_dans_le_chiffre_d_affaires(com
     recap = await c.fetchrow(
         "SELECT sum(nb_commandes)::int AS nb, sum(chiffre_affaires)::int AS ca, sum(remises)::int AS remises FROM mark.resto_recap_jour WHERE site_id = $1", a)
     assert (recap["nb"], recap["ca"], recap["remises"]) == (2, 2142, 238), dict(recap)
+
+
+async def test_t51_une_retenue_purgee_n_entre_pas_dans_le_recapitulatif_par_taux(commerce):
+    """T51 (Evan, 30/11) : la ventilation par taux de TVA suit la même règle que le chiffre d'affaires : une retenue bloquée n'y verse rien."""
+    await _une_retenue_et_une_vente(commerce)
+    c, a = commerce.c, commerce.a
+    await c.execute("UPDATE mark.resto_commande SET cree_le = cree_le - interval '40 days' WHERE site_id = $1", a)
+    assert (await purger(c, JEUDI_MIDI - timedelta(days=30)))["commandes"] == 2
+    assert await c.fetchval("SELECT sum(ttc)::int FROM mark.resto_recap_jour_taux WHERE site_id = $1", a) == 2380  # la vente seule
 
 
 async def test_t29_une_retenue_ne_compte_pas_dans_les_remises_de_l_ecran(commerce):

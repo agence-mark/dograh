@@ -204,13 +204,14 @@ def test_le_resultat_d_un_tour_porte_son_organisation():
 
 async def test_le_portail_ne_touche_pas_une_commande_retenue_pendant_l_appel(faire_monde, monkeypatch, evenements):
     """C-1 (coordinateur) : la commande retenue appartient à l'appel en cours ; le portail ne la connaît pas encore (``commande.creee`` part à la fin). Un changement de statut
-    demandé par le portail sur elle est refusé, rien ne change, aucun événement ; elle part à la fin de l'appel comme prévu."""
+    demandé par le portail sur elle est refusé, rien ne change, aucun événement ; elle part à la fin de l'appel comme prévu.
+    Décision d'Evan du 30/11 : le refus dit « introuvable », jamais un statut ``retenue`` que le portail ne connaît pas (avant : ``INTERDIT appel_en_cours``)."""
     from api.services.restauration.caisse import statut
 
     partie = await _partie(faire_monde, monkeypatch, "E16")
     numero = str(partie.p["enregistree"]["numero"])
     r, informee = await statut.changer_le_statut(ORGANISATION_D_ESSAI, partie.e.monde.c, partie.e.monde.a, numero, "retenue", "annulee")
-    assert (r.statut, informee) == ("INTERDIT", False) and r.faits.get("raison") == "appel_en_cours", r
+    assert (r.statut, informee) == ("INTROUVABLE", False) and "retenue" not in str(r.faits), r
     assert (await _lignes_de_l_appel(partie))[0]["statut"] == "retenue" and evenements["flux"] == []
     await partie.e.finir_l_appel()
     assert len(_recues(partie)) == 1
