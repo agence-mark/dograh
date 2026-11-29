@@ -1,7 +1,7 @@
 {
  "lot": "9c",
  "mode": "rapide",
- "commit_teste": "82e7a94bb125dc22f2480db2a8e5eb2d10aa8557",
+ "commit_teste": "be0dbf6c744fe8f8c3231bc174c9060f20a44734",
  "base_de_comparaison": "54398bd5ad32a3ee43f378505250a7d5b7629622",
  "poste": "sa12",
  "vert": true,
@@ -26,7 +26,7 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 23.67s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 13.13s ========================"
   },
   "noqa": {
    "vert": true,
@@ -35,6 +35,7 @@
   "donnes": {
    "vert": true,
    "tests": [
+    "tests/mark/partie_1/test_p1f_lot9_parcours_sans_pollution.py",
     "tests/mark/partie_1/test_p1f_lot9_noms_publics.py",
     "tests/mark/test_restauration_commande_parcours.py",
     "tests/mark/test_restauration_envoi_caisse.py",
@@ -52,7 +53,7 @@
     "tests/mark/test_restauration_tickets.py",
     "tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py"
    ],
-   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_l_heure_promise_proche_previent_avant_le_delai_regle_et_une_seule_fois\nPASSED tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_une_commande_des_que_possible_ne_suit_que_le_delai_regle\nPASSED tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_une_heure_promise_lointaine_garde_le_delai_regle\nPASSED tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_sans_heure_promise_le_delai_regle_decide_seul\nPASSED tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_les_tests_du_lot_9_n_importent_aucun_nom_prive\n================ 128 passed, 82 warnings in 272.13s (0:04:32) ================="
+   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_l_heure_promise_proche_previent_avant_le_delai_regle_et_une_seule_fois\nPASSED tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_une_commande_des_que_possible_ne_suit_que_le_delai_regle\nPASSED tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_une_heure_promise_lointaine_garde_le_delai_regle\nPASSED tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_sans_heure_promise_le_delai_regle_decide_seul\nPASSED tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_les_tests_du_lot_9_n_importent_aucun_nom_prive\n================ 131 passed, 82 warnings in 281.29s (0:04:41) ================="
   }
  }
 }
