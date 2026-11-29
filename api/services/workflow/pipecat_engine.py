@@ -1022,35 +1022,10 @@ class PipecatEngine:
             phrase_garantie = arrivee.phrase_garantie
             phrase_figee = arrivee.phrase_figee
             closing = arrivee.closing
-            # C12 : le nom de la porte part avec l'événement du changement d'étape.
-            self._porte_ecrite_annoncee = arete.get_function_name()
-            try:
-                await self.set_node(arete.target, origin_visit_id=agent.visit_id)
-            finally:
-                self._porte_ecrite_annoncee = None
-            # [.mark] Chantier agents-specialises (lot 2) : retour au principal (A1),
-            # ou fin figée (A17) dite après la réplique en cours, sans relance du modèle.
-            principal = self._principal_du_retour(agent, arete.target)
-            if principal is not None:
-                # Lot 1 (K4) : le collègue a voulu finir l'appel (filet, ou ``fin`` réécrite en
-                # ``retour``) : l'accueil prendra sa sortie ``fin`` sans tour de modèle.
-                fin_voulue = fin_demandee or (
-                    arete.get_function_name() != nom
-                    and porte_ecrite_est_une_fin(agent.workflow, nom)
-                )
-                if self._rendre_au_principal(
-                    agent, principal, fin_demandee=fin_voulue, au_revoir_dit=au_revoir_dit
-                ):
-                    return "prise"
-            # [.mark] Builder partie 3, lot P (P3) : l'étape d'arrivée est réglée « passation par le code » (éteint par
-            # défaut) : le code passe la main tout de suite, sans redemander une réponse au modèle de l'accueil.
-            if not fin and await self._passation_par_le_code(agent, arete.target):
-                return "prise"
-            if phrase_figee is not None:
-                self._mute_pipeline = True
-                self._tache_du_groupe(
-                    self._dire_la_fin_figee(agent, phrase_figee, avant=phrase_de_fin)
-                )
+            await self._changer_d_etape_par_la_porte(agent, arete)
+            if await self._arrivee_qui_rend_la_main(
+                agent, arete, arrivee, nom, fin_demandee, au_revoir_dit
+            ):
                 return "prise"
             if fin and not relancer:
                 self._mute_pipeline = True
@@ -1195,6 +1170,54 @@ class PipecatEngine:
             phrase_figee=phrase_figee,
             closing=closing,
         )
+
+    async def _changer_d_etape_par_la_porte(self, agent: AgentRuntime, arete) -> None:
+        """Change d'étape en annonçant le nom de la porte (C12), remis à rien même si le changement échoue."""
+        # C12 : le nom de la porte part avec l'événement du changement d'étape.
+        self._porte_ecrite_annoncee = arete.get_function_name()
+        try:
+            await self.set_node(arete.target, origin_visit_id=agent.visit_id)
+        finally:
+            self._porte_ecrite_annoncee = None
+
+    async def _arrivee_qui_rend_la_main(
+        self,
+        agent: AgentRuntime,
+        arete,
+        arrivee: _ArriveeDeLaPorte,
+        nom: str,
+        fin_demandee: bool,
+        au_revoir_dit: bool,
+    ) -> bool:
+        """Vrai quand l'arrivée est déjà réglée (retour au principal, passation par le code, fin figée) : la porte est prise."""
+        fin = arrivee.fin
+        phrase_de_fin = arrivee.phrase_de_fin
+        phrase_figee = arrivee.phrase_figee
+        # [.mark] Chantier agents-specialises (lot 2) : retour au principal (A1),
+        # ou fin figée (A17) dite après la réplique en cours, sans relance du modèle.
+        principal = self._principal_du_retour(agent, arete.target)
+        if principal is not None:
+            # Lot 1 (K4) : le collègue a voulu finir l'appel (filet, ou ``fin`` réécrite en
+            # ``retour``) : l'accueil prendra sa sortie ``fin`` sans tour de modèle.
+            fin_voulue = fin_demandee or (
+                arete.get_function_name() != nom
+                and porte_ecrite_est_une_fin(agent.workflow, nom)
+            )
+            if self._rendre_au_principal(
+                agent, principal, fin_demandee=fin_voulue, au_revoir_dit=au_revoir_dit
+            ):
+                return True
+        # [.mark] Builder partie 3, lot P (P3) : l'étape d'arrivée est réglée « passation par le code » (éteint par
+        # défaut) : le code passe la main tout de suite, sans redemander une réponse au modèle de l'accueil.
+        if not fin and await self._passation_par_le_code(agent, arete.target):
+            return True
+        if phrase_figee is not None:
+            self._mute_pipeline = True
+            self._tache_du_groupe(
+                self._dire_la_fin_figee(agent, phrase_figee, avant=phrase_de_fin)
+            )
+            return True
+        return False
 
     async def _passation_par_le_code(self, agent: AgentRuntime, cible: str) -> bool:
         """[.mark] Builder partie 3, lot P (P3) : une passe de moins. L'étape ``cible`` est réglée
