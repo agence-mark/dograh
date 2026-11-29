@@ -17,7 +17,7 @@ PANIER = {"mode": "emporter", "lignes": []}
 
 
 async def test_un_sans_avec_un_seul_article_sur_n_a_pas_de_consigne():
-    r = await V._chercher_ce_qui_est_sans(Carte([article("Veggie", [])]), {}, REGLES, "pizzas sans lait", None)
+    r = await V.voir_produit(Carte([article("Veggie", [])]), PANIER, REGLES, None, "lait")  # décisions-du-coordinateur.md, 29/11, lot 9 : cases de la lecture (la chose par ``a_eviter``, fiche l.121-129)
     assert r.faits["sans"] == ["Veggie"] and "a_faire" not in r.faits, r
 
 

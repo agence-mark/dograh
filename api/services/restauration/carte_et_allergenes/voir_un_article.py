@@ -1,11 +1,13 @@
 """[.mark] Restauration : voir un article (lot 7, E-14, E-15) : sa composition, ses signalements (allergènes, régimes, ingrédients) et « avez-vous des X sans Y ».
 
 Sorti du moteur commun de la commande : ce vocabulaire est celui du métier. Le moteur commun l'appelle par ``moteur.socle.METIER.voir_un_article`` (branché par ``restauration/crochets.inscrire``).
+
+Lot 9b (le routage par cases) : la question vient des cases que le modèle remplit (``contient``, ``a_eviter``, ``rubrique``, ``regime``, ``la_liste``), une fonction par
+question ; aucun mot de ``article`` ni de ``a_eviter`` n'est lu pour choisir la branche (plus de découpe « sans … », « avec … », plus de régime lu dans un texte).
 """
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 
@@ -18,12 +20,14 @@ from api.services.commande.briques import formule as FO
 from api.services.commande.moteur.articles import option_dite, un_seul_candidat
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
-from api.services.commande.moteur.socle import Reglages, avec_le_panier, racines
-from api.services.restauration.carte_et_allergenes.allergie_de_la_commande import _consigne_d_allergie, _faits_du_prix, _informations_de_la_fiche, _lecture_de_la_formule, _nomme_une_categorie, _option_signale, _regime_dit, _regime_du_catalogue, _regles_d_information, _signalement_dit, _signalements_dits
-from api.services.restauration.carte_et_allergenes.signalements import codes_des_signalements
+from api.services.commande.moteur.socle import Reglages, articles_de_la_rubrique, avec_le_panier, racines
+from api.services.restauration.carte_et_allergenes.allergie_de_la_commande import _consigne_d_allergie, _faits_du_prix, _informations_de_la_fiche, _lecture_de_la_formule, _option_signale, _regime_dit, _regime_du_catalogue, _regles_d_information, _signalement_dit, _signalements_dits
+from api.services.restauration.carte_et_allergenes.signalements import LES_REGIMES, codes_des_signalements
 
-# M104 (appel 2591) : « vous avez des X sans Y ? », « quelque chose sans Y ? », un régime : chercher dans le catalogue ce qui est SANS une chose.
-_SANS = re.compile(r"(?<!\w)sans\s+(?P<chose>.+)$", re.IGNORECASE)
+REGIMES_DITS = frozenset(dit for dit, _ in LES_REGIMES)  # les valeurs de la case ``regime`` (liste fermée ``commande_regimes``, sans « autre »)
+# Point (c) de l'audit de 9a : un mot d'un régime (« porc » de « sans porc », « halal ») ne se prouve jamais absent par la liste des ingrédients (le jambon n'y est
+# pas écrit « porc ») : la recherche par ingrédient le dit inconnu, comme le chemin du régime, jamais « sans ». Liste tirée de ``LES_REGIMES``, aucun mot ajouté ici.
+_MOTS_D_UN_REGIME = tuple(racines(dit.removeprefix("sans ")) for dit in REGIMES_DITS)
 
 
 def _etat_sans(article: dict, code: str) -> str:
@@ -59,54 +63,26 @@ def _etat_sans_pour_tous(article: dict, codes: list[str], mot_inconnu: bool = Fa
     return "inconnu" if mot_inconnu else "sur"
 
 
-async def _chercher_ce_qui_est_sans(source: Source, p: dict[str, Any], regles: Reglages, produit: str | None, signale: str | None) -> Resultat | None:
-    """M104 : ce que le catalogue a SANS une chose (dans une catégorie si elle est dite), d'après la donnée seulement. ``None`` : ce n'est pas
-    cette question (un article précis, ou rien d'« évité » reconnu) : ``voir_produit`` répond comme avant.
+async def _chercher_ce_qui_est_sans(source: Source, p: dict[str, Any], codes: list[str], mot_inconnu: bool, rubrique: str | None) -> Resultat:
+    """M104 : ce que le catalogue a SANS les allergènes ``codes`` (la case ``a_eviter``, sans article), dans la rubrique si elle est dite, d'après la donnée seulement.
 
-    Une chose que la donnée ne porte pas (un régime) n'est jamais déduite : « je ne peux pas le garantir ». Un article dont la donnée manque
-    n'est jamais rendu « sans ». Les formules n'y sont pas (leur contenu dépend du choix)."""
-    texte, evite = (produit or "").strip(), (signale or "").strip()
-    trouve = _SANS.search(texte)
-    reste, chose = (texte[: trouve.start()].strip(), trouve.group("chose").strip()) if trouve else (texte, evite)
-    regime = source.regime_dit(f"{texte} {evite}")
-    codes, mot_inconnu = _signalements_dits(source, chose) if chose else ([], False)  # Pierre 9 : TOUS les allergènes dits, jamais le dernier seul
-    code = codes[0] if codes else None
-    if code is None:
-        if regime is None:
-            return None
-        if texte and source.regime_dit(texte) is None and not await _nomme_une_categorie(source, p, texte):
-            return None  # un article nommé, le régime en « à éviter » : la question porte sur CET article (``_regime_dit``), pas sur le catalogue
-        return await _regime_du_catalogue(source, p, regime)
+    Un article dont la donnée manque n'est jamais rendu « sans ». Les formules n'y sont pas (leur contenu dépend du choix)."""
     catalogue = await source.catalogue(p.get("mode") or source.modes[0])
-    articles = catalogue.get("articles") or []
-    voulu = racines(reste)
-    categories = sorted({a["categorie"] for a in articles if a.get("categorie") and voulu and voulu <= racines(a["categorie"])})
-    if reste and voulu and not categories:
-        if not trouve:
-            return None  # « il y a du Y dans l'article X ? » : la question sur UN article, comme avant
-        sur_un_article = await voir_produit(source, p, regles, reste, chose)
-        if sur_un_article.statut == "OK":
-            return sur_un_article  # « l'article X sans Y, c'est possible ? »
-    if categories:
-        articles = [a for a in articles if a.get("categorie") in categories]
+    articles, categories, inconnue = articles_de_la_rubrique(catalogue.get("articles") or [], rubrique)
     mot = liste_dite_et([sans_article((catalogue.get("libelles") or {}).get(c, c)) for c in codes])
     etats = [(a, _etat_sans_pour_tous(a, codes, mot_inconnu)) for a in articles]
     surs = [a["nom"] for a, e in etats if e == "sur"]
     selon = [a["nom"] for a, e in etats if e == "selon_le_choix"]
     contiennent = sum(1 for _, e in etats if e == "contient")
     inconnus = sum(1 for _, e in etats if e == "inconnu")
-    faits = {"recherche": "sans", "code": code, **({"codes": codes} if len(codes) > 1 else {}), "categories": categories, "sans": surs, "contiennent": contiennent, "inconnus": inconnus, **({"selon_le_choix": selon} if selon else {})}
+    faits = {"recherche": "sans", "code": codes[0], **({"codes": codes} if len(codes) > 1 else {}), "categories": categories, "sans": surs, "contiennent": contiennent,
+             "inconnus": inconnus, **({"selon_le_choix": selon} if selon else {}), **({"rubrique_inconnue": True} if inconnue else {})}
     if surs:
         faits = {**faits, "mot": mot, **INFO.consigne_si_liste(surs)}  # la liste est entière, le modèle en dit quelques-uns s'il y en a plusieurs (Q8) ; ``mot`` est la chose évitée, que le modèle dit
         return Resultat("OK", faits, "")
     if contiennent and not inconnus and not selon:
         return Resultat("OK", faits, "")  # les faits disent combien en contiennent : le modèle le dit
     return Resultat("OK", {**faits, "a_faire": INFO.CONSIGNE_NON_GARANTI}, "")  # rien n'est écrit pour le reste : la proposition du module commun, en consigne
-
-
-# Lot 4 (M49, C13, appels 2640, 2641) : « qu'avez-vous sans oignons ? », « lesquels contiennent du chorizo ? », « un article avec du thon ».
-_CONTIENT = re.compile(r"(?<!\w)(?:avec|qui\s+contien(?:t|nent)|contenant)\s+(?:(?:du|de\s+la|de\s+l['’]|des|de|d['’]|un|une)\s*)?(?P<chose>.+)$", re.IGNORECASE)
-_SANS_INGREDIENT = re.compile(r"(?<!\w)sans\s+(?:(?:du|de\s+la|de\s+l['’]|des|de|d['’])\s*)?(?P<chose>.+)$", re.IGNORECASE)
 
 
 def _contient_l_ingredient(source: Source, ingredients: list[str] | None, chose: str) -> bool | None:
@@ -121,105 +97,130 @@ def _contient_l_ingredient(source: Source, ingredients: list[str] | None, chose:
             return True
         if code and code in source.codes_d_un_nom(ingredient):
             return True
-    return False
+    return None if voulus in _MOTS_D_UN_REGIME else False  # point (c) : l'absence d'un mot d'un régime ne se lit pas dans les ingrédients
 
 
-async def chercher_par_ingredient(source: Source, p: dict[str, Any], regles: Reglages, chose: str, *, contient: bool, categorie: str | None = None) -> Resultat:
+async def chercher_par_ingredient(source: Source, p: dict[str, Any], regles: Reglages, chose: str, *, contient: bool, rubrique: str | None = None) -> Resultat:
     """Lot 4 (M49, C13) : une LECTURE du catalogue par ingrédient. ``contient`` : les articles qui contiennent la chose (« du thon », « du poisson ») ;
     sinon ceux qui ne la contiennent pas (« sans oignons »). Seule la donnée parle : un article dont le catalogue ne dit pas ce qu'il contient est
-    INCONNU, jamais « il n'y en a pas » (E21) ; un article sans la chose n'est dit « sans » que d'après la fiche."""
+    INCONNU, jamais « il n'y en a pas » (E21) ; un article sans la chose n'est dit « sans » que d'après la fiche. Lot 9b : ``rubrique`` (la case) limite aux articles de
+    cette rubrique ; une valeur inconnue cherche dans toute la carte et le dit (``rubrique_inconnue``)."""
     catalogue = await source.catalogue(p.get("mode") or source.modes[0])
-    articles = catalogue.get("articles") or []
-    voulu = racines(categorie or "")
-    if voulu:
-        dans = [a for a in articles if a.get("categorie") and voulu <= racines(a["categorie"])]
-        articles = dans or articles
+    articles, _, inconnue = articles_de_la_rubrique(catalogue.get("articles") or [], rubrique)
     etats = [(a, _contient_l_ingredient(source, a.get("ingredients"), chose)) for a in articles]
     trouves = list(dict.fromkeys(a["nom"] for a, e in etats if e is (True if contient else False)))
     inconnus = sum(1 for _, e in etats if e is None)
-    faits = {"recherche": "ingredient", "chose": chose, "contient": contient, "articles": trouves, "inconnus": inconnus, **INFO.consigne_si_liste(trouves)}  # Q8
+    faits = {"recherche": "ingredient", "chose": chose, "contient": contient, "articles": trouves, "inconnus": inconnus, **INFO.consigne_si_liste(trouves),  # Q8
+             **({"rubrique_inconnue": True} if inconnue else {})}
     return Resultat("OK", faits, "")
 
 
-def ingredient_demande(texte: str | None) -> tuple[str, bool, str] | None:
-    """La recherche par ingrédient que dit la lecture (« avec du thon », « qui contiennent du chorizo », « sans oignons ») : la chose, ``contient``
-    et ce qui la précède (une catégorie dite) ; ``None`` : ce n'est pas une recherche par ingrédient."""
-    t = (texte or "").strip()
-    for motif, contient in ((_CONTIENT, True), (_SANS_INGREDIENT, False)):
-        m = motif.search(t)
-        if m and m.group("chose").strip(" ?.!"):
-            return m.group("chose").strip(" ?.!"), contient, t[: m.start()].strip()
-    return None
+def _cases_incompatibles(produit: str | None, signale: str | None, contient: str | None, regime: str | None, la_liste: bool) -> list[str]:
+    """E9b-5 : les cases remplies qui posent deux questions à la fois (aucune priorité cachée) : deux cases de recherche, ou ``contient`` avec un article. ``[]`` : aucune."""
+    remplies = [nom for nom, valeur in (("contient", contient), ("a_eviter", signale), ("regime", regime), ("la_liste", la_liste)) if valeur]
+    if len(remplies) > 1:
+        return remplies
+    return ["contient", "article"] if contient and produit else []
 
 
-async def voir_produit(source: Source, p: dict[str, Any], regles: Reglages, produit: str | None, signale: str | None = None) -> Resultat:
-    """Ce que le catalogue dit d'UN article.
-
-    - sans ``signale`` : sa composition (« il y a quoi dans la Reine »), rien d'autre : un signalement n'est jamais donné de soi-même ;
-    - avec ``signale`` (l'appelant parle d'une sensibilité) : seulement ce signalement-là, d'après la fiche.
-
-    Une donnée absente est INCONNUE, jamais « sans » : « je ne peux pas vous le confirmer », sans passer la main (E-15). Une fiche qui dit
-    la liste (même vide) permet de dire qu'elle ne contient pas la chose demandée, en précisant que c'est la fiche qui le dit.
-
-    M88 (appel 2574) : un seul article possible et le reste dit qui nomme une de ses options (« tiramisu pistache ») retient l'article AVEC
-    l'option (le chemin d'``ajouter``) ; un reste qui n'est pas une option certaine laisse le doute. Les signalements d'une option comptent :
-    l'option dite, ou sans option dite, chaque choix OBLIGATOIRE (« ça dépend », l'option qui en contient est nommée). Une option sans donnée
-    n'est jamais dite « sans » : « je ne peux pas le garantir »."""
-    demande = ingredient_demande(produit) if not signale else None
-    if demande is not None and demande[1]:
-        r = await chercher_par_ingredient(source, p, regles, demande[0], contient=True, categorie=demande[2])
-        if r.faits.get("articles") or not (await source.chercher(produit.strip())).statut == "RETENU":
-            return avec_le_panier(r, p)  # « un article avec du thon » : les articles qui en contiennent (jamais un article proposé par ressemblance de lettres)
-    sans = await _chercher_ce_qui_est_sans(source, p, regles, produit, signale)
-    if sans is not None:
-        return avec_le_panier(sans, p)
-    if demande is not None and not demande[1]:
-        r = await chercher_par_ingredient(source, p, regles, demande[0], contient=False, categorie=demande[2])
-        if r.faits.get("articles") or r.faits.get("inconnus"):
-            return avec_le_panier(r, p)  # « lesquels sans oignons ? » : d'après les ingrédients du catalogue
-    if not produit or not produit.strip():
-        return Resultat("ARGUMENT_INVALIDE", {}, "", "produit")
-    cherche = await source.chercher(produit.strip())
-    trouve, dit_en_plus = await un_seul_candidat(source, cherche, produit.strip())
+async def _fiche_retenue(source: Source, p: dict[str, Any], produit: str) -> tuple[dict[str, Any], dict[str, Any] | None] | Any:
+    """L'article que nomme ``produit`` et l'option dite avec lui (M88 : un seul article possible et le reste qui nomme une de ses options) ; sinon le retour à rendre
+    (introuvable, ambigu, un reste qui n'est pas une option certaine : le doute reste un doute)."""
+    cherche = await source.chercher(produit)
+    trouve, dit_en_plus = await un_seul_candidat(source, cherche, produit)
     if trouve.statut != "RETENU":
-        return avec_le_panier(trouve, p)
+        return trouve
     fiche = await source.article(trouve.faits["retenu"], p.get("mode") or source.modes[0])
     if fiche is None:
-        return avec_le_panier(Resultat("INTROUVABLE", {}, ""), p)
+        return Resultat("INTROUVABLE", {}, "")
     option = option_dite(fiche, dit_en_plus) if dit_en_plus else None
     if dit_en_plus and option is None:
-        return avec_le_panier(cherche, p)  # le reste dit n'est pas une option certaine : le doute reste un doute
+        return cherche
+    return fiche, option
+
+
+async def _sur_un_regime(source: Source, p: dict[str, Any], produit: str | None, regime: str, rubrique: str | None) -> Resultat:
+    """E9b-8 : la case ``regime``. Une valeur de ``LES_REGIMES`` (égalité exacte) : sans article, les articles étiquetés de la rubrique ; avec, l'étiquette de l'article.
+    ``autre`` ou une valeur hors de la liste (un contexte sans liste, point g) : renvoi au restaurant (D22), ``regime_inconnu``, jamais une devinette."""
+    if regime not in REGIMES_DITS:
+        faits = {"regime": regime, "regime_inconnu": True, "signalement": "renvoye_au_restaurant", "equipe_confirme": True, **_consigne_d_allergie(await _regles_d_information(source))}
+        return Resultat("OK", faits, "")
+    if not produit:
+        return await _regime_du_catalogue(source, p, regime, rubrique=rubrique)
+    retenue = await _fiche_retenue(source, p, produit)
+    if not isinstance(retenue, tuple):
+        return retenue  # le retour de la recherche, tel quel
+    return _regime_dit(source, retenue[0], regime, await _regles_d_information(source))
+
+
+async def _ce_qui_est_sans(source: Source, p: dict[str, Any], regles: Reglages, a_eviter: str, rubrique: str | None) -> Resultat:
+    """E9b-2 : ``a_eviter`` sans article : un ou des allergènes connus → ``_chercher_ce_qui_est_sans`` ; autre chose → la recherche par ingrédient (« sans »)."""
+    codes, mot_inconnu = _signalements_dits(source, a_eviter)  # Pierre 9 : TOUS les allergènes dits, jamais le dernier seul
+    if codes:
+        return await _chercher_ce_qui_est_sans(source, p, codes, mot_inconnu, rubrique)
+    return await chercher_par_ingredient(source, p, regles, a_eviter, contient=False, rubrique=rubrique)
+
+
+def _composition(p: dict[str, Any], fiche: dict[str, Any], option: dict[str, Any] | None, info: dict[str, Any]) -> Resultat:
+    """Sa composition (« il y a quoi dans la Reine »), rien d'autre : un signalement n'est jamais donné de soi-même."""
+    # B5 (D11, FOR13-A) : ce que la lecture rend au modèle (ce qui est servi avec ; pour une formule, sa condition et son justificatif aussi), il
+    # le dit : c'est noté au journal comme la règle de l'article, que le code ne redit donc pas à l'ajout (avant : « servi avec » dit deux fois)
+    from api.services.commande.briques import inclus_par_rubrique
+
+    # une formule rend toutes ses règles ; un autre article ne rend que ce qui est servi avec
+    for regle in FO.regle_a_dire_a_l_ajout(fiche).get("regle_a_dire") or []:
+        if fiche.get("formule") or regle["id"] == inclus_par_rubrique.id_de_la_rubrique(fiche):
+            J.noter(p, f"regle:{regle['id']}")
     nom = fiche["nom"]
+    du_moment = produit_du_moment.brique_art3_texte_du_jour(fiche)
+    if du_moment is not None:  # ART3 : un produit du moment se lit par son texte du jour, tel que saisi, jamais par ses ingrédients
+        return Resultat("OK", {"article": nom, **du_moment}, "")  # C7 B5 : le texte du jour (ou ``renseigne`` faux) est un fait, le modèle le dit
+    if fiche.get("formule"):  # lot 11 : une formule se lit par ses étapes et ses règles ; son prix est un fait, dit par le modèle (C6 n° 11)
+        return _lecture_de_la_formule(fiche)
+    composition = list(fiche.get("ingredients") or [])
+    avec = {"option": option["nom"]} if option else {}
+    avec.update({"servi_avec": fiche["servi_avec"]} if fiche.get("servi_avec") else {})  # FOR13 : ce qui est servi avec, d'après la rubrique
+    avec.update(_informations_de_la_fiche(fiche, info))  # lot 15 (INF3, INF4, INF5, INF7) : régimes, épice, nutrition, ce qui est écrit pour le halal
+    prix = _faits_du_prix(fiche)  # PRX5 : le prix « à partir de », un fait que le modèle dit (C6 n° 11)
+    if not composition:
+        return Resultat("OK", {"article": nom, "renseigne": False, **avec, **prix}, "")
+    return Resultat("OK", {"article": nom, "renseigne": True, "ingredients": composition, **avec, **prix}, "")  # C7 B5 (Evan 25/11 8 h 45) : les ingrédients sont des faits, le modèle les dit
+
+
+async def _fiche_de_l_article(source: Source, p: dict[str, Any], produit: str, signale: str | None, la_liste: bool) -> Resultat:
+    """Ce que la fiche dit d'UN article : sa composition ; avec ``a_eviter`` (une sensibilité dite) seulement ce signalement-là ; avec ``la_liste``, la liste de ses
+    signalements. Une donnée absente est INCONNUE, jamais « sans » : « je ne peux pas vous le confirmer », sans passer la main (E-15). Les signalements d'une option
+    comptent : l'option dite, ou sans option dite, chaque choix OBLIGATOIRE (« ça dépend ») ; une option sans donnée n'est jamais dite « sans »."""
+    retenue = await _fiche_retenue(source, p, produit)
+    if not isinstance(retenue, tuple):
+        return retenue  # le retour de la recherche, tel quel
+    fiche, option = retenue
     info = await _regles_d_information(source)
-    if not signale:
-        # B5 (D11, FOR13-A) : ce que la lecture rend au modèle (ce qui est servi avec ; pour une formule, sa condition et son justificatif aussi), il
-        # le dit : c'est noté au journal comme la règle de l'article, que le code ne redit donc pas à l'ajout (avant : « servi avec » dit deux fois)
-        from api.services.commande.briques import inclus_par_rubrique
-
-        # une formule rend toutes ses règles ; un autre article ne rend que ce qui est servi avec
-        for regle in FO.regle_a_dire_a_l_ajout(fiche).get("regle_a_dire") or []:
-            if fiche.get("formule") or regle["id"] == inclus_par_rubrique.id_de_la_rubrique(fiche):
-                J.noter(p, f"regle:{regle['id']}")
-        du_moment = produit_du_moment.brique_art3_texte_du_jour(fiche)
-        if du_moment is not None:  # ART3 : un produit du moment se lit par son texte du jour, tel que saisi, jamais par ses ingrédients
-            return avec_le_panier(Resultat("OK", {"article": nom, **du_moment}, ""), p)  # C7 B5 : le texte du jour (ou ``renseigne`` faux) est un fait, le modèle le dit
-        if fiche.get("formule"):  # lot 11 : une formule se lit par ses étapes et ses règles ; son prix est un fait, dit par le modèle (C6 n° 11)
-            return avec_le_panier(_lecture_de_la_formule(fiche), p)
-        composition = list(fiche.get("ingredients") or [])
-        avec = {"option": option["nom"]} if option else {}
-        avec.update({"servi_avec": fiche["servi_avec"]} if fiche.get("servi_avec") else {})  # FOR13 : ce qui est servi avec, d'après la rubrique
-        avec.update(_informations_de_la_fiche(fiche, info))  # lot 15 (INF3, INF4, INF5, INF7) : régimes, épice, nutrition, ce qui est écrit pour le halal
-        prix = _faits_du_prix(fiche)  # PRX5 : le prix « à partir de », un fait que le modèle dit (C6 n° 11)
-        if not composition:
-            return avec_le_panier(Resultat("OK", {"article": nom, "renseigne": False, **avec, **prix}, ""), p)
-        faits = {"article": nom, "renseigne": True, "ingredients": composition, **avec, **prix}
-        return avec_le_panier(Resultat("OK", faits, ""), p)  # C7 B5 (Evan 25/11 8 h 45) : les ingrédients sont des faits, le modèle les dit
-    regime = source.regime_dit(signale)
-    if regime is not None:
-        return avec_le_panier(_regime_dit(source, fiche, regime, info), p)
+    if not signale and not la_liste:
+        return _composition(p, fiche, option, info)
     if info.get("allergies_renvoyees_au_restaurant"):  # D22 : le restaurant a choisi de renvoyer toute question d'allergène vers lui
-        faits = {"article": nom, "signalement": "renvoye_au_restaurant", "equipe_confirme": True, **_consigne_d_allergie(info)}
-        return avec_le_panier(Resultat("OK", faits, ""), p)
-    dit = _signalement_dit(source, fiche, option, signale)
-    return avec_le_panier(Resultat(dit.statut, {**dit.faits, **_consigne_d_allergie(info)}, dit.suggestion, dit.manque), p)
+        return Resultat("OK", {"article": fiche["nom"], "signalement": "renvoye_au_restaurant", "equipe_confirme": True, **_consigne_d_allergie(info)}, "")
+    dit = _signalement_dit(source, fiche, option, signale or "", la_liste=la_liste)
+    return Resultat(dit.statut, {**dit.faits, **_consigne_d_allergie(info)}, dit.suggestion, dit.manque)
 
+
+async def voir_produit(source: Source, p: dict[str, Any], regles: Reglages, produit: str | None, signale: str | None = None, *, contient: str | None = None,
+                       rubrique: str | None = None, regime: str | None = None, la_liste: bool = False) -> Resultat:
+    """``lire`` d'un article ou d'une recherche dans la carte, selon les cases remplies (lot 9b : une fonction par question, aucun mot lu pour choisir) :
+
+    - deux questions à la fois → ``ARGUMENT_INVALIDE`` et ``cases_incompatibles`` (E9b-5) ;
+    - ``regime`` → le chemin du régime (E9b-8) ; ``contient`` → les articles qui contiennent la chose (E9b-1) ;
+    - ``a_eviter`` (``signale``) sans article → ce qui est « sans » (E9b-2) ;
+    - sinon la fiche de l'article (``produit``) ; sans article → ``ARGUMENT_INVALIDE`` et ``{"manque": "article"}`` (E9b-4). ``rubrique`` limite toute recherche."""
+    incompatibles = _cases_incompatibles(produit, signale, contient, regime, la_liste)
+    if incompatibles:
+        return Resultat("ARGUMENT_INVALIDE", {"cases_incompatibles": incompatibles}, "")
+    if regime:
+        return avec_le_panier(await _sur_un_regime(source, p, produit, regime, rubrique), p)
+    if contient:
+        return avec_le_panier(await chercher_par_ingredient(source, p, regles, contient, contient=True, rubrique=rubrique), p)
+    if signale and not produit:
+        return avec_le_panier(await _ce_qui_est_sans(source, p, regles, signale, rubrique), p)
+    if not produit:
+        return Resultat("ARGUMENT_INVALIDE", {"manque": "article"}, "", "produit")
+    return avec_le_panier(await _fiche_de_l_article(source, p, produit, signale, la_liste), p)

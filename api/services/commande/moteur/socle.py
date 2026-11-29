@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Iterable
 
 from api.services.actions_communes import phrases_d_information as INFO
 from api.schemas.workflow_configurations import DEFAULT_COMMANDE_FOIS_AVANT_LA_SORTIE
@@ -134,6 +134,31 @@ def racines(texte: str) -> set[str]:
     return trouvees
 
 
+def _sans_espace(nom: str) -> str:
+    return "".join(nom.split()).casefold()
+
+
+def rubriques_retenues(rubrique: str | None, noms: Iterable[Any]) -> tuple[list[str], bool]:
+    """Lot 9b (E9b-3) : les rubriques que nomme la case ``rubrique`` (une valeur de la liste fermée de l'appel), parmi ``noms`` : toutes celles de ce nom, comparé sans
+    espace ni casse (deux catégories du même nom sont une rubrique), jamais par racine. ``[]`` : toute la carte. Vrai en second : la valeur n'est pas une rubrique de la
+    carte (``autre``, exactement, ou un texte que la liste n'offre pas) : toute la carte, et le fait le dit ; jamais une devinette."""
+    from api.services.commande.contrat import AUTRE  # la valeur fermée du contrat ; import local : le contrat lit les textes du gabarit
+
+    if not rubrique:
+        return [], False
+    if rubrique == AUTRE:
+        return [], True  # une catégorie nommée « Autre » se lit par son nom ; la valeur fermée, elle, est « hors de la liste »
+    voulu = _sans_espace(rubrique)
+    retenues = list(dict.fromkeys(n for n in noms if isinstance(n, str) and _sans_espace(n) == voulu))
+    return retenues, not retenues
+
+
+def articles_de_la_rubrique(articles: list[dict[str, Any]], rubrique: str | None) -> tuple[list[dict[str, Any]], list[str], bool]:
+    """Les articles d'un catalogue (``categorie`` : le nom de sa rubrique) que retient la case ``rubrique`` : les articles, les rubriques retenues, et si la valeur est inconnue."""
+    retenues, inconnue = rubriques_retenues(rubrique, (a.get("categorie") for a in articles))
+    return ([a for a in articles if a.get("categorie") in retenues] if retenues else articles), retenues, inconnue
+
+
 # --------------------------------------------------------------------------- #
 # L'allergie : les faits donnés au modèle par le code (lot 15, D22 ; proposition de Pierre du 19/11, tranchée par Evan le 20/11)
 # --------------------------------------------------------------------------- #
@@ -169,7 +194,8 @@ class _Metier:
     - ``prealable(source, p, regles)`` : un préalable avant l'enregistrement (``Resultat`` INCOMPLETE) ou ``None`` ;
     - ``faits_a_donner(ctx, source, p, regles, retour)`` : les faits connus de l'appel que le code donne au modèle dans le retour de la fiche ;
     - ``noter_les_faits_donnes(p)`` : les faits que ``faits_a_donner`` a rendus sont notés « donnés », une fois que la parole a choisi un mode où le modèle les reçoit ;
-    - ``voir_un_article(source, p, regles, article, a_eviter)`` : ``lire`` d'un article (composition, signalements)."""
+    - ``voir_un_article(source, p, regles, article, a_eviter, *, contient, rubrique, regime, la_liste)`` : ``lire`` d'un article ou d'une recherche dans la carte, selon les
+      cases que le modèle a remplies (lot 9b) ; les cases arrivent telles quelles, aucun mot n'en est lu pour choisir."""
 
     prealable: Any = None
     faits_a_donner: Any = None

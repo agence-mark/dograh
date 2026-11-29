@@ -17,7 +17,7 @@ PANIER = {"mode": "sur_place", "lignes": []}
 
 async def test_la_recherche_sans_une_chose_dit_les_articles_et_la_chose_evitee():
     carte = Carte([article("Reine", ["lait"]), article("Margherita", ["gluten"]), article("Veggie", []), article("Marinara", [])])
-    r = await V._chercher_ce_qui_est_sans(carte, {}, REGLES, "pizzas sans lait", None)
+    r = await V.voir_produit(carte, PANIER, REGLES, None, "lait", rubrique="pizzas")  # décisions-du-coordinateur.md, 29/11, lot 9 : cases de la lecture (la chose par ``a_eviter``, la rubrique par ``rubrique``)
     assert r.faits["mot"] == "lait" and r.faits["sans"] == ["Margherita", "Veggie", "Marinara"], r
     assert r.suggestion == "", r
     assert {k: r.faits.get(k) for k in ('sans', 'selon_le_choix', 'mot', 'inconnus')} == {'sans': ['Margherita', 'Veggie', 'Marinara'], 'selon_le_choix': None, 'mot': 'lait', 'inconnus': 0}, r
@@ -25,15 +25,15 @@ async def test_la_recherche_sans_une_chose_dit_les_articles_et_la_chose_evitee()
 
 async def test_sans_dit_un_seul_article_entre_autres_ce_qui_depend_du_choix_et_ce_qui_reste_inconnu():
     sept = [article(f"Pizza {c}", []) for c in "ABCDEFG"]
-    r = await V._chercher_ce_qui_est_sans(Carte(sept), {}, REGLES, "pizzas sans œuf", None)
+    r = await V.voir_produit(Carte(sept), PANIER, REGLES, None, "œuf", rubrique="pizzas")  # décisions-du-coordinateur.md, 29/11, lot 9 : cases de la lecture (la chose par ``a_eviter``, la rubrique par ``rubrique``)
     assert r.suggestion == "", r
     assert {k: r.faits.get(k) for k in ('sans', 'selon_le_choix', 'mot', 'inconnus')} == {'sans': ['Pizza A', 'Pizza B', 'Pizza C', 'Pizza D', 'Pizza E', 'Pizza F', 'Pizza G'], 'selon_le_choix': None, 'mot': 'œuf', 'inconnus': 0}, r
     inconnu = [article("Reine", []), article("Maison", None)]
-    r = await V._chercher_ce_qui_est_sans(Carte(inconnu), {}, REGLES, "pizzas sans gluten", None)
+    r = await V.voir_produit(Carte(inconnu), PANIER, REGLES, None, "gluten", rubrique="pizzas")  # décisions-du-coordinateur.md, 29/11, lot 9 : cases de la lecture (la chose par ``a_eviter``, la rubrique par ``rubrique``)
     assert r.suggestion == "", r
     assert {k: r.faits.get(k) for k in ('sans', 'selon_le_choix', 'mot', 'inconnus')} == {'sans': ['Reine'], 'selon_le_choix': None, 'mot': 'gluten', 'inconnus': 1}, r
     selon = {**article("Burger", []), "obligatoires": [[{"nom": "pain", "signalements": [{"code": "gluten"}]}, {"nom": "salade", "signalements": []}]]}
-    r = await V._chercher_ce_qui_est_sans(Carte([article("Reine", []), selon]), {}, REGLES, "sans gluten", None)
+    r = await V.voir_produit(Carte([article("Reine", []), selon]), PANIER, REGLES, None, "gluten")  # décisions-du-coordinateur.md, 29/11, lot 9 : cases de la lecture (la chose par ``a_eviter``, la rubrique par ``rubrique``)
     assert r.suggestion == "", r
     assert {k: r.faits.get(k) for k in ('sans', 'selon_le_choix', 'mot', 'inconnus')} == {'sans': ['Reine'], 'selon_le_choix': ['Burger'], 'mot': 'gluten', 'inconnus': 0}, r
 
@@ -68,7 +68,8 @@ async def test_composition_article_inconnu_et_article_a_preciser():
     # C7 B5 (Evan 25/11 8 h 45) : plus de texte au retour ; les faits (l'article, ses ingrédients) refont celui d'avant
     assert r.suggestion == "" and {k: r.faits.get(k) for k in ('article', 'ingredients')} == {'article': 'Reine', 'ingredients': ['jambon', 'champignons']}, r
     r = await V.voir_produit(carte, PANIER, REGLES, "")
-    assert (r.statut, r.manque, r.suggestion) == ("ARGUMENT_INVALIDE", "produit", "") and dict(r.faits) == {}, r
+    # décisions-du-coordinateur.md, 29/11, lot 9 : cases de la lecture (fiche l.68, E9b-4) : ce qui manque est aussi écrit dans les faits, que ``lire`` rend
+    assert (r.statut, r.manque, r.suggestion) == ("ARGUMENT_INVALIDE", "produit", "") and dict(r.faits) == {"manque": "article"}, r
     r = await V.voir_produit(Carte([article("Reine", [])], fiche=None), PANIER, REGLES, "Reine")
     assert (r.statut, r.suggestion) == ("INTROUVABLE", ""), r  # « je ne trouve pas cet article » : le statut
 

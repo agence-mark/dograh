@@ -26,16 +26,29 @@ def lecture_sur_une_copie(p: dict[str, Any]) -> dict[str, Any]:
     return copy.deepcopy(p)
 
 
-async def _resultat_de_la_lecture(source: Any, copie: dict[str, Any], regles: Any, sujet: str, article: str | None, a_eviter: str | None, appel_id: str | None):
+CASES_DE_RECHERCHE = ("a_eviter", "contient", "regime", "la_liste")  # lot 9b : une case remplie dit la question ; sans elles (ni article), la carte se lit
+
+
+def cases_de_la_lecture(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Lot 9b : les cases de la lecture telles que le modèle les a remplies (texte nettoyé de ses blancs, ``la_liste`` vraie seulement si elle l'est) ; aucun mot n'en est lu."""
+    def texte(cle: str) -> str | None:
+        return str(arguments.get(cle) or "").strip() or None
+
+    return {"article": texte("article"), "a_eviter": texte("a_eviter"), "contient": texte("contient"), "rubrique": texte("rubrique"), "regime": texte("regime"),
+            "la_liste": arguments.get("la_liste") is True}
+
+
+async def _resultat_de_la_lecture(source: Any, copie: dict[str, Any], regles: Any, sujet: str, cases: dict[str, Any], appel_id: str | None):
     if sujet in SUJETS_DU_PANIER:
         return await moteur.voir_commande(source, copie, regles)
-    if sujet == "carte" and not article:
-        return await moteur.voir_la_carte(source, copie, regles)  # la liste fermée offre « carte » : sans article, elle rend les rubriques de la carte, jamais une erreur
     if sujet in SUJETS_DE_LA_CARTE:
+        if not cases["article"] and not any(cases[c] for c in CASES_DE_RECHERCHE) and (sujet == "carte" or cases["rubrique"]):
+            return await moteur.voir_la_carte(source, copie, regles, rubrique=cases["rubrique"])  # « carte » ou une rubrique seule : ses rubriques, jamais une erreur
         voir = moteur.METIER.voir_un_article
         if voir is None:
             return Resultat("INDISPONIBLE", {}, "")  # aucun module de métier n'a branché la lecture d'un article
-        return await voir(source, copie, regles, article, a_eviter if sujet == "allergenes" or a_eviter else None)
+        return await voir(source, copie, regles, cases["article"], cases["a_eviter"], contient=cases["contient"], rubrique=cases["rubrique"], regime=cases["regime"],
+                          la_liste=cases["la_liste"])
     if sujet == "delai":
         return await moteur.heure_annoncee(source, copie, regles, None)
     if sujet == "offres":
@@ -49,15 +62,14 @@ async def _resultat_de_la_lecture(source: Any, copie: dict[str, Any], regles: An
 
 
 async def lire(source: Any, p: dict[str, Any], regles: Any, arguments: dict[str, Any], appel_id: str | None = None) -> dict[str, Any]:
-    """Lit ``sujet`` (et l'article, ce qu'elle doit éviter) sans rien changer ; rend l'enveloppe, statut ``LU`` (ou ``INTROUVABLE``)."""
+    """Lit ``sujet`` (et les cases de la carte : l'article, ce qu'elle doit éviter, ce qu'elle veut dedans, la rubrique, le régime, la liste) sans rien changer ; rend
+    l'enveloppe, statut ``LU`` (ou ``INTROUVABLE``)."""
     sujet = str(arguments.get("sujet") or "").strip()
-    article = (str(arguments.get("article") or "").strip() or None)
-    a_eviter = (str(arguments.get("a_eviter") or "").strip() or None)
     copie = lecture_sur_une_copie(p)
     from api.services.actions_communes import journal_du_dit as J
 
     avant = copy.deepcopy(J._lu(p))  # le journal à la copie : une fiche peut y écrire pendant que la lecture dure
-    r = await _resultat_de_la_lecture(source, copie, regles, sujet, article, a_eviter, appel_id)
+    r = await _resultat_de_la_lecture(source, copie, regles, sujet, cases_de_la_lecture(arguments), appel_id)
     # B5 (D11) : seul le journal de ce qui est dit revient au panier de l'appel (de la tenue, pas une donnée de la commande) : ce que la lecture a
     # rendu au modèle (ce qui est servi avec) n'est pas redit par le code à l'ajout
     J.reprendre(p, copie, avant)
@@ -65,7 +77,7 @@ async def lire(source: Any, p: dict[str, Any], regles: Any, arguments: dict[str,
         return Enveloppe("INTROUVABLE", resultats=[{"operation": "lire", "sujet": sujet}], faits={"sujet": sujet}, raison="rien_a_faire").vers_json()
     faits = {k: v for k, v in (r.faits or {}).items() if k != "panier"}
     consigne = faits.pop("a_faire", None)  # ce que le module propose au modèle (une information que la fiche ne donne pas) : une consigne, pas un fait
-    statut = "LU" if r.statut in ("OK", "RETENU", "TROUVE", "LU") else ("INTROUVABLE" if r.statut == "INTROUVABLE" else "LU")
+    statut = "INTROUVABLE" if r.statut == "INTROUVABLE" else "LU"  # tout autre statut se lit ; ses faits (``manque``, ``cases_incompatibles``) restent dans ``faits``
     retour = Enveloppe(statut, resultats=[{"operation": "lire", "sujet": sujet, "statut_du_module": r.statut}], faits=faits, a_faire=consigne).vers_json()
     # PRX5, C6 n° 11 (décision d'Evan 25/11 9 h 30) : le prix lu est un fait (``prix``) que le modèle dit avec ses mots ; la barrière des chiffres le laisse passer, un autre est retenu
     return retour
