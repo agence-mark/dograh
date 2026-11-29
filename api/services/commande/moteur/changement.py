@@ -5,11 +5,12 @@ Le moteur est découpé par sujet (``moteur/__init__.py`` garde tous les noms pu
 
 from __future__ import annotations
 
-from api.db.bases_clients.restauration_commun import PANNES_DE_BASE
-from api.services.actions_communes import conversation as CONV
 from typing import Any
+
 from loguru import logger
 
+from api.db.bases_clients.restauration_commun import PANNES_DE_BASE
+from api.services.actions_communes import conversation as CONV
 from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
 from api.services.commande.resultat import Resultat
@@ -25,7 +26,7 @@ async def annuler_commande_enregistree(source: Source, p: dict[str, Any], regles
     """Elle annule la commande de CET appel, déjà enregistrée (lot 8b-1b, E6 ; § 17 l.404) : sa ligne ``retenue`` passe à « annulée » en base au tour même (le filet
     du rattrapage ne peut jamais l'envoyer) ; la caisse n'en a jamais rien reçu, elle n'est ni lue ni informée (A8 tombe : plus de statut de caisse pendant l'appel). Refusée
     avec la raison quand la commande est introuvable ou que la base refuse (la ligne n'est plus ``retenue``). T37 : une base en panne au « oui » ne change rien pour le client ni
-    pour le modèle : l'annulation vaut dans le panier (le fait est ``commande_annulee``) et la fin de l'appel annule la ligne, qui ne part jamais en caisse (T35)."""
+    pour le modèle : l'annulation vaut dans le panier (le fait est ``commande_annulee``) et la fin de l'appel, ou le filet qui relit la fiche finale, annule la ligne : elle ne part jamais en caisse (T35)."""
     commande = commande_de_l_appel(p)
     if commande is None:
         return avec_le_panier(_r("INTROUVABLE", {"raison": "commande_introuvable"}, ""), p)

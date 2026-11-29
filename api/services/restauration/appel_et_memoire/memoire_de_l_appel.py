@@ -26,6 +26,7 @@ from loguru import logger
 
 from api.db.bases_clients.connexion import connecter
 from api.db.bases_clients.instantane import Instantane
+from api.services.commande import panier as P
 from api.services.restauration.appel_et_memoire.appel import Lieu, base_et_cle_de_l_appel, identifiant_de_l_etablissement
 
 ATTENTE_DU_CHARGEMENT_MS = 300  # D58 : valeur écrite au journal avant la mesure (section latence-lot-5), réglage du module
@@ -287,15 +288,18 @@ async def appel_termine_en_base(cle: str) -> bool:
 
 @dataclass(frozen=True)
 class EtatDeLAppel:
-    """Ce que la base principale dit d'un appel au filet du rattrapage (lot 8b-1b) : noté terminé, et à la voix ou au clavier."""
+    """Ce que la base principale dit d'un appel au filet du rattrapage (lot 8b-1b) : noté terminé, à la voix ou au clavier, et le panier de sa fiche finale (T37 : la fiche est écrite
+    avec « terminé », dans une base qui n'est pas celle du client). ``commande`` vaut ``None`` quand la fiche est absente, illisible ou d'une autre organisation."""
 
     termine: bool
     au_clavier: bool
+    commande: dict | None = None
 
 
-async def etats_des_appels_en_base(cles: list[str]) -> dict[str, EtatDeLAppel] | None:
-    """L'état de plusieurs appels en UNE lecture de la base principale (audit 8b-1a : jamais une question par ligne et par minute). Un appel inconnu est absent ;
-    une clé qui n'est pas un numéro d'appel aussi. Illisible : ``None`` (au journal ; le filet ne décide rien sur une lecture ratée)."""
+async def etats_des_appels_en_base(cles: list[str], organization_id: int) -> dict[str, EtatDeLAppel] | None:
+    """L'état de plusieurs appels en UNE lecture de la base principale (audit 8b-1a : jamais une question par ligne et par minute), fiche finale comprise, filtrée par
+    ``organization_id`` dans la requête. Un appel inconnu est absent ; une clé qui n'est pas un numéro d'appel aussi. Illisible : ``None`` (au journal ; le filet ne décide rien
+    sur une lecture ratée)."""
     from api.db import db_client
     from api.enums import WorkflowRunMode
 
@@ -303,11 +307,14 @@ async def etats_des_appels_en_base(cles: list[str]) -> dict[str, EtatDeLAppel] |
     if not ids:
         return {}
     try:
-        lignes = await db_client.get_workflow_runs_completion(ids)
+        lignes = await db_client.get_workflow_runs_completion(ids, organization_id=organization_id, cle_de_la_fiche=P.CLE)
     except Exception:
         logging.exception("[.mark] Catch-up net: the calls' state could not be read")  # le journal standard : l'erreur y est écrite avec sa pile
         return None
-    return {str(i): EtatDeLAppel(termine=fini, au_clavier=mode == WorkflowRunMode.TEXTCHAT.value) for i, fini, mode in lignes}
+    return {
+        str(i): EtatDeLAppel(termine=fini, au_clavier=mode == WorkflowRunMode.TEXTCHAT.value, commande=commande if isinstance(commande, dict) else None)
+        for i, fini, mode, commande in lignes
+    }
 
 
 async def fermer_les_appels_inactifs(sauf: str | None = None, *, appel_termine: Callable[[str], Awaitable[bool]] = appel_termine_en_base) -> int:

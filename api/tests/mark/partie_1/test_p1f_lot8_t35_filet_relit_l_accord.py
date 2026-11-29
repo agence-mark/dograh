@@ -31,7 +31,7 @@ async def _le_filet(e, alertes: list) -> None:
     await e.monde.c.execute("UPDATE mark.resto_commande SET maj_le = $2::timestamptz - interval '60 minutes' WHERE appel_id = $1", str(e.ctx.run_id), await maintenant(e.monde.c))
     await e.monde.c.execute("INSERT INTO mark.resto_liaison (site_id, prise) VALUES ($1, 'test') ON CONFLICT (site_id) DO NOTHING", e.monde.a)
 
-    async def etats_des_appels(cles: list[str]) -> dict[str, EtatDeLAppel]:
+    async def etats_des_appels(cles: list[str], organization_id: int) -> dict[str, EtatDeLAppel]:
         return {c: EtatDeLAppel(termine=True, au_clavier=False) for c in cles if c == str(e.ctx.run_id)}
 
     async def secours(_organisation, sujet, texte):

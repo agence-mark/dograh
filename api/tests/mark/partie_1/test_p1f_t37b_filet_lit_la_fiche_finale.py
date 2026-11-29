@@ -19,6 +19,7 @@ from api.db import db_client
 from api.db.bases_clients import connexion, restauration
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.services.actions_communes import conversation as CONV
+from api.services.commande import panier as P
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
 
 ORGANISATION = 7
@@ -65,7 +66,7 @@ async def _fin_d_appel_en_panne(e, monkeypatch) -> None:
 
 def _la_base_principale(monkeypatch, e, fiche: dict | None) -> None:
     """La base principale telle que le filet la lit : l'appel est noté terminé ; sa fiche finale n'est rendue que pour l'organisation de l'appel, et seulement si le filet la demande."""
-    finale = json.loads(json.dumps(fiche, default=str)) if fiche is not None else None
+    finale = json.loads(json.dumps(fiche[P.CLE], default=str)) if fiche is not None else None  # la base rend ``gathered_context[cle]`` : le panier de la fiche
 
     async def plusieurs(run_ids, *, organization_id=None, cle_de_la_fiche=None):
         lignes = [(i, True, "twilio") for i in run_ids if i == int(e.ctx.run_id)]

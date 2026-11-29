@@ -1,7 +1,7 @@
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import Integer, any_, bindparam, func
+from sqlalchemy import Integer, any_, bindparam, case, func, null
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.future import select
 from sqlalchemy.orm import joinedload, selectinload
@@ -256,18 +256,26 @@ class WorkflowRunClient(BaseDBClient):
             )
             return result.scalars().first()
 
-    async def get_workflow_runs_completion(self, run_ids: list[int]) -> list[tuple[int, bool, str]]:
-        """[.mark] Lot 8b-1b: ``(id, is_completed, mode)`` of several runs in ONE query
-        (``id = ANY(...)``), for the restaurant catch-up net; unknown ids are absent."""
+    async def get_workflow_runs_completion(
+        self, run_ids: list[int], *, organization_id: int | None = None, cle_de_la_fiche: str | None = None
+    ) -> list[tuple[int, bool, str, Any]]:
+        """[.mark] Lot 8b-1b : ``(id, is_completed, mode, fiche)`` of several runs in ONE query (``id = ANY(...)``), for the restaurant catch-up net; unknown ids are absent.
+        ``fiche`` is ``gathered_context[cle_de_la_fiche]`` (the call's final sheet, written with ``is_completed``), read only when BOTH ``organization_id`` and ``cle_de_la_fiche``
+        are given and the run's workflow belongs to that organization (the filter is in the query); otherwise ``None``. The key is an argument: this layer knows no business word."""
         if not run_ids:
             return []
+        fiche = (
+            case((WorkflowModel.organization_id == organization_id, WorkflowRunModel.gathered_context[cle_de_la_fiche]), else_=None)
+            if organization_id is not None and cle_de_la_fiche is not None
+            else null()
+        )
         async with self.async_session() as session:
             result = await session.execute(
-                select(WorkflowRunModel.id, WorkflowRunModel.is_completed, WorkflowRunModel.mode).where(
-                    WorkflowRunModel.id == any_(bindparam("run_ids", value=list(run_ids), type_=ARRAY(Integer)))
-                )
+                select(WorkflowRunModel.id, WorkflowRunModel.is_completed, WorkflowRunModel.mode, fiche)
+                .join(WorkflowModel, WorkflowModel.id == WorkflowRunModel.workflow_id)
+                .where(WorkflowRunModel.id == any_(bindparam("run_ids", value=list(run_ids), type_=ARRAY(Integer))))
             )
-            return [(int(r[0]), bool(r[1]), str(r[2])) for r in result.all()]
+            return [(int(r[0]), bool(r[1]), str(r[2]), r[3]) for r in result.all()]
 
     async def get_workflow_run_configurations(
         self, run_id: int, organization_id: int
