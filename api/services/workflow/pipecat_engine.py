@@ -1014,69 +1014,12 @@ class PipecatEngine:
             )
             await self._dire_la_transition(arete, transition_dite)
             arrivee = self._preparer_l_arrivee(agent, arete, reponse, relancer, au_revoir_dit)
-            fin = arrivee.fin
-            garanti = arrivee.garanti
-            outil_a_l_arrivee = arrivee.outil_a_l_arrivee
-            phrase_d_arrivee = arrivee.phrase_d_arrivee
-            phrase_de_fin = arrivee.phrase_de_fin
-            phrase_garantie = arrivee.phrase_garantie
-            phrase_figee = arrivee.phrase_figee
-            closing = arrivee.closing
             await self._changer_d_etape_par_la_porte(agent, arete)
             if await self._arrivee_qui_rend_la_main(
                 agent, arete, arrivee, nom, fin_demandee, au_revoir_dit
             ):
                 return "prise"
-            if fin and not relancer:
-                self._mute_pipeline = True
-
-                async def raccrocher() -> None:
-                    if phrase_de_fin is not None:
-                        await phrase_de_fin.wait()
-                    if self.agent_can_act(agent):
-                        await self.end_call_with_reason(EndTaskReason.END_CALL.value)
-
-                tache = asyncio.get_running_loop().create_task(raccrocher())
-                self._taches_de_porte.add(tache)
-                tache.add_done_callback(self._taches_de_porte.discard)
-            elif garanti and not relancer:
-                # Revue du 13/10 : sans outil de transfert dans l'étape, le repli est la
-                # relance d'avant (« outil à l'arrivée »), jamais un silence.
-                self._lancer_le_transfert_garanti(
-                    agent, arete.target, phrase_garantie, repli=outil_a_l_arrivee
-                )
-            elif outil_a_l_arrivee:
-
-                async def appeler_l_outil() -> None:
-                    if phrase_d_arrivee is not None:
-                        await phrase_d_arrivee.wait()
-                    if self.agent_can_act(agent):
-                        logger.info("[porte] étape d'arrivée avec un outil : le modèle reparle")
-                        await agent.queue_frame(LLMRunFrame())
-
-                tache = asyncio.get_running_loop().create_task(appeler_l_outil())
-                self._taches_de_porte.add(tache)
-                tache.add_done_callback(self._taches_de_porte.discard)
-            elif relancer:
-                if closing is not None:
-                    self._mute_pipeline = True
-
-                    async def raccrocher_apres() -> None:
-                        await closing.wait()
-                        if self.agent_can_act(agent):
-                            await self.end_call_with_reason(
-                                EndTaskReason.END_CALL.value
-                            )
-
-                    tache = asyncio.get_running_loop().create_task(raccrocher_apres())
-                    self._taches_de_porte.add(tache)
-                    tache.add_done_callback(self._taches_de_porte.discard)
-                if garanti:
-                    # La première réplique de l'étape sera celle que le modèle va dire.
-                    self._lancer_le_transfert_garanti(
-                        agent, arete.target, self._attendre_la_reponse(agent)
-                    )
-                await agent.queue_frame(LLMRunFrame())
+            await self._suite_de_l_arrivee(agent, arete, arrivee, relancer)
             return "prise"
         except Exception as e:  # noqa: BLE001 -- une porte ne coûte jamais l'appel
             logger.error(f"[porte] porte écrite « {nom} » en échec : {e!r}")
@@ -1218,6 +1161,68 @@ class PipecatEngine:
             )
             return True
         return False
+
+    async def _suite_de_l_arrivee(
+        self, agent: AgentRuntime, arete, arrivee: _ArriveeDeLaPorte, relancer: bool
+    ) -> None:
+        """Ce que l'étape d'arrivée fait ensuite : raccrocher, transfert garanti, outil à appeler ou relance du modèle."""
+        fin = arrivee.fin
+        garanti = arrivee.garanti
+        outil_a_l_arrivee = arrivee.outil_a_l_arrivee
+        phrase_d_arrivee = arrivee.phrase_d_arrivee
+        phrase_de_fin = arrivee.phrase_de_fin
+        phrase_garantie = arrivee.phrase_garantie
+        closing = arrivee.closing
+        if fin and not relancer:
+            self._mute_pipeline = True
+
+            async def raccrocher() -> None:
+                if phrase_de_fin is not None:
+                    await phrase_de_fin.wait()
+                if self.agent_can_act(agent):
+                    await self.end_call_with_reason(EndTaskReason.END_CALL.value)
+
+            tache = asyncio.get_running_loop().create_task(raccrocher())
+            self._taches_de_porte.add(tache)
+            tache.add_done_callback(self._taches_de_porte.discard)
+        elif garanti and not relancer:
+            # Revue du 13/10 : sans outil de transfert dans l'étape, le repli est la
+            # relance d'avant (« outil à l'arrivée »), jamais un silence.
+            self._lancer_le_transfert_garanti(
+                agent, arete.target, phrase_garantie, repli=outil_a_l_arrivee
+            )
+        elif outil_a_l_arrivee:
+
+            async def appeler_l_outil() -> None:
+                if phrase_d_arrivee is not None:
+                    await phrase_d_arrivee.wait()
+                if self.agent_can_act(agent):
+                    logger.info("[porte] étape d'arrivée avec un outil : le modèle reparle")
+                    await agent.queue_frame(LLMRunFrame())
+
+            tache = asyncio.get_running_loop().create_task(appeler_l_outil())
+            self._taches_de_porte.add(tache)
+            tache.add_done_callback(self._taches_de_porte.discard)
+        elif relancer:
+            if closing is not None:
+                self._mute_pipeline = True
+
+                async def raccrocher_apres() -> None:
+                    await closing.wait()
+                    if self.agent_can_act(agent):
+                        await self.end_call_with_reason(
+                            EndTaskReason.END_CALL.value
+                        )
+
+                tache = asyncio.get_running_loop().create_task(raccrocher_apres())
+                self._taches_de_porte.add(tache)
+                tache.add_done_callback(self._taches_de_porte.discard)
+            if garanti:
+                # La première réplique de l'étape sera celle que le modèle va dire.
+                self._lancer_le_transfert_garanti(
+                    agent, arete.target, self._attendre_la_reponse(agent)
+                )
+            await agent.queue_frame(LLMRunFrame())
 
     async def _passation_par_le_code(self, agent: AgentRuntime, cible: str) -> bool:
         """[.mark] Builder partie 3, lot P (P3) : une passe de moins. L'étape ``cible`` est réglée
