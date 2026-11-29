@@ -41,6 +41,66 @@
     "description": "Un second numéro de téléphone qu'elle donne pour qu'on la joigne si elle ne répond pas au premier, en chiffres."
    },
    "ou": "case second_numero de la fiche de la commande (lot 8 PE-1, Q7-3 : le second numéro est gardé et transmis au restaurant)"
+  },
+  {
+   "n": "L9-la_liste",
+   "apres": "a_eviter",
+   "quand": [
+    "sujet",
+    "article",
+    "a_eviter"
+   ],
+   "case": "la_liste",
+   "schema": {
+    "type": "boolean",
+    "description": "Vrai quand elle demande la liste des allergènes d'un article : cet article va dans article."
+   },
+   "ou": "case la_liste de l'outil lire de la commande (lot 9a : lecture par cases ; le modèle dit la case, le code ne lit plus le texte de article)"
+  },
+  {
+   "n": "L9-regime",
+   "apres": "a_eviter",
+   "quand": [
+    "sujet",
+    "article",
+    "a_eviter"
+   ],
+   "case": "regime",
+   "schema": {
+    "type": "string",
+    "description": "Le régime qu'elle nomme, seulement si elle le nomme : choisis dans la liste, « autre » s'il n'y est pas."
+   },
+   "ou": "case regime de l'outil lire de la commande (lot 9a : lecture par cases ; le modèle dit la case, le code ne lit plus le texte de article)"
+  },
+  {
+   "n": "L9-rubrique",
+   "apres": "a_eviter",
+   "quand": [
+    "sujet",
+    "article",
+    "a_eviter"
+   ],
+   "case": "rubrique",
+   "schema": {
+    "type": "string",
+    "description": "La rubrique de la carte dont elle parle, seulement si elle la nomme : choisis dans la liste, « autre » si elle n'y est pas."
+   },
+   "ou": "case rubrique de l'outil lire de la commande (lot 9a : lecture par cases ; le modèle dit la case, le code ne lit plus le texte de article)"
+  },
+  {
+   "n": "L9-contient",
+   "apres": "a_eviter",
+   "quand": [
+    "sujet",
+    "article",
+    "a_eviter"
+   ],
+   "case": "contient",
+   "schema": {
+    "type": "string",
+    "description": "Une seule chose qu'elle veut dans le plat, avec ses mots. Deux choses, deux appels."
+   },
+   "ou": "case contient de l'outil lire de la commande (lot 9a : lecture par cases ; le modèle dit la case, le code ne lit plus le texte de article)"
   }
  ]
 }

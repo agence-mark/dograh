@@ -462,6 +462,22 @@
         },
         "a_eviter": {
          "type": "string"
+        },
+        "contient": {
+         "type": "string",
+         "description": "Une seule chose qu'elle veut dans le plat, avec ses mots. Deux choses, deux appels."
+        },
+        "rubrique": {
+         "type": "string",
+         "description": "La rubrique de la carte dont elle parle, seulement si elle la nomme : choisis dans la liste, « autre » si elle n'y est pas."
+        },
+        "regime": {
+         "type": "string",
+         "description": "Le régime qu'elle nomme, seulement si elle le nomme : choisis dans la liste, « autre » s'il n'y est pas."
+        },
+        "la_liste": {
+         "type": "boolean",
+         "description": "Vrai quand elle demande la liste des allergènes d'un article : cet article va dans article."
         }
        },
        "required": [

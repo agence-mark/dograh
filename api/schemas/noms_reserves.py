@@ -132,5 +132,7 @@ NOMS_RESERVES: frozenset[str] = frozenset(
         "commande_modes",
         "commande_moyens",
         "commande_variantes",
+        "commande_rubriques",
+        "commande_regimes",
     }
 )

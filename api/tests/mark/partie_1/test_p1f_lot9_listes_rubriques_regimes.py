@@ -6,6 +6,8 @@ constante) ; chaque liste finit par « autre ». ``contrat.py`` n'importe pas le
 
 from __future__ import annotations
 
+from api.db.bases_clients.restauration_carte import carte_du_restaurant
+from api.db.bases_clients.restauration_commun import maintenant
 from api.schemas import noms_reserves
 from api.services.commande import contrat as K
 from api.services.integrations.connectors.outil import propriete_json
@@ -49,6 +51,7 @@ async def test_le_chargement_de_l_appel_range_les_deux_listes(faire_monde):
     monde = await faire_monde("casa-italia")
     source = S.SourceClasseur(monde.c, Lieu(monde.base, monde.a, 1), nom_prise="test", prise=PriseTest())
     listes, _ = await source.charger_pour_l_appel()
-    attendues = S.rubriques_de_la_carte(monde.carte)
+    carte = await carte_du_restaurant(monde.c, monde.a, await maintenant(monde.c))  # la carte chargée de l'appel, avec son ordre
+    attendues = S.rubriques_de_la_carte(carte)
     assert attendues and listes["commande_rubriques"] == [*attendues, "autre"]
     assert listes["commande_regimes"] == [*S.regimes_proposes(), "autre"]

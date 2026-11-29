@@ -34,9 +34,12 @@ from api.services.integrations.connectors.catalogue import Parametre
 LISTE_DES_MODES = "commande_modes"
 LISTE_DES_MOYENS = "commande_moyens"
 LISTE_DES_VARIANTES = "commande_variantes"
+LISTE_DES_RUBRIQUES = "commande_rubriques"
+LISTE_DES_REGIMES = "commande_regimes"
 AUTRE = "autre"
 LISTES = {"mode_de_retrait": LISTE_DES_MODES, "moyen_de_paiement": LISTE_DES_MOYENS, "moyen_reste": LISTE_DES_MOYENS, "ajouter[].variante": LISTE_DES_VARIANTES,
-          "changer_quantite[].variante": LISTE_DES_VARIANTES}
+          "changer_quantite[].variante": LISTE_DES_VARIANTES,
+          "lire.rubrique": LISTE_DES_RUBRIQUES, "lire.regime": LISTE_DES_REGIMES}
 
 CASES_DE_FIN = ("moyen_de_paiement", "rendu_sur", "part", "moyen_reste", "telephone", "second_numero", "prenom")  # C2 bis : le règlement partagé (part, moyen_reste) s'ouvre avec le moyen
 CASES_DES_LIGNES = ("changer_quantite", "retirer_article", "vider_le_panier")
@@ -242,6 +245,10 @@ def avec_autre(valeurs) -> list[str]:
     return sortie + [AUTRE]
 
 
-def listes_du_contexte(modes_ouverts, moyens, variantes_de_la_carte) -> dict[str, list[str]]:
-    """Les trois listes fermées de la fiche, à ranger dans le contexte de l'appel au décroché (le chargement de l'appel, lot 5)."""
-    return {LISTE_DES_MODES: avec_autre(modes_ouverts), LISTE_DES_MOYENS: avec_autre(moyens), LISTE_DES_VARIANTES: avec_autre(variantes_de_la_carte)}
+def listes_du_contexte(modes_ouverts, moyens, variantes_de_la_carte, rubriques=(), regimes=()) -> dict[str, list[str]]:
+    """Les listes fermées de la commande, à ranger dans le contexte de l'appel au décroché (le chargement de l'appel, lot 5) : modes, moyens, variantes de la fiche ;
+    rubriques de la carte et régimes de la lecture (lot 9a). Le métier les donne : ce module ne sait ni la carte ni les régimes."""
+    return {
+        LISTE_DES_MODES: avec_autre(modes_ouverts), LISTE_DES_MOYENS: avec_autre(moyens), LISTE_DES_VARIANTES: avec_autre(variantes_de_la_carte),
+        LISTE_DES_RUBRIQUES: avec_autre(rubriques), LISTE_DES_REGIMES: avec_autre(regimes),
+    }
