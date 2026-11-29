@@ -2510,7 +2510,6 @@
     "PipecatEngine.__init__": 248,
     "PipecatEngine._create_transition_func": 202,
     "PipecatEngine._create_transition_func.transition_func": 188,
-    "PipecatEngine.prendre_porte_ecrite": 197,
     "PipecatEngine._lancer_le_transfert_garanti": 86,
     "PipecatEngine._perform_variable_extraction_if_needed": 134,
     "PipecatEngine._prepare_node": 193,

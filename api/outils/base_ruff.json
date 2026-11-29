@@ -1132,11 +1132,11 @@
    "C901": 3
   },
   "services/workflow/pipecat_engine.py": {
-   "PLR0915": 5,
+   "PLR0915": 4,
    "BLE001": 11,
    "C901": 9,
-   "PLR0912": 4,
-   "S110": 1
+   "S110": 1,
+   "PLR0912": 3
   },
   "services/workflow/pipecat_engine_context_summarizer.py": {
    "BLE001": 1
