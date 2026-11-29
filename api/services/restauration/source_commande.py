@@ -25,7 +25,7 @@ from api.db.bases_clients.restauration_signalement_carte import signaler_une_reg
 from api.db.bases_clients.annonce_heure import dite
 from api.db.bases_clients.recherche_liste_moteur import Reglages as ReglagesDeRecherche
 from api.db.bases_clients.restauration_commande import (
-    _quand_dit,
+    quand_dit,
     article_de_la_carte,
     commande_complete,
     formules_de_la_carte,
@@ -50,6 +50,7 @@ from api.db.bases_clients.restauration_zone import (
     verifier_adresse as verifier_l_adresse,
 )
 from api.services.actions_communes.moyens_de_paiement import LIBELLES_DITS, MOYEN_DE_BASE_SELON_LA_FICHE, RESERVES_AU_MODE
+from api.services.commande.briques.formule import declinaisons_de_la_formule
 from api.services.commande.parole import heure_en_lettres
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import enregistrer_source
@@ -162,9 +163,6 @@ def objets_de_la_carte(carte: dict[str, Any], remises: list[Any]) -> dict[str, b
     }
 
 
-from api.services.commande.briques.formule import declinaisons_de_la_formule  # noqa: E402
-
-
 class SourceClasseur:
     # Agent B (17/11) : le champ de la fiche du restaurant que la commande joint à sa note (le ticket en cuisine est complet).
     champs_du_greffier = {"note": ("allergie", "consigne_livreur")}  # Evan (18/11) : la consigne pour le livreur part dans la note de la commande
@@ -205,18 +203,30 @@ class SourceClasseur:
 
         Rend les listes fermées de la fiche pour le contexte de l'appel (``contrat.listes_du_contexte``) et les objets de la carte qui ouvrent
         des cases (``contrat.CLE_DES_OBJETS``)."""
+        from api.services.commande import contrat
+
+        moment = await maintenant(self.c)
+        await self.charger_les_modes()  # l'état vivant, une requête
+        lu = await self.remplir_l_instantane_de_l_appel(moment)
+        carte, reglages, remises = lu["carte"], lu["reglages"], lu["remises"]
+        moyens = [fiche for fiche, ici in MOYEN_DE_BASE_SELON_LA_FICHE.items() if ici in (reglages.get("moyens_paiement") or [])]
+        variantes = list(dict.fromkeys(d["nom"] for p in carte["produits"] if len(p["declinaisons"]) > 1 for d in p["declinaisons"]))
+        # lot 11 (FOR6, FOR10) : les tailles d'une formule et ses nombres de personnes sont ses variantes
+        variantes += [d["nom"] for f in carte["formules"] for d in declinaisons_de_la_formule(f) if d["type"] and d["nom"] not in variantes]
+        return contrat.listes_du_contexte(list(self.modes), moyens, variantes), objets_de_la_carte(carte, remises)
+
+    async def remplir_l_instantane_de_l_appel(self, moment: datetime) -> dict[str, Any]:
+        """Les lectures du chargement de l'appel, dans l'ordre : chacune se range dans l'instantané posé sur la connexion (``instantane.py``), seules la
+        carte, les réglages et les remises servent encore à ``charger_pour_l_appel`` (rendus)."""
         from api.db.bases_clients.horaires_caisse import horaires_du_classeur
         from api.db.bases_clients.restauration_carte import ruptures_du_restaurant
         from api.db.bases_clients.restauration_client import index_de_la_carte
         from api.db.bases_clients.restauration_commun import minutes_recurrentes
         from api.db.bases_clients.restauration_remise import remises_actives_a
         from api.db.bases_clients.restauration_zone import centre_de_l_etablissement, zones_de_l_etablissement
-        from api.services.commande import contrat
         from api.services.communes.base import obtenir_base
 
         etablissement = self.lieu.etablissement_id
-        moment = await maintenant(self.c)
-        await self.charger_les_modes()  # l'état vivant, une requête
         carte = await restauration.carte_du_restaurant(self.c, etablissement, moment)
         await ruptures_du_restaurant(self.c, etablissement, moment)
         await zones_de_l_etablissement(self.c, etablissement)
@@ -227,11 +237,7 @@ class SourceClasseur:
         await minutes_recurrentes(self.c, etablissement, MODES_POSSIBLES[0], moment)
         await prise_de_l_etablissement(self.c, etablissement)
         await index_de_la_carte(self.c, etablissement)  # la recherche des noms préparée une fois pour la version de la carte
-        moyens = [fiche for fiche, ici in MOYEN_DE_BASE_SELON_LA_FICHE.items() if ici in (reglages.get("moyens_paiement") or [])]
-        variantes = list(dict.fromkeys(d["nom"] for p in carte["produits"] if len(p["declinaisons"]) > 1 for d in p["declinaisons"]))
-        # lot 11 (FOR6, FOR10) : les tailles d'une formule et ses nombres de personnes sont ses variantes
-        variantes += [d["nom"] for f in carte["formules"] for d in declinaisons_de_la_formule(f) if d["type"] and d["nom"] not in variantes]
-        return contrat.listes_du_contexte(list(self.modes), moyens, variantes), objets_de_la_carte(carte, remises)
+        return {"carte": carte, "reglages": reglages, "remises": remises}
 
     def exige_une_zone(self, mode: str) -> bool:
         return mode == "livraison"
@@ -267,9 +273,9 @@ class SourceClasseur:
         return await creneau_refuse(self.c, self.lieu.etablissement_id, mode, voulue, await maintenant(self.c), fuseau)
 
     async def quand_dit(self, voulue: datetime) -> str:
-        """« dix-neuf heures trente » le jour même, « vendredi treize novembre à dix-neuf heures trente » un autre jour."""
+        """« dix-neuf heures trente » le jour même, « vendredi treize novembre à dix-neuf heures trente » un autre jour. (Appelle la fonction du même nom de ``restauration_commande``.)"""
         fuseau = ZoneInfo(await fuseau_de(self.c, self.lieu.etablissement_id))
-        return _quand_dit(voulue, await maintenant(self.c), fuseau)
+        return quand_dit(voulue, await maintenant(self.c), fuseau)
 
     # ---- le catalogue
     async def chercher(self, texte: str) -> Resultat:
@@ -376,7 +382,7 @@ class SourceClasseur:
         commandes = [
             {
                 "numero": c["numero"], "numero_court": c["numero_court"], "statut": c["statut"], "mode": c["mode"], "total": c["total"],
-                "quand_dit": _quand_dit(c["heure_voulue"] or c["heure_annoncee"], maintenant_, fuseau) if (c["heure_voulue"] or c["heure_annoncee"]) else None,
+                "quand_dit": quand_dit(c["heure_voulue"] or c["heure_annoncee"], maintenant_, fuseau) if (c["heure_voulue"] or c["heure_annoncee"]) else None,
             }
             for c in r.faits["commandes"]
         ]
@@ -518,9 +524,9 @@ class SourceClasseur:
                 # Lot 19 bis (K5) : gardée « à dire » avant d'être tentée ; le rattrapage la rejoue si la caisse ne répond pas
                 await dire_l_annulation(self.c, self.lieu.organisation_id, self.lieu.etablissement_id, self.prise, numero)
             elif self.lieu.organisation_id:
-                from api.services.restauration.caisse.statut import _informer_la_caisse
+                from api.services.restauration.caisse.statut import informer_la_caisse
 
-                await _informer_la_caisse(self.lieu.organisation_id, self.c, self.lieu.etablissement_id, self.lieu.nom_base, numero, "annulee")
+                await informer_la_caisse(self.lieu.organisation_id, self.c, self.lieu.etablissement_id, self.lieu.nom_base, numero, "annulee")
         except Exception as erreur:  # noqa: BLE001 -- R1 : la caisse en panne ne défait pas l'annulation ; on le voit ici
             logger.error(f"[.mark] Order {numero}: telling the till about the cancellation failed: {erreur!r}")
         if self.lieu.organisation_id:
@@ -560,4 +566,22 @@ async def ouvrir_la_source(ctx: Any, *, reglages_de_recherche: ReglagesDeRecherc
         yield source
 
 
-enregistrer_source("classeur", ouvrir_la_source)
+async def sans_tiers(ctx: Any) -> bool:
+    """Lot 6 : la prise de l'établissement de l'appel ne parle à aucun client (caisse de démo du Labo, prise d'essai) : lu sur la prise (lot 8c-2 : la règle
+    vivait dans le connecteur « Commande », qui ne connaît plus la restauration)."""
+    from api.services.restauration.appel_et_memoire import memoire_de_l_appel
+    from api.services.restauration.caisse.prises import prise as prises
+
+    async with memoire_de_l_appel.geste(ctx) as (connexion, lieu):
+        prise = await prises.prise_de_l_etablissement(prises.ContexteDePrise(connexion, ctx.organization_id, lieu.etablissement_id, lieu.nom_base))
+    if prise is None or getattr(prise, "nom", None) == prises.PrisePortail.nom:
+        # Lot 19 (restaurants installés par le gabarit au lot 18, sans caisse) : la prise du portail n'envoie rien, la commande reste au classeur, la
+        # base du client ; au Labo, ce sont des restaurants de test : même règle que la réservation (``source_reservation.sans_tiers``) ; chez un
+        # client, simulé (B42)
+        from api.services.restauration.caisse.caisse_demo.garde import organisation_est_labo
+
+        return await organisation_est_labo(getattr(ctx, "organization_id", None))
+    return bool(getattr(prise, "sans_tiers", False))
+
+
+enregistrer_source("classeur", ouvrir_la_source, sans_tiers=sans_tiers)

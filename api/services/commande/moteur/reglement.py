@@ -15,7 +15,7 @@ from api.services.commande import etape as ETAPE
 from api.services.commande import lecture, panier as P
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
-from api.services.commande.moteur.socle import _avec, _r
+from api.services.commande.moteur.socle import avec_le_panier, _r
 from api.services.mots_dits import montant_en_lettres
 from api.services.phrases.catalogue import TOTAL_APRES_CORRECTION, TOTAL_RELECTURE
 
@@ -97,13 +97,31 @@ def le_seul_moyen_de_sa_famille(moyen: str | None, acceptes: list[str]) -> str |
     return proches[0] if len(proches) == 1 else moyen
 
 
+def refus_des_titres(paiement: dict, moyens: list, reste: dict, reglages: dict, total: int, calculees: list[dict]) -> Resultat | None:
+    """Le titre-restaurant : plafond, alcool (jamais payé en titres), rendu (jamais sur un titre). Lot 8c-2 (130) : déplacé tel quel de la base du client
+    (``db/bases_clients/restauration_commande.py``), qui l'applique à l'enregistrement (après le « oui », comme avant) ; ``None`` quand tout passe."""
+    module, acceptes, plafond = reglages["module"], set(reglages["moyens_paiement"]), reglages["plafond_titre"]
+    titres = sum(m["montant"] for m in moyens if m["moyen"] == "titre_restaurant") + reste.get("titre_restaurant", 0)
+    if plafond is not None and titres > plafond:
+        return Resultat("PLAFOND_TITRE_RESTAURANT", {"plafond": plafond, "montant": titres}, "", None)
+    if titres and module["titre_alcool_exclu"]:
+        # Un titre-restaurant ne paie pas l'alcool : ce qui dépasse la part sans alcool de la commande est refusé.
+        eligible = max(0, total - sum(l["prix_unitaire"] * l["quantite"] for l in calculees if l["alcool"]))
+        if any(l["alcool"] for l in calculees) and titres > eligible:
+            return Resultat("PLAFOND_TITRE_RESTAURANT", {"plafond": eligible, "montant": titres, "raison": "alcool"}, "", None)
+    if titres and module["titre_sans_rendu"] and paiement.get("rendu_sur") and not any(m["moyen"] == "especes" for m in moyens):
+        # Pas de rendu sur un titre-restaurant : le billet ne se rend que sur des espèces.
+        return Resultat("MOYEN_NON_ACCEPTE", {"moyen": "titre_restaurant", "acceptes": sorted(acceptes), "raison": "sans_rendu"}, "", None)
+    return None
+
+
 async def _le_reglement(source: Source, p: dict[str, Any], total: int, brut: dict[str, Any]) -> tuple[dict | None, Resultat | None]:
     """Le règlement tel que dit : un moyen, ou une part en un moyen et le reste en un autre (titres, puis espèces sur un billet). Le code
     calcule le reste et la monnaie ; il refuse un moyen non accepté. ``(paiement, None)`` ou ``(None, refus)``."""
     reglages = await source.reglages()
     # M90 (appel 2574) : un moyen que la source réserve à certains modes n'est ni proposé ni accepté hors de ces modes. Mécanisme commun : la
     # source déclare ``moyens_reserves_au_mode`` ({moyen: modes}) ; sans déclaration, tous les moyens réglés valent pour tous les modes.
-    reserves = getattr(source, "moyens_reserves_au_mode", None) or {}
+    reserves = source.moyens_reserves_au_mode or {}
     acceptes = [m for m in reglages["moyens_paiement"] if m not in reserves or p.get("mode") in reserves[m]]
     moyen, moyen_reste = le_seul_moyen_de_sa_famille(brut.get("moyen"), acceptes), le_seul_moyen_de_sa_famille(brut.get("moyen_reste"), acceptes)
     if not moyen:
@@ -152,7 +170,7 @@ def rendu_de_monnaie(paiement: dict[str, Any]) -> dict[str, int] | None:
 def _relecture_deja_dite(p: dict[str, Any], total: int) -> Resultat:
     """M106/M107 (appels 2592, 2593) : la fin rappelée sans rien de nouveau (souvent sur une question de la personne pendant le récapitulatif) :
     rien n'est redit ; la parole revient au modèle avec les faits. Le récapitulatif reste valable : un « oui » ensuite le valide."""
-    return _avec(
+    return avec_le_panier(
         _r("INCOMPLETE", {"total": total, "a_confirmer": True, "relecture_deja_dite": True, "rien_de_nouveau": True}, "", "reponse_a_la_relecture"),
         p, total=total,
     )
@@ -208,7 +226,7 @@ def poser_la_relecture(source: Source, p: dict[str, Any], chiffre: Resultat) -> 
         "recapitulatif": True, "total": total, "motif_du_total": motif_du_total,
     })
     p["derniere_lecture"], p["derniere_lecture_mode"], p["derniere_lecture_heure"] = maintenant, p["mode"], p.get("heure_voulue_dite")
-    return _avec(_r("INCOMPLETE", faits, "", "relecture"), p, total=total)
+    return avec_le_panier(_r("INCOMPLETE", faits, "", "relecture"), p, total=total)
 
 
 async def regler(
@@ -221,11 +239,11 @@ async def regler(
                 "rendu_sur": _centimes(rendu_sur) if rendu_sur is not None else None}
         if (part is not None and brut["part"] is None) or (rendu_sur is not None and brut["rendu_sur"] is None):
             faits = {"montant_illisible": True}
-            return None, _avec(_r("ARGUMENT_INVALIDE", faits, "", "paiement"), p)
+            return None, avec_le_panier(_r("ARGUMENT_INVALIDE", faits, "", "paiement"), p)
         p["paiement"] = {**(p.get("paiement") or {}), **{k: v for k, v in brut.items() if v is not None}}
     paiement, refus = await _le_reglement(source, p, total, p.get("paiement") or {})
     if refus is not None:
         if refus.manque in ("paiement", "paiement_reste"):
             p["paiement"] = None if refus.manque == "paiement" else p["paiement"]
-        return None, _avec(refus, p)
+        return None, avec_le_panier(refus, p)
     return paiement, None

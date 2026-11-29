@@ -27,16 +27,12 @@ def _jamais(*_args, **_kwargs):
 
 
 async def _executer(action, arguments, ctx, delai_s):
+    from api.services.commande import porte_du_service
+
     if action.nom == "fiche":
-        from api.services.commande.porte import executer_la_fiche_du_service
-
-        return await executer_la_fiche_du_service(dict(arguments or {}), ctx)
-    from api.services.commande.porte import OUTILS_DE_L_ACCUEIL
-
-    if action.nom in OUTILS_DE_L_ACCUEIL:
-        from api.services.commande.porte import executer as executer_de_la_commande
-
-        return await executer_de_la_commande(action, arguments, ctx, delai_s)
+        return await porte_du_service.executer_la_fiche_du_service(dict(arguments or {}), ctx)
+    if action.nom in porte_du_service.OUTILS_DE_L_ACCUEIL:
+        return await porte_du_service.executer(action, arguments, ctx, delai_s)
     return await service.executer(action, arguments, ctx, delai_s)
 
 
@@ -109,6 +105,13 @@ def _objet_en_cours(_dossier: dict) -> bool:
     return False
 
 
+def _issues_reservees(reglages: dict | None) -> tuple[str, ...]:
+    """Lot 8c-2 (112) : la fiche du service pose seulement « message à transmettre » (le code réglé sur l'outil)."""
+    from api.services.actions_communes.issues import code_de_l_issue
+
+    return (code_de_l_issue(reglages, "message_a_transmettre"),)
+
+
 def _valeur_du_manque(_dossier: dict, _fiche: dict) -> str | None:
     return None
 
@@ -117,6 +120,7 @@ SERVICE = declarer(
     Connecteur(
         nom="service",
         porte_la_fiche="fiche",
+        issues_reservees=_issues_reservees,
         dossier_de_la_parole=_dossier_de_la_parole,
         objet_en_cours=_objet_en_cours,
         valeur_du_manque=_valeur_du_manque,
