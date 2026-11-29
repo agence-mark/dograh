@@ -30,8 +30,17 @@ async def test_autre_chose_qu_un_allergene_se_cherche_par_ingredient():
     assert faits["articles"] == ["Reine", "Marinara", "Forestière"]
 
 
-@pytest.mark.parametrize("mot", ["porc", "du porc", "viande", "halal"])
+# Audit de 9b, B1 : un mot d'un régime CONTENU dans la chose (mots entiers, casse et accents normalisés, avec les autres noms que ``LES_REGIMES`` connaît :
+# vegan, kasher, cacher) rend « inconnu », jamais la Reine (jambon) « sans ». Avant la reprise, « sans porc », « viande de porc », « vegan » la promettaient.
+@pytest.mark.parametrize("mot", ["porc", "du porc", "viande", "halal", "sans porc", "viande de porc", "porc et boeuf", "Sans Porc", "vegan", "kasher", "Végétarien"])
 async def test_un_mot_d_un_regime_dans_a_eviter_ne_rend_aucun_article_garanti(mot):
     faits = (await lire(carte(), sujet="allergenes", a_eviter=mot, rubrique="Pizzas"))["faits"]
     assert faits["recherche"] == "ingredient" and faits["articles"] == [] and faits["inconnus"] == 3
     assert "regime" not in faits and "etiquete" not in faits  # aucun chemin du régime sans la case ``regime`` (E9b-6)
+
+
+@pytest.mark.parametrize("mot", ["oignons", "porcini"])
+async def test_un_vrai_ingredient_garde_la_recherche_sans(mot):
+    """Contre-cas de B1 : un ingrédient qui n'est pas un mot d'un régime (même s'il en contient les lettres : « porcini ») garde la recherche « sans »."""
+    faits = (await lire(carte(), sujet="allergenes", a_eviter=mot, rubrique="Pizzas"))["faits"]
+    assert faits["recherche"] == "ingredient" and faits["inconnus"] == 0 and faits["articles"], faits
