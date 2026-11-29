@@ -39,8 +39,8 @@ from api.tests.mark.test_restauration_envoi_caisse import CaisseQuiRegistre, Sec
 from api.tests.mark.test_restauration_hubrise_reception import _ordre
 
 
-async def branche_de_la_caisse(db_session, seconde_base):
-    cas = await _etablissements_propres(db_session, seconde_base)
+async def branche_de_la_caisse(db_session, la_seconde_base):
+    cas = await _etablissements_propres(db_session, la_seconde_base)
     pdv = "pdv-rat-" + uuid.uuid4().hex[:6]
     await _brancher(cas, cas.sites_a[0], cas.a, cas.base_a, _caisse_enregistree(pdv=pdv), cas.admin.id)
     return cas, cas.sites_a[0], pdv
