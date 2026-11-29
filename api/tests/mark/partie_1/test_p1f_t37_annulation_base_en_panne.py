@@ -85,7 +85,7 @@ async def test_e2_fin_d_appel_n_envoie_pas_la_commande_annulee(essai_de, monkeyp
 
 async def test_e3_annulee_pendant_la_panne_puis_reprise_une_seule_part(essai_de, monkeypatch):
     """Client « Annulez » / « Oui » / la base tombe / « Finalement, une regina » : une seule commande part en caisse, la regina."""
-    e, numero = await _enregistree(essai_de)
+    e, _ = await _enregistree(essai_de)
     await _oui_pendant_la_panne(e, monkeypatch)
     await AC.premier_article(e, "regina")
     await AC.refuser_la_proposition(e)
