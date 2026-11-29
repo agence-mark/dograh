@@ -25,8 +25,8 @@ from api.services.restauration.carte_et_allergenes.allergie_de_la_commande impor
 from api.services.restauration.carte_et_allergenes.signalements import LES_REGIMES, codes_des_signalements
 
 REGIMES_DITS = frozenset(dit for dit, _ in LES_REGIMES)  # les valeurs de la case ``regime`` (liste fermée ``commande_regimes``, sans « autre »)
-# Point (c) de l'audit de 9a : un mot d'un régime (« porc » de « sans porc », « halal ») ne se prouve jamais absent par la liste des ingrédients (le jambon n'y est
-# pas écrit « porc ») : la recherche par ingrédient le dit inconnu, comme le chemin du régime, jamais « sans ». Liste tirée de ``LES_REGIMES``, aucun mot ajouté ici.
+# Point (c) de l'audit de 9a : un mot d'un régime ne se prouve jamais absent par la liste des ingrédients (un ingrédient qui en relève n'y porte pas ce mot) :
+# la recherche par ingrédient le dit inconnu, comme le chemin du régime, jamais « sans ». Liste tirée de ``LES_REGIMES``, aucun mot ajouté ici.
 _MOTS_D_UN_REGIME = tuple(racines(dit.removeprefix("sans ")) for dit in REGIMES_DITS)
 
 
