@@ -112,7 +112,7 @@
     "a_eviter"
    ],
    "case": "a_eviter",
-   "description": "Ce qu'elle veut éviter : un ingrédient ou un allergène, avec ses mots (« oignon », « gluten »). Un régime de la liste de regime va dans regime, jamais ici.",
+   "description": "Ce qu'elle veut éviter : un ingrédient ou un allergène, avec ses mots. Un régime de la liste de regime va dans regime, jamais ici.",
    "ou": "case a_eviter de l'outil lire de la commande (lot 9b, audit de 9a point a : elle n'avait aucune description ; « intention au modèle, valeurs au code »)"
   }
  ]

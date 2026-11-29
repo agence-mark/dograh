@@ -462,7 +462,7 @@
         },
         "a_eviter": {
          "type": "string",
-         "description": "Ce qu'elle veut éviter : un ingrédient ou un allergène, avec ses mots (« oignon », « gluten »). Un régime de la liste de regime va dans regime, jamais ici."
+         "description": "Ce qu'elle veut éviter : un ingrédient ou un allergène, avec ses mots. Un régime de la liste de regime va dans regime, jamais ici."
         },
         "contient": {
          "type": "string",
