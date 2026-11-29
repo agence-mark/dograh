@@ -238,6 +238,11 @@ async def _lire(e, article: str, a_eviter: str | None = None) -> str:
     return fait(await e.lecture(sujet="allergenes", article=article, **({"a_eviter": a_eviter} if a_eviter else {})))
 
 
+async def _lire_un_regime(e, regime: str, article: str | None = None) -> str:
+    """décisions-du-coordinateur.md, 29/11, lot 9 : cases de la lecture : le régime se dit par la case ``regime`` (une valeur de la liste fermée), plus dans ``article`` ni ``a_eviter``."""
+    return fait(await e.lecture(sujet="allergenes", regime=regime, **({"article": article} if article else {})))
+
+
 class TestINF1:
     def test_inf1_repondre_depuis_la_donnee(self):
         """Une donnée absente est inconnue (jamais « sans ») ; une liste, même vide, permet de dire ce que la fiche dit."""
@@ -305,11 +310,11 @@ class TestINF3:
     async def test_inf3_seulement_les_articles_etiquetes(self, essai_de):
         """« Du végétarien ? » : seulement les deux articles étiquetés ; l'article sans étiquette n'est jamais dit végétarien ; un article précis non étiqueté : « je ne peux pas vous garantir »."""
         e = await essai_de("briques/INF3")
-        catalogue = await _lire(e, "du végétarien")
+        catalogue = await _lire_un_regime(e, "végétarien")
         assert '"articles": ["Burger veggie", "Assiette falafel"]' in catalogue or '"articles": ["Assiette falafel", "Burger veggie"]' in catalogue, catalogue
         assert "Burger classique" not in catalogue
-        assert '"etiquete": true' in await _lire(e, "Burger veggie", "végétarien")
-        classique = await _lire(e, "Burger classique", "végétarien")
+        assert '"etiquete": true' in await _lire_un_regime(e, "végétarien", "Burger veggie")
+        classique = await _lire_un_regime(e, "végétarien", "Burger classique")
         assert '"renseigne": false' in classique and '"etiquete"' not in classique
 
     async def test_inf3_fiche_du_modele(self, essai_de):
@@ -334,14 +339,14 @@ class TestINF4:
     async def test_inf4_c_est_halal_ce_qui_est_ecrit(self, essai_de):
         """Le kebab est étiqueté halal : oui d'après la fiche. Le sandwich ne l'est pas : sans la case du restaurant, « je ne peux pas vous garantir » ; avec elle, seulement « d'après la fiche du restaurant »."""
         e = await essai_de("briques/INF4")
-        assert '"etiquete": true' in await _lire(e, "Kebab", "halal")
-        sandwich = await _lire(e, "Sandwich poulet", "halal")
+        assert '"etiquete": true' in await _lire_un_regime(e, "halal", "Kebab")
+        sandwich = await _lire_un_regime(e, "halal", "Sandwich poulet")
         assert '"renseigne": false' in sandwich and '"restaurant"' not in sandwich
         e2 = await essai_de("briques/INF4")
         await _reglage(e2, halal_restaurant=True)
-        avec = await _lire(e2, "Sandwich poulet", "halal")
+        avec = await _lire_un_regime(e2, "halal", "Sandwich poulet")
         assert '"restaurant": true' in avec and '"etiquete": false' in avec, avec
-        assert '"restaurant": true' in await _lire(e2, "halal")  # sans article : la case du restaurant
+        assert '"restaurant": true' in await _lire_un_regime(e2, "halal")  # sans article : la case du restaurant
 
     async def test_inf4_fiche_du_modele(self, essai_de):
         assert await la_brique_change_la_fiche("INF4", essai_de) is False

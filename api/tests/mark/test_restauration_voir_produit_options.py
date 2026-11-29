@@ -56,12 +56,14 @@ async def test_tiramisu_sans_option_dit_que_ca_depend_et_nomme_l_option(commerce
 
 
 async def test_option_sans_donnee_jamais_ne_contient_pas(commerce):
-    vu = _vu(await _appel(commerce))
+    appel = await _appel(commerce)
+    vu = _vu(appel)
     r = await vu("tiramisu classic", "fruits à coque")
     assert r.statut == "OK" and r.faits["signalement"] == "inconnu" and r.faits["option"] == "Classic"
     assert r.suggestion == "" and r.faits["a_confirmer_par_l_equipe"] is True  # « je ne peux pas le garantir, l'équipe pourra vous le confirmer » : un fait, pas seulement le statut
-    # la liste des signalements, demandée sans en nommer un : la réserve de l'option est dite
-    liste = await vu("tiramisu classic", "des allergies")
+    # la liste des signalements, demandée sans en nommer un : la réserve de l'option est dite ; décisions-du-coordinateur.md, 29/11, lot 9 : cases de la
+    # lecture (la liste se demande par la case ``la_liste``, plus par le mot « allergies »)
+    liste = await VOIR.voir_produit(appel.source, appel.p, appel.regles, "tiramisu classic", None, la_liste=True)
     assert liste.faits["signalement"] == "liste" and liste.suggestion == ""
     assert liste.faits["options_a_confirmer"] is True and liste.faits["a_confirmer_par_l_equipe"] is True
 

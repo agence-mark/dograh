@@ -70,15 +70,18 @@ async def test_c13_1_2663_moitie_moitie_avec_les_noms_courants(appel_de):
 
 async def test_c13_2_2640_pas_de_sardines_jamais_la_regina(appel_de):
     a = await appel_de()
-    r = await a.jouer_la_fiche("une pizza avec des sardines", {"_lire": {"sujet": "article", "article": "pizza avec des sardines"}})
+    # décisions-du-coordinateur.md, 29/11, lot 9 : cases de la lecture : « avec des sardines » se dit par la case ``contient``, plus dans ``article``
+    r = await a.jouer_la_fiche("une pizza avec des sardines", {"_lire": {"sujet": "carte", "contient": "sardines"}})
+    assert statuts_du_module(r) == ["OK"], "la recherche par ingrédient ne répond pas : " + str(r)[:300]
     assert "regina" not in str(r).lower(), "des sardines : la Regina est proposée par ressemblance de lettres : " + str(r)[:300]
 
 
 @pytest.mark.parametrize("ingredient,attendu", [("thon", "Neptune"), ("anchois", "Napoli"), ("poisson", "Neptune")])
 async def test_c13_3_recherche_par_ingredient(appel_de, ingredient, attendu):
     a = await appel_de()
-    r = await a.jouer_la_fiche(f"une pizza avec du {ingredient}", {"_lire": {"sujet": "article", "article": f"pizza avec du {ingredient}"}})
-    assert attendu in str(r), f"« {ingredient} » : {attendu} n'est pas trouvée (pas de recherche par ingrédient) : " + str(r)[:300]
+    # décisions-du-coordinateur.md, 29/11, lot 9 : cases de la lecture : l'ingrédient se dit par la case ``contient``, plus dans ``article``
+    r = await a.jouer_la_fiche(f"une pizza avec du {ingredient}", {"_lire": {"sujet": "carte", "contient": ingredient}})
+    assert attendu in r["faits"].get("articles", []) and r["faits"].get("recherche") == "ingredient", f"« {ingredient} » : {attendu} n'est pas trouvée (pas de recherche par ingrédient) : " + str(r)[:300]
 
 
 @sans_fiches(2670)
