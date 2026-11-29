@@ -32,7 +32,7 @@ async def test_autre_chose_qu_un_allergene_se_cherche_par_ingredient():
 
 # Audit de 9b, B1 : un mot d'un régime CONTENU dans la chose (mots entiers, casse et accents normalisés, avec les autres noms que ``LES_REGIMES`` connaît :
 # vegan, kasher, cacher) rend « inconnu », jamais la Reine (jambon) « sans ». Avant la reprise, « sans porc », « viande de porc », « vegan » la promettaient.
-@pytest.mark.parametrize("mot", ["porc", "du porc", "viande", "halal", "sans porc", "viande de porc", "porc et boeuf", "Sans Porc", "vegan", "kasher", "Végétarien"])
+@pytest.mark.parametrize("mot", ["porc", "du porc", "viande", "halal", "sans porc", "viande de porc", "porc et boeuf", "Sans Porc", "vegan", "kasher", "Végétarien", "végétarienne", "végétariennes", "végétalienne", "végane", "vegetarienne", "vegetariennes", "vegetalienne", "vegane"])
 async def test_un_mot_d_un_regime_dans_a_eviter_ne_rend_aucun_article_garanti(mot):
     faits = (await lire(carte(), sujet="allergenes", a_eviter=mot, rubrique="Pizzas"))["faits"]
     assert faits["recherche"] == "ingredient" and faits["articles"] == [] and faits["inconnus"] == 3
