@@ -46,3 +46,24 @@ def test_un_noqa_deplace_vers_un_autre_fichier_reste_refuse():
     source = _source("x = 1", "try:", f"    {NOQA}")
     ajoutes = G.noqa_ajoutes_du_diff(diff, lambda _chemin: source)
     assert len(ajoutes) == 1 and ajoutes[0].startswith("api/b.py:3")
+
+
+LONGUE = 'x = "' + "a" * 130 + '"'  # plus de 120 caractères avant le commentaire
+
+
+def test_un_noqa_ajoute_au_bout_d_une_ligne_longue_existante_est_refuse():
+    diff = _diff("api/a.py", [f"    {LONGUE}"], 3, [f"    {LONGUE}  # noqa: E501"])
+    source = _source("y = 1", "try:", f"    {LONGUE}  # noqa: E501")
+    assert len(G.noqa_ajoutes_du_diff(diff, lambda _chemin: source)) == 1
+
+
+def test_un_code_de_noqa_change_apres_le_120e_caractere_est_refuse():
+    diff = _diff("api/a.py", [f"    {LONGUE}  # noqa: E501"], 3, [f"    {LONGUE}  # noqa: BLE001"])
+    source = _source("y = 1", "try:", f"    {LONGUE}  # noqa: BLE001")
+    assert len(G.noqa_ajoutes_du_diff(diff, lambda _chemin: source)) == 1
+
+
+def test_une_ligne_longue_deplacee_a_l_identique_n_est_pas_un_ajout():
+    diff = _diff("api/a.py", [f"        {LONGUE}  # noqa: E501"], 3, [f"    {LONGUE}  # noqa: E501"])
+    source = _source("y = 1", "try:", f"    {LONGUE}  # noqa: E501")
+    assert G.noqa_ajoutes_du_diff(diff, lambda _chemin: source) == []
