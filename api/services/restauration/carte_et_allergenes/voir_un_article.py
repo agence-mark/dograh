@@ -8,6 +8,7 @@ question ; aucun mot de ``article`` ni de ``a_eviter`` n'est lu pour choisir la 
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 
@@ -26,8 +27,16 @@ from api.services.restauration.carte_et_allergenes.signalements import LES_REGIM
 
 REGIMES_DITS = frozenset(dit for dit, _ in LES_REGIMES)  # les valeurs de la case ``regime`` (liste fermée ``commande_regimes``, sans « autre »)
 # Point (c) de l'audit de 9a : un mot d'un régime ne se prouve jamais absent par la liste des ingrédients (un ingrédient qui en relève n'y porte pas ce mot) :
-# la recherche par ingrédient le dit inconnu, comme le chemin du régime, jamais « sans ». Liste tirée de ``LES_REGIMES``, aucun mot ajouté ici.
+# la recherche par ingrédient le dit inconnu, comme le chemin du régime, jamais « sans ». Tiré de ``LES_REGIMES`` (le mot du régime et le motif qui en reconnaît les
+# autres noms), aucun mot ajouté ici.
 _MOTS_D_UN_REGIME = tuple(racines(dit.removeprefix("sans ")) for dit in REGIMES_DITS)
+_AUTRES_NOMS_D_UN_REGIME = tuple(re.compile(rf"(?<!\w)(?:{motif})(?!\w)", re.IGNORECASE) for _, motif in LES_REGIMES)
+
+
+def _nomme_un_regime(chose: str) -> bool:
+    """Audit de 9b, B1 : la chose CONTIENT un mot d'un régime (par mots entiers, casse et accents normalisés), ou un des autres noms que ``LES_REGIMES`` reconnaît."""
+    mots = racines(chose)
+    return any(m and m <= mots for m in _MOTS_D_UN_REGIME) or any(motif.search(chose) for motif in _AUTRES_NOMS_D_UN_REGIME)
 
 
 def _etat_sans(article: dict, code: str) -> str:
@@ -97,7 +106,7 @@ def _contient_l_ingredient(source: Source, ingredients: list[str] | None, chose:
             return True
         if code and code in source.codes_d_un_nom(ingredient):
             return True
-    return None if voulus in _MOTS_D_UN_REGIME else False  # point (c) : l'absence d'un mot d'un régime ne se lit pas dans les ingrédients
+    return None if _nomme_un_regime(chose) else False  # point (c), B1 : l'absence d'un mot d'un régime ne se lit pas dans les ingrédients
 
 
 async def chercher_par_ingredient(source: Source, p: dict[str, Any], regles: Reglages, chose: str, *, contient: bool, rubrique: str | None = None) -> Resultat:
