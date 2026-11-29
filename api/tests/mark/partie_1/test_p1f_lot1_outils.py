@@ -101,12 +101,13 @@ def test_un_fichier_neuf_est_compte_a_zero_dans_la_base_mais_seul_le_total_le_re
 
 # --------------------------------------------------------------------------- figer les bases
 
-def _figer(monkeypatch, tmp_path, avant: dict, apres: dict) -> tuple[int, dict]:
-    """Joue ``figer`` sur des comptes écrits ici, dans des fichiers à lui ; rend le code et la base de l'inventaire après coup."""
+def _figer(monkeypatch, tmp_path, avant: dict, apres: dict) -> tuple[int, dict, bool]:
+    """Joue ``figer`` sur des comptes écrits ici (``a.py`` et ``b.py`` connus, tout autre fichier neuf), dans des fichiers à lui ; rend le code, la base de
+    l'inventaire après coup, et si l'une des deux bases a été réécrite."""
     ruff, inventaire, perimetre = (tmp_path / n for n in ("ruff.json", "inventaire.json", "perimetre.json"))
     ligne = _inv()["fichiers"]["a.py"]
-    ruff.write_text(json.dumps({"fichiers": {}, "existants": ["a.py"]}), encoding="utf-8")
-    inventaire.write_text(json.dumps({"fichiers": {"a.py": {**ligne, **avant}}, "ignore_imports_max": 0}), encoding="utf-8")
+    ruff.write_text(json.dumps({"fichiers": {}, "existants": ["a.py", "b.py"]}), encoding="utf-8")
+    inventaire.write_text(json.dumps({"fichiers": {f: {**ligne, **c} for f, c in avant.items()}, "ignore_imports_max": 0}), encoding="utf-8")
     perimetre.write_text(json.dumps({"fonctions": {}}), encoding="utf-8")
     monkeypatch.setattr(G, "BASE_RUFF", ruff)
     monkeypatch.setattr(G, "BASE_INVENTAIRE", inventaire)
@@ -114,22 +115,24 @@ def _figer(monkeypatch, tmp_path, avant: dict, apres: dict) -> tuple[int, dict]:
     monkeypatch.setattr(G, "comptes_ruff", dict)
     monkeypatch.setattr(G, "_compter_les_ignores", lambda: 0)
     monkeypatch.setattr(G.I, "inventaire", lambda: {"fichiers": {f: {**ligne, **c} for f, c in apres.items()}})
-    return G.figer(), json.loads(inventaire.read_text(encoding="utf-8"))
+    octets = (ruff.read_bytes(), inventaire.read_bytes())
+    code = G.figer()
+    return code, json.loads(inventaire.read_text(encoding="utf-8")), octets != (ruff.read_bytes(), inventaire.read_bytes())
 
 
 def test_figer_accepte_un_code_deplace_dans_un_fichier_neuf_comme_le_test_de_l_inventaire(monkeypatch, tmp_path):
-    code, base = _figer(monkeypatch, tmp_path, {"noms_prives": 2}, {"a.py": {"noms_prives": 1}, "neuf.py": {"noms_prives": 1}})
-    assert code == 0 and base["fichiers"]["neuf.py"]["noms_prives"] == 1 and base["fichiers"]["a.py"]["noms_prives"] == 1
+    code, base, ecrit = _figer(monkeypatch, tmp_path, {"a.py": {"noms_prives": 2}}, {"a.py": {"noms_prives": 1}, "neuf.py": {"noms_prives": 1}})
+    assert code == 0 and ecrit and base["fichiers"]["neuf.py"]["noms_prives"] == 1 and base["fichiers"]["a.py"]["noms_prives"] == 1
 
 
 def test_figer_refuse_toujours_une_vraie_hausse_et_n_ecrit_rien(monkeypatch, tmp_path):
     for avant, apres in (
-        ({"noms_prives": 1}, {"a.py": {"noms_prives": 1}, "neuf.py": {"noms_prives": 1}}),  # le total monte
-        ({"erreurs_avalees": 0}, {"a.py": {"erreurs_avalees": 1}}),  # un fichier connu monte
-        ({}, {"a.py": {}, "neuf.py": {"fonctions_longues": {"f": 90}}}),  # une fonction longue dans un fichier neuf
+        ({"a.py": {"noms_prives": 1}}, {"a.py": {"noms_prives": 1}, "neuf.py": {"noms_prives": 1}}),  # le total monte
+        ({"a.py": {}, "b.py": {"erreurs_avalees": 1}}, {"a.py": {"erreurs_avalees": 1}, "b.py": {}}),  # un fichier connu monte, total égal
+        ({"a.py": {"fonctions_longues": {"f": 90}}}, {"a.py": {}, "neuf.py": {"fonctions_longues": {"f": 90}}}),  # une fonction longue en fichier neuf, total égal
     ):
-        code, base = _figer(monkeypatch, tmp_path, avant, apres)
-        assert code == 1 and list(base["fichiers"]) == ["a.py"], (avant, apres)
+        code, _, ecrit = _figer(monkeypatch, tmp_path, avant, apres)
+        assert code == 1 and not ecrit, (avant, apres)
 
 
 # --------------------------------------------------------------------------- le cliquet de ruff
