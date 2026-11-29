@@ -8,7 +8,6 @@ question ; aucun mot de ``article`` ni de ``a_eviter`` n'est lu pour choisir la 
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 
@@ -23,20 +22,19 @@ from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
 from api.services.commande.moteur.socle import Reglages, articles_de_la_rubrique, avec_le_panier, racines
 from api.services.restauration.carte_et_allergenes.allergie_de_la_commande import _consigne_d_allergie, _faits_du_prix, _informations_de_la_fiche, _lecture_de_la_formule, _option_signale, _regime_dit, _regime_du_catalogue, _regles_d_information, _signalement_dit, _signalements_dits
-from api.services.restauration.carte_et_allergenes.signalements import LES_REGIMES, codes_des_signalements
+from api.services.restauration.carte_et_allergenes.signalements import LES_REGIMES, codes_des_signalements, regime_dit
 
 REGIMES_DITS = frozenset(dit for dit, _ in LES_REGIMES)  # les valeurs de la case ``regime`` (liste fermée ``commande_regimes``, sans « autre »)
 # Point (c) de l'audit de 9a : un mot d'un régime ne se prouve jamais absent par la liste des ingrédients (un ingrédient qui en relève n'y porte pas ce mot) :
-# la recherche par ingrédient le dit inconnu, comme le chemin du régime, jamais « sans ». Tiré de ``LES_REGIMES`` (le mot du régime et le motif qui en reconnaît les
-# autres noms), aucun mot ajouté ici.
+# la recherche par ingrédient le dit inconnu, comme le chemin du régime, jamais « sans ». Tiré de ``LES_REGIMES`` (le mot du régime) et de ``regime_dit`` (qui en reconnaît
+# toutes les formes), aucun mot ajouté ici.
 _MOTS_D_UN_REGIME = tuple(racines(dit.removeprefix("sans ")) for dit in REGIMES_DITS)
-_AUTRES_NOMS_D_UN_REGIME = tuple(re.compile(rf"(?<!\w)(?:{motif})(?!\w)", re.IGNORECASE) for _, motif in LES_REGIMES)
 
 
 def _nomme_un_regime(chose: str) -> bool:
-    """Audit de 9b, B1 : la chose CONTIENT un mot d'un régime (par mots entiers, casse et accents normalisés), ou un des autres noms que ``LES_REGIMES`` reconnaît."""
+    """Audit de 9b, B1 : la chose CONTIENT un mot d'un régime (par mots entiers, casse et accents normalisés), ou tout ce que ``regime_dit`` reconnaît (le même motif que le chemin du régime, jamais un second)."""
     mots = racines(chose)
-    return any(m and m <= mots for m in _MOTS_D_UN_REGIME) or any(motif.search(chose) for motif in _AUTRES_NOMS_D_UN_REGIME)
+    return any(m and m <= mots for m in _MOTS_D_UN_REGIME) or regime_dit(chose) is not None
 
 
 def _etat_sans(article: dict, code: str) -> str:
