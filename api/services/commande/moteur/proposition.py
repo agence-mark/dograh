@@ -12,7 +12,7 @@ from api.services.commande import panier as P
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
 from api.services.actions_communes import journal_du_dit as J
-from api.services.commande.moteur.socle import Appelant, Reglages, _avec, _r, cle_de_la_remise
+from api.services.commande.moteur.socle import Appelant, Reglages, avec_le_panier, _r, cle_de_la_remise
 from api.services.commande.moteur.prealables import chiffrer_le_panier
 from api.services.commande.moteur.articles import _bloque_l_ajout, chercher_l_article, etat_apres_ajout, _un_article
 
@@ -32,18 +32,15 @@ async def proposer_un_article_en_plus(source: Source, p: dict[str, Any], regles:
     ``None`` : rien à proposer, la commande continue."""
     if not regles.vente_en_plus or p.get("vente_en_plus_faite") or p.get("proposition_refusee") or not P.lignes_pretes(p) or P.a_completer(p):
         return None
-    chercher = getattr(source, "proposer_en_plus", None)
-    if chercher is None:
-        return None
     if chiffre is None:
         chiffre = await chiffrer_le_panier(source, p, regles)
     if _bloque_l_ajout(chiffre):
         return None  # sous le minimum de la zone, on propose quand même (le minimum se juge à la fin, lot 17)
     p["vente_en_plus_faite"] = True  # une seule fois par commande, même quand rien n'est trouvé
     lignes = chiffre.faits.get("lignes") or []
-    proposition = await chercher(p["mode"], lignes, _peut_parler_d_offre(p, regles))
+    proposition = await source.proposer_en_plus(p["mode"], lignes, _peut_parler_d_offre(p, regles))
     if proposition is not None and proposition.get("raison") == "offre" and not _peut_parler_d_offre(p, regles, proposition["offre"]["ref"]):
-        proposition = await chercher(p["mode"], lignes, False)
+        proposition = await source.proposer_en_plus(p["mode"], lignes, False)
     if proposition is None:
         return None
     offerte = proposition["raison"] == "offre"
@@ -93,5 +90,5 @@ async def repondre_a_la_proposition(source: Source, p: dict[str, Any], regles: R
     elif sens == "refuse":
         p["proposition_refusee"] = True
     if tot or r.statut not in ("OK",) or r.manque:
-        return _avec(r, p)
+        return avec_le_panier(r, p)
     return await finaliser(source, p, regles, appelant)

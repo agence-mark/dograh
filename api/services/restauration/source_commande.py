@@ -1,19 +1,16 @@
 """[.mark] Module Restauration, lot 5 : la SOURCE du moteur de commande sur le classeur du restaurant (T-18 : la première configuration).
 
 Le moteur commun (``services/commande/``) ne connaît ni la carte, ni la caisse, ni la base : il parle à une source. Celle-ci lit et écrit
-le classeur de CET établissement par la couche d'accès (``api/db/bases_clients/restauration.py``, jamais une requête ici) et lance
-l'envoi à la prise par ``declencheur_vers_la_prise`` APRÈS l'enregistrement validé. Le moteur n'envoie jamais rien lui-même (§ 6 du contrat).
+le classeur de CET établissement par la couche d'accès (``api/db/bases_clients/restauration.py``, jamais une requête ici). Le moteur n'envoie jamais
+rien lui-même (§ 6 du contrat).
 
-L'envoi part en tâche de fond de l'appel (``lancer_l_envoi``), sur sa propre connexion : l'outil rend la main tout de suite, l'agent dit
-« c'est enregistré » (E-36). Une commande dont l'envoi n'a pas abouti reste ``nouvelle`` ou ``envoyee`` : le rattrapage (lot 10) la reprend,
-et un envoi n'est jamais fait deux fois (anti-doublon de la prise).
+§ 17 (Evan, 24/11) : au « oui », la commande est écrite ``retenue`` (son numéro court se dit pendant l'appel) ; elle part en caisse une seule fois, à la
+fin de l'appel, avec le SMS de confirmation et ``commande.creee`` (``caisse/envoi_a_la_fin``, joué par le crochet ``fin_de_l_appel``).
 """
 
 from __future__ import annotations
 
-import asyncio
-import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
@@ -22,15 +19,17 @@ from zoneinfo import ZoneInfo
 from loguru import logger
 
 from api.db.bases_clients import dates_futures, restauration, restauration_en_plus
+from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_carte import accord_du_produit
 from api.db.bases_clients.restauration_signalement_carte import signaler_une_regle_inconnue
 from api.db.bases_clients.annonce_heure import dite
 from api.db.bases_clients.recherche_liste_moteur import Reglages as ReglagesDeRecherche
 from api.db.bases_clients.restauration_commande import (
-    _quand_dit,
+    quand_dit,
     article_de_la_carte,
     commande_complete,
     formules_de_la_carte,
+    reecrire_la_commande,
     chiffrer_panier,
     creneau_refuse,
     statut_de_fermeture,
@@ -51,7 +50,7 @@ from api.db.bases_clients.restauration_zone import (
     verifier_adresse as verifier_l_adresse,
 )
 from api.services.actions_communes.moyens_de_paiement import LIBELLES_DITS, MOYEN_DE_BASE_SELON_LA_FICHE, RESERVES_AU_MODE
-from api.services.restauration.carte_et_allergenes import allergie_de_la_commande, voir_un_article  # noqa: F401  # branchent l'allergie et la lecture d'un article sur le moteur commun (``moteur.socle.METIER``)
+from api.services.commande.briques.formule import declinaisons_de_la_formule
 from api.services.commande.parole import heure_en_lettres
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import enregistrer_source
@@ -62,7 +61,6 @@ from api.services.restauration.appel_et_memoire.appel import (
     Lieu,
 )
 from api.services.restauration.caisse.prises.capacites import Capacites
-from api.services.restauration.caisse.prises.envoi import declencheur_vers_la_prise
 from api.services.restauration.caisse.prises.prise import Prise, capacites_de
 from api.services.restauration.carte_et_allergenes.signalements import (
     LES_QUATORZE,
@@ -74,7 +72,8 @@ from api.services.restauration.carte_et_allergenes.signalements import (
     signalements_de,
 )
 
-_TACHES: set[asyncio.Task] = set()
+# § 17 : le fait donné au modèle au « oui » (la valeur, jamais une phrase) : la commande part en caisse à la fin de l'appel.
+ENVOI_A_LA_FIN_DE_L_APPEL = "a_la_fin_de_l_appel"
 
 
 def _signalements_des_options(groupes: list[dict]) -> None:
@@ -85,29 +84,6 @@ def _signalements_des_options(groupes: list[dict]) -> None:
             o["signalements"] = signalements_de(o.get("allergenes"))
             o["signalements_du_nom"] = codes_nommes(o.get("nom") or "")
             _signalements_des_options(o.get("enfants") or [])
-
-
-async def _envoyer_en_fond(nom_base: str, etablissement_id: int, nom_prise: str, numero: uuid.UUID) -> None:
-    """Sur sa propre connexion : l'appel et son outil peuvent être finis. Ne lève jamais (R1 : l'échec se voit au journal, au flux et par le secours).
-    La prise est celle de l'ÉTABLISSEMENT (son accès propre) : ``nom_prise`` n'est gardé que pour la signature du lanceur."""
-    from api.services.restauration.caisse.envoi_caisse import (
-        envoyer_la_commande,
-        organisation_de_la_base,
-    )
-
-    # Une base sans organisation rattachée (essai, installation en cours) : l'envoi se fait, sans flux ni accès de caisse propre à une organisation.
-    await envoyer_la_commande(await organisation_de_la_base(nom_base), nom_base, etablissement_id, numero)
-
-
-def lancer_l_envoi(nom_base: str, etablissement_id: int, nom_prise: str, numero: uuid.UUID) -> None:
-    """Lance l'envoi en tâche de fond (référence gardée : une tâche sans référence peut disparaître). Un test le remplace pour l'attendre."""
-    tache = asyncio.get_running_loop().create_task(_envoyer_en_fond(nom_base, etablissement_id, nom_prise, numero))
-    _TACHES.add(tache)
-    tache.add_done_callback(_TACHES.discard)
-
-
-# Le lanceur en vigueur : ``lancer_l_envoi``, remplaçable (tests ; les lots 9 et 10 y branchent leur file de tâches).
-LANCEUR: Callable[[str, int, str, uuid.UUID], None] = lancer_l_envoi
 
 
 def _vers_le_classeur(lignes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -187,9 +163,6 @@ def objets_de_la_carte(carte: dict[str, Any], remises: list[Any]) -> dict[str, b
     }
 
 
-from api.services.commande.briques.formule import declinaisons_de_la_formule  # noqa: E402
-
-
 class SourceClasseur:
     # Agent B (17/11) : le champ de la fiche du restaurant que la commande joint à sa note (le ticket en cuisine est complet).
     champs_du_greffier = {"note": ("allergie", "consigne_livreur")}  # Evan (18/11) : la consigne pour le livreur part dans la note de la commande
@@ -230,18 +203,30 @@ class SourceClasseur:
 
         Rend les listes fermées de la fiche pour le contexte de l'appel (``contrat.listes_du_contexte``) et les objets de la carte qui ouvrent
         des cases (``contrat.CLE_DES_OBJETS``)."""
+        from api.services.commande import contrat
+
+        moment = await maintenant(self.c)
+        await self.charger_les_modes()  # l'état vivant, une requête
+        lu = await self.remplir_l_instantane_de_l_appel(moment)
+        carte, reglages, remises = lu["carte"], lu["reglages"], lu["remises"]
+        moyens = [fiche for fiche, ici in MOYEN_DE_BASE_SELON_LA_FICHE.items() if ici in (reglages.get("moyens_paiement") or [])]
+        variantes = list(dict.fromkeys(d["nom"] for p in carte["produits"] if len(p["declinaisons"]) > 1 for d in p["declinaisons"]))
+        # lot 11 (FOR6, FOR10) : les tailles d'une formule et ses nombres de personnes sont ses variantes
+        variantes += [d["nom"] for f in carte["formules"] for d in declinaisons_de_la_formule(f) if d["type"] and d["nom"] not in variantes]
+        return contrat.listes_du_contexte(list(self.modes), moyens, variantes), objets_de_la_carte(carte, remises)
+
+    async def remplir_l_instantane_de_l_appel(self, moment: datetime) -> dict[str, Any]:
+        """Les lectures du chargement de l'appel, dans l'ordre : chacune se range dans l'instantané posé sur la connexion (``instantane.py``), seules la
+        carte, les réglages et les remises servent encore à ``charger_pour_l_appel`` (rendus)."""
         from api.db.bases_clients.horaires_caisse import horaires_du_classeur
         from api.db.bases_clients.restauration_carte import ruptures_du_restaurant
         from api.db.bases_clients.restauration_client import index_de_la_carte
         from api.db.bases_clients.restauration_commun import minutes_recurrentes
         from api.db.bases_clients.restauration_remise import remises_actives_a
         from api.db.bases_clients.restauration_zone import centre_de_l_etablissement, zones_de_l_etablissement
-        from api.services.commande import contrat
         from api.services.communes.base import obtenir_base
 
         etablissement = self.lieu.etablissement_id
-        moment = await maintenant(self.c)
-        await self.charger_les_modes()  # l'état vivant, une requête
         carte = await restauration.carte_du_restaurant(self.c, etablissement, moment)
         await ruptures_du_restaurant(self.c, etablissement, moment)
         await zones_de_l_etablissement(self.c, etablissement)
@@ -252,11 +237,7 @@ class SourceClasseur:
         await minutes_recurrentes(self.c, etablissement, MODES_POSSIBLES[0], moment)
         await prise_de_l_etablissement(self.c, etablissement)
         await index_de_la_carte(self.c, etablissement)  # la recherche des noms préparée une fois pour la version de la carte
-        moyens = [fiche for fiche, ici in MOYEN_DE_BASE_SELON_LA_FICHE.items() if ici in (reglages.get("moyens_paiement") or [])]
-        variantes = list(dict.fromkeys(d["nom"] for p in carte["produits"] if len(p["declinaisons"]) > 1 for d in p["declinaisons"]))
-        # lot 11 (FOR6, FOR10) : les tailles d'une formule et ses nombres de personnes sont ses variantes
-        variantes += [d["nom"] for f in carte["formules"] for d in declinaisons_de_la_formule(f) if d["type"] and d["nom"] not in variantes]
-        return contrat.listes_du_contexte(list(self.modes), moyens, variantes), objets_de_la_carte(carte, remises)
+        return {"carte": carte, "reglages": reglages, "remises": remises}
 
     def exige_une_zone(self, mode: str) -> bool:
         return mode == "livraison"
@@ -292,9 +273,9 @@ class SourceClasseur:
         return await creneau_refuse(self.c, self.lieu.etablissement_id, mode, voulue, await maintenant(self.c), fuseau)
 
     async def quand_dit(self, voulue: datetime) -> str:
-        """« dix-neuf heures trente » le jour même, « vendredi treize novembre à dix-neuf heures trente » un autre jour."""
+        """« dix-neuf heures trente » le jour même, « vendredi treize novembre à dix-neuf heures trente » un autre jour. (Appelle la fonction du même nom de ``restauration_commande``.)"""
         fuseau = ZoneInfo(await fuseau_de(self.c, self.lieu.etablissement_id))
-        return _quand_dit(voulue, await maintenant(self.c), fuseau)
+        return quand_dit(voulue, await maintenant(self.c), fuseau)
 
     # ---- le catalogue
     async def chercher(self, texte: str) -> Resultat:
@@ -401,7 +382,7 @@ class SourceClasseur:
         commandes = [
             {
                 "numero": c["numero"], "numero_court": c["numero_court"], "statut": c["statut"], "mode": c["mode"], "total": c["total"],
-                "quand_dit": _quand_dit(c["heure_voulue"] or c["heure_annoncee"], maintenant_, fuseau) if (c["heure_voulue"] or c["heure_annoncee"]) else None,
+                "quand_dit": quand_dit(c["heure_voulue"] or c["heure_annoncee"], maintenant_, fuseau) if (c["heure_voulue"] or c["heure_annoncee"]) else None,
             }
             for c in r.faits["commandes"]
         ]
@@ -472,20 +453,22 @@ class SourceClasseur:
 
     # ---- l'enregistrement
     async def enregistrer(self, brouillon: dict[str, Any], jeton: str) -> Resultat:
-        async def envoyer(numero: uuid.UUID) -> None:
-            if self.prise is not None:  # une prise donnée (essai) : envoyée ici, sur la même connexion
-                await declencheur_vers_la_prise(self.c, self.lieu.etablissement_id, self.prise)(numero)
-            else:
-                LANCEUR(self.lieu.nom_base, self.lieu.etablissement_id, self.nom_prise, numero)
-
+        """Écrit la commande ``retenue`` : rien ne part pendant l'appel (§ 17), la fin de l'appel l'envoie. Le fait ``envoi`` le dit au modèle (§ 17 l.405 : jamais
+        « envoyée » avant que ce soit vrai)."""
         brouillon = {**brouillon, "lignes": _vers_le_classeur(brouillon["lignes"])}
-        return await restauration.enregistrer_commande(self.c, self.lieu.etablissement_id, brouillon, jeton, declencher_envoi=envoyer)
+        r = await restauration.enregistrer_commande(self.c, self.lieu.etablissement_id, brouillon, jeton)
+        if r.statut == "ENREGISTREE":
+            r.faits["envoi"] = ENVOI_A_LA_FIN_DE_L_APPEL
+        return r
 
-    async def verifier_l_enregistrement(self, brouillon: dict[str, Any], jeton: str) -> Resultat:
-        """Clôture (Pierre A2) : ce que ``enregistrer`` refuserait, constaté sans rien écrire ; ``OK`` ou le même refus. Sert à changer une commande enregistrée
-        en tout ou rien (l'ancienne n'est annulée qu'une fois la nouvelle sûre d'entrer)."""
+    async def reecrire_la_commande(self, numero: str, brouillon: dict[str, Any], jeton: str, *, rouvrir: bool = False) -> Resultat:
+        """Lot 8b-1b (E4) : la commande ``retenue`` de l'appel est réécrite à sa place (même numéro, même numéro court), contrôlée comme à l'enregistrement ; rien ne part en
+        caisse (§ 17 l.404). Le fait ``envoi`` est celui de l'enregistrement."""
         brouillon = {**brouillon, "lignes": _vers_le_classeur(brouillon["lignes"])}
-        return await restauration.enregistrer_commande(self.c, self.lieu.etablissement_id, brouillon, jeton, a_blanc=True)
+        r = await reecrire_la_commande(self.c, self.lieu.etablissement_id, numero, brouillon, jeton, rouvrir=rouvrir)
+        if r.statut == "ENREGISTREE":
+            r.faits["envoi"] = ENVOI_A_LA_FIN_DE_L_APPEL
+        return r
 
     async def _panier_chiffre(self, p: dict[str, Any], ctx: Any) -> dict[str, Any]:
         """Le panier du direct AVEC ses prix : le prix de chaque ligne et le total, en centimes, chiffrés par la source (jamais par le modèle). Sans chiffrage possible
@@ -511,41 +494,28 @@ class SourceClasseur:
         return {**p, "lignes": lignes, "total": chiffre.faits.get("total") if not paniers.a_completer(p) else None}
 
     async def apres_le_geste(self, geste: str, avant: int, p: dict[str, Any], r: Resultat, ctx: Any) -> None:
-        """Le portail l'apprend en direct (contrat portail ↔ fork § 3) : ``commande.panier`` quand le panier de l'appel a changé (le portail relit),
-        ``commande.creee`` quand la commande est enregistrée. Un seul émetteur : ``flux.emettre``. Hors appel suivi (pas de run) : rien."""
+        """Le portail l'apprend en direct (contrat portail ↔ fork § 3) : ``commande.panier`` quand le panier de l'appel a changé (le portail relit). Un seul
+        émetteur : ``flux.emettre``. Hors appel suivi (pas de run) : rien. ``commande.creee`` et le SMS de confirmation partent à la fin de l'appel, avec la commande
+        (§ 17 : une commande annulée avant la fin n'a jamais de SMS)."""
         organisation, etablissement = ctx.organization_id, self.lieu.etablissement_id
         if not organisation:
             return
         if ctx.run_id and p["version"] != avant:
             await flux.poser_le_panier(organisation, etablissement, ctx.run_id, await self._panier_chiffre(p, ctx))
             await flux.emettre(organisation, etablissement, "commande.panier", {"appel_id": str(ctx.run_id), "version": p["version"]})
-        if geste == "finaliser" and r.statut in ("ENREGISTREE", "TRANSMISE"):
-            faits = r.faits
-            await flux.emettre(
-                organisation, etablissement, "commande.creee",
-                {"numero": faits["numero"], "numero_court": faits["numero_court"], "mode": p["mode"], "heure_annoncee": faits["heure_annoncee"], "total": faits["total"]},
-            )
-            # Lot 7 (E-18) : le SMS de confirmation, seulement si l'établissement l'a allumé (éteint par défaut) ; ne défait jamais la commande.
-            fuseau = ZoneInfo(await fuseau_de(self.c, etablissement))
-            heure = faits["heure_annoncee"].astimezone(fuseau).strftime("%H:%M") if isinstance(faits.get("heure_annoncee"), datetime) else ""
-            await envois.envoyer_apres(
-                self.c, organisation, etablissement, envois.COMMANDE_ENREGISTREE, (p.get("client") or {}).get("telephone"),
-                {"prenom": (p.get("client") or {}).get("prenom") or "", "numero_court": faits["numero_court"], "heure": heure, "quand": heure}, str(faits["numero"]),
-            )
-
-    def permet_l_annulation(self) -> bool:
-        """Lot 4 (E10) : la caisse de l'établissement sait-elle annuler une commande reçue ? Lu sur la fiche de capacités de la prise, jamais sur son nom."""
-        return bool(self.capacites.annulation)
 
     async def annuler_une_commande(self, numero: str) -> Resultat:
         """Lot 4 (E10) : la commande ``numero`` de CET établissement passe à ``annulee`` (chemin fermé du classeur, source ``agent``), puis la caisse est
         informée par sa prise. ``OK`` ; ``DEJA_FAIT`` ; ``INTERDIT`` (déjà préparée et remise, ou statut final) ; ``INTROUVABLE``. Une caisse en panne ne
-        défait pas l'annulation (R1 : au journal, le rattrapage la rejoint)."""
+        défait pas l'annulation (R1 : au journal, le rattrapage la rejoint). Lot 8b-1b (T24 (2), § 17) : une commande ``retenue`` n'a jamais été reçue par la caisse ni dite
+        au portail : elle s'annule en base seulement, rien n'est dit ni gardé « à dire »."""
+        # T35 : la marque « accord retiré » d'abord, seule : si l'annulation qui suit échoue et que l'appel plante, le filet du rattrapage ne l'envoie pas
+        await liaison_db.marquer_l_accord_retire(self.c, self.lieu.etablissement_id, numero)
         commande = await commande_complete(self.c, self.lieu.etablissement_id, numero)
         if commande is None:
             return Resultat("INTROUVABLE", {"numero": numero})
         r = await restauration.changer_statut(self.c, self.lieu.etablissement_id, numero, commande["statut"], "annulee", "agent")
-        if r.statut != "OK":
+        if r.statut != "OK" or commande["statut"] == "retenue":
             return r
         try:
             if self.prise is not None:
@@ -554,9 +524,9 @@ class SourceClasseur:
                 # Lot 19 bis (K5) : gardée « à dire » avant d'être tentée ; le rattrapage la rejoue si la caisse ne répond pas
                 await dire_l_annulation(self.c, self.lieu.organisation_id, self.lieu.etablissement_id, self.prise, numero)
             elif self.lieu.organisation_id:
-                from api.services.restauration.caisse.statut import _informer_la_caisse
+                from api.services.restauration.caisse.statut import informer_la_caisse
 
-                await _informer_la_caisse(self.lieu.organisation_id, self.c, self.lieu.etablissement_id, self.lieu.nom_base, numero, "annulee")
+                await informer_la_caisse(self.lieu.organisation_id, self.c, self.lieu.etablissement_id, self.lieu.nom_base, numero, "annulee")
         except Exception as erreur:  # noqa: BLE001 -- R1 : la caisse en panne ne défait pas l'annulation ; on le voit ici
             logger.error(f"[.mark] Order {numero}: telling the till about the cancellation failed: {erreur!r}")
         if self.lieu.organisation_id:
@@ -564,29 +534,9 @@ class SourceClasseur:
                                {"numero": numero, "de": commande["statut"], "vers": "annulee", "source": "agent"})
         return r
 
-    async def alerter_d_un_doublon(self, ancien: str, nouveau: str) -> None:
-        """Un changement d'une commande enregistrée : la nouvelle est acceptée par la caisse mais l'ancienne n'a pas pu être annulée. Risque de doublon en cuisine : l'échelle de secours
-        du restaurant (ticket, SMS au gérant) et le message partent tout de suite. Une panne de l'alerte est journalisée, jamais une seconde panne."""
-        from asyncpg import PostgresError
-        try:
-            from api.services.restauration.caisse.envoi_caisse import secours_par_defaut
-            from api.services.restauration.envois_et_sms.secours import secours_de_la_commande
-
-            commande = await commande_complete(self.c, self.lieu.etablissement_id, ancien)
-            if commande is None:
-                return
-            court = commande.get("numero_court")
-            await secours_de_la_commande(self.c, self.lieu.organisation_id, self.lieu.etablissement_id, commande, "doublon possible : l'ancienne version n'a pas pu être annulée")
-            await secours_par_defaut(
-                self.lieu.organisation_id, f"Commande {court} : risque de doublon en cuisine",
-                f"La commande {court} a été changée par le client : la nouvelle version est prise (n° {nouveau}) mais l'ancienne n'a pas pu être annulée. Vérifiez qu'elle ne part pas en double.\n\n"
-                f"Order {court} was changed by the customer: the new version is accepted but the old one could not be cancelled. Please check it is not made twice.",
-            )
-        except (PostgresError, OSError, ValueError, RuntimeError) as erreur:  # dire un doublon ne doit pas en faire une panne
-            logger.error(f"[.mark] Order {ancien}: the duplicate alert failed: {type(erreur).__name__}")
-
     def statut_de_l_enregistrement(self) -> str:
-        return "ENREGISTREE" if "acceptee" in self.capacites.etapes else "TRANSMISE"
+        """Toujours ``ENREGISTREE`` : au « oui », la commande est en base, la caisse ne l'a pas encore (§ 17) ; ce qu'elle sait dire ne change rien ici."""
+        return "ENREGISTREE"
 
     async def annonce(self, mode: str, zone_id: int | None) -> dict[str, Any] | None:
         try:
@@ -616,4 +566,22 @@ async def ouvrir_la_source(ctx: Any, *, reglages_de_recherche: ReglagesDeRecherc
         yield source
 
 
-enregistrer_source("classeur", ouvrir_la_source)
+async def sans_tiers(ctx: Any) -> bool:
+    """Lot 6 : la prise de l'établissement de l'appel ne parle à aucun client (caisse de démo du Labo, prise d'essai) : lu sur la prise (lot 8c-2 : la règle
+    vivait dans le connecteur « Commande », qui ne connaît plus la restauration)."""
+    from api.services.restauration.appel_et_memoire import memoire_de_l_appel
+    from api.services.restauration.caisse.prises import prise as prises
+
+    async with memoire_de_l_appel.geste(ctx) as (connexion, lieu):
+        prise = await prises.prise_de_l_etablissement(prises.ContexteDePrise(connexion, ctx.organization_id, lieu.etablissement_id, lieu.nom_base))
+    if prise is None or getattr(prise, "nom", None) == prises.PrisePortail.nom:
+        # Lot 19 (restaurants installés par le gabarit au lot 18, sans caisse) : la prise du portail n'envoie rien, la commande reste au classeur, la
+        # base du client ; au Labo, ce sont des restaurants de test : même règle que la réservation (``source_reservation.sans_tiers``) ; chez un
+        # client, simulé (B42)
+        from api.services.restauration.caisse.caisse_demo.garde import organisation_est_labo
+
+        return await organisation_est_labo(getattr(ctx, "organization_id", None))
+    return bool(getattr(prise, "sans_tiers", False))
+
+
+enregistrer_source("classeur", ouvrir_la_source, sans_tiers=sans_tiers)

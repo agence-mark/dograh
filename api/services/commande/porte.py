@@ -32,27 +32,27 @@ from api.services.actions_communes import porte_commune as PC
 from api.services.actions_communes.arguments import en_json
 from api.services.actions_communes.cases_liees import cases_ecartees
 from api.services.actions_communes.enveloppe import QUESTIONS_DITES_PAR_LE_CODE, Enveloppe
-from api.services.actions_communes.forme import valeur_dite_par_elle
 from api.services.actions_communes import parole as PAROLE
 from api.services.actions_communes.parole import CLE_TEXTES_DU_CODE  # lot 7 : la même clé pour la commande et la réservation
-from api.services.actions_communes.idempotence import case_deja_faite, cle_d_idempotence, deja_executee, noter_les_cases
+from api.services.actions_communes.idempotence import case_deja_faite, cle_d_idempotence, cle_de_la_case, deja_executee, noter_les_cases
 from api.services.actions_communes.plafonds import plafond_d_operations
 from api.services.actions_communes.repli import STATUTS_QUI_REFUSENT, poser_le_fait_bloquant, statut_qui_refuse
 from api.services.actions_communes.resultat import avec_le_fait_du_numero_affiche, phrase_du_code
 from api.services.actions_communes.types import ConsigneLivreur
 from api.services.apres_appel.rappels import CLE_RAPPEL, ORIGINE_COMMANDE
 from api.services.commande import contrat, etat_pour_le_modele, moteur
-from api.services.commande.moteur.socle import CLE_STATUT_LU, STATUTS_PERDUS
+from api.services.commande.moteur.socle import prealable_du_metier
+from api.services.commande.moteur.socle import CLE_STATUT_LU
 from api.services.commande.briques import formule_a_etapes, ligne_de_formule_limitee
 from api.services.commande.briques import formule as FO
 from api.services.commande import etape as ETAPE
 from api.services.mots_dits import montant_en_lettres
-from api.services.phrases.catalogue import RENDU_DE_MONNAIE, TOTAL_APRES_CHANGEMENT
+from api.services.phrases.catalogue import CONFIRMATION_REGLEE, NUMERO_DE_COMMANDE_CHANGE, RENDU_DE_MONNAIE, TOTAL_APRES_CHANGEMENT
 from api.services.commande import panier as P
 from api.services.actions_communes import registre_des_questions as RC
 from api.services.commande import registre as RQ
 from api.services.commande import source as registre_des_sources
-from api.services.commande.lire import lecture_sur_une_copie, lire
+from api.services.commande.lire import lire
 from api.services.commande.phrases_du_manque import Manque
 from api.services.commande.phrases_du_manque import valeur_du_manque
 from api.services.commande.reglages import reglages_de_la_commande
@@ -70,7 +70,15 @@ RELECTURE_PAS_ENTENDUE = "relecture_pas_entendue"  # fait : le « oui » ne vaut
 SOURCE_DE_L_OUTIL = "source"  # clé du réglage de l'outil qui nomme sa source ; vide : ``classeur`` (reprise de ``action.py``)
 
 
-def _regles(ctx: Any):
+def ouvrir_la_source(ctx: Any):
+    """La source de l'outil (son réglage ``source``, à défaut le classeur) ouverte pour UN geste, avec les réglages de recherche de l'agent : lue par la
+    porte de la commande et par celle du service (``porte_du_service``, qui n'importe pas la restauration)."""
+    from api.services.restauration.carte_et_allergenes.recherche_reglages import reglages_de_la_recherche
+
+    return registre_des_sources.ouvrir((ctx.reglages or {}).get(SOURCE_DE_L_OUTIL), ctx, reglages_de_recherche=reglages_de_la_recherche(ctx.configurations))
+
+
+def regles_de_la_commande(ctx: Any):
     regles = reglages_de_la_commande(ctx.configurations)
     if regles is not None and is_dataclass(regles):
         regles = replace(regles, question_apres_enregistrement=question_apres_enregistrement(ctx),
@@ -120,6 +128,7 @@ A_FAIRE_DE_LA_CONFIRMATION = (  # C6 n° 5 et 10 : le modèle confirme avec ses 
 A_FAIRE_DU_CHANGEMENT = (  # C6 n° 6 : le modèle dit que la commande enregistrée est changée ; le nouveau total et la question sont dits par le code juste après sa phrase
     "dis-lui avec tes mots que sa commande est changée, sans prix et sans question : le code dit le nouveau total et la question juste après ta phrase"
 )
+A_SANS_LE_NUMERO_DE_COMMANDE = "sans numéro de commande : le code dit le nouveau numéro juste après ta phrase"  # 8b-2 : le numéro change, il n'est entendu qu'une fois
 A_FAIRE_AVANT_LE_NUMERO_DICTE = (  # C6 n° 12 : DC10, le modèle dit ce que la fiche a fait ; la relecture du numéro dicté et sa question sont dites par le code après sa phrase
     "dis-lui avec tes mots ce que sa fiche a fait, sans numéro de téléphone et sans question : le code relit le numéro dicté et pose la question juste après ta phrase"
 )
@@ -192,14 +201,16 @@ def fait_de_la_confirmation(dernier: Resultat) -> dict[str, Any]:
     return {"fait": "enregistree", "livree": faits.get("mode") == "livraison", "quand_dit": faits.get("quand_dit")}
 
 
-def _textes_de_la_confirmation(p: dict[str, Any], dernier: Resultat, question_apres: str | None, phrase_du_rendu: str | None, phrase_du_numero: str | None = None) -> dict[str, Any]:
+def _textes_de_la_confirmation(p: dict[str, Any], dernier: Resultat, question_apres: str | None, phrase_du_rendu: str | None, phrase_du_numero: str | None = None,
+                               phrase_de_confirmation: str | None = None) -> dict[str, Any]:
     """C6 n° 5 (décision d'Evan 25/11 9 h 30 ; P4) : la confirmation est dite par le MODÈLE, l'heure exigée de sa phrase (``chiffres_exiges``) ; le code dit ensuite, dans cet ordre, le rendu
     de monnaie (motif réglé) puis la question M108, seulement si aucune question n'attend ; C6 n° 10 : un numéro dicté et retenu dans ce geste (``phrase_du_numero``) passe avant le rendu (sinon le modèle la pose). ``fait_accompli`` : les faits de la confirmation
-    (``fait_de_la_confirmation``), gardés au journal du dit seulement (jamais dits à la voix, même relance ratée : reprise R1 de C6)."""
+    (``fait_de_la_confirmation``), gardés au journal du dit seulement (jamais dits à la voix, même relance ratée : reprise R1 de C6). PE-2 (Q4) : ``confirmation_reglee`` est la phrase réglée de
+    secours « C'est enregistré. » : la table la garde à part de ``suffixe`` et ne la dit que si la relance du modèle échoue, avant la suite ; jamais quand le modèle a parlé."""
     apres = (question_apres or "").strip() if CONV.question_de(p) is None else ""
     quand = (dernier.faits or {}).get("quand_dit")
     return {"suffixe": " ".join(x for x in (phrase_du_numero, phrase_du_rendu, apres) if x), "chiffres_exiges": {"quand": str(quand)} if quand else {},
-            "fait_accompli": fait_de_la_confirmation(dernier), "a_faire": A_FAIRE_DE_LA_CONFIRMATION}
+            "fait_accompli": fait_de_la_confirmation(dernier), "a_faire": A_FAIRE_DE_LA_CONFIRMATION, "confirmation_reglee": phrase_de_confirmation or ""}
 
 
 def _textes_du_changement(p: dict[str, Any], question_apres: str | None, phrase_du_changement: str | None, montant: bool) -> dict[str, Any]:
@@ -211,9 +222,26 @@ def _textes_du_changement(p: dict[str, Any], question_apres: str | None, phrase_
             "fait_accompli": {"fait": "changee", "total": total}, "a_faire": A_FAIRE_DU_CHANGEMENT}
 
 
+def _avec_le_nouveau_numero(textes: dict[str, Any], phrase_du_numero_de_commande: str | None) -> dict[str, Any]:
+    """Reprise R1 de 8b-1b : le numéro de commande a changé avec le changement (son préfixe suit le mode) ; sa phrase réglée passe en tête de la suite du code, après la phrase du modèle."""
+    if not phrase_du_numero_de_commande:
+        return textes
+    return {**textes, "suffixe": " ".join(x for x in (phrase_du_numero_de_commande, textes.get("suffixe")) if x), "a_faire_du_numero": A_SANS_LE_NUMERO_DE_COMMANDE}  # une consigne de plus, jamais collée à l'autre
+
+
+def _avec_l_adresse(textes: dict[str, Any], dernier: Resultat) -> dict[str, Any]:
+    """Lot 8b-1b (E-2) : l'adresse d'une commande enregistrée a changé : elle entre dans les faits du changement et le modèle doit la dire (``chiffres_exiges`` ; sa voie,
+    « 3 rue de Paris ») ; aucun nouvel accord n'est demandé."""
+    adresse = (dernier.faits or {}).get("adresse")
+    if not adresse:
+        return textes
+    return {**textes, "fait_accompli": {**(textes.get("fait_accompli") or {}), "adresse": adresse}, "chiffres_exiges": {**(textes.get("chiffres_exiges") or {}), "adresse": adresse}}
+
+
 def textes_du_code(p: dict[str, Any], dernier: Resultat | None, nee: dict[str, Any] | None, refus: list[dict], deja_enregistree: bool = False,
                    total_d_avant: Any = None, question_apres: str | None = None, phrase_du_total: str | None = None, phrase_du_rendu: str | None = None,
-                   phrase_du_changement: str | None = None, phrase_du_numero: str | None = None) -> dict[str, Any]:
+                   phrase_du_changement: str | None = None, phrase_du_numero: str | None = None, phrase_de_confirmation: str | None = None,
+                   phrase_du_numero_de_commande: str | None = None) -> dict[str, Any]:
     """Les phrases réglées que le code dit lui-même au retour de cette fiche (vide : aucune), toujours APRÈS la phrase du modèle (``suffixe`` ; C6 n° 12 : plus rien n'est dit avant
     elle), avec ce que le modèle doit dire (``a_faire``, ``chiffres_exiges``) et le fait accompli gardé au journal. La question réglée du numéro dicté (DC10, ``QUESTIONS_DITES_PAR_LE_CODE``)
     suit la phrase du modèle, seule question, à la fin (ordre de « C6 révisée », comme la question du numéro de la réservation). ``deja_enregistree`` : la commande l'était avant cette fiche (un changement se dit, ``remplace`` ; une réponse sans
@@ -223,7 +251,8 @@ def textes_du_code(p: dict[str, Any], dernier: Resultat | None, nee: dict[str, A
     ``phrase_du_total`` (C6) : la phrase réglée du total de la relecture, que le code dit après la phrase du modèle (elle porte la question) ; ``suffixe``.
     ``phrase_du_rendu`` (C6 n° 5) : la phrase réglée du rendu de monnaie, dite après la confirmation du modèle (``_textes_de_la_confirmation``) ; ``phrase_du_changement`` (C6 n° 6) : celle
     du nouveau total d'une commande enregistrée puis changée (``_textes_du_changement``). ``phrase_du_numero`` (C6 n° 10) : la phrase réglée du numéro dicté et retenu (motif
-    ``numero_retenu``), dite après la phrase du modèle et avant la suite du code (le total, le rendu, M108) ; seule une suite du code la porte (sans suite, la question du modèle finit le tour)."""
+    ``numero_retenu``), dite après la phrase du modèle et avant la suite du code (le total, le rendu, M108) ; seule une suite du code la porte (sans suite, la question du modèle finit le tour).
+    ``phrase_du_numero_de_commande`` (reprise R1 de 8b-1b) : le nouveau numéro d'une commande changée dont le numéro a changé, en tête de la suite du changement."""
     textes: dict[str, str] = {}
     if dernier is None:
         return textes
@@ -232,12 +261,14 @@ def textes_du_code(p: dict[str, Any], dernier: Resultat | None, nee: dict[str, A
     if enregistree and dernier.faits.get("remplace"):
         # B2 (M3, TF2) : changée après l'être : le modèle le dit, le code dit le nouveau total ; rien de ce qui se dit n'a changé, sans le total (RC3) ; l'heure a changé : la confirmation
         if (p.get("enregistree") or {}).get("total") != total_d_avant:
-            return _textes_du_changement(p, question_apres, phrase_du_changement, montant=True)
-        if fait_de_la_confirmation(dernier) == J.fait_accompli(p):
-            return _textes_du_changement(p, question_apres, phrase_du_changement, montant=False)
-        return _textes_de_la_confirmation(p, dernier, question_apres, phrase_du_rendu, phrase_du_numero)
+            textes_du_changement = _textes_du_changement(p, question_apres, phrase_du_changement, montant=True)
+        elif fait_de_la_confirmation(dernier) == J.fait_accompli(p):
+            textes_du_changement = _textes_du_changement(p, question_apres, phrase_du_changement, montant=False)
+        else:
+            textes_du_changement = _textes_de_la_confirmation(p, dernier, question_apres, phrase_du_rendu, phrase_du_numero, phrase_de_confirmation)
+        return _avec_l_adresse(_avec_le_nouveau_numero(textes_du_changement, phrase_du_numero_de_commande), dernier)
     if enregistree and not deja_enregistree:
-        return _textes_de_la_confirmation(p, dernier, question_apres, phrase_du_rendu, phrase_du_numero)
+        return _textes_de_la_confirmation(p, dernier, question_apres, phrase_du_rendu, phrase_du_numero, phrase_de_confirmation)
     # C6 n° 7 (décision d'Evan 25/11 9 h 30) : l'annulation est dite par le modèle, DC4 garde ses deux temps ; le code ne dit rien après sa phrase
     if dernier.faits.get("commande_annulee"):
         return {"suffixe": "", "chiffres_exiges": {}, "fait_accompli": {"fait": "annulee"}, "a_faire": A_FAIRE_DE_L_ANNULATION_FAITE}
@@ -336,13 +367,13 @@ def _faits_gardes() -> tuple[str, ...]:
     return ("panier", CLE_ARTICLE_DIT, moteur.CLE_OPTION_DITE, moteur.CLE_CANDIDATS, CLE_STATUT_LU)
 
 
-def _faits_publics(r: Resultat) -> dict[str, Any]:
+def faits_publics_de_la_commande(r: Resultat) -> dict[str, Any]:
     return PC.faits_publics(r, _faits_gardes())
 
 
 def faits_vus_par_le_modele(r: Resultat) -> dict[str, Any]:
     """Les faits d'un refus tels que le modèle les reçoit : ils portent tout ce qu'il doit dire (le code n'écrit plus aucun texte de secours, lot 7b-C7)."""
-    return _faits_publics(r)
+    return faits_publics_de_la_commande(r)
 
 
 def _resultat_public(operation: str, r: Resultat) -> dict[str, Any]:
@@ -352,7 +383,7 @@ def _resultat_public(operation: str, r: Resultat) -> dict[str, Any]:
 def _refus_pour_le_modele(r: Resultat) -> dict[str, Any]:
     """Un refus de la fiche donné au modèle comme un fait : ce que le module refuse (l'article dit, les plus proches…), sans phrase : le modèle le dit avec ses mots d'après les faits ;
     le module n'écrit plus de texte de secours (lot 7b-C7) : chaque information est un fait."""
-    return {"statut_du_module": r.statut, "manque": r.manque, "faits": _faits_publics(r)}
+    return {"statut_du_module": r.statut, "manque": r.manque, "faits": faits_publics_de_la_commande(r)}
 
 
 async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: moteur.Reglages, appelant: moteur.Appelant, question: dict, sens: str | None,
@@ -385,13 +416,6 @@ async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: mote
             return Resultat("OK", {"annulation_abandonnee": True}, "")  # seul un « non » dit abandonne ; la commande reste enregistrée
         # Pierre 7 : « autre » (une fiche sans réponse, un mauvais numéro écartés, « euh attendez ») n'abandonne rien : la question reste posée
         return Resultat("OK", {"rien_ajoute": True}, "")
-    if question["type"] == RQ.TYPE_NOUVELLE_COMMANDE:
-        if sens == "accepte":
-            RQ.repartir(p)  # DC5 : une commande neuve ; l'article se redit dans sa case
-            return Resultat("OK", {"nouvelle_commande": True}, "")
-        if sens == "refuse":
-            return Resultat("OK", {"rien_ajoute": True}, "")  # seul un « non » dit la ferme ; un article dit plus tard la propose de nouveau (aucun drapeau définitif)
-        return Resultat("OK", {"rien_ajoute": True}, "")  # Pierre 7 : « autre » ne ferme rien
     if question["type"] == "proposition":
         if sens == "autre":
             # DC3 (Evan, 22/11) : une proposition se ferme au premier « non » ou au premier tour sans « oui » ; elle ne revient pas (rien n'est ajouté)
@@ -775,11 +799,14 @@ class LaFiche:
     etat_avant: str = ""
     avant_enregistree: dict | None = None
     garde_en_question: dict | None = None
+    d01: tuple[dict | None, set[int]] | None = None  # ``garde_article_deja_en_question`` calculée une fois dans ``_lire`` (T34 R1), relue par ``_lire_ce_qui_est_deja_pose``
     reponse_sans_objet: bool = False
     informations_faites: bool = False
     resultats: list[dict] = field(default_factory=list)
     bruts: list[Resultat] = field(default_factory=list)  # les résultats des opérations de la fiche, dans l'ordre : ``refusants_de_la_fiche`` et ``heures_a_dire`` les lisent
     dernier: Resultat | None = None
+    fiche_qui_vide: bool = False  # T43 : le vidage ou l'annulation de cette fiche a vidé quelque chose (des lignes, des articles gardés, une commande enregistrée) ; l'annulation d'un panier déjà vide n'est pas un fait (M2 : « on vide et on annule » en est un)
+    cle: str = ""  # la clé de la fiche DITE (``_cle_de_la_fiche``) : ``_case_ajouter`` la range quand un article est pris, ``_fiche_identique_au_tour_d_avant`` la relit au tour d'après
 
     @property
     def source(self):
@@ -843,6 +870,8 @@ async def _lire_les_cases(ctx: Any, p: dict[str, Any], regles: Any, source: Any,
         # Pierre F (DC3 avec DC6) : un « non merci » juste après la fermeture d'une proposition (« hein ? ») répond à la proposition que le modèle redit, pas à « autre chose ? »
         non_a_autre_chose = fiche["reponse"].get("sens") == "refuse" and seul and seul_autre_chose_manque(p) and not apres_une_proposition_fermee
         reponse_ecartee = None if non_a_autre_chose else RC.question_inconnue(fiche, None)
+        if reponse_ecartee is not None:
+            RC.bruler_le_numero(p, fiche["reponse"].get("question_id"))  # Q1 (b) : le numéro d'une réponse refusée n'est jamais redonné
         fiche = {k: v for k, v in fiche.items() if k != "reponse"}
     fiche, case_ecartee, entier = B.ecarter_les_cases_sans_objet(fiche, montrees)  # B4 (M9 ; RC2 : l'article dit avec elle n'est plus perdu)
     if non_a_autre_chose and entier is None:
@@ -851,7 +880,10 @@ async def _lire_les_cases(ctx: Any, p: dict[str, Any], regles: Any, source: Any,
     if entier is None:
         # B1 : une réponse à une autre question (ou sans question) n'écarte que sa case, jamais le reste de la fiche (RC2) ; la question posée
         # reçoit alors « autre », comme une fiche sans réponse (une seule règle pour tous les types)
-        reponse_ecartee = reponse_ecartee or RC.question_inconnue(fiche, question)
+        refusee_ici = RC.question_inconnue(fiche, question) if reponse_ecartee is None else None
+        if refusee_ici is not None:
+            RC.bruler_le_numero(p, fiche["reponse"].get("question_id"))  # Q1 (b)
+        reponse_ecartee = reponse_ecartee or refusee_ici
         if reponse_ecartee is not None:
             fiche = {k: v for k, v in fiche.items() if k != "reponse"}
         fiche = RQ.reponse_implicite(fiche, question, posee)
@@ -883,7 +915,7 @@ async def _refus_des_cases(f: LaFiche, refus: list[dict]) -> None:
         # l'une après l'autre, la seconde échouait (« Il n'y a encore rien dans la commande. ») ; les deux sont refusées, avec la question à poser
         refus.append(B.refus("conflit_sur_une_ligne", [c for c in ("retirer_article", "changer_quantite") if fiche.get(c)],
                              a_faire=f"rien n'est changé sur la ligne {', '.join(doublees)} : elle y a dit deux choses ; demande-lui ce qu'elle veut pour cette ligne"))
-    fin_redite = [c for c in contrat.CASES_DE_FIN if fiche.get(c) not in (None, "")]
+    fin_redite = [c for c in contrat.CASES_DE_FIN if fiche.get(c) not in (None, "") and not _prenom_qui_change(p, c, fiche.get(c))]
     if ETAPE.courante(p) == RQ.ENREGISTREE and fin_redite:
         # B4 (M7, table « phase → cases ») : enregistrée, le règlement, le numéro et le prénom ne changent plus rien ; avant, notés en silence et
         # « C'est noté » dit (RC4, E16 → G19)
@@ -897,37 +929,17 @@ async def _refus_des_cases(f: LaFiche, refus: list[dict]) -> None:
         refus.append(fin)
 
 
-def _cases_qui_changent(fiche: dict[str, Any]) -> list[str]:
-    return [c for c in (*contrat.CASES_QUI_CHANGENT_LA_COMMANDE, "c_est_tout", *contrat.CASES_DE_FIN) if fiche.get(c) not in (None, "", [], {}, False)]
+def _prenom_qui_change(p: dict[str, Any], case: str, valeur: Any) -> bool:
+    """T18 (Pierre, 26/11 ~18 h) : le prénom est une valeur de la commande en base, comme l'adresse : dit autrement après l'enregistrement, il la change (réécrite au tour même,
+    partie à la fin) ; le même prénom redit ne change rien (``deja_fait``, comme avant)."""
+    return case == P.CLE_DU_PRENOM and ETAPE.courante(p) == RQ.ENREGISTREE and moteur.prenom_retenu(str(valeur)) != P.prenom_de(p)
 
 
-def _refus_de_la_commande_annulee(f: LaFiche) -> None:
-    """DC5 (Evan, 22/11) : la commande annulée n'existe plus ; rien n'y entre ; le code le dit et propose d'en passer une nouvelle."""
-    repart = bool(f.reponse and f.reponse.get("sens") == "accepte" and (CONV.question_de(f.p) or {}).get("type") == RQ.TYPE_NOUVELLE_COMMANDE)  # B1 : la réponse écartée n'écarte rien d'autre
-    if ETAPE.courante(f.p) == RQ.ANNULEE and not repart:
-        dites = _cases_qui_changent(f.fiche)
-        if dites:
-            f.refus.append(B.refus("commande_annulee", dites, reste="la commande est annulée ; une nouvelle commande est proposée à la personne : dis-le avec tes mots (la commande est annulée, rien ne s'y ajoute, veut-elle en passer une nouvelle ?) et attends sa réponse"))
-            RQ.proposer_une_nouvelle_commande(f.p)
-
-
-def _refus_de_la_commande_annulee_dans_la_fiche(f: LaFiche, refusees_en_propre: set[str]) -> None:
-    """DC5 et RC8 (Evan, 22/11) : annulée DANS cette fiche (« annulez », ou le « oui » à l'annulation d'une commande enregistrée, RC4), la commande n'existe plus,
-    comme si elle l'était déjà : ni article, ni mode, ni « c'est tout » de la même fiche n'y entrent ; le modèle dit l'annulation (C6 n° 7). Ces cases sont écartées à part : un
-    refus ordinaire écarterait aussi l'annulation (``DEPEND_DE_TOUT``), qui est justement ce que la personne a demandé."""
-    p, fiche, reponse = f.p, f.fiche, f.reponse
-    if fiche.get("annuler_la_commande") is True and ETAPE.courante(p) != RQ.ANNULEE and "*" not in f.ecartees and "annuler_la_commande" not in refusees_en_propre:
-        f.ecartees.discard("annuler_la_commande")  # le refus d'une autre case (le règlement avant l'accord de la relecture) n'annule pas l'annulation voulue
-        dites = _cases_qui_changent(fiche)
-        if dites:
-            f.refus.append(B.refus("commande_annulee", dites, pour=True, reste="ces cases : la commande vient d'être annulée ; dis-le avec tes mots, attends la réponse de la personne"))
-            f.ecartees |= set(dites)
-    if ((CONV.question_de(p) or {}).get("type") == RQ.TYPE_ANNULATION and reponse and reponse.get("sens") == "accepte"
-            and ETAPE.courante(p) == RQ.ENREGISTREE and "*" not in f.ecartees):
-        dites = _cases_qui_changent(fiche)
-        if dites:
-            f.refus.append(B.refus("commande_annulee", dites, pour=True, reste="ces cases : la commande vient d'être annulée ; dis-le avec tes mots, attends la réponse de la personne"))
-            f.ecartees |= set(dites)
+def _garder_l_annulation_voulue(f: LaFiche, refusees_en_propre: set[str]) -> None:
+    """RC4 : le refus d'une autre case (le règlement avant l'accord de la relecture) n'écarte pas l'annulation que la personne a demandée : « annuler » reste dans ``cases_ecartees``
+    seulement quand elle est refusée pour elle-même. Le reste de la fiche suit l'ordre des cases : vider, puis ajouter (§ 17 l.407, plus de refus après l'annulation)."""
+    if f.fiche.get("annuler_la_commande") is True and ETAPE.courante(f.p) != ETAPE.ANNULEE and "*" not in f.ecartees and "annuler_la_commande" not in refusees_en_propre:
+        f.ecartees.discard("annuler_la_commande")
 
 
 async def _lire_ce_qui_est_deja_pose(f: LaFiche) -> None:
@@ -941,7 +953,8 @@ async def _lire_ce_qui_est_deja_pose(f: LaFiche) -> None:
     CONV.poser_question(p, None if f.reponse else f.question_avant)
     f.etat_avant = ETAPE.courante(p)  # n° 8 et n° 45 : l'étape d'AVANT la fiche ; ce que la fiche change se lit dans l'étape d'après
     # D01 : calculée AVANT la réponse, tant que la ligne qu'elle complète est encore en attente
-    f.garde_en_question, doubles = await garde_article_deja_en_question(source, p, regles, fiche, f.question_avant, {l.get("ref") for l in P.a_completer(p)})
+    f.garde_en_question, doubles = f.d01 if f.d01 is not None else await garde_article_deja_en_question(source, p, regles, fiche, f.question_avant,
+                                                                                                         {l.get("ref") for l in P.a_completer(p)})
     if f.garde_en_question is not None and doubles and len(doubles) < len(fiche.get("ajouter") or []):
         # RC2 : seuls les articles déjà en question sont refusés ; les autres de la même case entrent
         f.refus.append(f.garde_en_question)
@@ -954,6 +967,69 @@ async def _lire_ce_qui_est_deja_pose(f: LaFiche) -> None:
         f.refus.append(B.refus("question_inconnue", ["reponse"], pour=True, reste="reponse : la question en attente a disparu avec le panier"))
 
 
+def _cle_de_la_fiche(tour: Any, fiche: dict[str, Any]) -> str:
+    """La clé d'idempotence de la fiche DITE : la réponse implicite (posée par le registre quand la fiche n'a pas répondu à la question en attente) n'est pas dite par le modèle,
+    elle est hors de la clé ; sans cela la même fiche, redite quand une question est née entre-temps, ne serait pas reconnue."""
+    dite = {k: v for k, v in fiche.items() if not (k == "reponse" and isinstance(v, dict) and v.get("implicite"))}
+    return cle_d_idempotence(tour, "fiche", dite)
+
+
+def _fiche_dite(du_modele: dict[str, Any], lue: dict[str, Any], reponse_ecartee: dict | None, case_ecartee: dict | None) -> dict[str, Any]:
+    """T31 : la fiche telle que le modèle l'a DITE, pour « la même au tour d'avant » : la fiche lue, plus ce qui en a été écarté seul (une case pas montrée dans ce tour, B4 ; une
+    réponse sans question, B1). Écartées, elles restent des mots de la personne : « encore une margherita, par carte, c'est Léa » n'est pas « une margherita ». La réponse écartée
+    est marquée : celle qui visait la question du tour d'avant et ne vise plus rien n'est pas la même fiche (PE-1 R4)."""
+    dite = dict(lue)
+    for case in (case_ecartee or {}).get("cases") or []:
+        if du_modele.get(case) is not None:
+            dite[case] = du_modele[case]
+    if reponse_ecartee is not None and isinstance(du_modele.get("reponse"), dict):
+        dite["reponse"] = {**du_modele["reponse"], "ecartee": True}
+    return dite
+
+
+CLE_DES_FICHES_AJOUTEES = "fiches_ajoutees"  # les clés des fiches, et des cases ``ajouter`` du tour, dont un article a été pris (le tour d'avant en fait partie) ; un article refusé n'y entre pas
+CASES_QUI_CHANGENT_LE_PANIER = tuple(c for c in ORDRE_DES_CASES[:ORDRE_DES_CASES.index("ajouter")] if c != "reponse")  # T34 : avec l'une d'elles, l'article redit n'est pas « le même »
+
+
+def _fiche_identique_au_tour_d_avant(p: dict[str, Any], tour: Any, fiche: dict[str, Any]) -> dict[str, Any] | None:
+    """Q1/Q2 (c, Pierre 26/11) : une fiche qui AJOUTE et que le tour d'avant a déjà lue, mot pour mot (réponse comprise : un ``reponse`` différent est une autre fiche), n'est ni
+    ignorée (« un Coca... et un autre Coca » perdrait le second) ni ajoutée tout de suite : rien n'est appliqué, elle n'est PAS notée (le tour suivant, « un autre » la même, passe), et
+    le fait (les articles lus dans la fiche) revient au modèle, qui demande au client si c'est un de plus ou le même. Seule une fiche dont un article a été PRIS compte (``_case_ajouter`` la
+    range) : le même article inconnu redit n'est pas « un de plus », il reste refusé comme avant (journal des refus, sortie). ``fiche`` : la fiche DITE (``_fiche_dite``, T31 : ses cases
+    écartées seules comprises). T34 (Pierre, 27/11 10 h 49) : la comparaison se fait sur les ARTICLES SEULS (la case ``ajouter``, rangée par ``_ranger_la_fiche_ajoutee``), avec ou sans
+    les autres cases (paiement, prénom, mode, réponse, « c'est tout ») : « une margherita, par carte » puis « une margherita » est la même fiche. Sauf la fiche qui change aussi le panier
+    (vider, annuler, retirer, changer une ligne : « annulez tout, une regina à la place ») : l'article redit y a un autre sens, elle reste comparée mot pour mot. La fiche dont la
+    réponse complète TOUS ses articles n'arrive pas ici (``_articles_completes_par_la_reponse``, T34 R1). Rend l'enveloppe du refus, ou ``None``."""
+    if not fiche.get("ajouter") or not isinstance(tour, int):
+        return None
+    ajoutees = CONV.de(p).get(CLE_DES_FICHES_AJOUTEES) or []
+    articles_seuls = not any(fiche.get(c) not in (None, "", [], False) for c in CASES_QUI_CHANGENT_LE_PANIER)
+    if _cle_de_la_fiche(tour - 1, fiche) not in ajoutees and not (articles_seuls and cle_de_la_case(tour - 1, "ajouter", fiche["ajouter"]) in ajoutees):
+        return None
+    articles = [{"article": a.get("article"), "quantite": a.get("quantite", 1)} for a in fiche["ajouter"] if isinstance(a, dict)]
+    # T34 R2 : rien de la fiche n'est appliqué ; les autres cases dites (leurs NOMS, jamais leurs valeurs) sont rendues au modèle, qui les remet dans la fiche refaite
+    non_prises = [c for c in ORDRE_DES_CASES if c != "ajouter" and fiche.get(c) not in (None, "", [], False)
+                  and not (c == "reponse" and isinstance(fiche.get(c), dict) and fiche[c].get("implicite"))]
+    refus = B.refus("fiche_identique_au_tour_d_avant", ["ajouter"], a_faire=(  # une consigne entière dans chaque cas, jamais deux collées (8b-2 R4)
+        "rien n'est ajouté, ni l'article ni les autres cases de la fiche (faits.cases_non_prises) : demande-lui avec tes mots si c'est un de plus ou le même (faits.articles), "
+        "et refais la fiche avec ces cases seules, sans l'article, tant que le client n'a pas répondu à « un de plus ou le même ? »" if non_prises else
+        "rien n'est ajouté : demande-lui avec tes mots si c'est un de plus ou le même (faits.articles)"))
+    faits: dict[str, Any] = {"articles": articles, **({"cases_non_prises": non_prises} if non_prises else {})}
+    return Enveloppe("REJETEE", faits=faits, raison=refus["raison"], a_faire=refus["a_faire"],
+                     plus={"refus": [refus], "cases_refusees": refus["cases"], "fiche_appliquee": False}).vers_json()
+
+
+def _articles_completes_par_la_reponse(p: dict[str, Any], fiche: dict[str, Any], doubles: set[int]) -> set[int]:
+    """T34 R1 (audit du 27/11) : les rangs de ``ajouter`` que la réponse de la fiche COMPLÈTE vraiment, ceux que D01 refuse (``garde_article_deja_en_question``) : une réponse dite par
+    le modèle (jamais ``implicite``), à la question posée sur un article (taille, options, étape), qui choisit quelque chose (des valeurs, ou ``accepte``). « Une regina. » / « Quelle
+    taille ? » / la regina redite avec « normale » : la regina est complétée, rien n'entre deux fois. Une réponse ``autre`` sans valeur (« euh, je sais pas ») ne complète rien : vide.
+    ``doubles`` : les rangs que D01 refuse, calculés une seule fois dans ``_lire``."""
+    reponse, question = fiche.get("reponse"), CONV.question_de(p)
+    if not fiche.get("ajouter") or not isinstance(reponse, dict) or reponse.get("implicite") or (question or {}).get("type") not in QUESTIONS_SUR_UN_ARTICLE:
+        return set()
+    return set(doubles)
+
+
 async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaFiche | dict[str, Any]:
     """Lire la fiche : ce qu'elle dit, ce que le code en refuse, ce qui est déjà fait. Rien n'est exécuté. Rend le plan, ou l'enveloppe d'un refus entier."""
     p = ctx.panier
@@ -962,16 +1038,32 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
         return Enveloppe("REJETEE", raison=entier["raison"], a_faire=entier["a_faire"], plus={"refus": [entier], "cases_refusees": entier["cases"],
                                                                                               "fiche_appliquee": False}).vers_json()
     tour = (ctx.fiche or {}).get(contrat.CLE_DU_TOUR, 0)
-    if deja_executee(p, cle_d_idempotence(tour, "fiche", fiche)):  # rejouée à l'identique dans ce tour : rien ne change (E11)
+    dite = _fiche_dite(fiche_du_modele, fiche, reponse_ecartee, case_ecartee)
+    cle = _cle_de_la_fiche(tour, dite)
+    # T31 R1 : la fiche refaite dans le même tour, sa case ``ajouter`` déjà faite, n'ajoute rien : pas de question (l'article vient d'être pris), le chemin normal la range
+    refaite = bool(dite.get("ajouter")) and case_deja_faite(p, tour, "ajouter", dite["ajouter"])
+    # T34 R1 : seule la fiche dont la réponse complète TOUS les articles redits est dispensée (la regina redite avec sa taille) ; un autre article redit à côté (la margherita
+    # du tour d'avant) reste jugé sur les articles (T34) : la question, jamais un second exemplaire sans rien demander ; une réponse qui ne choisit rien ne dispense rien
+    d01 = await garde_article_deja_en_question(ctx.source, p, ctx.regles, fiche, CONV.question_de(p), {l.get("ref") for l in P.a_completer(p)})
+    completes = _articles_completes_par_la_reponse(p, fiche, d01[1])
+    dispensee = bool(fiche.get("ajouter")) and len(completes) == len(fiche["ajouter"])
+    identique = None if refaite or dispensee else _fiche_identique_au_tour_d_avant(p, tour, dite)
+    if identique is not None:
+        if completes and isinstance(identique.get("faits"), dict):
+            # la regina que la réponse complète n'est pas « un de plus ou le même ? » : seuls les articles redits sans être complétés sont rendus au modèle
+            identique["faits"]["articles"] = [{"article": a.get("article"), "quantite": a.get("quantite", 1)} for i, a in enumerate(fiche["ajouter"])
+                                              if i not in completes and isinstance(a, dict)]
+        return identique
+    if deja_executee(p, cle):  # rejouée à l'identique dans ce tour : rien ne change (E11)
         return Enveloppe("FAIT", faits={"deja_fait": True}, plus={"fiche_appliquee": False, "rien_ajoute": True}).vers_json()
-    f = LaFiche(ctx=ctx, ex=ex, fiche=fiche, tour=tour, reponse_ecartee=reponse_ecartee, case_ecartee=case_ecartee,
+    f = LaFiche(ctx=ctx, ex=ex, fiche=fiche, tour=tour, cle=cle, reponse_ecartee=reponse_ecartee, case_ecartee=case_ecartee,
                 reponse=fiche.get("reponse") if isinstance(fiche.get("reponse"), dict) else None)
+    f.d01 = d01
     f.refus = [x for x in (reponse_ecartee, case_ecartee) if x is not None]
     await _refus_des_cases(f, f.refus)
-    _refus_de_la_commande_annulee(f)
     propres = [c for r in f.refus if r is not reponse_ecartee and r is not case_ecartee for c in r["cases"]]
     f.ecartees = cases_ecartees(propres)
-    _refus_de_la_commande_annulee_dans_la_fiche(f, set(propres))
+    _garder_l_annulation_voulue(f, set(propres))
     # B4 (M6, point 3) : une case déjà faite dans ce tour, à l'identique (la fiche refaite après un refus partiel), n'est pas refaite
     f.deja_faites = {c for c, v in f.fiche.items() if c not in f.ecartees and case_deja_faite(p, tour, c, v)}
     await _lire_ce_qui_est_deja_pose(f)
@@ -1032,6 +1124,30 @@ def _le_doute_est_leve_par_un_candidat(f: LaFiche, r: Resultat) -> bool:
     return any(str(ligne.get("ref")) in candidats for ligne in f.p.get("lignes") or [] if ligne.get("nom") == (r.faits or {}).get("ajoute"))
 
 
+def _ranger_la_fiche_ajoutee(f: LaFiche, articles: int) -> None:
+    """Un article de cette fiche est PRIS (une ligne posée, sa taille encore à demander comprise) : la fiche compte pour « la même au tour d'après » (``_fiche_identique_au_tour_d_avant``).
+    ``articles`` : les derniers résultats de ``f.bruts`` sont ceux des articles de la case. La case elle-même (sa clé dans le tour) est rangée aussi : la fiche refaite dans ce tour,
+    sa case déjà faite, est la même au tour d'après (``_ranger_la_fiche_refaite``)."""
+    if any(r.statut in ("OK", "CHOIX_OBLIGATOIRE") for r in f.bruts[-articles:]):
+        ajoutees = CONV.de(f.p).setdefault(CLE_DES_FICHES_AJOUTEES, [])
+        ajoutees.extend((f.cle, cle_de_la_case(f.tour, "ajouter", f.fiche["ajouter"])))
+        del ajoutees[:-8]
+
+
+def _ranger_la_fiche_refaite(f: LaFiche) -> None:
+    """Une fiche refaite dans le même tour après un refus partiel : sa case ``ajouter`` est déjà faite (``deja_faites``), ``_case_ajouter`` ne tourne pas ; si cette case a pris un article
+    dans ce tour, la fiche refaite est rangée comme la première (le modèle la redit au tour d'après : un de plus ou le même ?)."""
+    ajoutees = CONV.de(f.p).setdefault(CLE_DES_FICHES_AJOUTEES, [])
+    if cle_de_la_case(f.tour, "ajouter", f.fiche["ajouter"]) in ajoutees and f.cle not in ajoutees:
+        ajoutees.append(f.cle)
+
+
+def _rouvrir_la_commande_annulee(p: dict[str, Any]) -> None:
+    """8b-3 : annulée puis un article qui demande (« laquelle ? ») dans la même fiche : la commande continue, sa question ne tombe pas avec l'annulation."""
+    if ETAPE.annulee(p):
+        ETAPE.transition(p, ETAPE.PANIER_TOUCHE)
+
+
 async def _case_ajouter(f: LaFiche) -> tuple[Resultat, None] | None:
     """Les articles dits, un à un ; chaque article qui demande quelque chose ouvre sa question au registre (D25) ; l'état du panier après les ajouts (chiffrage, minimum de la
     zone) est le résultat du dernier ajout, comme ``moteur.ajouter`` le rend après sa phrase."""
@@ -1060,10 +1176,12 @@ async def _case_ajouter(f: LaFiche) -> tuple[Resultat, None] | None:
         if r.statut in ("AMBIGU", "CHOIX_OBLIGATOIRE"):
             # D25 : chaque article qui demande ouvre SA question au registre, qui les pose l'une après l'autre : aucun n'est perdu
             RQ.ouvrir(f.p, _question_de(r, 0, f.tour, f.p))
+            _rouvrir_la_commande_annulee(f.p)
             premiere_demande = premiere_demande or r
     # Le résultat de la fiche ne dépend pas de l'ordre des articles : le premier article qui demande est le fait de la fiche ; sinon, dès qu'un article est pris, c'est l'état du
     # panier après le dernier article PRIS (total, proposition), qu'un refus placé avant ou après ne recouvre pas ; les refus se lisent sur tous les résultats (``refusants_de_la_fiche``)
     r = premiere_demande or derniere_prise or r
+    _ranger_la_fiche_ajoutee(f, len(f.fiche["ajouter"]))
     if r.statut == "OK" and "garde" not in (r.faits or {}):
         etat = await moteur.etat_apres_ajout(f.source, f.p, f.regles, dict(r.faits or {}))
         r = Resultat(etat.statut, etat.faits, etat.suggestion, etat.manque)
@@ -1089,11 +1207,11 @@ async def _case_c_est_tout(f: LaFiche) -> tuple[Resultat, str] | None:
 
 
 async def _case_annuler_enregistree(f: LaFiche) -> tuple[Resultat, str]:
-    if moteur.commande_de_l_appel(f.p) is not None and moteur.annulation_possible(f.source):
+    if moteur.commande_de_l_appel(f.p) is not None:
         # DC4 (Evan, 22/11) : premier temps : la question de confirmation, posée par le modèle avec le montant (exigé de sa phrase, C6 n° 7) ; rien n'est annulé avant le « oui »
         RQ.demander_l_annulation(f.p)
         return Resultat("OK", {"confirmation_demandee": True}, ""), "annuler_une_commande_enregistree"
-    return await moteur.annuler_commande_enregistree(f.source, f.p, f.regles), "annuler_une_commande_enregistree"  # la raison du refus (introuvable, impossible)
+    return await moteur.annuler_commande_enregistree(f.source, f.p, f.regles), "annuler_une_commande_enregistree"  # la raison du refus (introuvable)
 
 
 async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | None] | None:
@@ -1104,10 +1222,12 @@ async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | Non
         f.informations_faites = True
         return await _poser_les_informations(f), "informations"
     if case == "vider_le_panier":
+        f.fiche_qui_vide = f.fiche_qui_vide or bool(f.p.get("lignes") or f.p.get("dits_en_attente"))
         r = await moteur.vider_commande(f.source, f.p, f.regles)
         RQ.tout_fermer(f.p)  # B1 : on recommence : les questions de la commande d'avant tombent avec elle (la proposition comprise)
         return r, case
     if case == "annuler_la_commande":
+        f.fiche_qui_vide = f.fiche_qui_vide or bool(f.p.get("lignes") or f.p.get("dits_en_attente") or f.p.get("enregistree"))
         r = await annuler(f.source, f.p, f.regles)
         RQ.tout_fermer(f.p)
         return r, case
@@ -1131,6 +1251,8 @@ def heures_a_dire(f: LaFiche) -> list[Resultat]:
 
 async def _appliquer(f: LaFiche) -> None:
     """Les cases dans l'ordre du code, chacune par son opération nommée."""
+    if "ajouter" in f.deja_faites:
+        _ranger_la_fiche_refaite(f)
     for case in ordre_des_cases(f.fiche):
         if case in f.ecartees or "*" in f.ecartees or case in f.deja_faites:
             continue
@@ -1162,16 +1284,16 @@ async def _proposition_apres_les_cases(f: LaFiche) -> None:
 
 async def _changement_apres_l_enregistrement(f: LaFiche) -> None:
     p, avant = f.p, f.avant_enregistree
-    if (avant is None or moteur.commande_de_l_appel(p) is None or P.empreinte(p) == p.get("empreinte_enregistree")
+    if (avant is None or moteur.commande_de_l_appel(p) is None or not P.commande_changee(p)
             or (P.a_completer(p) and moteur.manque_pour_remplacer(f.source, p) is None)):
         # une ligne qui attend sa réponse (sa taille) ne part pas : elle part avec sa réponse ; le panier redevenu la commande enregistrée ne change rien ; un panier vidé en diffère (RC8).
         # 7c (Pierre A2, B4 M2) : un manque (l'adresse d'une livraison) se constate d'abord, même quand une ligne attend : rien ne change, le panier redevient celui d'avant
         return
     # RC8 : tout retirer d'une commande enregistrée, c'est l'annuler (DC4, M2) : rien ne change, la confirmation est posée
-    # E10 : la commande de cet appel, déjà enregistrée, a changé : le changement part en caisse (ou rien ne change, avec la raison)
+    # E10, 8b-1b (E4, T13, T18) : la commande de cet appel, déjà enregistrée, a changé (lignes, mode, adresse, note, consigne, prénom) : sa ligne est réécrite en base (ou rien ne change, avec la raison)
     f.dernier = await moteur.changer_commande_enregistree(f.source, p, f.regles, f.appelant, avant)
     f.resultats.append(_resultat_public("changer_la_commande_enregistree", f.dernier))
-    if f.dernier.statut == "INCOMPLETE" and f.dernier.manque == "articles" and moteur.annulation_possible(f.source):
+    if f.dernier.statut == "INCOMPLETE" and f.dernier.manque == "articles":
         RQ.demander_l_annulation(p)  # B4 (M2) + DC4 : tout retirer d'une commande enregistrée, c'est l'annuler : rien n'a changé, la confirmation en deux temps est posée
 
 
@@ -1193,8 +1315,24 @@ def _la_fin_est_due(f: LaFiche) -> str | None:
     return None
 
 
+async def _rouvrir_pour_l_allergie(f: LaFiche) -> bool:
+    """8b-3 R1 (décision d'Evan 24/11 17 h 45) : une allergie notée APRÈS le « oui » (commande enregistrée) retire l'accord : le blocage d'allergie du métier rend ses faits au modèle
+    (la relecture repart, même numéro) ; sans nouvel accord, la fin de l'appel n'envoie rien (E3). ``True`` : la fiche s'arrête là."""
+    if not ETAPE.enregistree(f.p) or not f.p.get("lignes"):
+        return False
+    attente = await prealable_du_metier(f.source, f.p, f.regles)
+    if attente is None:
+        return False
+    f.dernier = attente
+    f.resultats.append(_resultat_public("allergie", attente))
+    f.bruts.append(attente)
+    return True
+
+
 async def _mener_a_la_fin_de_la_fiche(f: LaFiche) -> None:
     """UN SEUL ``finaliser`` par fiche (C7), appelé ici et nulle part ailleurs ; le résultat est celui de la fiche. S'il lâche, « c'est tout » n'est pas dit fait."""
+    if await _rouvrir_pour_l_allergie(f):
+        return
     operation = _la_fin_est_due(f)
     if operation is None:
         return
@@ -1216,6 +1354,14 @@ async def _conclure(f: LaFiche) -> None:
     await _mener_a_la_fin_de_la_fiche(f)
 
 
+def _relecture_a_reposer(f: LaFiche) -> bool:
+    """Une fiche qui ne change rien (rien d'appliqué, rien de refusé : seule la réponse implicite du code) alors que la relecture née à un tour d'avant attend sans que sa phrase du total soit partie à la voix (``relecture_entendue`` :
+    refus de la fiche à ce tour-là, relance ratée, coupure) : le code la redonne dans ce tour, comme ``_dire_c_est_tout`` redonne l'heure proposée. Jamais dans le tour où elle est née : sa phrase réglée suit alors la table de la parole."""
+    q = f.question_avant
+    rien_applique = bool(f.reponse and f.reponse.get("implicite")) and all(r.get("operation") == "reponse" for r in f.resultats)  # seule la réponse implicite du code : la fiche n'a rien dit d'autre
+    return bool(q and q.get("type") == "relecture" and q.get("nee_au_tour") != f.tour and rien_applique and not f.refus and not moteur.relecture_entendue(f.p))
+
+
 def _poser_la_question(f: LaFiche) -> dict[str, Any] | None:
     """B1 : la question née de ce tour entre au registre ; UNE seule est posée, la première dont la condition est vraie (``registre.choisir``). Rend celle qui est née dans ce tour."""
     p, tour, dernier = f.p, f.tour, f.dernier
@@ -1231,6 +1377,8 @@ def _poser_la_question(f: LaFiche) -> dict[str, Any] | None:
         manque = _question_de(refus, 0, tour, p)  # ligne 12 : l'heure refusée est posée avant la relecture, le modèle dit le refus puis la demande
         if manque is not None and not RQ.est_deja_ouverte(p, manque):
             RQ.ouvrir(p, manque)
+    if _relecture_a_reposer(f):
+        RQ.redonner(p, f.question_avant, tour)  # la relecture jamais entendue est redonnée dans ce tour : son total réglé suit la phrase du modèle (``_phrase_du_total``)
     attente = moteur.question_de_la_ligne_en_attente(p)
     posee = RQ.choisir(p, tour, [_question_de(attente, 0, tour, p)] if attente is not None else [])
     avant = f.question_avant
@@ -1270,6 +1418,11 @@ def _phrase_du_rendu(ctx: Any, p: dict[str, Any], dernier: Resultat | None) -> s
     return phrase_du_code(ctx, RENDU_DE_MONNAIE, int(p.get("version") or 0), billet=montant_en_lettres(int(rendu["billet"])), monnaie=montant_en_lettres(int(rendu["monnaie"])))
 
 
+def _phrase_de_confirmation(ctx: Any, p: dict[str, Any]) -> str | None:
+    """PE-2 (Q4) : la phrase réglée « C'est enregistré. » (motif ``confirmation_reglee``, aucune variable), la confirmation de secours de la commande enregistrée. Le motif est verrouillé : jamais éteint, seul son texte se règle."""
+    return phrase_du_code(ctx, CONFIRMATION_REGLEE, int(p.get("version") or 0))
+
+
 def _phrase_du_changement(ctx: Any, p: dict[str, Any], dernier: Resultat | None) -> str | None:
     """C6 n° 6 : la phrase réglée du nouveau total d'une commande enregistrée puis changée (motif ``total_apres_changement``, ``{total}`` en lettres, rien d'autre) ; ``None`` hors d'un
     changement, ou sans total connu. Elle tourne d'un changement à l'autre (Q3 = A)."""
@@ -1279,22 +1432,41 @@ def _phrase_du_changement(ctx: Any, p: dict[str, Any], dernier: Resultat | None)
     return phrase_du_code(ctx, TOTAL_APRES_CHANGEMENT, int(p.get("version") or 0), total=montant_en_lettres(int(total)))
 
 
+def _phrase_du_numero_de_commande(ctx: Any, p: dict[str, Any], dernier: Resultat | None) -> str | None:
+    """Reprise R1 de 8b-1b : la phrase réglée du nouveau numéro de commande (motif ``numero_de_commande_change``, ``{numero}`` remplacé, rien d'autre), quand le changement de ce tour
+    a changé le numéro court (``remplace`` : celui d'avant) ; ``None`` sinon."""
+    if dernier is None or dernier.statut not in STATUTS_ENREGISTRES or not dernier.faits.get("remplace"):
+        return None
+    numero = dernier.faits.get("numero_court")
+    if not numero or numero == dernier.faits.get("remplace"):
+        return None
+    return phrase_du_code(ctx, NUMERO_DE_COMMANDE_CHANGE, int(p.get("version") or 0), numero=str(numero))
+
+
 def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[int, str]]:
     """Ce que le code dit lui-même au retour de la fiche (rangé dans la fiche de l'appel : la relecture, la confirmation, le fait accompli) ; rend les consignes du retour avec leur rang.
     Un refus (hors zone, article inconnu, heure…) n'est jamais dit par le code : le modèle le dit d'après les faits (``refus_de_la_fiche``), le journal de ce qui est dit dit
     s'il l'a déjà entendu (une issue, puis la sortie)."""
     ctx, p, dernier, tour = f.ctx, f.p, f.dernier, f.tour
+    annulation = next((r for r in reversed(f.bruts) if r.faits.get("annulee") or r.faits.get("commande_annulee")), None)
+    if annulation is not None and (p.get("annulee") or (f.fiche_qui_vide and _panier_vide_apres_l_annulation(p))):
+        # § 17 l.407 : annulée dans cette fiche et le panier finit vide (un mode ou « c'est tout » qui suit n'y change rien) : le fait dit est l'annulation, jamais le dernier geste.
+        # T43 : un mode qui suit l'annulation d'un panier déjà vide (« je répète : annulez, en livraison ») : rien n'est annulé de neuf, l'annulation n'est pas redite (RC3)
+        dernier = annulation
     textes = textes_du_code(p, dernier, nee, f.refus, deja_enregistree=f.phase_d_avant == RQ.ENREGISTREE,
                             total_d_avant=(moteur.commande_de_l_appel(f.avant_enregistree) or {}).get("total") if f.avant_enregistree else None,
                             question_apres=getattr(f.regles, "question_apres_enregistrement", None), phrase_du_total=_phrase_du_total(ctx, p, nee),
                             phrase_du_rendu=_phrase_du_rendu(ctx, p, dernier), phrase_du_changement=_phrase_du_changement(ctx, p, dernier),
-                            phrase_du_numero=phrase_du_numero_retenu(ctx, dernier.faits if dernier is not None else None, int(p.get("version") or 0)))
+                            phrase_du_numero=phrase_du_numero_retenu(ctx, dernier.faits if dernier is not None else None, int(p.get("version") or 0)),
+                            phrase_de_confirmation=_phrase_de_confirmation(ctx, p), phrase_du_numero_de_commande=_phrase_du_numero_de_commande(ctx, p, dernier))
     refusants = refusants_de_la_fiche(f)
     consignes: list[tuple[int, str]] = []
     if heures_a_dire(f) and nee is None:
         consignes.append((C.QUESTION, A_FAIRE_DE_L_HEURE))
     if textes.get("a_faire"):
         consignes.append((C.RESTE, str(textes["a_faire"])))  # C6 n° 5 et 6 : le modèle dit le fait accompli, le code la suite
+    if textes.get("a_faire_du_numero"):
+        consignes.append((C.RESTE, str(textes["a_faire_du_numero"])))  # 8b-2 : le numéro change, le code le dit après la phrase du modèle ; sa consigne est rangée à part, ``une_consigne`` les met dans l'ordre
     if refusants:  # C5 : le refus se lit sur les refusants, plus sur le texte de secours (une suggestion vide garde sa consigne)
         # Le refus se dit une fois comme un fait (B3, M5, C7, DF7) ; redit, le journal donne l'issue, puis la sortie. Une question née avec le refus se dit d'une seule voix avec lui.
         etape = J.fait_redit(p, " ".join(J.identite_du_refus(r) for r in refusants), tour, _seuil_de_sortie(ctx))
@@ -1306,7 +1478,9 @@ def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[in
             consignes.append((C.QUESTION, A_FAIRE_DE_LA_QUESTION))  # n° 12 : une question que le code dit (DC10) suit la phrase du modèle, il ne la pose pas
     ctx.fiche[CLE_TEXTES_DU_CODE] = textes
     if textes.get("fait_accompli"):
-        J.dire_le_fait(p, textes["fait_accompli"], tour)  # C6 n° 5 : la confirmation dite par le modèle ; le journal en garde le fait (jamais redit par le code, R1)
+        # C6 n° 5 : la confirmation dite par le modèle ; le journal en garde le fait (jamais redit par le code, R1). ⚠ Ordre : écrit ici, au retour de la fiche, AVANT que la parole
+        # juge la phrase du modèle : ``parole_de_la_fiche._annulation_dite_ce_tour`` le relit (T43 R1 ; tenu par ``test_le_journal_du_tour_est_ecrit_avant_le_jugement``)
+        J.dire_le_fait(p, textes["fait_accompli"], tour)
     poser_le_fait_bloquant(ctx.fiche, tour, METIER_DU_FAIT_BLOQUANT, [_refus_pour_le_modele(r) for r in refusants])
     return consignes
 
@@ -1422,7 +1596,7 @@ async def _poser_les_informations(f: LaFiche) -> Resultat:
     fin = {k: garde(k) for k in contrat.CASES_DE_FIN if garde(k) not in (None, "")}
     if fin:
         P.vouloir_le_reglement(p, fin)
-        r = moteur.noter_le_client(p, telephone=fin.get("telephone"), prenom=fin.get("prenom")) or r
+        r = moteur.noter_le_client(p, telephone=fin.get("telephone"), prenom=fin.get("prenom"), second_numero=fin.get("second_numero")) or r
     return r or Resultat("OK", {}, "")
 
 
@@ -1442,96 +1616,6 @@ async def annuler(source: Source, p: dict[str, Any], regles: moteur.Reglages) ->
     return Resultat("OK", {"annulee": True})  # C6 n° 7 : le modèle le dit avec ses mots ; le journal en garde le fait
 
 
-def _laisser_un_message(message: Any, fiche: dict[str, Any], ctx: Any, resultats: list[dict], refus: list[dict]) -> None:
-    """Le message à l'équipe, UNE fois par appel (E30) : la demande est écrite, l'issue de l'appel et sa mesure posées (lot 6, C10 ; sens repris de
-    test_message_et_redites_m102_m113 et test_restauration_service_client, comme l'ancienne action ``laisser_un_message``). Un second message est refusé."""
-    from api.services.service_client.action import _ecrire_la_demande
-
-    if not (isinstance(message, dict) and str(message.get("objet") or "").strip()):
-        return
-    if fiche.get(CLE_MESSAGE_LAISSE):
-        refus.append(B.refus("message_deja_laisse_dans_cet_appel", ["laisser_un_message"], reste="un seul message par appel"))
-    elif _ecrire_la_demande(ctx, str(message["objet"]).strip()[:500], urgence := ("urgente" if _message_urgent(message, fiche) else "normale"), None):
-        fiche[CLE_MESSAGE_LAISSE] = True
-        resultats.append({"operation": "laisser_un_message", "statut_du_module": "OK", "faits": {"urgent": urgence == "urgente"}})
-        poser_l_issue(ctx, "message_a_transmettre")
-        from api.services.integrations.connectors import mesures as mesures_des_connecteurs
-
-        mesures_des_connecteurs.ecrire(ctx.fiche, "service.message_laisse", "service.fiche", urgence)
-
-
-async def executer_la_fiche_du_service(fiche_du_modele: dict[str, Any], ctx: Any) -> dict[str, Any]:
-    """La fiche du service (lot 3, étape 9) : retrouver une commande d'un appel précédent (par le numéro qui appelle, ou par un numéro dit ;
-    un téléphone dicté seulement avec le numéro de la commande, D60 ; jamais un numéro qu'elle n'a pas dit, B7 point 8) et laisser un message à
-    l'équipe, UNE fois par appel (E30)."""
-    from api.services.integrations.connectors.actions.service import (
-        retrouver_par_telephone_dicte_exige_le_numero,
-    )
-
-    entier = B.fiche_illisible(fiche_du_modele)
-    if entier is not None:
-        return Enveloppe("REJETEE", raison=entier["raison"], a_faire=entier["a_faire"], plus={"refus": [entier]}).vers_json()
-    fiche = ctx.fiche if isinstance(ctx.fiche, dict) else {}
-    affiche = numero_e164((ctx.appel or {}).get("caller_number"))
-    paroles = list(fiche.get(CLE_DES_PAROLES) or [])
-    resultats: list[dict] = []
-    refus: list[dict] = []
-    a_preciser: dict[str, str] = {}
-    introuvable = ""
-    perdue = ""  # une commande refusée ou en échec : l'offre du message, tenue par le modèle
-    demande = fiche_du_modele.get("retrouver_une_commande_enregistree")
-    if isinstance(demande, dict):
-        numero_dit = str(demande.get("numero_de_commande") or "").strip() or None
-        telephone = str(demande.get("telephone") or "").strip() or None
-        inventes = [c for c, v in (("telephone", telephone), ("numero_de_commande", numero_dit)) if v and not valeur_dite_par_elle(v, c if c == "telephone" else "prenom", paroles)]
-        if inventes:
-            refus.append(B.refus("valeur_pas_dans_ses_mots", ["retrouver_une_commande_enregistree"], valeurs={c: "" for c in inventes},
-                                 reste="un numéro se prend seulement s'il est dit"))
-        else:
-            exige = retrouver_par_telephone_dicte_exige_le_numero(fiche_du_modele, affiche, f"Q-{int(fiche.get('service_prochain_q') or 1)}")
-            if exige is not None:
-                fiche["service_prochain_q"] = int(fiche.get("service_prochain_q") or 1) + 1
-                return exige
-            regles = _regles(ctx)
-            p = P.du_dossier(ctx.fiche)
-            appelant = moteur.Appelant(affiche, str(ctx.run_id) if getattr(ctx, "run_id", None) else None)
-            from api.services.restauration.carte_et_allergenes.recherche_reglages import (
-                reglages_de_la_recherche,
-            )
-
-            async with registre_des_sources.ouvrir((ctx.reglages or {}).get(SOURCE_DE_L_OUTIL), ctx, reglages_de_recherche=reglages_de_la_recherche(ctx.configurations)) as source:
-                r = await moteur.retrouver_commande(source, p, regles, appelant, numero_dit)
-            # R-d : le suivi ne montre jamais le panier (un panier vide trompe) ; ce qui manque (le numéro de la commande) ou ce qui se choisit
-            # (plusieurs commandes, F4 : leurs candidats, numéro court et heure dite) est rendu en faits, jamais un « FAIT » muet que le modèle comble de lui-même.
-            # E-36 : le statut lu reste au code (``_faits_gardes``) ; le modèle n'a que la valeur fermée ``etat``.
-            resultats.append({"operation": "retrouver_une_commande_enregistree", "statut_du_module": r.statut, "faits": _faits_publics(r)})
-            if r.statut == "OK" and r.faits.get(CLE_STATUT_LU):
-                fiche[CLE_COMMANDE_RETROUVEE] = r.faits[CLE_STATUT_LU]
-                if r.faits[CLE_STATUT_LU] in STATUTS_PERDUS and not fiche.get(CLE_MESSAGE_LAISSE):  # 7b-C4 : un message déjà laissé dans l'appel n'est plus proposé (la porte le refuserait)
-                    perdue = A_FAIRE_DE_LA_COMMANDE_PERDUE
-            if r.statut in ("INCOMPLETE", "AMBIGU") and r.manque:
-                a_preciser = {"manque": r.manque}  # 7b-C4 : la phrase du module n'est plus donnée au modèle ; C7 B4 : lu sur le manque, plus sur le texte
-            elif r.statut == "INTROUVABLE":
-                # P4 : le numéro de l'appel est connu et rien n'y est trouvé : le dire, puis chercher autrement ; jamais redemander ce numéro
-                introuvable = "dis-lui qu'il n'y a pas de commande à ce numéro ; propose de chercher autrement (le numéro de la commande, ou un autre numéro) ; ne redemande pas le numéro de l'appel"
-    _laisser_un_message(fiche_du_modele.get("laisser_un_message"), fiche, ctx, resultats, refus)
-    statut = "PARTIEL" if refus and resultats else ("REJETEE" if refus else ("A_PRECISER" if a_preciser else ("INTROUVABLE" if introuvable else "FAIT")))
-    premier = refus[0] if refus else None
-    return Enveloppe(statut, resultats=resultats, raison=premier["raison"] if premier else None, a_faire=premier["a_faire"] if premier else (introuvable or perdue or None),
-                     plus={**({"refus": refus} if refus else {}), **a_preciser}).vers_json()
-
-
-CLE_MESSAGE_LAISSE = "service_message_laisse"
-# B5 (audit des textes § 2.5, « urgent si la commande est en cours ») : le statut de la commande retrouvée dans cet appel, lu par le code ;
-# un message laissé pendant qu'elle est en cours est urgent sans que le modèle ait à le juger.
-CLE_COMMANDE_RETROUVEE = "service_commande_retrouvee_statut"
-STATUTS_FINIS = frozenset({"terminee", "refusee", "annulee", "echec"})
-
-
-def _message_urgent(message: dict, fiche: dict) -> bool:
-    """Urgent : elle a dit que cela ne peut pas attendre (case du modèle), ou la commande retrouvée dans l'appel est en cours (le code)."""
-    statut = fiche.get(CLE_COMMANDE_RETROUVEE)
-    return message.get("urgent") is True or (bool(statut) and statut not in STATUTS_FINIS)
 STATUTS_ENREGISTRES = ("ENREGISTREE", "TRANSMISE")
 
 
@@ -1567,10 +1651,8 @@ def _joindre_la_commande_au_message_de_l_equipe(p: dict[str, Any], ctx: Any) -> 
 
 async def _dire_au_flux(source: Any, avant: int, p: dict[str, Any], enregistrement: Resultat | None, ctx: Any) -> None:
     """Ce que le portail montre en direct (reprise de ``action.py``) : le panier qui change, la commande créée. Jamais une panne de l'appel."""
-    hook = getattr(source, "apres_le_geste", None)
-    if hook is None:
-        return
     try:
+        hook = source.apres_le_geste
         if enregistrement is not None:
             await hook("finaliser", avant, p, enregistrement, ctx)
         else:
@@ -1588,10 +1670,34 @@ def _mesurer(fiche_de_l_appel: Any, retour: dict[str, Any], mode: str | None) ->
 def _prendre_les_notes_du_greffier(p: dict[str, Any], source: Any, fiche_de_l_appel: Any) -> None:
     """E15, E22 (lot 6) : ce que le greffier a noté dans la fiche de l'appel, sous les noms EXACTS que la source déclare (A12, jamais un préfixe),
     gardé dans le panier comme une proposition : la note de la commande le joint sans rien écraser, aucune case n'est posée par lui."""
-    champs = (getattr(source, "champs_du_greffier", None) or {}).get("note") or ()
+    champs = source.champs_du_greffier.get("note") or ()
     if isinstance(fiche_de_l_appel, dict) and champs:
         notes = {c: str(fiche_de_l_appel[c]) for c in champs if isinstance(fiche_de_l_appel.get(c), str) and fiche_de_l_appel[c].strip()}
         p[moteur.CLE_NOTES_DU_GREFFIER] = notes
+
+
+def _la_fiche_peut_enregistrer(p: dict[str, Any], arguments: dict[str, Any]) -> bool:
+    """Lu AVANT d'exécuter (A1, 8b-3) : la fiche peut mener la commande à sa fin : « c'est tout », une réponse à la relecture posée, ou une case de fin (règlement, numéro, prénom,
+    consigne) sur une commande qui a des lignes et n'est pas annulée ; enregistrée, toute fiche (l'allergie dite après le « oui »). Même condition que ``_la_fin_est_due``, sans l'exécution."""
+    if not p.get("lignes") or ETAPE.annulee(p):
+        return False
+    if ETAPE.enregistree(p):
+        return True  # une allergie dite après le « oui » rouvre la commande : le greffier est attendu avant de la lire (8b-3 R1)
+    de_fin = isinstance(arguments.get("reponse"), dict) or any(arguments.get(k) not in (None, "") for k in (*contrat.CASES_DE_FIN, "consigne_livreur"))
+    return arguments.get("c_est_tout") is True or (de_fin and ETAPE.courante(p) in (ETAPE.A_RELIRE, ETAPE.A_CLORE, ETAPE.ACCORDEE))
+
+
+async def _attendre_le_greffier_avant_la_fin(p: dict[str, Any], arguments: dict[str, Any], ctx: Any) -> None:
+    """A1 (8b-3, option A d'Evan) : une allergie dite avec le « oui » doit être notée avant que la commande s'enregistre : sur la SEULE fiche qui peut enregistrer, la passe du greffier
+    est attendue (le délai du dernier tour, celui de la garde des actions). Au clavier ou sans greffier (``rattraper`` absent) : sans effet."""
+    rattraper = getattr(ctx, "rattraper", None)
+    if rattraper is None or not _la_fiche_peut_enregistrer(p, arguments):
+        return
+    from api.services.workflow.enveloppe_des_actions import (
+        DELAI_DE_LA_PASSE_DU_DERNIER_TOUR,
+    )
+
+    await rattraper(DELAI_DE_LA_PASSE_DU_DERNIER_TOUR)  # ``Greffier.rattraper`` ne lève jamais
 
 
 # Lot 6 (C10, complément de Pierre point 2) : l'issue de l'appel posée par l'opération qui la fait, au moment où elle la fait, jamais devinée par
@@ -1617,11 +1723,22 @@ def issue_de_fin_d_appel(fiche_de_l_appel: Any) -> str | None:
     return ISSUES.issue_de_fin_d_appel(fiche_de_l_appel, CLE_ISSUES_REGLEES, "commande_abandonnee", _commande_commencee)
 
 
-def _poser_l_issue_de_la_fiche(ctx: Any, p: dict[str, Any], avant: dict[str, Any]) -> None:
-    """Après la fiche : enregistrée, ou annulée (en cours ou enregistrée) dans CE geste."""
+def _panier_vide_apres_l_annulation(p: dict[str, Any]) -> bool:
+    """Une annulation faite dans la fiche vaut jusqu'au bout si le panier finit vide : rien en cours, rien gardé de côté (R3 de l'audit 8b-2 ; un mode qui suit efface la marque « annulée » sans rouvrir de commande)."""
+    return bool(p.get("annulee")) or not (p.get("lignes") or p.get("dits_en_attente") or _question_d_article_ouverte(p))
+
+
+def _question_d_article_ouverte(p: dict[str, Any]) -> bool:
+    """8b-3 : un article qui demande (doute, taille, étape de sa formule) tient la commande ouverte : un panier avec une question sur un article n'est pas vide."""
+    return any(isinstance(q, dict) and q.get("type") in RQ.QUESTIONS_AVANT_LA_RELECTURE for q in (CONV.de(p).get(RQ.CLE_DES_QUESTIONS) or {}).values())
+
+
+def _poser_l_issue_de_la_fiche(ctx: Any, p: dict[str, Any], avant: dict[str, Any], resultats: list[dict[str, Any]] | None = None) -> None:
+    """Après la fiche : enregistrée, ou annulée (en cours ou enregistrée) dans CE geste, même si un mode ou un « c'est tout » qui suit a effacé la marque et que le panier finit vide."""
+    annulee_dans_la_fiche = any((x.get("faits") or {}).get("annulee") or (x.get("faits") or {}).get("commande_annulee") for x in resultats or [])
     if p.get("enregistree") and not avant.get("enregistree"):
         poser_l_issue(ctx, "commande_enregistree")
-    elif (p.get("annulee") and not avant.get("annulee")) or (p.get("numero_de_la_commande_annulee") and p.get("numero_de_la_commande_annulee") != avant.get("numero_de_la_commande_annulee")):
+    elif (annulee_dans_la_fiche and _panier_vide_apres_l_annulation(p)) or (p.get("annulee") and not avant.get("annulee")) or (p.get("numero_de_la_commande_annulee") and p.get("numero_de_la_commande_annulee") != avant.get("numero_de_la_commande_annulee")):
         poser_l_issue(ctx, "commande_annulee")
 
 
@@ -1646,43 +1763,6 @@ def contexte_appelant_affiche(ctx: Any) -> str | None:
     return numero_e164((ctx.appel or {}).get("caller_number")) or None
 
 
-# Les quatre outils de l'accueil (textes prouvés, ``textes/gemma-4/outils.json``) : des lectures et un envoi du moteur, sans écriture dans le panier
-# (règle nommée ``lecture_sur_une_copie``). Le connecteur « service » les déclare, la porte les exécute avec la source de l'agent.
-OUTILS_DE_L_ACCUEIL = ("ouverture_en_ce_moment", "heure_annoncee", "remises_disponibles", "envoyer_un_sms")
-
-
-RAISON_DU_STATUT_DE_L_ACCUEIL = {
-    "DEJA_FAIT": "deja_fait", "REFUSEE": "envoi_impossible", "INDISPONIBLE": "envoi_indisponible", "ARGUMENT_INVALIDE": "arguments_illisibles",
-}
-
-
-async def _outil_de_l_accueil(nom: str, source: Any, p: dict[str, Any], regles: Any, arguments: dict[str, Any], ctx: Any) -> dict[str, Any]:
-    copie = lecture_sur_une_copie(p)
-    mode = arguments.get("mode_de_retrait")
-    mode = mode if mode in ("emporter", "livraison") else None
-    appel_id = str(ctx.run_id) if getattr(ctx, "run_id", None) else None
-    if nom == "ouverture_en_ce_moment":
-        r = await moteur.etat_ouverture(source, copie, regles, mode)
-    elif nom == "heure_annoncee":
-        r = await moteur.heure_annoncee(source, copie, regles, mode)
-    elif nom == "remises_disponibles":
-        r = await moteur.remises_disponibles(source, copie, regles, demande=True, presse=False, refus=False, appel_id=appel_id)
-    else:
-        appelant = moteur.Appelant(numero_e164((ctx.appel or {}).get("caller_number")), appel_id)
-        r = await moteur.envoyer_un_message(source, copie, regles, appelant, arguments.get("quoi"), getattr(ctx, "organization_id", None))
-    faits = {k: v for k, v in (r.faits or {}).items() if k != "panier"}
-    resultats = [{"operation": nom, "statut_du_module": r.statut}]
-    if nom != "envoyer_un_sms":
-        # Les trois lectures : le fait lu va au modèle tel quel (fermé, en pause, heure non calculée) ; seul un mode ou une zone qui manque se précise.
-        if r.statut == "INCOMPLETE":
-            return Enveloppe("A_PRECISER", resultats=resultats, faits=faits, plus={"manque": r.manque}).vers_json()
-        return Enveloppe("LU", resultats=resultats, faits=faits).vers_json()
-    if r.statut in ("OK", "RETENU", "TROUVE", "LU"):
-        return Enveloppe("LU", resultats=resultats, faits=faits).vers_json()
-    # ligne 87 : un statut de l'envoi hors de l'enveloppe (éteint, déjà parti, refusé) est dit au modèle, jamais une erreur levée (panne dite au client)
-    return Enveloppe("REJETEE", resultats=resultats, faits=faits, raison=RAISON_DU_STATUT_DE_L_ACCUEIL.get(r.statut, "rien_a_faire")).vers_json()
-
-
 async def executer(action: Any, arguments: dict[str, Any], ctx: Any, delai_s: float) -> dict[str, Any]:
     debut = time.perf_counter()
     try:
@@ -1699,27 +1779,24 @@ A_FAIRE_DE_LA_PANNE = "le moteur est en panne : dis-lui avec tes mots que tu n'a
 
 
 async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[str, Any]:
-    regles = _regles(ctx)
+    regles = regles_de_la_commande(ctx)
     if regles is None:
         return Enveloppe("REJETEE", raison="rien_a_faire").vers_json()
     p = P.du_dossier(ctx.fiche)
     try:
-        from api.services.restauration.carte_et_allergenes.recherche_reglages import (
-            reglages_de_la_recherche,
-        )
+        from api.services.commande import porte_du_service
 
-        async with registre_des_sources.ouvrir(
-            (ctx.reglages or {}).get(SOURCE_DE_L_OUTIL), ctx, reglages_de_recherche=reglages_de_la_recherche(ctx.configurations)
-        ) as source_ouverte:
+        async with ouvrir_la_source(ctx) as source_ouverte:
             source = etat_pour_le_modele.SourceQuiRetient(source_ouverte)
-            if action.nom in OUTILS_DE_L_ACCUEIL:
-                return await _outil_de_l_accueil(action.nom, source, p, regles, dict(arguments or {}), ctx)
+            if action.nom in porte_du_service.OUTILS_DE_L_ACCUEIL:
+                return await porte_du_service.executer_un_outil_de_l_accueil(action.nom, source, p, regles, dict(arguments or {}), ctx)
             if action.nom == "lire":
                 retour = await lire(source, p, regles, dict(arguments or {}), str(ctx.run_id) if getattr(ctx, "run_id", None) else None)
                 # PRX5, C6 n° 11 : le prix lu (seul, jamais le total : R2) passe la barrière des chiffres dans ce tour ; le code ne le dit plus
                 PAROLE.admettre_les_valeurs(getattr(ctx, "fiche", None), retour.get("faits"))
                 return retour
             if action.nom == "fiche":
+                await _attendre_le_greffier_avant_la_fin(p, dict(arguments or {}), ctx)
                 _prendre_les_notes_du_greffier(p, source, ctx.fiche)
                 if isinstance(ctx.fiche, dict) and isinstance((ctx.reglages or {}).get(REGLAGE_DES_ISSUES), dict):
                     ctx.fiche[CLE_ISSUES_REGLEES] = dict(ctx.reglages[REGLAGE_DES_ISSUES])
@@ -1732,7 +1809,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
                 DU.assembler(retour, poser_le_minimum(ctx, p, retour), await moteur.faits_du_metier_a_donner(ctx, source, p, regles, retour),
                              poser_la_regle_de_la_ligne(retour.get("resultats") or [], retour), poser_les_regles_de_l_article(retour.get("resultats") or [], retour, p),
                              poser_le_prix_du_poids(retour.get("resultats") or [], retour), await poser_la_remise_du_code(ctx, source, p, regles, retour), poser_la_ligne_retiree(retour))
-                _poser_l_issue_de_la_fiche(ctx, p, etat_d_avant)
+                _poser_l_issue_de_la_fiche(ctx, p, etat_d_avant, retour.get("resultats"))
                 await _dire_au_flux(source, avant, p, contexte.enregistrement, ctx)
                 _mesurer(ctx.fiche, retour, p.get("mode"))
                 return avec_le_fait_du_numero_affiche(retour, contexte_appelant_affiche(ctx))

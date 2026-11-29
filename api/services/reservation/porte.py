@@ -95,6 +95,7 @@ TABLE = RC.Table(ordre=("choix", "recapitulatif", "recap_modif", "annulation"), 
 def _numerotee(q: dict[str, Any], e: dict[str, Any]) -> dict[str, Any]:
     """RC9 : la question naît (son objet est fixé) et prend le numéro attaché à son objet."""
     return {**q, "id": RC.numero(e, RC.nommer(TABLE, q, e)), "objet": q["objet"]}
+CONSIGNE_UNE_QUESTION_POUR_LES_DEUX = "pose une seule question pour le jour à préciser et pour ce que dit a_demander_ensemble"
 MANQUES_DU_MODELE = {"prenom": "nom", "reference": "nom_et_jour_de_la_reservation"}   # les mots du classeur sont traduits à la source
 RAISONS_DE_REFUS = {"complet": "complet_a_cette_heure"}  # le reste : le détail du classeur, tel quel (rangé « métier »)
 GESTES_DE_LA_SOURCE = {"reserver": "reserver", "modifier": "modifier_reservation", "annuler": "annuler_reservation"}
@@ -281,6 +282,22 @@ async def _repondre(ctx: Any, e: dict[str, Any], question_avant: dict[str, Any] 
     return op, r
 
 
+def _refus_partiels(e: dict[str, Any], fiche: dict[str, Any], fiche_de_l_appel: dict[str, Any], question_avant: Any) -> tuple[list[dict], dict[str, Any]]:
+    """Les refus d'une fiche lisible : les valeurs libres que la personne n'a pas dites, et la réponse à une question qui n'attend pas (son numéro n'est jamais redonné, Q1 b).
+    Rend les refus et la fiche sans cette réponse ; les autres cases passent."""
+    refus: list[dict] = []
+    libres = B.valeur_pas_dans_ses_mots(fiche, list(fiche_de_l_appel.get(CLE_DES_PAROLES) or []), list(fiche_de_l_appel.get(CLE_DIT_DANS_L_APPEL) or []), cases=CASES_LIBRES)
+    if libres is not None:
+        refus.append(libres)
+    if isinstance(fiche.get("reponse"), dict) and not question_avant:
+        # Aucune question n'attend (le modèle a recopié un « manque » comme identifiant) : la réponse seule est refusée, les autres cases passent ;
+        # rien ne se range à la devinette, mais l'heure ou le jour dits dans leur case ne sont jamais perdus ni redemandés.
+        refus.append(B.refus("question_inconnue", ["reponse"], a_faire="aucune question n'attend : ne mets pas reponse, dis la valeur dans sa case"))
+        RC.bruler_le_numero(e, fiche["reponse"].get("question_id"))
+        fiche = {k: v for k, v in fiche.items() if k != "reponse"}
+    return refus, fiche
+
+
 async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], contexte: Any) -> dict[str, Any]:
     """La fiche du modèle exécutée par le code, dans son ordre ; rend l'enveloppe (statut, résultats, question numérotée, refus et ``a_faire``)."""
     ctx = contexte
@@ -300,6 +317,8 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
             fiche, case_ecartee, entier = B.ecarter_les_cases_sans_objet(fiche, montrees)  # B4 (M9) : comme la commande
             # une fiche sans ``reponse`` quand une question attend vaut « autre » pour elle (comme la commande, RC15) : la question reste posée, rien n'est refusé
             entier = entier or _refus_de_la_fiche(fiche, question_avant, ctx, montrees)
+            if entier is not None and entier.get("raison") == "question_inconnue":
+                RC.bruler_le_numero(e, (fiche.get("reponse") or {}).get("question_id"))  # Q1 (b) : le numéro d'une réponse refusée n'est jamais redonné
     if entier is not None:
         return Enveloppe("REJETEE", raison=entier["raison"], a_faire=entier["a_faire"], plus={"refus": [entier], "cases_refusees": entier["cases"],
                                                                                               "fiche_appliquee": False}).vers_json()
@@ -308,14 +327,8 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
         return Enveloppe("FAIT", faits={"deja_fait": True}, plus={"fiche_appliquee": False, "rien_ajoute": True}).vers_json()
     # 3. Les valeurs libres qu'elle n'a pas dites : refusées, les autres cases passent (une case refusée n'écarte qu'elle-même).
     refus: list[dict] = [case_ecartee] if case_ecartee is not None else []
-    libres = B.valeur_pas_dans_ses_mots(fiche, list(fiche_de_l_appel.get(CLE_DES_PAROLES) or []), list(fiche_de_l_appel.get(CLE_DIT_DANS_L_APPEL) or []), cases=CASES_LIBRES)
-    if libres is not None:
-        refus.append(libres)
-    if isinstance(fiche.get("reponse"), dict) and not question_avant:
-        # Aucune question n'attend (le modèle a recopié un « manque » comme identifiant) : la réponse seule est refusée, les autres cases passent ;
-        # rien ne se range à la devinette, mais l'heure ou le jour dits dans leur case ne sont jamais perdus ni redemandés.
-        refus.append(B.refus("question_inconnue", ["reponse"], a_faire="aucune question n'attend : ne mets pas reponse, dis la valeur dans sa case"))
-        fiche = {k: v for k, v in fiche.items() if k != "reponse"}
+    autres, fiche = _refus_partiels(e, fiche, fiche_de_l_appel, question_avant)
+    refus.extend(autres)
     ecartees = {c for r in refus for c in r["cases"]}
     # 4. Les cases dans l'ordre du code, chacune par son opération nommée.
     resultats: list[dict] = []
@@ -509,9 +522,14 @@ def _enveloppe(ctx: Any, resultats: list[dict], executees: list[str], refus: lis
         jour_a_demander = etat_pour_le_modele.LE_JOUR if dernier.statut == "INCOMPLETE" and dernier.manque == "jour" else None  # C5 : la valeur fermée de ce qui manque (jamais la phrase de ``suggestion``)
         if manque:
             plus["manque"] = manque
+        ensemble = etat_pour_le_modele.a_demander_avec_le_jour(e) if dernier.manque == "jour" and dernier.statut in ("AMBIGU", "INCOMPLETE") else []  # Q10 : le nom, quand il est le manque suivant le jour ; jamais sur un INTROUVABLE (date illisible ou passée), qui garde son bloc
+        if ensemble:
+            faits["a_demander_ensemble"] = ensemble
     textes = textes_du_code(e, dernier, operation, nee, deja_enregistree, question_du_code(ctx.ctx, dernier) if nee is not None else None,
                             numero_apres_le_fait_accompli(ctx.ctx, dernier))
     a_faire = _a_faire_des_refus(toutes_les_refus, executees) if premier else (str(dernier.faits.get("a_faire")) if dernier is not None and (dernier.faits or {}).get("a_faire") else None)
+    if not a_faire and faits.get("a_demander_ensemble"):
+        a_faire = CONSIGNE_UNE_QUESTION_POUR_LES_DEUX
     if not a_faire and textes.get("a_faire"):
         a_faire = str(textes["a_faire"])  # C6 n° 8 : la relecture, dite par le modèle
     if dernier is not None and dernier.statut == "INTROUVABLE" and not a_faire:

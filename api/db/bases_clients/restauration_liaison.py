@@ -392,6 +392,48 @@ async def marquer_l_alerte_d_annulation(connexion: asyncpg.Connection, etablisse
     )
 
 
+async def commandes_retenues_a_reprendre(
+    connexion: asyncpg.Connection, etablissement_id: int, *, jusqu_a: datetime, apres: tuple[datetime, str] | None = None, limite: int = 50
+) -> list[tuple[str, str, datetime]]:
+    """Lot 8b-1a (E11) : une page des commandes ``retenue`` de CET établissement, avec un appel, qui n'ont plus bougé depuis ``jusqu_a`` : ``(numero, appel_id, maj_le)``,
+    dans l'ordre ``(maj_le, numero)``, après ``apres`` (la dernière ligne de la page d'avant). Le rattrapage lit toutes les pages et n'envoie que celles dont l'appel est
+    fini : une page pleine d'appels encore en cours ne cache jamais la suivante (audit 8b-1a, R2). Sans appel : jamais relue (rien ne dit qu'il est fini). Déjà alertée par le
+    filet (lot 8b-1b) : plus relue."""
+    de_maj, de_numero = apres if apres is not None else (None, None)
+    lignes = await connexion.fetch(
+        "SELECT numero, appel_id, maj_le FROM mark.resto_commande WHERE site_id = $1 AND statut = 'retenue' AND appel_id IS NOT NULL AND filet_alerte_le IS NULL AND maj_le <= $2 "
+        "AND ($4::timestamptz IS NULL OR (maj_le, numero) > ($4::timestamptz, $5::uuid)) ORDER BY maj_le, numero LIMIT $3",
+        etablissement_id, jusqu_a, limite, de_maj, de_numero,
+    )
+    return [(str(r["numero"]), r["appel_id"], r["maj_le"]) for r in lignes]
+
+
+async def marquer_l_alerte_du_filet(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
+    """Lot 8b-1b (T24 (1)) : pose l'heure de l'alerte du filet sur une commande encore ``retenue`` ; ``True`` pour le SEUL appel qui la pose (une alerte par commande)."""
+    pose = await connexion.fetchval(
+        "UPDATE mark.resto_commande SET filet_alerte_le = $3 WHERE site_id = $1 AND numero = $2 AND statut = 'retenue' AND filet_alerte_le IS NULL RETURNING 1",
+        etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion),
+    )
+    return bool(pose)
+
+
+async def marquer_l_accord_retire(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> None:
+    """Lot 8b-3 (T35) : pose la marque « accord retiré » sur une commande encore ``retenue`` (le client a dit une allergie après son « oui »). Posée AVANT la tentative de l'annuler :
+    si l'annulation échoue puis que l'appel plante, le filet lit la marque et n'envoie pas la ligne. Un nouveau « oui » l'efface (``reecrire_la_commande``)."""
+    await connexion.execute(
+        "UPDATE mark.resto_commande SET accord_retire_le = $3 WHERE site_id = $1 AND numero = $2 AND statut = 'retenue'", etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion)
+    )
+
+
+async def accord_retire(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
+    """Lot 8b-3 (T35) : la commande ``retenue`` porte-t-elle la marque « accord retiré » ? (le filet ne l'envoie alors pas)"""
+    return bool(
+        await connexion.fetchval(
+            "SELECT 1 FROM mark.resto_commande WHERE site_id = $1 AND numero = $2 AND statut = 'retenue' AND accord_retire_le IS NOT NULL", etablissement_id, uuid.UUID(str(numero))
+        )
+    )
+
+
 async def commandes_sans_reponse(connexion: asyncpg.Connection, etablissement_id: int, *, depuis_minutes: int) -> list[dict]:
     """Les commandes que la caisse a REÇUES (elle leur a donné un identifiant) mais qu'elle n'a pas encore prises en charge, à la plus courte de deux échéances : ``depuis_minutes``
     après l'envoi, ou (commande PRÉVUE pour plus tard, ``heure_voulue``) l'heure promise à la personne moins ``MARGE_AVANT_L_HEURE`` : une alerte, jamais un renvoi aveugle. (Un envoi qui n'a pas abouti n'a pas d'identifiant : il est à reprendre,

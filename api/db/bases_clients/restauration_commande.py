@@ -5,8 +5,8 @@
 
 Montants en centimes, entiers. Le total du modèle n'est jamais pris : un prix donné qui diffère de la carte est refusé
 (``prix_different``). L'heure vient de la source d'heure de l'organisation (D6). L'envoi à la caisse n'est PAS fait ici :
-``declencher_envoi`` (un appelant, lot 9 et 10) est appelé APRÈS l'enregistrement validé, avec le numéro pour clé de
-tâche (``_job_id`` = numéro : rejouable sans effet double).
+l'agent écrit la commande au statut ``retenue`` (§ 17 : elle part à la fin de l'appel, ``caisse/envoi_a_la_fin``) ; un appelant qui donne
+``declencher_envoi`` (le portail, l'essai de la prise) l'écrit ``nouvelle`` et l'envoi est appelé APRÈS l'enregistrement validé, avec le numéro.
 """
 
 from __future__ import annotations
@@ -25,14 +25,15 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 
-from api.db.bases_clients.annonce_heure import dite
+from api.db.bases_clients.annonce_heure import dite, heure_dite
 from api.services.actions_communes.moyens_de_paiement import ABREGES
-from api.services.mots_dits import heure_en_lettres, montant_en_lettres
+from api.services.mots_dits import montant_en_lettres
 from api.db.bases_clients.dates_futures import jour_dit
 from api.services.commande.briques.article_simple import brique_art1_chiffrer
 from api.services.commande.briques import conditions_de_vente, supplement_de_formule, menu_a_taille_liee, lot_a_prix_fixe, choix_entre_deux_contenus, inclus_par_rubrique, a_volonte, livraison_offerte, quota_inclus_puis_payant, option_conditionnelle, prix_par_mode, consigne_et_emballage, produit_au_poids, supplement_selon_la_taille, changer_d_accompagnement, retrait_d_ingredient
 from api.services.commande.briques import formule as FO
 from api.services.commande.briques.inconnue import regle_inconnue_en_note
+from api.services.commande.moteur.reglement import refus_des_titres
 from api.services.commande.briques.taille_fixant_le_nombre import appliquer_les_quotas
 from api.db.bases_clients.restauration_carte import (
     accord_du_produit,
@@ -76,6 +77,8 @@ TRANSITIONS["prete"] |= {"annulee"}
 TRANSITIONS["echec"] = frozenset({"envoyee"})  # le renvoi, par la tâche de rattrapage
 for _final in ("refusee", "annulee"):
     TRANSITIONS[_final] = frozenset()
+# § 17 (Evan, 24/11) : écrite au « oui » par l'agent, la commande attend la fin de l'appel : elle part (``nouvelle``) ou, jamais réaccordée, elle est annulée.
+TRANSITIONS["retenue"] = frozenset({"nouvelle", "annulee"})
 
 
 # T-06 : un groupe « moitiés » (deux choix exactement) ; la règle de prix est un réglage de l'ÉTABLISSEMENT (``resto_reglage.moities_prix``, lot 10), la plus chère par défaut.
@@ -654,17 +657,12 @@ def _prefixe_du_numero(numero_mode: str, prefixe_mixte: str, mode: str, moyens: 
     return fixe
 
 
-def _heure_dite(heure: datetime, fuseau: ZoneInfo) -> str:
-    local = heure.astimezone(fuseau)
-    return heure_en_lettres(local.hour, local.minute)
-
-
-def _quand_dit(heure: datetime, maintenant_: datetime, fuseau: ZoneInfo) -> str:
+def quand_dit(heure: datetime, maintenant_: datetime, fuseau: ZoneInfo) -> str:
     """« 19 h 30 » le jour même, « samedi 14 novembre à 19 h 30 » un autre jour : une commande pour plus tard dit toujours son jour."""
     local = heure.astimezone(fuseau)
     if local.date() == maintenant_.astimezone(fuseau).date():
-        return _heure_dite(heure, fuseau)
-    return f"{jour_dit(local.date())} à {_heure_dite(heure, fuseau)}"
+        return heure_dite(heure, fuseau)
+    return f"{jour_dit(local.date())} à {heure_dite(heure, fuseau)}"
 
 
 async def creneau_refuse(
@@ -686,22 +684,22 @@ async def creneau_refuse(
             return _refus("ARGUMENT_INVALIDE", "heure_voulue", jusqu_a=jusqu_a)
         if heure_voulue < maintenant_ + timedelta(minutes=reglage["delai_minimal"]):
             return _refus("ARGUMENT_INVALIDE", "heure_voulue", trop_tot=True, delai_minimal=reglage["delai_minimal"],
-                                      heure_demandee_dite=_quand_dit(heure_voulue, maintenant_, fuseau))  # 7b-C4 : l'heure demandée entre dans l'identité du refus (trois heures trop tôt ne sont pas un refus redit)
+                                      heure_demandee_dite=quand_dit(heure_voulue, maintenant_, fuseau))  # 7b-C4 : l'heure demandée entre dans l'identité du refus (trois heures trop tôt ne sont pas un refus redit)
     etat = await etat_combine(connexion, etablissement_id, mode, heure_voulue or maintenant_)
     if not etat["ouvert"]:
         raison = etat["raison"]
         quand = etat["reprise"] or etat["prochaine_ouverture"]
         faits = {"raison": raison, "reprise": etat["reprise"], "prochaine_ouverture": etat["prochaine_ouverture"]}
         if plus_tard and isinstance(quand, datetime):
-            faits["rouvre_dit"] = _quand_dit(quand, maintenant_, fuseau)
-            faits["heure_demandee_dite"] = _quand_dit(heure_voulue, maintenant_, fuseau)  # idem : une autre heure demandée est un autre refus
+            faits["rouvre_dit"] = quand_dit(quand, maintenant_, fuseau)
+            faits["heure_demandee_dite"] = quand_dit(heure_voulue, maintenant_, fuseau)  # idem : une autre heure demandée est un autre refus
         return _refus(statut_de_fermeture(raison), "heure_voulue" if plus_tard else None, **faits)
     if plus_tard:
         libre = await creneau_complet(connexion, etablissement_id, mode, heure_voulue)
         if libre is not None:
             return _refus(
                 "ARGUMENT_INVALIDE", "heure_voulue",
-                raison="creneau_plein", proposition=libre, proposition_dite=_quand_dit(libre, maintenant_, fuseau), heure_demandee_dite=_quand_dit(heure_voulue, maintenant_, fuseau),
+                raison="creneau_plein", proposition=libre, proposition_dite=quand_dit(libre, maintenant_, fuseau), heure_demandee_dite=quand_dit(heure_voulue, maintenant_, fuseau),
             )
     return None
 
@@ -751,23 +749,6 @@ def _reglement_lisible(moyens: list, reste: dict, acceptes: set[str]) -> Resulta
     return None
 
 
-def _titres_restaurant(paiement: dict, moyens: list, reste: dict, reglages: dict, total: int, calculees: list[dict]) -> Resultat | None:
-    """Le titre-restaurant : plafond, alcool (jamais payé en titres), rendu (jamais sur un titre)."""
-    module, acceptes, plafond = reglages["module"], set(reglages["moyens_paiement"]), reglages["plafond_titre"]
-    titres = sum(m["montant"] for m in moyens if m["moyen"] == "titre_restaurant") + reste.get("titre_restaurant", 0)
-    if plafond is not None and titres > plafond:
-        return _refus("PLAFOND_TITRE_RESTAURANT", plafond=plafond, montant=titres)
-    if titres and module["titre_alcool_exclu"]:
-        # Un titre-restaurant ne paie pas l'alcool : ce qui dépasse la part sans alcool de la commande est refusé.
-        eligible = max(0, total - sum(l["prix_unitaire"] * l["quantite"] for l in calculees if l["alcool"]))
-        if any(l["alcool"] for l in calculees) and titres > eligible:
-            return _refus("PLAFOND_TITRE_RESTAURANT", plafond=eligible, montant=titres, raison="alcool")
-    if titres and module["titre_sans_rendu"] and paiement.get("rendu_sur") and not any(m["moyen"] == "especes" for m in moyens):
-        # Pas de rendu sur un titre-restaurant : le billet ne se rend que sur des espèces.
-        return _refus("MOYEN_NON_ACCEPTE", moyen="titre_restaurant", acceptes=sorted(acceptes), raison="sans_rendu")
-    return None
-
-
 def _compte_du_reglement(moyens: list, reste: dict, total: int) -> Resultat | None:
     """Les montants sont des entiers positifs et leur somme est exactement le total."""
     if any(not isinstance(m["montant"], int) or m["montant"] < 0 for m in moyens) or any(not isinstance(v, int) or v < 0 for v in reste.values()):
@@ -782,7 +763,7 @@ def _controler_le_reglement(brouillon: dict, reglages: dict, total: int, calcule
     paiement, moyens, reste = _reglement_du_brouillon(brouillon)
     return (
         _reglement_lisible(moyens, reste, set(reglages["moyens_paiement"]))
-        or _titres_restaurant(paiement, moyens, reste, reglages, total, calculees)
+        or refus_des_titres(paiement, moyens, reste, reglages, total, calculees)  # 8c-2 (130) : la règle est celle du moteur (``moteur/reglement.py``), appliquée ici à l'écriture
         or _compte_du_reglement(moyens, reste, total)
     )
 
@@ -827,7 +808,7 @@ def _enregistree(faits: dict, annonce: dict | None, mode: str, maintenant_: date
     faits["mode"] = mode
     if annonce is None:
         # Chantier Partie 1, lot 6 (L06-41, ``banc-b2/guichet_candidat.py`` ``_enregistrer``) : la même forme que l'annonce d'un délai.
-        faits["quand_dit"] = f"pour {_quand_dit(faits['heure_annoncee'], maintenant_, fuseau)}"
+        faits["quand_dit"] = f"pour {quand_dit(faits['heure_annoncee'], maintenant_, fuseau)}"
         return Resultat("ENREGISTREE", faits)
     a = annonce["annonce"]
     faits["annonce"] = {"format": a.format, "minutes": a.minutes, "debut": a.debut, "fin": a.fin, "dite": dite(a, fuseau)}
@@ -859,6 +840,7 @@ class _ACommande:
     maintenant: datetime
     fuseau: ZoneInfo
     reglages: dict
+    statut: str  # ``retenue`` (l'agent, envoi à la fin de l'appel) ou ``nouvelle`` (envoyée tout de suite par l'appelant)
 
 
 async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> tuple[Resultat | None, uuid.UUID, str]:
@@ -883,7 +865,7 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
             etablissement_id, cle)
         if existante is not None:
             deja = {"numero": str(existante["numero"]), "numero_court": existante["numero_court"], "heure_annoncee": existante["heure_annoncee"], "total": existante["total"],
-                    "quand_dit": _heure_dite(existante["heure_annoncee"], fuseau) if existante["heure_annoncee"] else None}
+                    "quand_dit": heure_dite(existante["heure_annoncee"], fuseau) if existante["heure_annoncee"] else None}
             return Resultat("DEJA_FAIT", deja), numero, ""
         prefixe = _prefixe_du_numero(
             module["numero_mode"], module["prefixe_mixte"], mode, moyens, reste,
@@ -895,24 +877,19 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
             "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, heure_voulue, heure_annoncee, telephone, prenom, "
             "second_numero, adresse, zone_id, remises, sous_total, frais, total, paiement, note, statut, cree_par, appel_id, "
             "cle_doublon, cree_le, maj_le, taux_tva_frais, consigne_livreur) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, $15, "
-            "$16::jsonb, $17, 'nouvelle', $18, $19, $20, $21, $21, $22, $23)",
+            "$16::jsonb, $17, $24, $18, $19, $20, $21, $21, $22, $23)",
             numero, numero_court, etablissement_id, mode, heure_voulue, heure_annoncee, client["telephone"], client.get("prenom"),
             json.dumps(client["second_numero"]) if client.get("second_numero") else None,
             json.dumps(brouillon["adresse"]) if brouillon.get("adresse") else None,
             zone["id"] if zone else None,
-            json.dumps([{"nom": r["nom"], "montant": r["montant"], "ref_caisse": r["ref_caisse"], "taux_tva": taux_du_panier} for r in retenues]),
+            _remises_en_json(retenues, taux_du_panier),
             sous_total, frais, total,
             json.dumps({"moyens": moyens, "rendu_sur": paiement.get("rendu_sur"), "reste_par_moyen": reste}),
             brouillon.get("note"), cree_par, brouillon.get("appel_id"), cle, maintenant_, taux_du_panier if frais else None,
             (brouillon.get("consigne_livreur") or None),  # lot 16 : la consigne pour le livreur, envoyée à la caisse dans ``customer.delivery_notes``
+            a.statut,
         )
-        for rang, l in enumerate(calculees, start=1):
-            await connexion.execute(
-                "INSERT INTO mark.resto_commande_ligne (numero, site_id, rang, code_caisse, nom, prix_unitaire, quantite, note, choix, retires, formule_ref, taux_tva, poids_g) "
-                "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13)",
-                numero, etablissement_id, rang, l["code_caisse"], l["nom"], l["prix_unitaire"], l["quantite"], l["note"],
-                json.dumps(l["choix"]), l["retires"], l["formule_id"], l["taux_tva"], l.get("poids_g"),
-            )
+        await _ecrire_les_lignes(connexion, numero, etablissement_id, calculees)
         # La fiche du client : créée ou mise à jour (consignes et adresses gardées).
         await connexion.execute(
             "INSERT INTO mark.resto_client (site_id, telephone, prenom, derniere_commande_id, derniere_commande_le, nb_commandes, cree_le, maj_le) "
@@ -924,14 +901,32 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
         # Lot 5 : la fiche du client et son nombre de commandes viennent de changer : relues à leur prochaine lecture dans cet appel
         oublier(connexion, cle_du_client(etablissement_id, client["telephone"]))
         oublier(connexion, ("nb_commandes_du_client", etablissement_id, client["telephone"]))
-        # M38 : les offres dites dans cet appel et portées par la commande passent à « acceptée » (sans appel connu, rien n'est noté).
-        # Dans son propre point de reprise : un compteur d'écran (table absente d'une base pas encore mise à niveau, par exemple) ne défait jamais une commande.
-        try:
-            async with connexion.transaction():
-                await noter_l_acceptation(connexion, etablissement_id, brouillon.get("appel_id"), [r["id"] for r in retenues if r.get("id") is not None], numero)
-        except Exception:  # un compteur d'écran (table absente d'une base pas encore mise à niveau, par exemple) ne défait jamais une commande, mais il se voit
-            logging.exception("[.mark] Offer acceptance not counted")  # journal standard, repris par celui de l'application (``InterceptHandler``)
+        await _noter_les_offres_acceptees(connexion, a, numero)
     return None, numero, numero_court
+
+
+async def _ecrire_les_lignes(connexion: asyncpg.Connection, numero: uuid.UUID, etablissement_id: int, calculees: list[dict]) -> None:
+    for rang, l in enumerate(calculees, start=1):
+        await connexion.execute(
+            "INSERT INTO mark.resto_commande_ligne (numero, site_id, rang, code_caisse, nom, prix_unitaire, quantite, note, choix, retires, formule_ref, taux_tva, poids_g) "
+            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13)",
+            numero, etablissement_id, rang, l["code_caisse"], l["nom"], l["prix_unitaire"], l["quantite"], l["note"],
+            json.dumps(l["choix"]), l["retires"], l["formule_id"], l["taux_tva"], l.get("poids_g"),
+        )
+
+
+def _remises_en_json(retenues: list[dict], taux_du_panier: Any) -> str:
+    return json.dumps([{"nom": r["nom"], "montant": r["montant"], "ref_caisse": r["ref_caisse"], "taux_tva": taux_du_panier} for r in retenues])
+
+
+async def _noter_les_offres_acceptees(connexion: asyncpg.Connection, a: _ACommande, numero: uuid.UUID) -> None:
+    """M38 : les offres dites dans cet appel et portées par la commande passent à « acceptée » (sans appel connu, rien n'est noté). Dans son propre point de reprise :
+    un compteur d'écran (table absente d'une base pas encore mise à niveau, par exemple) ne défait jamais une commande, mais il se voit."""
+    try:
+        async with connexion.transaction():
+            await noter_l_acceptation(connexion, a.etablissement_id, a.brouillon.get("appel_id"), [r["id"] for r in a.retenues if r.get("id") is not None], numero)
+    except Exception:  # un compteur d'écran ne défait jamais une commande, mais il se voit
+        logging.exception("[.mark] Offer acceptance not counted")  # journal standard, repris par celui de l'application (``InterceptHandler``)
 
 
 async def enregistrer_commande(
@@ -941,7 +936,6 @@ async def enregistrer_commande(
     jeton_relecture: str | None,
     *,
     declencher_envoi: Callable[[uuid.UUID], Awaitable[None]] | None = None,
-    a_blanc: bool = False,
 ) -> Resultat:
     """Enregistre une commande. Recalcule les prix, le total, les frais et les remises depuis la carte ; revérifie
     ouverture, ruptures, zone, minimum et paiement ; rend ``ENREGISTREE`` (numéro, numéro court, heure annoncée, total),
@@ -951,62 +945,143 @@ async def enregistrer_commande(
     choix?, retires?}]``, ``heure_voulue?`` (aware ; vide = dès que possible), ``adresse?``, ``zone_id?`` (livraison),
     ``remises? [{ref|nom}]``, ``paiement {moyens, reste_par_moyen, rendu_sur?}``, ``note?``, ``appel_id?``, ``cree_par?``.
     ``jeton_relecture`` : exigé (la relecture en deux temps, lot 24, en définit la preuve ; ici : non vide).
-    ``a_blanc`` (clôture, Pierre A2) : fait tous les contrôles qui peuvent refuser (ouverture, ruptures relues, zone, remises, règlement, heure) et
-    s'arrête avant l'anti-doublon et toute écriture : ``OK`` ou le refus que l'enregistrement rendrait. Sert à changer une commande enregistrée en
-    tout ou rien : l'ancienne n'est annulée qu'une fois la nouvelle sûre d'entrer."""
-    maintenant_ = await maintenant(connexion)
-    fuseau = ZoneInfo(await fuseau_de(connexion, etablissement_id))
-    mode = brouillon.get("mode")
-    client = brouillon.get("client") or {}
-    heure_voulue = brouillon.get("heure_voulue")
-    cree_par = brouillon.get("cree_par", "agent")
-
-    refus_de_la_demande = _manques_de_la_demande(brouillon, jeton_relecture, maintenant_)
-    if refus_de_la_demande is not None:
-        return refus_de_la_demande
-    # --- Ouverture, au moment de la commande (l'heure voulue si elle est planifiée), puis capacité du quart d'heure voulu ---
-    moment = heure_voulue or maintenant_
-    refus = await creneau_refuse(connexion, etablissement_id, mode, heure_voulue, maintenant_, fuseau)
-    if refus is not None:
-        return refus
-    etat = await etat_combine(connexion, etablissement_id, mode, moment)  # ouvert à ce moment : sert l'annonce de l'heure plus bas
-    # --- La carte, les ruptures, le panier ---
-    carte = await carte_du_restaurant(connexion, etablissement_id, moment)  # D61 point 3 : la carte de l'appel, ses prix du début à la fin
-    # Lot 5 : une rupture posée pendant l'appel refuse l'enregistrement : les ruptures sont relues à la base ici
-    ruptures = {r["code_caisse"] for r in await ruptures_du_restaurant(connexion, etablissement_id, moment, relire=True)}
-    reglages = await reglages_de_l_enregistrement(connexion, etablissement_id, relire=True)  # UNE lecture, relue à la base : moyens, plafond, module, préfixe du numéro
-    module = reglages["module"]
-    panier = _Panier(carte, mode, ruptures, module["moities_prix"], maintenant_.astimezone(fuseau), heure_voulue)  # RET6 : la règle de l'établissement
-    calculees, sous_total, erreur = _lignes(panier, brouillon["lignes"])
-    if erreur:
-        return erreur
-    # --- Livraison : la zone de CET établissement, minimum, frais ---
-    zone, frais, erreur = await _zone_et_frais(connexion, etablissement_id, mode, brouillon.get("zone_id"), sous_total)
-    if erreur:
-        return erreur
-    # --- Remises : recalculées chez nous au centime, jamais le montant du modèle ; seules celles que le chiffrage de l'appel a nommées ---
-    erreur, retenues, calculees, sous_total, total = await _remises_et_total(connexion, etablissement_id, brouillon, panier, calculees, sous_total, frais, moment)
-    if erreur:
-        return erreur
-    # --- Paiement : moyens acceptés, plafond du titre-restaurant, le compte est bon ---
-    refus_du_reglement = _controler_le_reglement(brouillon, reglages, total, calculees)
-    if refus_du_reglement is not None:
-        return refus_du_reglement
-    paiement, moyens, reste = _reglement_du_brouillon(brouillon)
-    annonce, heure_annoncee = await _heure_annoncee(connexion, etablissement_id, mode, heure_voulue, maintenant_, zone, etat)  # écrite ici, sur la demande : la puce ne la touche plus
-    if a_blanc:
-        return Resultat("OK", {"total": total})
-    a = _ACommande(
-        etablissement_id, brouillon, mode, client, cree_par, heure_voulue, heure_annoncee, zone, retenues, calculees, sous_total, frais, total, paiement, moyens, reste,
-        _cle_doublon(brouillon, calculees), maintenant_, fuseau, reglages,
-    )
+    ``declencher_envoi`` : l'envoi tout de suite (le portail, l'essai de la prise) ; sans lui, une commande de l'agent est écrite ``retenue`` et ne part
+    qu'à la fin de l'appel (§ 17, Evan 24/11 : « tant qu'on n'est pas à la fin de l'appel, la commande n'est pas envoyée »)."""
+    retenue = brouillon.get("cree_par", "agent") == "agent" and declencher_envoi is None
+    refus, a, annonce = await _controler_la_commande(connexion, etablissement_id, brouillon, jeton_relecture, "retenue" if retenue else "nouvelle")
+    if refus is not None or a is None:
+        return refus or _refus("ARGUMENT_INVALIDE")
     deja_fait, numero, numero_court = await _ecrire_la_commande(connexion, a)
     if deja_fait is not None:
         return deja_fait
     if declencher_envoi is not None:
         await declencher_envoi(numero)  # l'envoi : après l'enregistrement validé, clé de tâche = le numéro
-    faits = {"numero": str(numero), "numero_court": numero_court, "heure_annoncee": heure_annoncee, "total": total}
-    return _enregistree(faits, annonce, mode, maintenant_, fuseau)
+    faits = {"numero": str(numero), "numero_court": numero_court, "heure_annoncee": a.heure_annoncee, "total": a.total}
+    return _enregistree(faits, annonce, a.mode, a.maintenant, a.fuseau)
+
+
+async def reecrire_la_commande(
+    connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, brouillon: dict, jeton_relecture: str | None, *, rouvrir: bool = False
+) -> Resultat:
+    """Lot 8b-1b (E4 ; § 17 l.404) : la commande ``retenue`` de l'appel, changée après le « oui », est RÉÉCRITE à sa place : même numéro, même numéro court, même clé
+    anti-doublon ; ses lignes, ses totaux, ses remises, sa note, son adresse, le prénom et le règlement deviennent ceux du brouillon, contrôlé et chiffré comme à l'enregistrement
+    (tout ou rien : un refus ne touche à rien). Rien ne part en caisse : la fin de l'appel enverra cette version. ``ENREGISTREE`` (les mêmes faits que l'enregistrement), le
+    refus de l'enregistrement, ``INTERDIT`` (``statut_actuel`` : la ligne n'est plus ``retenue``) ou ``INTROUVABLE``.
+
+    Lot 8b-2 (§ 17 l.407 : annuler = vider, on peut recommander dans le même appel) : ``rouvrir`` accepte aussi la ligne que CET appel a annulée sans qu'elle soit jamais partie
+    (``annulee``, ``envoyee_le`` vide, même ``appel_id``) : elle redevient ``retenue`` avec la nouvelle version, même numéro et même numéro court ; le compte de commandes du client,
+    diminué à l'annulation, remonte d'une."""
+    refus, a, annonce = await _controler_la_commande(connexion, etablissement_id, brouillon, jeton_relecture, "retenue")
+    if refus is not None or a is None:
+        return refus or _refus("ARGUMENT_INVALIDE")
+    numero = uuid.UUID(str(numero))
+    numero_court = await _reecrire_la_ligne(connexion, a, numero, rouvrir)
+    if numero_court is None:
+        actuel = await connexion.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1 AND site_id = $2", numero, etablissement_id)
+        return Resultat("INTROUVABLE", {"numero": str(numero)}) if actuel is None else Resultat("INTERDIT", {"numero": str(numero), "statut_actuel": actuel})
+    faits = {"numero": str(numero), "numero_court": numero_court, "heure_annoncee": a.heure_annoncee, "total": a.total}
+    return _enregistree(faits, annonce, a.mode, a.maintenant, a.fuseau)
+
+
+def _numero_court_reecrit(a: _ACommande, ancienne: asyncpg.Record) -> str:
+    """Reprise R1 de l'audit de 8b-1b : le préfixe suit le mode de numéro (``type`` : L, E, S ; ``moyen`` : le règlement), le compteur du jour reste celui de la commande.
+    Le préfixe d'avant est recalculé sur la ligne d'avant avec les mêmes réglages ; s'il ne la précède pas (réglages changés pendant l'appel), le numéro est gardé tel quel."""
+    module, ancien_numero = a.reglages["module"], str(ancienne["numero_court"] or "")
+    paiement = ancienne["paiement"]
+    paiement = (json.loads(paiement) if isinstance(paiement, str) else paiement) or {}
+
+    def prefixe(mode: str, moyens: list[dict], reste: dict) -> str:
+        return _prefixe_du_numero(module["numero_mode"], module["prefixe_mixte"], mode, moyens, reste, a.reglages["prefixe_numero_court"])
+
+    ancien = prefixe(ancienne["mode"], paiement.get("moyens") or [], paiement.get("reste_par_moyen") or {})
+    if not ancien_numero.startswith(ancien):
+        return ancien_numero
+    return prefixe(a.mode, a.moyens, a.reste) + ancien_numero[len(ancien):]
+
+
+# Les lignes qu'une réécriture peut prendre : la ``retenue`` de l'appel ; avec ``rouvrir``, aussi celle que cet appel a annulée sans qu'elle soit jamais partie (§ 17 l.407)
+_LIRE_LA_LIGNE_A_REECRIRE = (
+    "SELECT numero_court, mode, paiement, statut FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 AND "
+    "(statut = 'retenue' OR ($3::boolean AND statut = 'annulee' AND envoyee_le IS NULL AND appel_id IS NOT DISTINCT FROM $4)) FOR UPDATE"
+)
+
+
+async def _reecrire_la_ligne(connexion: asyncpg.Connection, a: _ACommande, numero: uuid.UUID, rouvrir: bool = False) -> str | None:
+    """La réécriture en UNE transaction ; la requête vérifie elle-même que la ligne est encore ``retenue`` (une fin d'appel qui l'envoie en même temps attend ce verrou et part
+    avec la nouvelle version). Le compte de commandes du client ne bouge pas : c'est la même commande. Le numéro court garde son compteur et prend le préfixe de la nouvelle
+    version (``_numero_court_reecrit``). Rend le numéro court, ``None`` si rien n'est réécrit."""
+    client, brouillon = a.client, a.brouillon
+    taux_du_panier = taux_majoritaire(a.calculees)
+    async with connexion.transaction():
+        await poser_session(connexion, "agent", "commande:reecriture")
+        appel = a.brouillon.get("appel_id")
+        ancienne = await connexion.fetchrow(_LIRE_LA_LIGNE_A_REECRIRE, numero, a.etablissement_id, rouvrir, appel)
+        if ancienne is None:
+            return None
+        # Le nouveau « oui » efface la marque « accord retiré » (T35, 056) ET remet ``filet_alerte_le`` à zéro (055) : une ligne alertée par le filet puis rouverte redevient lue par le filet
+        # (sans cela, un appel planté après le nouveau « oui » ne serait plus jamais envoyé par le filet).
+        numero_court = await connexion.fetchval(
+            "UPDATE mark.resto_commande SET mode = $3, heure_voulue = $4, heure_annoncee = $5, telephone = $6, prenom = $7, second_numero = $8::jsonb, adresse = $9::jsonb, "
+            "zone_id = $10, remises = $11::jsonb, sous_total = $12, frais = $13, total = $14, paiement = $15::jsonb, note = $16, maj_le = $17, taux_tva_frais = $18, "
+            "consigne_livreur = $19, numero_court = $20, statut = 'retenue', accord_retire_le = NULL, filet_alerte_le = NULL WHERE numero = $1 AND site_id = $2 AND (statut = 'retenue' OR ($21::boolean AND statut = 'annulee' "
+            "AND envoyee_le IS NULL AND appel_id IS NOT DISTINCT FROM $22)) RETURNING numero_court",
+            numero, a.etablissement_id, a.mode, a.heure_voulue, a.heure_annoncee, client["telephone"], client.get("prenom"),
+            json.dumps(client["second_numero"]) if client.get("second_numero") else None, json.dumps(brouillon["adresse"]) if brouillon.get("adresse") else None,
+            a.zone["id"] if a.zone else None, _remises_en_json(a.retenues, taux_du_panier), a.sous_total, a.frais, a.total,
+            json.dumps({"moyens": a.moyens, "rendu_sur": a.paiement.get("rendu_sur"), "reste_par_moyen": a.reste}), brouillon.get("note"), a.maintenant,
+            taux_du_panier if a.frais else None, brouillon.get("consigne_livreur") or None, _numero_court_reecrit(a, ancienne), rouvrir, appel,
+        )
+        if numero_court is None:
+            return None
+        await connexion.execute("DELETE FROM mark.resto_commande_ligne WHERE numero = $1 AND site_id = $2", numero, a.etablissement_id)
+        await _ecrire_les_lignes(connexion, numero, a.etablissement_id, a.calculees)
+        await connexion.execute(
+            "UPDATE mark.resto_client SET prenom = coalesce($3, prenom), nb_commandes = nb_commandes + $5, maj_le = $4 WHERE site_id = $1 AND telephone = $2",
+            a.etablissement_id, client["telephone"], client.get("prenom"), a.maintenant, 1 if ancienne["statut"] == "annulee" else 0,  # rouverte : l'annulation l'avait retirée du compte
+        )
+        oublier(connexion, ("nb_commandes_du_client", a.etablissement_id, client["telephone"]))
+        oublier(connexion, cle_du_client(a.etablissement_id, client["telephone"]))
+        await _noter_les_offres_acceptees(connexion, a, numero)
+    return numero_court
+
+
+async def _controler_la_commande(
+    connexion: asyncpg.Connection, etablissement_id: int, brouillon: dict, jeton_relecture: str | None, statut: str
+) -> tuple[Resultat | None, _ACommande | None, dict | None]:
+    """Les contrôles et le chiffrage d'une commande avant toute écriture (ouverture, carte et ruptures relues, zone, remises, règlement, heure annoncée) :
+    ``(refus, None, None)`` ou ``(None, commande à écrire, annonce)``. Partagés par l'enregistrement et la réécriture : la même règle pour les deux."""
+    maintenant_ = await maintenant(connexion)
+    fuseau = ZoneInfo(await fuseau_de(connexion, etablissement_id))
+    mode = brouillon.get("mode")
+    heure_voulue = brouillon.get("heure_voulue")
+    refus = _manques_de_la_demande(brouillon, jeton_relecture, maintenant_) or await creneau_refuse(connexion, etablissement_id, mode, heure_voulue, maintenant_, fuseau)
+    if refus is not None:
+        return refus, None, None
+    moment = heure_voulue or maintenant_  # l'ouverture au moment de la commande (l'heure voulue si elle est planifiée)
+    etat = await etat_combine(connexion, etablissement_id, mode, moment)  # ouvert à ce moment : sert l'annonce de l'heure plus bas
+    carte = await carte_du_restaurant(connexion, etablissement_id, moment)  # D61 point 3 : la carte de l'appel, ses prix du début à la fin
+    # Lot 5 : une rupture posée pendant l'appel refuse l'enregistrement : les ruptures sont relues à la base ici
+    ruptures = {r["code_caisse"] for r in await ruptures_du_restaurant(connexion, etablissement_id, moment, relire=True)}
+    reglages = await reglages_de_l_enregistrement(connexion, etablissement_id, relire=True)  # UNE lecture, relue à la base : moyens, plafond, module, préfixe du numéro
+    panier = _Panier(carte, mode, ruptures, reglages["module"]["moities_prix"], maintenant_.astimezone(fuseau), heure_voulue)  # RET6 : la règle de l'établissement
+    calculees, sous_total, erreur = _lignes(panier, brouillon["lignes"])
+    if erreur:
+        return erreur, None, None
+    zone, frais, erreur = await _zone_et_frais(connexion, etablissement_id, mode, brouillon.get("zone_id"), sous_total)  # livraison : la zone de CET établissement
+    if erreur:
+        return erreur, None, None
+    # Remises : recalculées chez nous au centime, jamais le montant du modèle ; seules celles que le chiffrage de l'appel a nommées
+    erreur, retenues, calculees, sous_total, total = await _remises_et_total(connexion, etablissement_id, brouillon, panier, calculees, sous_total, frais, moment)
+    erreur = erreur or _controler_le_reglement(brouillon, reglages, total, calculees)  # moyens acceptés, plafond du titre-restaurant, le compte est bon
+    if erreur:
+        return erreur, None, None
+    paiement, moyens, reste = _reglement_du_brouillon(brouillon)
+    annonce, heure_annoncee = await _heure_annoncee(connexion, etablissement_id, mode, heure_voulue, maintenant_, zone, etat)  # écrite ici, sur la demande : la puce ne la touche plus
+    a = _ACommande(
+        etablissement_id, brouillon, mode, brouillon.get("client") or {}, brouillon.get("cree_par", "agent"), heure_voulue, heure_annoncee, zone, retenues, calculees,
+        sous_total, frais, total, paiement, moyens, reste, _cle_doublon(brouillon, calculees), maintenant_, fuseau, reglages, statut,
+    )
+    return None, a, annonce
 
 
 # --------------------------------------------------------------------------- #
@@ -1149,13 +1224,13 @@ async def _fenetre(connexion: asyncpg.Connection, etablissement_id: int, jour: d
 
 
 async def commandes_planifiees(connexion: asyncpg.Connection, etablissement_id: int, du: datetime, au: datetime) -> dict:
-    """Les commandes dont l'heure voulue tombe dans ``[du, au[`` (hors annulées, refusées, en échec) et le chiffre
+    """Les commandes dont l'heure voulue tombe dans ``[du, au[`` (hors annulées, refusées, en échec, et ``retenue`` : pas encore partie en caisse, T29) et le chiffre
     d'affaires à venir (E-17)."""
     if du.tzinfo is None or au.tzinfo is None:
         raise ValueError("Les bornes doivent être aware.")
     lignes = await connexion.fetch(
         "SELECT * FROM mark.resto_commande WHERE site_id = $1 AND heure_voulue >= $2 AND heure_voulue < $3 "
-        "AND statut NOT IN ('annulee', 'refusee', 'echec') ORDER BY heure_voulue, numero_court",
+        "AND statut NOT IN ('annulee', 'refusee', 'echec', 'retenue') ORDER BY heure_voulue, numero_court",
         etablissement_id, du, au,
     )
     return {"commandes": [_commande(r) for r in lignes], "nombre": len(lignes), "chiffre_affaires": sum(r["total"] for r in lignes)}

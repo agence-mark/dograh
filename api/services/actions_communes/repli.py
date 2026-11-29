@@ -14,7 +14,7 @@ from api.services.actions_communes import conversation as CONV
 import json
 from typing import Any
 
-from api.services.actions_communes.enveloppe import QUESTIONS_DITES_PAR_LE_CODE, REFUS_DE_LA_FICHE
+from api.services.actions_communes.enveloppe import QUESTIONS_DITES_PAR_LE_CODE, REFUS_DE_LA_FICHE, REFUS_QUI_ATTEND_LE_CLIENT
 
 RAPPEL_APRES_REFUS = (
     "- Ta réponse précédente n'avait pas d'appel d'outil après le refus de ta fiche : elle n'a pas été dite, et rien n'est changé."
@@ -37,6 +37,11 @@ def _raisons(x: Any, sortie: list[str]) -> list[str]:
 def refus_de_la_fiche(retour: Any) -> bool:
     """Vrai si le retour porte une raison rangée « fiche » (``REFUS_DE_LA_FICHE``)."""
     return any(r in REFUS_DE_LA_FICHE for r in _raisons(retour, []))
+
+
+def refus_qui_attend_le_client(retour: Any) -> bool:
+    """Vrai si le retour porte une raison du genre « le client doit répondre d'abord » (``REFUS_QUI_ATTEND_LE_CLIENT``) : la question du modèle finit la réplique."""
+    return any(r in REFUS_QUI_ATTEND_LE_CLIENT for r in _raisons(retour, []))
 
 
 # Les statuts du module qui NE refusent PAS : une réussite, une lecture, un manque (``INCOMPLETE`` : le numéro, le prénom), une précision à demander (``AMBIGU``, ``CHOIX_OBLIGATOIRE``), un
@@ -201,9 +206,13 @@ def consigne_de_relance(p: dict[str, Any] | None, fiche: Any, etat: Any, connect
     a_dire = faits_du_fait_bloquant(fiche)
     if a_dire:
         faits["a_dire"] = a_dire
+    from api.services.actions_communes.parole import suite_sans_question
+
     q = CONV.question_de(p) if isinstance(p, dict) else None
     manque = None if q is not None or not isinstance(p, dict) else _valeur_du_manque(p, connecteur, fiche)
-    if q is not None:
+    if q is not None and getattr(etat, "exiges", None) is not None and suite_sans_question(getattr(etat, "suffixe", None)):
+        pass  # PE-2 (Q5) : le code dit une suite sans question après la phrase (le rendu) : la question du registre attend le tour suivant, elle ne passe pas avant
+    elif q is not None:
         faits["puis"] = {"question": question_pour_la_relance(q)}
     elif manque:
         faits["puis"] = {"manque": str(manque)}

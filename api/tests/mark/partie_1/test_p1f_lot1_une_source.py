@@ -148,6 +148,7 @@ def test_la_periode_couvre_le_debut_et_exclut_la_fin():
 # --------------------------------------------------------------------------- L4 : l'ordre des cases lu dans le contrat
 
 def test_l_ordre_des_cases_de_fin_est_celui_du_contrat():
+    """Lot 8 PE-1 : ``second_numero`` (Q7-3 : « rendre la case », ``bilan-point-d-etape-7b-c.md:283``) suit ``telephone`` dans les listes écrites ici."""
     from api.services.commande import contrat, porte
 
     ordre = list(porte.ORDRE_DES_CASES)
@@ -155,10 +156,10 @@ def test_l_ordre_des_cases_de_fin_est_celui_du_contrat():
     assert ordre[debut:debut + len(contrat.CASES_DE_FIN)] == list(contrat.CASES_DE_FIN)
     assert ordre == [
         "vider_le_panier", "annuler_la_commande", "annuler_une_commande_enregistree", "reponse", "retirer_article", "changer_quantite", "ajouter",
-        "mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", "moyen_de_paiement", "rendu_sur", "part", "moyen_reste", "telephone", "prenom",
+        "mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", "moyen_de_paiement", "rendu_sur", "part", "moyen_reste", "telephone", "second_numero", "prenom",
         "note_generale", "code_de_remise", "reduction_annoncee", "c_est_tout"]
     assert porte.INFORMATIONS == ("mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", "moyen_de_paiement", "rendu_sur", "part",
-                                  "moyen_reste", "telephone", "prenom", "note_generale", "code_de_remise", "reduction_annoncee")
+                                  "moyen_reste", "telephone", "second_numero", "prenom", "note_generale", "code_de_remise", "reduction_annoncee")
 
 
 # --------------------------------------------------------------------------- M8 : ce qui manque est une valeur fermée
@@ -194,7 +195,8 @@ def test_la_decision_autre_chose_lit_le_membre_pas_un_texte():
 def test_chaque_phrase_du_code_est_un_motif_regle_de_la_liste_fermee():
     assert CAT.PHRASES_DU_CODE == {
         CAT.TOTAL_RELECTURE, CAT.TOTAL_APRES_CORRECTION, CAT.TOTAL_APRES_CHANGEMENT, CAT.RENDU_DE_MONNAIE, CAT.NUMERO_RETENU,
-        CAT.NUMERO_DICTE_RELU, CAT.NUMERO_AFFICHE_GARDE, CAT.APRES_ENREGISTREMENT,
+        CAT.NUMERO_DICTE_RELU, CAT.NUMERO_AFFICHE_GARDE, CAT.APRES_ENREGISTREMENT, CAT.CONFIRMATION_REGLEE,  # PE-2 Q4 (bilan Q4, choix C) : « C'est enregistré. », services/phrases/catalogue.py:125 et :671
+        CAT.NUMERO_DE_COMMANDE_CHANGE,  # reprise R1 de 8b-1b (décisions du coordinateur 27/11 1 h 54, à confirmer par Pierre) : le numéro de commande changé
     }
     assert all(CAT.MOTIFS[m].variantes_defaut for m in CAT.PHRASES_DU_CODE)
     # ni DC5, ni le repli de panne (audit du lot 1)
@@ -204,7 +206,7 @@ def test_chaque_phrase_du_code_est_un_motif_regle_de_la_liste_fermee():
 
 def test_les_phrases_dites_par_le_code_sont_celles_d_avant_mot_pour_mot():
     assert "nouvelle_commande" not in CAT.PHRASES_DU_CODE, "DC5 n'est pas une phrase du code : un refus suivi d'une question, que le modèle dit"
-    assert INFO.NOUVELLE_COMMANDE_PROPOSEE == "Votre commande est annulée, je ne peux plus rien y ajouter. Voulez-vous en passer une nouvelle ?"
+    assert not hasattr(INFO, "NOUVELLE_COMMANDE_PROPOSEE"), "§ 17 l.407 : DC5 tombe, plus de nouvelle commande proposée"
     # C6 n° 5 à 7 (décision d'Evan 25/11 9 h 30) : la confirmation, le changement et l'annulation passent au modèle ; C7 B9 : leurs textes de secours sont supprimés, le
     # journal garde le fait accompli en faits (``fait`` : enregistree, changee, annulee, annulee_en_cours ; ``quand_dit``, ``total``), vérifié par ``test_p1f_lot7c7_fait_accompli_en_faits``
 
@@ -213,7 +215,7 @@ def test_les_appelants_disent_la_phrase_du_registre_des_phrases_du_code():
     from api.services.commande import registre
 
     p = {"enregistree": {"total": 2180}}
-    assert registre.TEXTE_NOUVELLE_COMMANDE == INFO.NOUVELLE_COMMANDE_PROPOSEE
+    assert not hasattr(registre, "TEXTE_NOUVELLE_COMMANDE") and not hasattr(registre, "repartir")  # § 17 l.407 : DC5 tombe
     # C6 n° 7 (décision d'Evan 25/11 9 h 30) : la question DC4 n'a plus de texte du code ; le montant d'aujourd'hui, en lettres, est exigé de la phrase du modèle
     assert registre.montant_enregistre_dit(p) == "vingt et un euros quatre-vingts" and registre.montant_enregistre_dit({}) is None and not hasattr(registre, "texte_de_l_annulation")
     assert not hasattr(registre, "texte_du_changement")  # C6 n° 6 (décision d'Evan 25/11 9 h 30) : le code ne compose plus le changement

@@ -6,7 +6,7 @@ d'ouverture, l'adresse... qui gardent alors la valeur de l'objet : la variable d
 
 | Test | Ce qu'il prouve |
 |---|---|
-| liste complète | chaque injection appelée par `run_pipeline.py` est dans la liste unique ; une injection nouvelle fait échouer le test |
+| liste complète | chaque injection appelée par `run_pipeline.py` ou par le crochet `au_decroche` d'un module (lot 8a) est dans la liste unique ; une injection nouvelle fait échouer le test |
 | liste exacte | ce que les injections écrivent vraiment (date, heure, état d'ouverture, adresse, lexique) est dans la liste |
 | routes | un nom posé par le code, une clé du moteur, une phrase du catalogue : 409 avec un message clair, rien d'écrit ; en création comme en réécriture ; un objet déjà enregistré garde son nom |
 """
@@ -18,6 +18,7 @@ from pathlib import Path
 
 from api.schemas.fiche_agent import NOMS_RESERVES
 from api.schemas.objets_agent import ObjetEnvoye
+from api.services.modules import registre
 from api.services.objets_agent.noms_poses_par_le_code import (
     INJECTIONS_DES_DONNEES_DU_CLIENT,
     INJECTIONS_DU_CODE,
@@ -30,13 +31,19 @@ from api.tests.mark.test_agents_servis import (  # noqa: F401  (fixtures)
 )
 from api.tests.mark.test_base_client import _RedisFactice, base_essai  # noqa: F401
 
-RUN_PIPELINE = Path(__file__).resolve().parents[2] / "services" / "pipecat" / "run_pipeline.py"
+API = Path(__file__).resolve().parents[2]
+RUN_PIPELINE = API / "services" / "pipecat" / "run_pipeline.py"
+
+
+def _sources() -> set[Path]:
+    """``run_pipeline.py`` et le fichier de chaque crochet ``au_decroche`` du registre (``api.chemin.module:fonction``)."""
+    crochets = {m.au_decroche.split(":")[0] for m in registre.MODULES if m.au_decroche}
+    return {RUN_PIPELINE} | {API.parent.joinpath(*c.split(".")).with_suffix(".py") for c in crochets}
 
 
 def _injections_appelees() -> set[str]:
-    arbre = ast.parse(RUN_PIPELINE.read_text(encoding="utf-8"))
     appelees: set[str] = set()
-    for noeud in ast.walk(arbre):
+    for noeud in (n for source in _sources() for n in ast.walk(ast.parse(source.read_text(encoding="utf-8")))):
         if isinstance(noeud, ast.Call):
             f = noeud.func
             nom = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
@@ -47,11 +54,11 @@ def _injections_appelees() -> set[str]:
 
 def test_toute_injection_de_run_pipeline_est_dans_la_liste_unique():
     appelees = _injections_appelees()
-    assert appelees, "le test ne lit plus rien dans run_pipeline.py"
+    assert appelees, "le test ne lit plus rien dans run_pipeline.py ni dans les crochets"
     connues = set(INJECTIONS_DU_CODE) | set(INJECTIONS_DES_DONNEES_DU_CLIENT)
     manquantes = sorted(appelees - connues)
     assert not manquantes, (
-        f"injection(s) de run_pipeline.py absente(s) de noms_poses_par_le_code.py : {manquantes}. "
+        f"injection(s) de run_pipeline.py ou d'un crochet absente(s) de noms_poses_par_le_code.py : {manquantes}. "
         "Ajouter les clés qu'elles écrivent, sinon un objet pourra les masquer."
     )
     # Et l'inverse : rien de périmé dans la liste.

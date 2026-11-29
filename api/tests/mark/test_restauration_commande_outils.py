@@ -104,8 +104,6 @@ def appel_de_test(commerce, monkeypatch):
     # lot 5 (D49) : la base de l'appel est lue par la mémoire de l'appel (``memoire_de_l_appel``), qui a son propre nom importé
     monkeypatch.setattr("api.services.restauration.appel_et_memoire.appel.base_et_cle_de_l_appel", base_et_cle)
     monkeypatch.setattr("api.services.restauration.appel_et_memoire.memoire_de_l_appel.base_et_cle_de_l_appel", base_et_cle)
-    lances: list[tuple] = []  # l'envoi à la prise part en tâche de fond : ici on le ramasse, aucune tâche ne survit au test
-    monkeypatch.setattr("api.services.restauration.source_commande.LANCEUR", lambda *a: lances.append(a))
     fiche: dict[str, Any] = {}
     moteur_double = SimpleNamespace(
         _gathered_context=fiche, _call_context_vars={"caller_number": "06 12 34 56 78"}, _workflow_run_id=4242, configurations_des_modules={},
@@ -139,7 +137,7 @@ def appel_de_test(commerce, monkeypatch):
         assert len(rendus) == 1
         return rendus[0]
 
-    return SimpleNamespace(jouer=jouer, fiche=fiche, moteur=moteur_double, commerce=commerce, lances=lances)
+    return SimpleNamespace(jouer=jouer, fiche=fiche, moteur=moteur_double, commerce=commerce)
 
 
 # test_le_vrai_gestionnaire_garde_le_panier_dans_la_fiche_de_l_appel : supprimé au lot 4 (D49), la fiche passe par l'action du connecteur et le panier vit dans la fiche de l'appel : sens repris par partie_1/test_l03_porte.py::test_banc_a_passe_par_la_fiche et le montage partie_1/porte_essai.py (``porte.executer``, panier lu dans la fiche de l'appel).
@@ -205,6 +203,55 @@ class SourceDePieces:
         return "ENREGISTREE"
 
     async def annonce(self, mode, zone_id):
+        return None
+
+    # Les membres de la ``Source`` que le moteur lit sans condition (8c-1, 84) : une source sans catalogue de restaurant n'en a pas à dire.
+    moyens_reserves_au_mode: dict = {}
+    champs_du_greffier: dict = {}
+
+    async def catalogue(self, mode):
+        return {"articles": [], "libelles": {}}
+
+    def codes_d_un_nom(self, nom):
+        return []
+
+    def regime_dit(self, texte):
+        return None
+
+    def regime_code(self, texte):
+        return None
+
+    async def regles_d_information(self):
+        return {}
+
+    def signalement_dit(self, texte):
+        return None
+
+    def signalements_dits(self, texte):
+        return [], False
+
+    async def verifier_un_creneau(self, mode, voulue):
+        return None
+
+    async def quand_dit(self, voulue):
+        return ""
+
+    async def signaler_une_regle_inconnue(self, produit_ref, texte):
+        return False
+
+    async def formules_de_la_carte(self):
+        return []
+
+    async def codes_de_remise(self):
+        return []
+
+    async def noter_une_offre_dite(self, ref, appel_id):
+        return None
+
+    async def offres_a_portee(self, mode, lignes):
+        return []
+
+    async def proposer_en_plus(self, mode, lignes, avec_offre=True):
         return None
 
 

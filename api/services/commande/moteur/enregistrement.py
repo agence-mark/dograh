@@ -16,11 +16,11 @@ from api.services.commande.source import Source
 from api.services.actions_communes import journal_du_dit as J
 from api.services.commande.etat_pour_le_modele import manque_de_l_identite
 from api.services.commande.phrases_du_manque import Manque
-from api.services.commande.moteur.socle import prealable_du_metier, Appelant, CLE_NOTES_DU_GREFFIER, Reglages, _avec, _r
+from api.services.commande.moteur.socle import prealable_du_metier, Appelant, CLE_NOTES_DU_GREFFIER, Reglages, avec_le_panier, _r
 from api.services.commande.moteur.prealables import CLES_DE_L_ETAT, chiffrer_le_panier, _prealables, _zone_id, noter_la_fermeture, verifier_le_creneau
 from api.services.commande.moteur.articles import _reprendre_les_dits, choix_obligatoire
 
-from api.services.commande.moteur.reglement import _numero_dit, _relecture_deja_dite, poser_la_relecture, regler, rendu_de_monnaie
+from api.services.commande.moteur.reglement import _numero_dit, _relecture_deja_dite, poser_la_relecture, regler, relecture_entendue, rendu_de_monnaie
 from api.services.commande.moteur.proposition import proposer_un_article_en_plus
 
 
@@ -44,18 +44,28 @@ def repondre_au_numero_affiche(p: dict[str, Any], sens: str | None, appelant: "A
     return Resultat("OK", {"rien_ajoute": True}, "")
 
 
-def noter_le_client(p: dict[str, Any], *, telephone: str | None, prenom: str | None) -> Resultat | None:
+def prenom_retenu(prenom: str) -> str:
+    """Le prénom tel que la commande le garde (espaces réduits, longueur bornée par la colonne)."""
+    return " ".join(str(prenom).split())[:60]
+
+
+def noter_le_client(p: dict[str, Any], *, telephone: str | None, prenom: str | None, second_numero: str | None = None) -> Resultat | None:
     """n° 30 : le prénom et le numéro dits s'écrivent dans la commande (``client``) UNE fois, au tour où ils sont dits ; la fin ne les rejoue plus d'une seconde copie.
+    PE-1 (Q7-3, Pierre 26/11) : le second numéro s'écrit de même (``client["second_numero"]``, joint au ticket et à la commande en base) ; illisible, il est refusé seul,
+    rien n'est écrit pour lui, et le fait est le même que pour le numéro (``numero_illisible``, le modèle le redemande d'après le fait).
     ``None`` : écrit (ou rien de dit) ; sinon le refus d'un numéro illisible, rien n'est écrit pour lui."""
     client = p["client"]
     if prenom and prenom.strip():
-        client["prenom"] = " ".join(prenom.split())[:60]
+        client["prenom"] = prenom_retenu(prenom)
     numero = _numero_dit(telephone) if telephone else None
-    if telephone and numero is None:
-        faits = {"numero_illisible": True}
-        return _avec(_r("ARGUMENT_INVALIDE", faits, "", "telephone"), p)
+    second = _numero_dit(second_numero) if second_numero else None
     if numero:
         client["telephone"] = numero
+    if second and second != client.get("telephone"):  # le même numéro dit deux fois n'est gardé, dit et envoyé qu'une fois
+        client["second_numero"] = {"numero": second, "qui": None, "pourquoi": None}
+    for dit, retenu, case in ((telephone, numero, "telephone"), (second_numero, second, "second_numero")):
+        if dit and retenu is None:
+            return avec_le_panier(_r("ARGUMENT_INVALIDE", {"numero_illisible": True}, "", case), p)
     return None
 
 
@@ -74,15 +84,15 @@ async def identifier(source: Source, p: dict[str, Any], regles: Reglages, appela
     if manque is Manque.TELEPHONE:
         if J.fois(p, CLE_NUMERO_REFUSE) > J.fois(p, CLE_NUMERO_DEMANDE):
             J.noter(p, CLE_NUMERO_DEMANDE)  # un refus, la demande d'un nouveau numéro, une seule fois ; si elle ne dicte rien, le numéro affiché lui est reproposé
-            return _avec(_r("INCOMPLETE", {}, "", "telephone"), p)  # C6 n° 10 : le modèle demande le numéro (le manque), le code ne dit rien
+            return avec_le_panier(_r("INCOMPLETE", {}, "", "telephone"), p)  # C6 n° 10 : le modèle demande le numéro (le manque), le code ne dit rien
         if appelant.telephone_affiche:
             if J.fois(p, CLE_NUMERO_PROPOSE) <= J.fois(p, CLE_NUMERO_REFUSE):
                 J.noter(p, CLE_NUMERO_PROPOSE)  # une proposition « en cours » de plus que de refus : la question du registre est ouverte
-            return _avec(_r("INCOMPLETE", {}, "", "confirmer_numero"), p)  # C6 n° 10 : le modèle propose le numéro qui s'affiche (la question née, par son type)
+            return avec_le_panier(_r("INCOMPLETE", {}, "", "confirmer_numero"), p)  # C6 n° 10 : le modèle propose le numéro qui s'affiche (la question née, par son type)
     if manque is Manque.TELEPHONE:
-        return _avec(_r("INCOMPLETE", {}, "", "telephone"), p)  # C7 B5 : le modèle demande le numéro d'après le manque
+        return avec_le_panier(_r("INCOMPLETE", {}, "", "telephone"), p)  # C7 B5 : le modèle demande le numéro d'après le manque
     if manque is Manque.PRENOM:
-        return _avec(_r("INCOMPLETE", {}, "", "prenom"), p)  # C7 B5 : le modèle demande le prénom d'après le manque
+        return avec_le_panier(_r("INCOMPLETE", {}, "", "prenom"), p)  # C7 B5 : le modèle demande le prénom d'après le manque
     return _relire_le_numero_dicte(p, regles, appelant)
 
 
@@ -95,7 +105,7 @@ def _relire_le_numero_dicte(p: dict[str, Any], regles: Reglages, appelant: Appel
     question = (regles.question_numero_dicte or "").strip()
     if not question or not tel or tel == appelant.telephone_affiche or p.get("numero_dicte_accepte") == tel:
         return None
-    return _avec(_r("INCOMPLETE", {}, question.replace("{numero}", numero_en_lettres(tel)), "confirmer_numero_dicte"), p)
+    return avec_le_panier(_r("INCOMPLETE", {}, question.replace("{numero}", numero_en_lettres(tel)), "confirmer_numero_dicte"), p)
 
 
 def repondre_au_numero_dicte(p: dict[str, Any], sens: str | None, appelant: Appelant | None = None) -> Resultat:
@@ -166,25 +176,51 @@ def _brouillon_de_la_commande(p: dict[str, Any], chiffre: Resultat, paiement: di
 async def enregistrer(source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, chiffre: Resultat, paiement: dict[str, Any]) -> Resultat:
     """Lot 4 (M39, M40) : l'enregistrement, une fois par appel (E30) ; le récapitulatif approuvé en est la preuve (son jeton). C6 n° 5 (décision d'Evan 25/11 9 h 30) : le résultat
     porte des faits (l'heure dite ``quand_dit``, le mode, le rendu de monnaie ``rendu``) ; le modèle dit la confirmation, la porte dit ensuite le rendu (motif réglé) et la question M108."""
-    client = p["client"]
+    await _garder_l_habitude(source, p)
+    jeton = (p.get("relecture") or {}).get("jeton") or uuid.uuid4().hex
+    brouillon = _brouillon_de_la_commande(p, chiffre, paiement, appelant, regles)
+    annulee = p.get(ETAPE.CLE_DE_LA_LIGNE_ANNULEE)
+    if annulee:
+        # § 17 l.407 : annuler = vider, puis recommander dans le même appel : la ligne que cet appel a annulée est rouverte avec la nouvelle version (même numéro), jamais envoyée annulée
+        r = await source.reecrire_la_commande(str(annulee), brouillon, jeton, rouvrir=True)
+        if r.statut in ("INTROUVABLE", "INTERDIT") and (r.faits or {}).get("numero") == str(annulee):
+            r = await source.enregistrer(brouillon, jeton)  # elle n'est plus rouvrable : la nouvelle commande est écrite à part, jamais perdue
+    else:
+        r = await source.enregistrer(brouillon, jeton)
+    return _apres_l_ecriture(source, p, r, chiffre, paiement)
+
+
+async def reecrire(source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, chiffre: Resultat, paiement: dict[str, Any], numero: str) -> Resultat:
+    """Lot 8b-1b (E4 ; § 17 l.404) : la commande ``numero`` de CET appel, changée après le « oui », est réécrite à sa place en base (même numéro) ; le résultat a les faits
+    de l'enregistrement, l'étape reste « enregistrée » avec la nouvelle empreinte. Rien ne part en caisse : la fin de l'appel enverra cette version."""
+    await _garder_l_habitude(source, p)
+    jeton = (p.get("relecture") or {}).get("jeton") or uuid.uuid4().hex
+    r = await source.reecrire_la_commande(numero, _brouillon_de_la_commande(p, chiffre, paiement, appelant, regles), jeton)
+    return _apres_l_ecriture(source, p, r, chiffre, paiement)
+
+
+async def _garder_l_habitude(source: Source, p: dict[str, Any]) -> None:
+    """Une habitude dite (M41) est retenue sur la fiche du client ; refusée par la fiche (donnée de santé), elle va dans la note de la commande."""
     if p.get("habitude"):
-        if not await retenir_une_habitude(source, client["telephone"], p["habitude"]):
+        if not await retenir_une_habitude(source, p["client"]["telephone"], p["habitude"]):
             p["note"] = (f"{p['note']} ; {p['habitude']}" if p.get("note") else p["habitude"])[:300]
         p["habitude"] = None
-    jeton = (p.get("relecture") or {}).get("jeton") or uuid.uuid4().hex
-    r = await source.enregistrer(_brouillon_de_la_commande(p, chiffre, paiement, appelant, regles), jeton)
+
+
+def _apres_l_ecriture(source: Source, p: dict[str, Any], r: Resultat, chiffre: Resultat, paiement: dict[str, Any]) -> Resultat:
+    """Ce que l'écriture rend devient l'étape et les faits de la commande : écrite (ou déjà faite), ses faits et l'empreinte du panier écrit ; la relecture à refaire ; un refus tel quel."""
     if r.statut in ("ENREGISTREE", "DEJA_FAIT"):
         faits = {**r.faits, "monnaie": paiement["monnaie"]}
         rendu = rendu_de_monnaie(paiement)
         if rendu:
             faits["rendu"] = rendu
-        ETAPE.transition(p, ETAPE.ENREGISTREE_EN_CAISSE, faits=P.serialisable(faits), empreinte=P.empreinte(p))
+        ETAPE.transition(p, ETAPE.ENREGISTREE_EN_BASE, faits=P.serialisable(faits), empreinte=P.empreinte(p), commande=P.commande_recue(p))
         statut = source.statut_de_l_enregistrement() if r.statut == "ENREGISTREE" else "DEJA_FAIT"
-        return _avec(Resultat(statut, faits), p)  # aucune phrase : le modèle dit le fait accompli d'après ses faits, le journal en garde les faits
+        return avec_le_panier(Resultat(statut, faits), p)  # aucune phrase : le modèle dit le fait accompli d'après ses faits, le journal en garde les faits
     if r.statut == "INCOMPLETE" and r.manque == "relecture":
         ETAPE.transition(p, ETAPE.ACCORD_RETIRE)  # la relecture repart : l'accord d'avant ne vaut plus
         return poser_la_relecture(source, p, chiffre)
-    return _avec(r, p)
+    return avec_le_panier(r, p)
 
 
 def question_de_la_ligne_en_attente(p: dict[str, Any]) -> Resultat | None:
@@ -194,7 +230,7 @@ def question_de_la_ligne_en_attente(p: dict[str, Any]) -> Resultat | None:
     if not en_attente:
         return None
     q = en_attente[0]["attente"]
-    return _avec(choix_obligatoire({"article": en_attente[0]["nom"], "article_de_la_carte": en_attente[0]["article_nom"], "question": q}), p)
+    return avec_le_panier(choix_obligatoire({"article": en_attente[0]["nom"], "article_de_la_carte": en_attente[0]["article_nom"], "question": q}), p)
 
 
 async def finaliser(source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, **gestes: Any) -> Resultat:
@@ -210,26 +246,38 @@ async def finaliser(source: Source, p: dict[str, Any], regles: Reglages, appelan
         dicte = _numero_dit(gestes["telephone"])
         if dicte is None:
             faits = {"numero_illisible": True}
-            return _avec(_r("ARGUMENT_INVALIDE", faits, "", "telephone"), p)
+            return avec_le_panier(_r("ARGUMENT_INVALIDE", faits, "", "telephone"), p)
         if not p.get("enregistree"):
             p.setdefault("client", {})["telephone"] = dicte
-    r = await _finaliser(source, p, regles, appelant, **gestes)
+    return _avec_les_numeros_retenus(await _finaliser(source, p, regles, appelant, **gestes), p, regles, appelant)
+
+
+def _avec_les_numeros_retenus(r: Resultat, p: dict[str, Any], regles: Reglages, appelant: Appelant) -> Resultat:
+    """Le résultat de la fin avec le numéro qui s'affiche en fait (M98), puis le numéro dicté et le second numéro RETENUS dans la commande (``client``) portés en faits pour que le code les dise,
+    chacun une fois : jamais celui qui s'affiche, ni un numéro déjà dit, ni celui que la question réglée de la relecture (DC10) dira."""
     client = p["client"]
     if appelant.telephone_affiche and client.get("telephone") == appelant.telephone_affiche:
         r = avec_numero_affiche(r, appelant.telephone_affiche)
     tel = client.get("telephone")
     dit = tel if tel and tel != appelant.telephone_affiche and client.get("numero_dit") != tel else None
-    if dit is None or r.statut in ("DEJA_FAIT", "TRANSMISE"):
+    second = (client.get("second_numero") or {}).get("numero")
+    second_dit = second if second and client.get("second_numero_dit") != second else None  # PE-1 (Q7-3) : le second numéro retenu se dit une fois, comme le premier
+    if r.statut in ("DEJA_FAIT", "TRANSMISE"):
         return r
-    if r.manque == "confirmer_numero_dicte":
+    if dit and r.manque == "confirmer_numero_dicte":
         client["numero_dit"] = dit  # DC10 : la question de relecture dit le numéro ; il n'est pas redit après
+        dit = None
+    elif dit and (regles.question_numero_dicte or "").strip():
+        dit = None  # DC10 allumé : la question de relecture du numéro le dira, une seule fois
+    if dit is None and second_dit is None:
         return r
-    if (regles.question_numero_dicte or "").strip():
-        return r  # DC10 allumé : la question de relecture du numéro le dira, une seule fois
     if r.statut != "ENREGISTREE" and r.manque != "relecture":
         return r  # C6 n° 10 : le numéro retenu se dit avec une suite du code (le total de la relecture, la confirmation) ; sinon il attend (gardé dans la commande, ``client``)
-    client["numero_dit"] = dit
-    return avec_numeros_retenus(r, dit, None)
+    if dit:
+        client["numero_dit"] = dit
+    if second_dit:
+        client["second_numero_dit"] = second_dit
+    return avec_numeros_retenus(r, dit, second_dit)
 
 
 async def _finaliser(
@@ -242,7 +290,7 @@ async def _finaliser(
     qui a changé). Le total est celui de la source."""
     deja = p.get("enregistree")
     if deja and p["lignes"]:
-        return _avec(Resultat("DEJA_FAIT", dict(deja)), p)
+        return avec_le_panier(Resultat("DEJA_FAIT", dict(deja)), p)
     manque = await _prealables(source, p, regles)
     if manque is not None:
         return manque
@@ -253,14 +301,14 @@ async def _finaliser(
 
     des_lignes = manque_des_lignes(p)
     if des_lignes is Manque.ARTICLES:
-        return _avec(_r("INCOMPLETE", {}, "", "articles"), p)
+        return avec_le_panier(_r("INCOMPLETE", {}, "", "articles"), p)
     if des_lignes is Manque.VARIANTE:
         attente = question_de_la_ligne_en_attente(p)
         if attente is not None:
             return attente
     chiffre = await chiffrer_le_panier(source, p, regles)
     if chiffre.statut != "OK":
-        return _avec(chiffre, p)
+        return avec_le_panier(chiffre, p)
     total = chiffre.faits["total"]
     etat = await source.etat(p["mode"])
     if not etat["ouvert"] and not p.get("heure_voulue"):
@@ -269,24 +317,23 @@ async def _finaliser(
             # D15 : fermé, mais le réglage du type permet de commander pour plus tard : l'heure voulue est LA question (une seule).
             p["a_planifier"] = True
             prochaine = etat.get("prochaine_ouverture")
-            dire = getattr(source, "quand_dit", None)
-            if isinstance(prochaine, datetime) and dire is not None:
+            if isinstance(prochaine, datetime):
                 # Lot 19, aparté d'Evan (20/11) : « le plus naturel, c'est de proposer une commande pour le prochain service qui commence à telle heure,
                 # et de faire confirmer par le client » : l'heure de la réouverture est proposée, la personne la confirme (question ``heure_proposee``).
-                faits = {**faits_fermes, "a_planifier": True, "heure_proposee": prochaine.isoformat(), "heure_proposee_dite": await dire(prochaine)}
+                faits = {**faits_fermes, "a_planifier": True, "heure_proposee": prochaine.isoformat(), "heure_proposee_dite": await source.quand_dit(prochaine)}
                 noter_la_fermeture(p)
-                return _avec(_r("FERME_PLANIFIABLE", faits, "", "heure_proposee"), p)
+                return avec_le_panier(_r("FERME_PLANIFIABLE", faits, "", "heure_proposee"), p)
             faits = {**faits_fermes, "a_planifier": True}
             noter_la_fermeture(p)
-            return _avec(_r("FERME_PLANIFIABLE", faits, "", "heure_voulue"), p)
+            return avec_le_panier(_r("FERME_PLANIFIABLE", faits, "", "heure_voulue"), p)
         noter_la_fermeture(p)
-        return _avec(_r(etat["statut"], faits_fermes, ""), p)
+        return avec_le_panier(_r(etat["statut"], faits_fermes, ""), p)
     refus = await verifier_le_creneau(source, p)
     if refus is not None:
         return refus
     proposition = await proposer_un_article_en_plus(source, p, regles, chiffre)
     if proposition is not None:
-        return _avec(proposition, p)
+        return avec_le_panier(proposition, p)
     attente_allergie = await prealable_du_metier(source, p, regles)  # lot 15 : les faits d'une allergie connue sont donnés au modèle AVANT la relecture et l'enregistrement
     if attente_allergie is not None:
         return attente_allergie
@@ -298,8 +345,8 @@ async def _finaliser(
         if dit and confirmer:
             ETAPE.transition(p, ETAPE.ACCORD_DONNE)
             confirmer = False  # le oui valait pour le récapitulatif, pas pour la suite
-        elif dit:
-            return _relecture_deja_dite(p, total)
+        elif dit and relecture_entendue(p):
+            return _relecture_deja_dite(p, total)  # ``dit`` sans entendue : la phrase du total n'est jamais partie à la voix (fiche refusée, PE-1) : la relecture se repose, son total se dit
         else:
             return demander_la_consigne_livreur(source, p, poser_la_relecture(source, p, chiffre))
     # 2. Le règlement, 3. le numéro et le prénom, 4. l'enregistrement (la consigne pour le livreur est demandée avec le récapitulatif)

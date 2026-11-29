@@ -50,7 +50,7 @@ async def _par_la_porte(essai_de, articles: list[dict]):
 async def _par_l_aide(e, articles: list[dict]):
     """L'aide des anciens tests, sur la source et les réglages de la porte, un panier neuf au même mode."""
     async with porte.registre_des_sources.ouvrir("x", e.ctx) as source:
-        regles = porte._regles(e.ctx)
+        regles = porte.regles_de_la_commande(e.ctx)
         p = P.nouveau()
         await moteur.choisir_mode(source, p, regles, "emporter")
         r = await F.ajouter(source, p, regles, *json.loads(json.dumps(articles)))
@@ -84,7 +84,7 @@ async def test_l19bis_v8_parite_de_la_reponse_a_la_question_ouverte(essai_de):
     assert q and q["type"] == "variante", retour
     par_la_porte = await e.tour("normale", reponse={"question_id": q["id"], "sens": "autre", "valeurs": ["Normale"]})
     async with porte.registre_des_sources.ouvrir("x", e.ctx) as source:
-        regles = porte._regles(e.ctx)
+        regles = porte.regles_de_la_commande(e.ctx)
         p = P.nouveau()
         await moteur.choisir_mode(source, p, regles, "emporter")
         await F.ajouter(source, p, regles, *JEU["margherita_sans_taille"])
@@ -133,7 +133,9 @@ async def test_l19bis_v2_du_modele_a_la_phrase_dite(essai_de):
     # 1. la base de test : la commande y est, à son total
     ligne = await e.monde.c.fetchrow("SELECT statut, total FROM mark.resto_commande WHERE numero = $1::uuid", numero)
     assert ligne is not None and ligne["total"] == 1090, ligne
-    # 2. la prise d'essai (la caisse simulée) a reçu CETTE commande, une seule fois, avec la bonne ligne
+    # 2. la prise d'essai (la caisse simulée) a reçu CETTE commande, une seule fois, avec la bonne ligne, à la fin de l'appel (§ 17 : rien pendant)
+    assert e.source.prise.recues == [] and ligne["statut"] == "retenue"
+    await e.finir_l_appel()
     recues = e.source.prise.recues
     assert [c["numero"] for c in recues] == [numero], recues
     assert [(l["code_caisse"], l["quantite"]) for l in recues[0]["lignes"]] == [("PIZ-MARGHERITA-NORMALE", 1)] and recues[0]["total"] == 1090

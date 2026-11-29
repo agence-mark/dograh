@@ -29,13 +29,6 @@ async def _executer(action, arguments, ctx, delai_s):
     return await executer(action, arguments, ctx, delai_s)
 
 
-def _source_de_la_capacite() -> None:
-    import api.services.restauration.source_reservation  # noqa: F401  # la base du client s'inscrit à l'import
-
-
-_source_de_la_capacite()
-
-
 async def _sans_tiers(ctx) -> bool:
     """Point de contrôle du lot 7 : la source de l'outil (son réglage ``source``, à défaut le classeur) dit si elle écrit chez un client."""
     from api.services.reservation import source as registre_des_sources
@@ -87,6 +80,12 @@ def _valeur_du_manque(dossier: dict, _fiche: dict) -> str | None:
     return valeur_du_manque(dossier)
 
 
+def _issue_de_fin(fiche: dict) -> str | None:
+    from api.services.reservation.porte import issue_de_fin_d_appel
+
+    return issue_de_fin_d_appel(fiche)
+
+
 RESERVATION = declarer(
     Connecteur(
         nom="reservation",
@@ -102,6 +101,7 @@ RESERVATION = declarer(
         porte_la_lecture="lire",
         actions_a_cases=frozenset({"fiche"}),  # la lecture garde ses cases (sujet, jour, personnes), toujours
         forme_selon_l_etat=contrat.forme_selon_l_etat,
+        issue_de_fin=_issue_de_fin,
         libelle="Réservation (interne)",
         integration="interne",
         interne=True,
