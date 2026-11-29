@@ -68,7 +68,7 @@
    "case": "regime",
    "schema": {
     "type": "string",
-    "description": "Le régime qu'elle nomme, seulement si elle le nomme : choisis dans la liste, « autre » s'il n'y est pas."
+    "description": "Le régime qu'elle nomme, seulement si elle le nomme : choisis dans la liste ; une valeur de cette liste va ici, jamais dans a_eviter ; « autre » s'il n'y est pas."
    },
    "ou": "case regime de l'outil lire de la commande (lot 9a : lecture par cases ; le modèle dit la case, le code ne lit plus le texte de article)"
   },
@@ -98,9 +98,22 @@
    "case": "contient",
    "schema": {
     "type": "string",
-    "description": "Une seule chose qu'elle veut dans le plat, avec ses mots. Deux choses, deux appels."
+    "description": "Une seule chose qu'elle veut dans le plat, avec ses mots, quand elle cherche dans la carte : jamais avec article. Deux choses, deux appels."
    },
    "ou": "case contient de l'outil lire de la commande (lot 9a : lecture par cases ; le modèle dit la case, le code ne lit plus le texte de article)"
+  }
+ ],
+ "cases_decrites": [
+  {
+   "n": "L9-a_eviter",
+   "quand": [
+    "sujet",
+    "article",
+    "a_eviter"
+   ],
+   "case": "a_eviter",
+   "description": "Ce qu'elle veut éviter : un ingrédient ou un allergène, avec ses mots (« oignon », « gluten »). Un régime de la liste de regime va dans regime, jamais ici.",
+   "ou": "case a_eviter de l'outil lire de la commande (lot 9b, audit de 9a point a : elle n'avait aucune description ; « intention au modèle, valeurs au code »)"
   }
  ]
 }
