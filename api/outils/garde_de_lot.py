@@ -155,12 +155,14 @@ def noqa_ajoutes_du_diff(diff: str, source_de) -> list[str]:
             source = source_de(chemin)
         except subprocess.CalledProcessError:
             continue
-        a_apparier = Counter(t[:120] for t in retirees.get(chemin, []))
+        a_apparier = Counter(retirees.get(chemin, []))
+        lignes = source.splitlines()
         for no, texte in commentaires_noqa(source):
             if no not in numeros:
                 continue
-            if a_apparier[texte.strip()] > 0:
-                a_apparier[texte.strip()] -= 1
+            entiere = lignes[no - 1].strip()  # la ligne ENTIÈRE ; la coupe à 120 ne sert qu'au message
+            if a_apparier[entiere] > 0:
+                a_apparier[entiere] -= 1
                 continue
             trouves.append(f"{chemin}:{no} {texte}")
     return trouves
