@@ -128,5 +128,9 @@ NOMS_RESERVES: frozenset[str] = frozenset(
         # Posées par les injections de ``run_pipeline.py`` (lues dans les constantes de leur module, contrôlées par un test).
         "etablissement_de_lappel",
         "mps_correlation_id",
+        # Les listes fermées de la commande, posées au décroché par le chargement de l'appel (``commande/contrat.py``, contrôlées par un test).
+        "commande_modes",
+        "commande_moyens",
+        "commande_variantes",
     }
 )
