@@ -23,12 +23,12 @@ from api.tests.mark.equipe_commun import client_http, sans_preparation_des_organ
 from api.tests.mark.test_base_client import base_essai  # noqa: F401
 from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
 from api.tests.mark.test_restauration_caisse_routes import _evenements
-from api.tests.mark.test_restauration_envoi_caisse import Secours, _commande
+from api.tests.mark.test_restauration_envoi_caisse import Secours, commande_en_base
 from api.tests.mark.test_restauration_imprimante import _avec_imprimante
 
 
 async def _ticket(base: str, org: int, etab: int) -> str:
-    numero = await _commande(base, etab)
+    numero = await commande_en_base(base, etab)
     await ec.envoyer_la_commande(org, base, etab, numero, secours=Secours())
     return numero
 
@@ -137,7 +137,7 @@ async def test_la_surveillance_ne_touche_que_les_bases_donnees_et_chaque_etablis
     bilan = await tk.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=secours)
     assert bilan[str(cas.a)]["alertes"] == 1 and (await _ticket_en_base(cas.base_a, voisin, numero_voisin))["statut"] == "en_file"
     # une autre base, jamais donnée : rien n'y est touché
-    chez_b = await _commande(cas.base_b, cas.sites_b[0])
+    chez_b = await commande_en_base(cas.base_b, cas.sites_b[0])
     base = await schema.connecter(cas.base_b)
     try:
         await base.execute("INSERT INTO mark.resto_imprimante (site_id, jeton_empreinte) VALUES ($1, $2)", cas.sites_b[0], lia.empreinte("x"))

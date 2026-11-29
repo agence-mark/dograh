@@ -27,7 +27,7 @@ from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
 from api.tests.mark.test_restauration_caisse_routes import application_configuree  # noqa: F401
 from api.tests.mark.test_restauration_envoi_caisse import (
     Secours,
-    _commande,
+    commande_en_base,
     _etablissement_branche,
     _etat,
 )
@@ -80,7 +80,7 @@ async def test_caisse_injoignable_au_renvoi_passe_en_echec_et_alerte(db_session,
     """K1 : la commande est déjà ``envoyee`` (renvoi), la caisse ne répond ni à la recherche par notre numéro ni à l'envoi : chaque essai est compté, au 5e la commande passe en ``echec`` et le restaurant est prévenu UNE fois."""
     monkeypatch.setattr(hubrise_client, "PAUSES_S", (0.0, 0.0))
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab, statut="envoyee")
+    numero = await commande_en_base(cas.base_a, etab, statut="envoyee")
     demandes: list[httpx.Request] = []
 
     def en_panne(requete: httpx.Request) -> httpx.Response:
@@ -214,7 +214,7 @@ async def test_poids_sans_option_garde_la_quantite_decimale_prouvee():
 async def test_total_different_en_caisse_alerte_sans_rien_renvoyer(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
     """K4 : après l'envoi, le ``total`` rendu par la caisse (jamais ``total_discrepancy``, déprécié) est comparé au nôtre ; un écart prévient le restaurant (UNE fois) sans renvoyer ni refuser : la commande est en caisse."""
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)  # notre total : 12,50 €
+    numero = await commande_en_base(cas.base_a, etab)  # notre total : 12,50 €
     reel = _f("02-poids-option-cree")["reponse"]["corps"]  # la caisse a compté 4,12 €
 
     def rendre(requete: httpx.Request) -> httpx.Response:
@@ -385,7 +385,7 @@ async def _vieillir_l_annulation(base: str, numero: str) -> None:
 async def test_annulation_rejouee_quand_la_caisse_revient(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
     """K5 : l'annulation faite pendant une panne de la caisse reste « à dire » (au lieu d'être avalée) ; le rattrapage la rejoue quand la caisse revient (PATCH cancelled, rejouable sans risque : 04a, 04b) ; une caisse qui ne connaît pas encore la commande (04h) est réessayée ; au 5e essai raté UNE alerte part."""
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab, statut="envoyee", tentatives=1)
+    numero = await commande_en_base(cas.base_a, etab, statut="envoyee", tentatives=1)
     panne = httpx.MockTransport(lambda r: httpx.Response(503, json={}))
     secours = Secours()
 
@@ -428,7 +428,7 @@ async def test_annulation_rejouee_quand_la_caisse_revient(db_session, seconde_ba
     assert len(vue) == avant  # dite : plus rejouée
 
     # 3. une caisse qui ne connaît pas la commande (recherche vide, 404 de 04h) : réessayée, alerte UNE fois au 5e essai
-    autre = await _commande(cas.base_a, etab, statut="annulee", tentatives=1)
+    autre = await commande_en_base(cas.base_a, etab, statut="annulee", tentatives=1)
     c = await schema.connecter(cas.base_a)
     try:
         assert await dire_l_annulation(c, cas.a, etab, PriseHubrise(ClientHubrise("jeton-de-test", point_de_vente="w8xvp-0", transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[])))), autre, secours=secours) is False

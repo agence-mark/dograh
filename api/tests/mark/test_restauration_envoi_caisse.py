@@ -45,7 +45,7 @@ seconde_base = _contacts.seconde_base
 application_configuree = _routes.application_configuree
 
 
-async def _commande(base: str, etab: int, *, statut: str = "nouvelle", tentatives: int = 0) -> str:
+async def commande_en_base(base: str, etab: int, *, statut: str = "nouvelle", tentatives: int = 0) -> str:
     numero = uuid.uuid4()
     c = await schema.connecter(base)
     try:
@@ -124,7 +124,7 @@ class Secours:
 
 async def test_la_commande_part_une_fois_avec_notre_numero_et_la_caisse_lui_donne_une_ref(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     caisse = CaisseQuiRegistre()
     secours = Secours()
     issue = await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse.transport, secours=secours)
@@ -142,7 +142,7 @@ async def test_la_commande_part_une_fois_avec_notre_numero_et_la_caisse_lui_donn
 
 async def test_une_reponse_perdue_n_envoie_pas_deux_fois_la_commande(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     caisse = CaisseQuiRegistre(mode="perd_la_reponse")
     secours = Secours()
     premier = await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse.transport, secours=secours)
@@ -156,7 +156,7 @@ async def test_une_reponse_perdue_n_envoie_pas_deux_fois_la_commande(db_session,
 
 async def test_une_caisse_en_panne_laisse_a_reprendre_puis_echec_et_un_seul_secours_avec_la_commande(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     caisse = CaisseQuiRegistre(mode="panne")
     secours = Secours()
     for essai in range(1, ec.TENTATIVES_MAX):
@@ -178,7 +178,7 @@ async def test_une_caisse_en_panne_laisse_a_reprendre_puis_echec_et_un_seul_seco
 
 async def test_un_refus_de_la_caisse_est_refusee_et_le_secours_part_tout_de_suite(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     secours = Secours()
     issue = await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=CaisseQuiRegistre(mode="refus").transport, secours=secours)
     assert issue.issue == "refusee" and (await _etat(cas.base_a, numero))["statut"] == "refusee"
@@ -188,7 +188,7 @@ async def test_un_refus_de_la_caisse_est_refusee_et_le_secours_part_tout_de_suit
 async def test_un_jeton_refuse_rompt_la_liaison_et_previent_tout_de_suite_le_restaurant(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     """Lot 10 (A4) : un accès retiré est un refus DÉFINITIF (avant : « à reprendre », cinq essais, alerte au dernier) : la commande passe en échec, une alerte, la liaison est rompue."""
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     secours = Secours()
     issue = await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=CaisseQuiRegistre(mode="jeton_faux").transport, secours=secours)
     assert issue.issue == "echec_acces" and (await _etat(cas.base_a, numero))["statut"] == "echec" and len(secours.messages) == 1
@@ -203,7 +203,7 @@ async def test_un_jeton_refuse_rompt_la_liaison_et_previent_tout_de_suite_le_res
 async def test_le_numero_d_un_autre_etablissement_n_envoie_rien_et_sans_liaison_rien_ne_part(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab = await _etablissement_branche(db_session, seconde_base)
     voisin = cas.sites_a[1]  # sans liaison
-    numero_du_voisin = await _commande(cas.base_a, voisin)
+    numero_du_voisin = await commande_en_base(cas.base_a, voisin)
     caisse = CaisseQuiRegistre()
     assert await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero_du_voisin, transport=caisse.transport, secours=Secours()) is None
     assert caisse.demandes == []
@@ -214,8 +214,8 @@ async def test_le_numero_d_un_autre_etablissement_n_envoie_rien_et_sans_liaison_
 
 async def test_la_reprise_est_espacee_selon_le_nombre_d_essais(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    uns = await _commande(cas.base_a, etab, statut="envoyee", tentatives=1)
-    trois = await _commande(cas.base_a, etab, statut="envoyee", tentatives=3)
+    uns = await commande_en_base(cas.base_a, etab, statut="envoyee", tentatives=1)
+    trois = await commande_en_base(cas.base_a, etab, statut="envoyee", tentatives=3)
     c = await schema.connecter(cas.base_a)
     try:
         base = horloge(cas.base_a).maintenant()
@@ -226,7 +226,7 @@ async def test_la_reprise_est_espacee_selon_le_nombre_d_essais(db_session, secon
         assert a_reprendre == [uns]  # 1 essai : reprise après 2 min ; 3 essais : après 8 min, pas encore
         with remplacer(cas.base_a, base + timedelta(minutes=4)):
             assert set(await lia.commandes_a_reprendre(c, etab)) == {uns, trois}
-        autre = await _commande(cas.base_a, cas.sites_a[1], statut="envoyee")
+        autre = await commande_en_base(cas.base_a, cas.sites_a[1], statut="envoyee")
         await c.execute("UPDATE mark.resto_commande SET maj_le = $2 WHERE numero = $1", uuid.UUID(autre), base - timedelta(hours=1))
         with remplacer(cas.base_a, base):
             assert autre not in await lia.commandes_a_reprendre(c, etab)  # une commande d'un autre établissement n'est jamais reprise ici
@@ -238,7 +238,7 @@ async def test_un_refus_lu_a_l_envoi_ou_a_la_recherche_est_un_refus_avec_alerte_
     """Pierre 13 : une commande que la caisse a déjà refusée quand on la lit (réponse à l'envoi, ou recherche avant renvoi après une réponse perdue) passait « envoyée »
     sans alerte ni motif : le client croyait sa commande prise."""
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     secours = Secours()
     issue = await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=CaisseQuiRegistre(mode="refus_relu").transport, secours=secours)
     assert issue.issue == "refusee" and (await _etat(cas.base_a, numero))["statut"] == "refusee"
@@ -249,7 +249,7 @@ async def test_un_refus_lu_a_l_envoi_ou_a_la_recherche_est_un_refus_avec_alerte_
     finally:
         await c.close()
     # la réponse perdue, puis la caisse refuse : la reprise retrouve la commande refusée
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     caisse = CaisseQuiRegistre(mode="perd_la_reponse")
     secours = Secours()
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse.transport, secours=secours)

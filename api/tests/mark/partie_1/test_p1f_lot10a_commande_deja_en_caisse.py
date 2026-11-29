@@ -19,7 +19,7 @@ from api.services.restauration.caisse import rattrapage as rat
 from api.tests.mark import equipe_commun as _equipe
 from api.tests.mark import test_contacts_portail as _contacts
 from api.tests.mark import test_restauration_caisse_routes as _routes
-from api.tests.mark.test_restauration_envoi_caisse import CaisseQuiRegistre, Secours, _commande, _etablissement_branche, _etat
+from api.tests.mark.test_restauration_envoi_caisse import CaisseQuiRegistre, Secours, commande_en_base, _etablissement_branche, _etat
 
 sans_preparation_des_organisations = _equipe.sans_preparation_des_organisations
 seconde_base = _contacts.seconde_base
@@ -38,7 +38,7 @@ async def _promettre(base: str, numero: str, heure) -> None:
 
 async def test_une_commande_deja_en_caisse_ne_passe_pas_en_echec_quand_la_recherche_tombe_en_panne_dans_la_marge(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     debut = horloge(cas.base_a).maintenant()
     await _promettre(cas.base_a, numero, debut + timedelta(minutes=20))
     secours = Secours()
@@ -55,7 +55,7 @@ async def test_une_commande_deja_en_caisse_ne_passe_pas_en_echec_quand_la_recher
 async def test_cinq_recherches_ratees_ne_mettent_pas_en_echec_une_commande_deja_en_caisse(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     """Même règle pour le plafond d'essais : la commande a sa référence chez la caisse, cinq pannes de recherche de suite ne la déclarent ni en « echec » ni « à saisir »."""
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     secours = Secours()
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=CaisseQuiRegistre().transport, secours=secours)
     assert (await _etat(cas.base_a, numero))["ref_fournisseur"] is not None
@@ -69,7 +69,7 @@ async def test_cinq_recherches_ratees_ne_mettent_pas_en_echec_une_commande_deja_
 async def test_le_calendrier_ne_reprend_jamais_une_commande_deja_en_caisse(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     """Reprendre un envoi n'a de sens que pour une commande que la caisse n'a pas : celle qui a sa référence n'est jamais choisie, ni par la reprise espacée ni par la marge."""
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    sans_ref, avec_ref = await _commande(cas.base_a, etab), await _commande(cas.base_a, etab)
+    sans_ref, avec_ref = await commande_en_base(cas.base_a, etab), await commande_en_base(cas.base_a, etab)
     debut = horloge(cas.base_a).maintenant()
     c = await schema.connecter(cas.base_a)
     try:

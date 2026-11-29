@@ -30,7 +30,7 @@ from api.tests.mark.equipe_commun import client_http, sans_preparation_des_organ
 from api.tests.mark.test_base_client import base_essai  # noqa: F401
 from api.tests.mark.test_contacts_portail import _cle, seconde_base  # noqa: F401
 from api.tests.mark.test_restauration_caisse_routes import _etablissements_propres, _evenements
-from api.tests.mark.test_restauration_envoi_caisse import Secours, _commande
+from api.tests.mark.test_restauration_envoi_caisse import Secours, commande_en_base
 
 RACINE = "/api/v1/restauration"
 
@@ -122,7 +122,7 @@ async def test_poser_l_imprimante_ne_garde_que_l_empreinte_et_refuse_une_autre_c
 
 async def test_le_deroule_complet_interrogation_ticket_confirmation(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
     cas, etab, chemin = await _avec_imprimante(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     c0 = await schema.connecter(cas.base_a)
     try:
         await c0.execute("UPDATE mark.resto_commande_ligne SET nom = 'Crème brûlée' WHERE numero = $1", uuid.UUID(numero))
@@ -163,7 +163,7 @@ async def test_le_deroule_complet_interrogation_ticket_confirmation(db_session, 
 
 async def test_un_telechargement_manque_est_garde_une_erreur_d_impression_alerte_et_papier_ou_capot_coupent_l_offre(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
     cas, etab, chemin = await _avec_imprimante(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, secours=Secours())
     async with client_http() as c:
         await c.get(chemin, params={"type": "text/plain", "token": numero})
@@ -201,7 +201,7 @@ async def test_un_telechargement_manque_est_garde_une_erreur_d_impression_alerte
 async def test_un_jeton_inconnu_est_un_404_et_un_ticket_d_un_autre_etablissement_n_est_jamais_servi(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
     cas, etab, chemin = await _avec_imprimante(db_session, seconde_base)
     voisin = cas.sites_a[1]
-    numero_du_voisin = await _commande(cas.base_a, voisin)
+    numero_du_voisin = await commande_en_base(cas.base_a, voisin)
     c0 = await schema.connecter(cas.base_a)
     try:
         await lia.creer_le_ticket(c0, voisin, numero_du_voisin)
@@ -224,7 +224,7 @@ async def test_un_jeton_inconnu_est_un_404_et_un_ticket_d_un_autre_etablissement
 
 
 async def _ticket_de(base: str, etab: int, heure_voulue: datetime | None, **options):
-    numero = await _commande(base, etab)
+    numero = await commande_en_base(base, etab)
     c = await schema.connecter(base)
     try:
         await c.execute("UPDATE mark.resto_commande SET heure_voulue = $2 WHERE numero = $1", uuid.UUID(numero), heure_voulue)

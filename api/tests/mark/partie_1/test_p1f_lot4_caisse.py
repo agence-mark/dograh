@@ -23,7 +23,7 @@ from api.tests.mark.equipe_commun import sans_preparation_des_organisations  # n
 from api.tests.mark.test_base_client import base_essai  # noqa: F401
 from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
 from api.tests.mark.test_restauration_caisse_routes import application_configuree  # noqa: F401
-from api.tests.mark.test_restauration_envoi_caisse import CaisseQuiRegistre, Secours, _commande, _etablissement_branche
+from api.tests.mark.test_restauration_envoi_caisse import CaisseQuiRegistre, Secours, commande_en_base, _etablissement_branche
 
 SANS_NUMERO_COURT = {"numero": "8f0d6c64-6d62-4a42-9c0e-0c1c2c3c4c5c", "mode": "emporter", "total": 1250, "lignes": [], "client": {}}
 AVEC = {**SANS_NUMERO_COURT, "numero_court": "C7", "client": {"telephone": "+33600000001"}}
@@ -75,7 +75,7 @@ async def test_une_reponse_que_notre_lecture_ne_sait_pas_lire_garde_la_commande_
     db_session, seconde_base, sans_preparation_des_organisations, application_configuree  # noqa: F811
 ):
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     secours, journal = Secours(), []
     sortie = logger.add(lambda m: journal.append(m.record), level="ERROR")
     try:
