@@ -79,6 +79,8 @@ for _final in ("refusee", "annulee"):
     TRANSITIONS[_final] = frozenset()
 # § 17 (Evan, 24/11) : écrite au « oui » par l'agent, la commande attend la fin de l'appel : elle part (``nouvelle``) ou, jamais réaccordée, elle est annulée.
 TRANSITIONS["retenue"] = frozenset({"nouvelle", "annulee"})
+# Décision d'Evan, 30/11 : le portail ne connaît pas ``retenue`` (la commande n'existe pour lui qu'à la fin de l'appel) ; la route du statut ne publie que ces statuts.
+STATUTS_DU_PORTAIL = tuple(sorted(statut for statut in TRANSITIONS if statut != "retenue"))
 
 
 # T-06 : un groupe « moitiés » (deux choix exactement) ; la règle de prix est un réglage de l'ÉTABLISSEMENT (``resto_reglage.moities_prix``, lot 10), la plus chère par défaut.

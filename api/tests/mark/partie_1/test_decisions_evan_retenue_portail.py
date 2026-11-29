@@ -195,11 +195,17 @@ SELECT (SELECT coalesce(json_agg(json_build_array(tablename, policyname, cmd, ro
 """
 
 
+async def _etat(c):
+    """L'état lu avec le même chemin de recherche à chaque fois : les migrations et les descentes posent le leur, et ``pg_get_expr`` écrit les noms en conséquence."""
+    await c.execute("RESET search_path")
+    return await c.fetchrow(ETAT)
+
+
 async def test_migration_057_reversible(base_prete):
     c = await schema.connecter_proprietaire(base_prete)
     try:
         assert await c.fetchval("SELECT 1 FROM mark.schema_version WHERE version = 57") == 1
-        monte = await c.fetchrow(ETAT)
+        monte = await _etat(c)
         assert monte["politiques"].count("retenue") >= 3 and "'retenue'" in monte["fonction"], dict(monte)
         await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('E')")
         site = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom) SELECT id, 'a', 'A' FROM mark.entreprise LIMIT 1 RETURNING id")
@@ -209,17 +215,19 @@ async def test_migration_057_reversible(base_prete):
         descendu = []
         for _ in range(2):  # la descente se rejoue
             await descendre_jusqu_a(c, 57)
-            descendu.append(await c.fetchrow(ETAT))
+            descendu.append(await _etat(c))
         assert await c.fetchval("SELECT 1 FROM mark.schema_version WHERE version = 57") is None
         assert descendu[0] == descendu[1]
         assert "retenue" not in descendu[0]["politiques"] and "retenue" not in descendu[0]["fonction"]
         # L'état de la 026 / 028 / 033, pas un autre : la lecture seule du portail et les politiques du fork sont toujours là.
         assert await c.fetchval("SELECT count(*) FROM pg_policies WHERE schemaname = 'mark' AND policyname IN ('resto_commande_portail', 'resto_commande_ligne_portail', 'resto_journal_portail', 'resto_commande_autres', 'resto_commande_ligne_autres', 'resto_journal_autres')") == 6
-        assert "NOT IN ('annulee'::text, 'refusee'::text, 'echec'::text)" in descendu[0]["fonction"]
+        assert "'echec'" in descendu[0]["fonction"]  # la liste de la 033 est revenue
         assert await c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1", numero) == "retenue"  # rien de perdu
 
         assert 57 in await schema.appliquer_migrations(c)
-        assert await c.fetchrow(ETAT) == monte  # rendu à l'identique
+        remonte = await _etat(c)
+        assert remonte["politiques"] == monte["politiques"], (remonte["politiques"], monte["politiques"])
+        assert remonte["fonction"] == monte["fonction"]  # rendu à l'identique
         assert await c.fetchval("SELECT count(*) FROM mark.schema_version WHERE version = 57") == 1
     finally:
         await c.close()

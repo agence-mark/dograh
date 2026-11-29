@@ -7572,7 +7572,6 @@
        "prete",
        "recue",
        "refusee",
-       "retenue",
        "terminee"
       ],
       "type": "string"
@@ -7588,7 +7587,6 @@
        "prete",
        "recue",
        "refusee",
-       "retenue",
        "terminee"
       ],
       "type": "string"
