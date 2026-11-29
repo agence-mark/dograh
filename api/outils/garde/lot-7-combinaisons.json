@@ -1,8 +1,8 @@
 {
- "commit_teste": "fe6b4b43",
- "poste": "sa10",
+ "commit_teste": "bc57c8cc",
+ "poste": "sa12",
  "filtre": "combinaisons and not combinaisons_longues",
  "vert": true,
- "bilan": "========== 56 passed, 39 deselected, 1 warning in 200.74s (0:03:20) ===========",
+ "bilan": "========== 56 passed, 39 deselected, 1 warning in 172.12s (0:02:52) ===========",
  "echecs": []
 }
