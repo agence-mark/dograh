@@ -70,7 +70,7 @@ async def test_e1_panne_au_oui_l_annulation_vaut_dans_le_panier(essai_de, monkey
     ok = _faits(r, "OK")
     assert any(f.get("commande_annulee") == numero_court for f in ok), (r.get("statut"), r.get("faits"), r["resultats"])
     assert not any("commande_enregistree" in (x.get("faits") or {}) for x in r["resultats"]), r["resultats"]
-    assert not e.p.get("lignes") and ETAPE.courante(e.p) == ETAPE.ANNULEE_APRES_ENREGISTREMENT and not CONV.question_de(e.p), (e.p.get("lignes"), ETAPE.courante(e.p))
+    assert not e.p.get("lignes") and ETAPE.courante(e.p) == ETAPE.ANNULEE and not CONV.question_de(e.p), (e.p.get("lignes"), ETAPE.courante(e.p))
     texte = " ".join(m["message"] for m in journal)
     assert journal and "annulation" in texte, journal
     assert "0612345678" not in texte and "Léa" not in texte and numero not in texte, texte  # aucune donnée personnelle, aucun numéro en clair
@@ -107,7 +107,7 @@ async def test_e4_refus_de_la_base_inchange(essai_de, monkeypatch):
     monkeypatch.setattr(e.source, "annuler_une_commande", refuse)
     r = await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
     assert any(f.get("raison") == "annulation_impossible" for f in _faits(r, "INTERDIT")), r["resultats"]
-    assert e.p.get("enregistree") and ETAPE.courante(e.p) != ETAPE.ANNULEE_APRES_ENREGISTREMENT, (ETAPE.courante(e.p), e.p.get("enregistree"))
+    assert e.p.get("enregistree") and ETAPE.courante(e.p) != ETAPE.ANNULEE, (ETAPE.courante(e.p), e.p.get("enregistree"))
     assert await _lignes(e) == [(numero, "retenue")], await _lignes(e)
 
 
