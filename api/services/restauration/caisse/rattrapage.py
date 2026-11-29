@@ -6,7 +6,8 @@ Chaque tâche parcourt les bases clientes rattachées, une par une, puis les ét
 - ``rattrapage_des_envois`` (chaque minute) : une commande restée ``nouvelle`` ou ``envoyee`` dont l'envoi est à reprendre (reprise espacée) repart par
   ``envoyer_la_commande`` : la prise cherche par NOTRE numéro avant de renvoyer ; filet (lot 8b-1a, E11 ; lot 8b-1b, T24) : une commande ``retenue`` dont la fin de
   l'appel n'a pas été jouée (serveur redémarré) part comme à la fin de l'appel, après le délai réglé du module (``filet_retenue_min``), dès que son appel est noté terminé
-  OU ne peut plus être en cours (un appel planté n'est jamais noté terminé) ; une ligne qui ne peut vraiment pas partir alerte le restaurant une fois ;
+  OU ne peut plus être en cours (un appel planté n'est jamais noté terminé) ; il relit la fiche finale de l'appel (base principale) et applique la règle de la fin d'appel : une
+  ligne que la fiche ne finit pas « enregistrée » sous son numéro ne part pas (T37) ; une ligne qui ne peut vraiment pas partir alerte le restaurant une fois ;
 - ``alerte_des_commandes_sans_reponse`` (chaque minute) : une commande que la caisse a reçue mais pas prise en charge depuis ``alerte_sans_reponse_min`` minutes
   (réglable, T-09), ou dès l'heure promise moins la marge ``MARGE_AVANT_L_HEURE`` si elle vient avant, prévient une personne, UNE fois par commande ;
 - ``relecture_de_nuit`` (la nuit) : relecture complète de la carte, des ruptures et de l'état de chaque caisse (filet de tout ce qu'un message aurait manqué) ; une
@@ -29,10 +30,11 @@ from api.db.bases_clients import restauration, restauration_liaison as liaison_d
 from api.db.bases_clients.restauration_commun import MODES, PANNES_DE_BASE, maintenant
 from api.db.bases_clients.restauration_reglage import reglages_du_module
 from api.services.base_client.rattachement import organisations_rattachees
+from api.services.commande import panier as P
 from api.constants import TEXT_CHAT_INACTIVITY_SWEEP_LOOKBACK_SECONDS
 from api.schemas.workflow_configurations import MAX_CALL_DURATION_SECONDS
 from api.services.restauration.appel_et_memoire.memoire_de_l_appel import EtatDeLAppel, etats_des_appels_en_base
-from api.services.restauration.caisse.envoi_a_la_fin import envoyer_la_commande_retenue
+from api.services.restauration.caisse.envoi_a_la_fin import envoyer_la_commande_retenue, numero_accorde
 from api.services.restauration.caisse.envoi_caisse import Secours, alerter, secours_par_defaut, envoyer_la_commande
 from api.services.restauration.caisse.prises.prise import ContexteDePrise, capacites_de, prise_de_l_etablissement
 from api.services.restauration.caisse.synchro_caisse import importer_la_caisse
@@ -44,7 +46,7 @@ PLUS_LONG_APPEL_A_LA_VOIX = timedelta(seconds=MAX_CALL_DURATION_SECONDS)
 LIMITE_DU_FILET = timedelta(seconds=TEXT_CHAT_INACTIVITY_SWEEP_LOOKBACK_SECONDS)
 RAISON_ACCORD_RETIRE = "commande retenue dont l'accord a été retiré après le oui (allergie ou annulation du client) : elle n'est pas envoyée, à vérifier avec le client"
 RAISON_DU_FILET = "commande retenue d'un appel qui n'a jamais fini : à vérifier, à saisir à la main si le client l'attend"
-EtatsDesAppels = Callable[[list[str]], Awaitable["dict[str, EtatDeLAppel] | None"]]
+EtatsDesAppels = Callable[[list[str], int], Awaitable["dict[str, EtatDeLAppel] | None"]]
 
 
 async def par_base(bases: list[tuple[int, str]] | None, travail: Callable[[Any, int, str], Awaitable[Any]]) -> dict[str, Any]:
@@ -87,14 +89,14 @@ async def rattrapage_des_envois(
 async def _partir_les_retenues_des_appels_finis(
     connexion, organization_id: int, nom_base: str, etablissement_id: int, etats_des_appels: EtatsDesAppels, secours: Secours
 ) -> int:
-    """E11, T24 (1) : le panier de l'appel n'est plus lisible : la ligne telle qu'écrite au dernier « oui » (ou réécrite par un changement) part (§ 17 : appel coupé après
-    l'accord, elle part). L'état des appels de chaque page se lit en UNE requête ; une lecture ratée ne décide rien (rejouée au passage suivant). Rejouable sans effet
+    """E11, T24 (1), T37 : la ligne telle qu'écrite au dernier « oui » (ou réécrite par un changement) part (§ 17 : appel coupé après l'accord, elle part), sauf si la fiche
+    finale de l'appel, relue avec l'état de l'appel, ne la finit pas accordée (voir ``_une_retenue``). L'état des appels de chaque page se lit en UNE requête ; une lecture ratée ne décide rien (rejouée au passage suivant). Rejouable sans effet
     double (``changer_statut`` ne laisse passer qu'un geste, l'alerte ne se pose qu'une fois)."""
     delai = (await reglages_du_module(connexion, etablissement_id))["filet_retenue_min"]
     moment = await maintenant(connexion)
     parties, apres = 0, None
     while page := await liaison_db.commandes_retenues_a_reprendre(connexion, etablissement_id, jusqu_a=moment - timedelta(minutes=delai), apres=apres):
-        etats = await etats_des_appels([appel_id for _, appel_id, _ in page])
+        etats = await etats_des_appels([appel_id for _, appel_id, _ in page], organization_id)
         if etats is None:
             break
         for numero, appel_id, maj_le in page:
@@ -112,11 +114,16 @@ def appel_fini(etat: EtatDeLAppel | None, dernier_oui: datetime, moment: datetim
 async def _une_retenue(
     connexion, organization_id: int, nom_base: str, etablissement_id: int, numero: str, maj_le: datetime, etat: EtatDeLAppel | None, moment: datetime, secours: Secours
 ) -> int:
-    """Une ligne de la page : elle part si son appel est fini ; sinon, au-delà de la limite du filet, le restaurant est alerté une fois (la commande jointe) et le filet la
+    """Une ligne de la page : si son appel est fini, la règle de la fin d'appel s'applique à la fiche finale quand elle est lue (``numero_accorde`` : accordée sous ce numéro, elle
+    part ; sinon rien ne part, le restaurant est alerté une fois et la ligne est annulée) ; fiche absente : la marque d'accord retiré, puis l'envoi. Sinon, au-delà de la limite du filet, le restaurant est alerté une fois (la commande jointe) et le filet la
     laisse (ni annulée ni envoyée à l'aveugle ; la fin de l'appel, si elle arrive, l'envoie encore). La marque (un seul passage alerte) et l'alerte vont dans UNE transaction :
     une alerte qui lève défait la marque, le passage suivant la redit. Rend 1 si elle part."""
     if appel_fini(etat, maj_le, moment):
-        if await liaison_db.accord_retire(connexion, etablissement_id, numero):
+        if etat.commande is not None:
+            sans_accord = numero_accorde({P.CLE: etat.commande}) != numero
+        else:
+            sans_accord = await liaison_db.accord_retire(connexion, etablissement_id, numero)
+        if sans_accord:
             return await _ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id, etablissement_id, numero, secours)
         logger.warning(f"[.mark] Order {numero}: its call ended without its end hook, the catch-up sends it")
         await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero)
@@ -131,7 +138,7 @@ async def _une_retenue(
 
 
 async def _ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id: int, etablissement_id: int, numero: str, secours: Secours) -> int:
-    """Lot 8b-3 (T35) : l'accord de cette ligne a été retiré (allergie dite après le « oui ») et son annulation n'a pas abouti : le filet ne l'envoie jamais sans nouveau « oui ». Il
+    """Lot 8b-3 (T35) : l'accord de cette ligne a été retiré (allergie ou annulation dite après le « oui », lue dans la fiche finale ou dans la marque) et son annulation n'a pas abouti : le filet ne l'envoie jamais sans nouveau « oui ». Il
     alerte le restaurant UNE fois (la marque et l'alerte vont dans UNE transaction, comme la limite du filet), puis passe la ligne à « annulée » ; une annulation qui échoue encore
     est journalisée ; la ligne reste ``retenue`` et marquée, alertée, hors de la lecture du filet : elle ne part jamais, le restaurant la voit. Le client n'entend rien de
     neuf. Rend 0 : rien ne part."""

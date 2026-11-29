@@ -38,9 +38,9 @@ class BasePrincipale:
             etat = self.appels.get(int(run_id))
             return SimpleNamespace(id=int(run_id), is_completed=etat[0], mode=etat[1]) if etat else None
 
-        async def plusieurs(run_ids):
+        async def plusieurs(run_ids, *, organization_id=None, cle_de_la_fiche=None):
             self.groupees += 1
-            return [(i, *self.appels[i]) for i in run_ids if i in self.appels]
+            return [(i, *self.appels[i], None) for i in run_ids if i in self.appels]
 
         monkeypatch.setattr(db_client, "get_workflow_run_by_id", un)
         monkeypatch.setattr(db_client, "get_workflow_runs_completion", plusieurs, raising=False)

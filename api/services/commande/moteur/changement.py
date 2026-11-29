@@ -5,10 +5,12 @@ Le moteur est découpé par sujet (``moteur/__init__.py`` garde tous les noms pu
 
 from __future__ import annotations
 
-from api.services.actions_communes import conversation as CONV
 from typing import Any
+
 from loguru import logger
 
+from api.db.bases_clients.restauration_commun import PANNES_DE_BASE
+from api.services.actions_communes import conversation as CONV
 from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
 from api.services.commande.resultat import Resultat
@@ -23,11 +25,17 @@ from api.services.commande.moteur.enregistrement import reecrire
 async def annuler_commande_enregistree(source: Source, p: dict[str, Any], regles: Reglages) -> Resultat:
     """Elle annule la commande de CET appel, déjà enregistrée (lot 8b-1b, E6 ; § 17 l.404) : sa ligne ``retenue`` passe à « annulée » en base au tour même (le filet
     du rattrapage ne peut jamais l'envoyer) ; la caisse n'en a jamais rien reçu, elle n'est ni lue ni informée (A8 tombe : plus de statut de caisse pendant l'appel). Refusée
-    avec la raison quand la commande est introuvable ou que la base refuse (la ligne n'est plus ``retenue``)."""
+    avec la raison quand la commande est introuvable ou que la base refuse (la ligne n'est plus ``retenue``). T37 : une base en panne au « oui » ne change rien pour le client ni
+    pour le modèle : l'annulation vaut dans le panier (le fait est ``commande_annulee``) et la fin de l'appel, ou le filet qui relit la fiche finale, annule la ligne : elle ne part jamais en caisse (T35)."""
     commande = commande_de_l_appel(p)
     if commande is None:
         return avec_le_panier(_r("INTROUVABLE", {"raison": "commande_introuvable"}, ""), p)
-    r = await source.annuler_une_commande(str(commande["numero"]))
+    try:
+        r = await source.annuler_une_commande(str(commande["numero"]))
+    except PANNES_DE_BASE:
+        # T37 : seul le panier compte pendant l'appel ; la fin de l'appel règle la ligne d'après lui (une ligne dont le panier est annulé est annulée, jamais envoyée)
+        logger.exception(f"[.mark] commande {commande.get('numero_court')} : la base est en panne à l'annulation, elle vaut dans le panier et la ligne est annulée à la fin de l'appel")
+        r = Resultat("OK", {})
     if r.statut not in ("OK", "DEJA_FAIT"):
         logger.error(f"[.mark] commande {commande.get('numero_court')} : l'annulation est refusée par la base ({r.statut})")
         return avec_le_panier(_r("INTERDIT", {"raison": "annulation_impossible", "numero_court": commande.get("numero_court")}, ""), p)

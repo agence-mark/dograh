@@ -32,7 +32,7 @@ async def _vieillir(partie: C.Partie, minutes: int) -> None:
 
 
 async def _rattraper(partie: C.Partie, *, termine: bool) -> None:
-    async def etats_des_appels(cles: list[str]) -> dict[str, EtatDeLAppel]:
+    async def etats_des_appels(cles: list[str], organization_id: int) -> dict[str, EtatDeLAppel]:
         run = str(partie.e.ctx.run_id)  # seul l'appel de la partie est connu (à la voix) ; terminé ou non
         return {c: EtatDeLAppel(termine=termine, au_clavier=False) for c in cles if c == run}
 
