@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 from api.outils import inventaire_rustines as I
@@ -124,19 +125,53 @@ def commentaires_noqa(source: str) -> list[tuple[int, str]]:
     return trouves
 
 
-def noqa_ajoutes(base: str) -> list[str]:
-    """Les ``# noqa`` ajoutés depuis la base, dans TOUT ``api/`` : le code, les tests et les outils (audit du lot 2 : le contrôle ne couvrait ni ``api/tests`` ni ``api/outils``)."""
-    ajoutees = lignes_ajoutees(_git("diff", "-U0", f"{base}..HEAD", "--", "api"))
+def lignes_retirees(diff: str) -> dict[str, list[str]]:
+    """Par fichier, le texte des lignes retirées d'un ``git diff -U0`` (espaces de tête et de fin enlevés)."""
+    retirees: dict[str, list[str]] = {}
+    chemin = None
+    dans_l_entete = False
+    for ligne in diff.splitlines():
+        if ligne.startswith("diff --git"):
+            dans_l_entete, chemin = True, None
+        elif dans_l_entete and ligne.startswith("+++ b/"):
+            chemin = ligne[6:]
+        elif ligne.startswith("@@"):
+            dans_l_entete = False
+        elif not dans_l_entete and chemin and ligne.startswith("-"):
+            retirees.setdefault(chemin, []).append(ligne[1:].strip())
+    return retirees
+
+
+def noqa_ajoutes_du_diff(diff: str, source_de) -> list[str]:
+    """Les ``# noqa`` ajoutés par un ``git diff -U0``. Un ``noqa`` déplacé dans le même fichier (une ligne retirée identique, une fois les espaces de tête
+    et de fin enlevés ; chaque retirée ne sert qu'une fois) n'est pas un ajout. ``source_de(chemin)`` rend la source du fichier à la fin du diff."""
+    ajoutees = lignes_ajoutees(diff)
+    retirees = lignes_retirees(diff)
     trouves = []
     for chemin, numeros in sorted(ajoutees.items()):
         if not chemin.endswith(".py"):
             continue
         try:
-            source = subprocess.run(["git", "show", f"HEAD:{chemin}"], cwd=I.RACINE_DEPOT, capture_output=True, text=True, encoding="utf-8", check=True).stdout
+            source = source_de(chemin)
         except subprocess.CalledProcessError:
             continue
-        trouves += [f"{chemin}:{no} {texte}" for no, texte in commentaires_noqa(source) if no in numeros]
+        a_apparier = Counter(t[:120] for t in retirees.get(chemin, []))
+        for no, texte in commentaires_noqa(source):
+            if no not in numeros:
+                continue
+            if a_apparier[texte.strip()] > 0:
+                a_apparier[texte.strip()] -= 1
+                continue
+            trouves.append(f"{chemin}:{no} {texte}")
     return trouves
+
+
+def noqa_ajoutes(base: str) -> list[str]:
+    """Les ``# noqa`` ajoutés depuis la base, dans TOUT ``api/`` : le code, les tests et les outils (audit du lot 2 : le contrôle ne couvrait ni ``api/tests`` ni ``api/outils``)."""
+    diff = _git("diff", "-U0", f"{base}..HEAD", "--", "api")
+    return noqa_ajoutes_du_diff(
+        diff, lambda chemin: subprocess.run(["git", "show", f"HEAD:{chemin}"], cwd=I.RACINE_DEPOT, capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    )
 
 
 # --------------------------------------------------------------------------- tests
