@@ -1139,6 +1139,8 @@
   ],
   "services/commande/lire.py": [
    "lecture_sur_une_copie",
+   "cases_de_la_lecture",
+   "cases_de_la_lecture.texte",
    "_resultat_de_la_lecture",
    "lire"
   ],
@@ -1302,6 +1304,9 @@
    "_mots_significatifs",
    "_sans_accent",
    "_racines",
+   "_sans_espace",
+   "rubriques_retenues",
+   "articles_de_la_rubrique",
    "prealable_du_metier",
    "faits_du_metier_a_donner",
    "rouvrir_les_faits_non_dits"
@@ -1901,13 +1906,11 @@
    "_consigne_d_allergie",
    "_informations_de_la_fiche",
    "_regime_dit",
-   "_nomme_une_categorie",
    "_regime_du_catalogue",
    "_lecture_de_la_formule",
    "_faits_du_prix",
    "_option_signale",
    "_options_obligatoires",
-   "_est_la_liste_demandee",
    "_signalement_dit",
    "_signalement_d_un_mot",
    "poser_les_faits_de_l_allergie"
@@ -1926,7 +1929,12 @@
    "_chercher_ce_qui_est_sans",
    "_contient_l_ingredient",
    "chercher_par_ingredient",
-   "ingredient_demande",
+   "_cases_incompatibles",
+   "_fiche_retenue",
+   "_sur_un_regime",
+   "_ce_qui_est_sans",
+   "_composition",
+   "_fiche_de_l_article",
    "voir_produit"
   ],
   "services/restauration/envois_et_sms/secours.py": [
