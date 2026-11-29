@@ -54,4 +54,5 @@ async def test_le_chargement_de_l_appel_range_les_deux_listes(faire_monde):
     carte = await carte_du_restaurant(monde.c, monde.a, await maintenant(monde.c))  # la carte chargée de l'appel, avec son ordre
     attendues = S.rubriques_de_la_carte(carte)
     assert attendues and listes["commande_rubriques"] == [*attendues, "autre"]
+    assert {"Pizzas base tomate", "Desserts", "Boissons"} <= set(listes["commande_rubriques"])  # écrites en dur : la carte de casa-italia, pas la fonction testée
     assert listes["commande_regimes"] == [*S.regimes_proposes(), "autre"]
