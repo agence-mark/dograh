@@ -461,7 +461,24 @@
          "type": "string"
         },
         "a_eviter": {
-         "type": "string"
+         "type": "string",
+         "description": "Ce qu'elle veut éviter : un ingrédient ou un allergène, avec ses mots. Un régime de la liste de regime va dans regime, jamais ici."
+        },
+        "contient": {
+         "type": "string",
+         "description": "Une seule chose qu'elle veut dans le plat, avec ses mots, quand elle cherche dans la carte : jamais avec article. Deux choses, deux appels."
+        },
+        "rubrique": {
+         "type": "string",
+         "description": "La rubrique de la carte dont elle parle, seulement si elle la nomme : choisis dans la liste, « autre » si elle n'y est pas."
+        },
+        "regime": {
+         "type": "string",
+         "description": "Le régime qu'elle nomme, seulement si elle le nomme : choisis dans la liste ; une valeur de cette liste va ici, jamais dans a_eviter ; « autre » s'il n'y est pas."
+        },
+        "la_liste": {
+         "type": "boolean",
+         "description": "Vrai quand elle demande la liste des allergènes d'un article : cet article va dans article."
         }
        },
        "required": [

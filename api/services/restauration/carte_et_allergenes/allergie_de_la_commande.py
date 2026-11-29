@@ -6,7 +6,6 @@ du métier ; le moteur commun ne garde que le mécanisme générique (« un fait
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from loguru import logger
@@ -22,9 +21,9 @@ from api.services.commande.briques import allergenes_du_produit, allergenes_d_un
 from api.services.commande.briques import formule as FO
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
-from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, Reglages, avec_le_panier, racines
+from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, Reglages, articles_de_la_rubrique, avec_le_panier
 from api.services.commande.moteur.articles import groupes_a_remplir
-from api.services.restauration.carte_et_allergenes.signalements import codes_des_signalements
+from api.services.restauration.carte_et_allergenes.signalements import CODE_DU_REGIME, codes_des_signalements
 
 RAISON_ALLERGIE = "allergie_sans_reponse"  # un préalable manquant (statut INCOMPLETE, comme les autres) : pas d'enregistrement tant que les faits de l'allergie n'ont pas été donnés au modèle dans un tour dont la phrase a été dite
 
@@ -281,9 +280,10 @@ def _informations_de_la_fiche(fiche: dict[str, Any], info: dict[str, Any]) -> di
 
 
 def _regime_dit(source: Source, fiche: dict[str, Any], regime: str, info: dict[str, Any]) -> Resultat:
-    """La réponse sur UN régime pour UN article : seulement ce qui est écrit (étiquette de l'article, case du restaurant pour le halal), sinon « je ne peux pas vous garantir »."""
+    """La réponse sur UN régime pour UN article : seulement ce qui est écrit (étiquette de l'article, case du restaurant pour le halal), sinon « je ne peux pas vous garantir ».
+    ``regime`` : une valeur de ``LES_REGIMES`` (la case ``regime``, lot 9b) ; son étiquette se lit par égalité exacte (``CODE_DU_REGIME``), jamais dans un texte."""
     nom = fiche["nom"]
-    code = source.regime_code(regime)
+    code = CODE_DU_REGIME.get(regime)
     if code == halal.CODE:
         ecrit = halal.brique_inf4_dire_ce_qui_est_ecrit(fiche.get("regimes"), bool(info.get("halal_restaurant")))
         if ecrit["article"]:
@@ -298,24 +298,14 @@ def _regime_dit(source: Source, fiche: dict[str, Any], regime: str, info: dict[s
     return Resultat("OK", {"article": nom, "regime": regime, "renseigne": False, "a_faire": INFO.CONSIGNE_NON_GARANTI}, "")
 
 
-async def _nomme_une_categorie(source: Source, p: dict[str, Any], texte: str) -> bool:
-    """« des pizzas », « végétarien » : le texte nomme une CATÉGORIE de la carte, pas un article : la question porte sur le catalogue (sinon « pizzas » cherchait un article et
-    la réponse était « introuvable » au lieu de « je ne peux pas le garantir »)."""
-    voulu = racines(texte)
-    if not voulu:
-        return False
-    articles = (await source.catalogue(p.get("mode") or source.modes[0])).get("articles") or []
-    return any(a.get("categorie") and voulu <= racines(a["categorie"]) for a in articles)
-
-
-async def _regime_du_catalogue(source: Source, p: dict[str, Any], regime: str) -> Resultat:
-    """INF3, INF4 : « du végétarien ? », « c'est halal ? » sans article : seulement les articles ÉTIQUETÉS (et la case halal du restaurant) ; sans étiquette, rien n'est garanti."""
-    faits: dict[str, Any] = {"recherche": "sans", "regime": regime, "renseigne": False}
-    code = source.regime_code(regime)
+async def _regime_du_catalogue(source: Source, p: dict[str, Any], regime: str, *, rubrique: str | None = None) -> Resultat:
+    """INF3, INF4 : « du végétarien ? », « c'est halal ? » sans article : seulement les articles ÉTIQUETÉS (et la case halal du restaurant) ; sans étiquette, rien n'est garanti.
+    Lot 9b : ``regime`` est une valeur de ``LES_REGIMES`` (étiquette par égalité exacte) ; ``rubrique`` limite la recherche à ses articles (``articles_de_la_rubrique``)."""
+    articles, _, inconnue = articles_de_la_rubrique((await source.catalogue(p.get("mode") or source.modes[0])).get("articles") or [], rubrique)
+    faits: dict[str, Any] = {"recherche": "sans", "regime": regime, "renseigne": False, **({"rubrique_inconnue": True} if inconnue else {})}
+    code = CODE_DU_REGIME.get(regime)
     info = await _regles_d_information(source)
-    etiquetes: list[str] = []
-    if code:
-        etiquetes = regime_d_un_article.articles_etiquetes((await source.catalogue(p.get("mode") or source.modes[0])).get("articles") or [], code)
+    etiquetes = regime_d_un_article.articles_etiquetes(articles, code) if code else []
     restaurant = code == halal.CODE and bool(info.get("halal_restaurant"))
     if etiquetes:
         faits = {**faits, "renseigne": True, "articles": etiquetes, "autres_a_confirmer": True, **INFO.consigne_si_liste(etiquetes), **({"restaurant": True} if restaurant else {})}  # F8 : le reste de la carte n'est pas étiqueté ; Q8 : plusieurs noms
@@ -355,17 +345,12 @@ def _options_obligatoires(fiche: dict) -> list[dict]:
     return [o for _, g in groupes_a_remplir(fiche, {"choix": []}) if g["min"] >= 1 for o in g["options"] if o["vendable"]]
 
 
-_LA_LISTE = re.compile(r"(?<!\w)(?:allerg[eè]nes?|allergies?|signalements?|ingr[ée]dients?)(?!\w)", re.IGNORECASE)
-
-
-def _est_la_liste_demandee(signale: str) -> bool:
-    """A4 : le modèle demande LA liste (« allergènes ») et non une chose précise ; seule la liste se lit sans code."""
-    return bool(_LA_LISTE.search(signale or ""))
-
-
-def _signalement_dit(source: Source, fiche: dict, option: dict | None, signale: str) -> Resultat:
+def _signalement_dit(source: Source, fiche: dict, option: dict | None, signale: str, la_liste: bool = False) -> Resultat:
     """La réponse sur le ou les signalements dits (Pierre 9 : « lait et poisson » : chacun est vérifié, jamais le dernier seul) : un seul, la réponse d'avant ;
-    plusieurs, une réponse par allergène, et un mot que la source ne reconnaît pas (« kiwi ») reste « à confirmer par l'équipe », jamais passé sous silence."""
+    plusieurs, une réponse par allergène, et un mot que la source ne reconnaît pas (« kiwi ») reste « à confirmer par l'équipe », jamais passé sous silence.
+    ``la_liste`` (la case du même nom, lot 9b) : la liste de ses signalements, aucun mot lu."""
+    if la_liste:
+        return _signalement_d_un_mot(source, fiche, option, "", la_liste=True)
     codes, mot_inconnu = _signalements_dits(source, signale) if signale else ([], False)
     if len(codes) < 2 and not (codes and mot_inconnu):
         return _signalement_d_un_mot(source, fiche, option, signale)
@@ -380,15 +365,15 @@ def _signalement_dit(source: Source, fiche: dict, option: dict | None, signale: 
     return Resultat("OK", faits, "")
 
 
-def _signalement_d_un_mot(source: Source, fiche: dict, option: dict | None, signale: str) -> Resultat:
-    """La réponse sur UN signalement (ou la liste), l'option dite ou les choix obligatoires compris (M88)."""
+def _signalement_d_un_mot(source: Source, fiche: dict, option: dict | None, signale: str, la_liste: bool = False) -> Resultat:
+    """La réponse sur UN signalement (ou la liste, quand la case ``la_liste`` le demande), l'option dite ou les choix obligatoires compris (M88)."""
     nom = fiche["nom"]
     signalements = fiche.get("signalements")
     libelles = fiche.get("signalements_libelles") or {}
     faits: dict[str, Any] = {"article": nom, **({"option": option["nom"]} if option else {})}
     options = [option] if option else _options_obligatoires(fiche)
-    code = source.signalement_dit(signale)
-    if code is None and not _est_la_liste_demandee(signale):
+    code = None if la_liste else source.signalement_dit(signale)
+    if code is None and not la_liste:
         # A4 : une chose hors des quatorze (ail, kiwi, fraise) n'est jamais déclarée : « n'en déclare aucun » sonnerait comme un non
         faits = {**faits, "signalement": "inconnu", "hors_liste": True, "a_confirmer_par_l_equipe": True}
         return Resultat("OK", faits, "")

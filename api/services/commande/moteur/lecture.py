@@ -18,13 +18,21 @@ from api.services.commande.moteur.socle import Reglages, avec_le_panier, _r, cle
 from api.services.mots_dits import montant_en_lettres
 from api.services.commande.moteur.prealables import chiffrer_le_panier
 from api.services.commande.moteur.articles import _minimum_non_atteint
-from api.services.commande.moteur.socle import CLE_STATUT_LU, Appelant, etat_dit
+from api.services.commande.moteur.socle import CLE_STATUT_LU, Appelant, etat_dit, rubriques_retenues
 
 
-async def voir_la_carte(source: Source, p: dict[str, Any], regles: Reglages) -> Resultat:
+async def voir_la_carte(source: Source, p: dict[str, Any], regles: Reglages, rubrique: str | None = None) -> Resultat:
     """``lire`` avec ``sujet: carte`` sans article (E16, ART3) : les rubriques de la carte et le texte du jour de chaque produit du moment, tel que saisi ; un texte absent est dit
-    non renseigné (``renseigne`` faux, jamais inventé). C7 B5 (Evan 25/11 8 h 45) : aucun texte au retour, le modèle dit le texte du jour ou qu'il ne peut pas le confirmer."""
+    non renseigné (``renseigne`` faux, jamais inventé). C7 B5 (Evan 25/11 8 h 45) : aucun texte au retour, le modèle dit le texte du jour ou qu'il ne peut pas le confirmer.
+    Lot 9b (E9b-3) : la case ``rubrique`` garde ses seules rubriques ; une valeur inconnue rend toute la carte et ``rubrique_inconnue``."""
     carte = await source.carte_a_lire(p.get("mode") or "emporter")
+    retenues, inconnue = rubriques_retenues(rubrique, (r.get("nom") for r in carte.get("rubriques") or []))
+    if retenues:
+        rubriques = [r for r in carte.get("rubriques") or [] if r.get("nom") in retenues]
+        dedans = {n for r in rubriques for n in r.get("articles") or []}
+        carte = {**carte, "rubriques": rubriques, **({"du_moment": [d for d in carte["du_moment"] if d.get("article") in dedans]} if carte.get("du_moment") else {})}
+    if inconnue:
+        carte = {**carte, "rubrique_inconnue": True}
     noms = [n for r in carte.get("rubriques") or [] for n in r.get("articles") or []]
     carte = {**carte, **INFO.consigne_si_liste(noms)}  # Q8 : la liste complète reste dans les faits, le modèle en dit quelques-uns
     return avec_le_panier(_r("OK", carte, ""), p)

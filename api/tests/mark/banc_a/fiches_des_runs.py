@@ -82,7 +82,7 @@ FICHES: dict[int, list[tuple[int, str, dict[str, Any]]]] = {
     2640: [
         (1, "Bonsoir, je voudrais commander en livraison s'il vous plaît", {"mode_de_retrait": "livraison"}),
         (2, "12 rue de la République, à Senlis", {"adresse": "12 rue de la République", "commune": "Senlis"}),
-        (3, "", {"_lire": {"sujet": "article", "article": "pizza avec des sardines"}}),
+        (3, "", {"_lire": {"sujet": "carte", "contient": "sardines"}}),  # décisions-du-coordinateur.md, 29/11, lot 9 : cases de la lecture
         (4, "", {"_lire": {"sujet": "offres"}}),
         (6, "", {"_lire": {"sujet": "article", "article": "Neptune"}}),
         (7, "Oui, une Neptune normale", {"ajouter": [art("Neptune")]}),

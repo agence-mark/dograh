@@ -64,6 +64,7 @@ from api.services.restauration.caisse.prises.capacites import Capacites
 from api.services.restauration.caisse.prises.prise import Prise, capacites_de
 from api.services.restauration.carte_et_allergenes.signalements import (
     LES_QUATORZE,
+    LES_REGIMES,
     code_dit,
     codes_dits,
     codes_nommes,
@@ -163,6 +164,16 @@ def objets_de_la_carte(carte: dict[str, Any], remises: list[Any]) -> dict[str, b
     }
 
 
+def rubriques_de_la_carte(carte: dict[str, Any]) -> list[str]:
+    """Les rubriques que ``lire`` propose au modèle : les catégories de la carte chargée, dans leur ordre, sans doublon ni nom vide (aucune requête de plus)."""
+    return list(dict.fromkeys(n for n in (str(c.get("nom") or "").strip() for c in carte["categories"]) if n))
+
+
+def regimes_proposes() -> list[str]:
+    """Les régimes que ``lire`` propose au modèle : ceux du code (``LES_REGIMES``), une constante."""
+    return [dit for dit, _ in LES_REGIMES]
+
+
 class SourceClasseur:
     # Agent B (17/11) : le champ de la fiche du restaurant que la commande joint à sa note (le ticket en cuisine est complet).
     champs_du_greffier = {"note": ("allergie", "consigne_livreur")}  # Evan (18/11) : la consigne pour le livreur part dans la note de la commande
@@ -213,7 +224,8 @@ class SourceClasseur:
         variantes = list(dict.fromkeys(d["nom"] for p in carte["produits"] if len(p["declinaisons"]) > 1 for d in p["declinaisons"]))
         # lot 11 (FOR6, FOR10) : les tailles d'une formule et ses nombres de personnes sont ses variantes
         variantes += [d["nom"] for f in carte["formules"] for d in declinaisons_de_la_formule(f) if d["type"] and d["nom"] not in variantes]
-        return contrat.listes_du_contexte(list(self.modes), moyens, variantes), objets_de_la_carte(carte, remises)
+        listes = contrat.listes_du_contexte(list(self.modes), moyens, variantes, rubriques_de_la_carte(carte), regimes_proposes())
+        return listes, objets_de_la_carte(carte, remises)
 
     async def remplir_l_instantane_de_l_appel(self, moment: datetime) -> dict[str, Any]:
         """Les lectures du chargement de l'appel, dans l'ordre : chacune se range dans l'instantané posé sur la connexion (``instantane.py``), seules la

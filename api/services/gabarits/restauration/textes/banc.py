@@ -36,23 +36,42 @@ def _ecarts_de_la_v7(valeur):
     return valeur
 
 
-def _avec_les_cases_ajoutees(valeur, ajouts: list[dict]):
-    """Les cases que la version 7 ajoute à une fiche (``cases_ajoutees`` d'``ecarts_v7.json``) : chacune se place après la case ``apres``, dans toute liste de cases qui porte aussi
-    les cases de ``quand`` (la fiche de la commande, jamais un autre outil qui a un « prenom »). Les rendus du banc ne sont jamais réécrits (R6)."""
+def _sur_chaque_liste_de_cases(valeur, geste):
+    """``geste(proprietes)`` appliqué à toute liste de cases (``properties``) des rendus, à toute profondeur ; les rendus du banc ne sont jamais réécrits (R6)."""
     if isinstance(valeur, list):
-        return [_avec_les_cases_ajoutees(v, ajouts) for v in valeur]
+        return [_sur_chaque_liste_de_cases(v, geste) for v in valeur]
     if not isinstance(valeur, dict):
         return valeur
-    sortie = {k: (_avec_les_cases_ajoutees(v, ajouts) if k != "properties" else v) for k, v in valeur.items()}
+    sortie = {k: (_sur_chaque_liste_de_cases(v, geste) if k != "properties" else v) for k, v in valeur.items()}
     proprietes = valeur.get("properties")
-    if not isinstance(proprietes, dict):
-        return sortie
-    proprietes = {k: _avec_les_cases_ajoutees(v, ajouts) for k, v in proprietes.items()}
-    for a in ajouts:
-        if a["case"] not in proprietes and a["apres"] in proprietes and all(c in proprietes for c in a["quand"]):
-            proprietes = {nom: s for cle, v in proprietes.items() for nom, s in ((cle, v), *(((a["case"], a["schema"]),) if cle == a["apres"] else ()))}
-    sortie["properties"] = proprietes
+    if isinstance(proprietes, dict):
+        sortie["properties"] = geste({k: _sur_chaque_liste_de_cases(v, geste) for k, v in proprietes.items()})
     return sortie
+
+
+def _avec_les_cases_ajoutees(valeur, ajouts: list[dict]):
+    """Les cases que la version 7 ajoute à une fiche (``cases_ajoutees`` d'``ecarts_v7.json``) : chacune se place après la case ``apres``, dans toute liste de cases qui porte aussi
+    les cases de ``quand`` (la fiche de la commande, jamais un autre outil qui a un « prenom »)."""
+    def ajouter(proprietes: dict) -> dict:
+        for a in ajouts:
+            if a["case"] not in proprietes and a["apres"] in proprietes and all(c in proprietes for c in a["quand"]):
+                proprietes = {nom: s for cle, v in proprietes.items() for nom, s in ((cle, v), *(((a["case"], a["schema"]),) if cle == a["apres"] else ()))}
+        return proprietes
+
+    return _sur_chaque_liste_de_cases(valeur, ajouter)
+
+
+def _avec_les_cases_decrites(valeur, decrites: list[dict]):
+    """Lot 9b : la description que la version 7 donne à une case du banc qui n'en avait aucune (``cases_decrites`` d'``ecarts_v7.json``), dans toute liste de cases qui porte
+    aussi les cases de ``quand`` ; une case déjà décrite ne change que par un écart (``ecarts``)."""
+    def decrire(proprietes: dict) -> dict:
+        for d in decrites:
+            s = proprietes.get(d["case"])
+            if isinstance(s, dict) and "description" not in s and all(c in proprietes for c in d["quand"]):
+                proprietes = {**proprietes, d["case"]: {**s, "description": d["description"]}}
+        return proprietes
+
+    return _sur_chaque_liste_de_cases(valeur, decrire)
 
 
 @lru_cache(maxsize=8)
@@ -63,9 +82,11 @@ def rendus_du_banc(version: str = TEMOIN) -> dict:
 
 @lru_cache(maxsize=8)
 def rendus(version: str = TEMOIN) -> dict:
-    """Les rendus du banc de la version 7 : ceux du banc, plus les écarts déclarés (``ecarts_v7.json``) et les cases que la v7 ajoute (``cases_ajoutees``, ex. ``second_numero``)."""
-    ajouts = json.loads((DOSSIER / TEMOIN / "banc" / "ecarts_v7.json").read_text(encoding="utf-8")).get("cases_ajoutees") or []
-    return _avec_les_cases_ajoutees(_ecarts_de_la_v7(rendus_du_banc(version)), ajouts)
+    """Les rendus du banc de la version 7 : ceux du banc, plus les écarts déclarés (``ecarts_v7.json``), les cases que la v7 ajoute (``cases_ajoutees``, ex. ``second_numero``) et
+    celles qu'elle décrit (``cases_decrites``, ex. ``a_eviter``)."""
+    ecarts = json.loads((DOSSIER / TEMOIN / "banc" / "ecarts_v7.json").read_text(encoding="utf-8"))
+    ajoutees = _avec_les_cases_ajoutees(_ecarts_de_la_v7(rendus_du_banc(version)), ecarts.get("cases_ajoutees") or [])
+    return _avec_les_cases_decrites(ajoutees, ecarts.get("cases_decrites") or [])
 
 
 def rendu(etape: str, etat: str, carte: str = CARTE_TEMOIN, version: str = TEMOIN) -> list[dict]:

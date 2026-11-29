@@ -403,8 +403,11 @@ async def test_sans_oignons_par_ingredient(essai_de):
     assert r.statut == "OK" and r.faits["articles"] and "Regina" in r.faits["articles"], r
     r = await VOIR.chercher_par_ingredient(e.source, e.p, moteur.Reglages(), "thon", contient=True)
     assert "Neptune" in r.faits["articles"], r
-    retour = await e.lecture(sujet="article", article="quelles pizzas sans oignons")
-    assert "Regina" in _faits(retour), retour
+    # décisions-du-coordinateur.md, 29/11, lot 9 : cases de la lecture : « quelles pizzas sans oignons » se dit par les cases (a_eviter, rubrique), plus dans article
+    # (l'ancien texte rendait INTROUVABLE et ne passait que parce que la Regina sortait en candidate par le son)
+    retour = await e.lecture(sujet="carte", a_eviter="oignons", rubrique="Pizzas base tomate")
+    assert retour["statut"] == "LU" and retour["faits"]["recherche"] == "ingredient" and retour["faits"]["contient"] is False, retour
+    assert "Regina" in retour["faits"]["articles"] and "Calabrese" not in retour["faits"]["articles"], retour  # la rubrique seule : une pizza base crème n'y est pas
     r = await VOIR.chercher_par_ingredient(e.source, e.p, moteur.Reglages(), "chorizo", contient=True)
     assert r.faits["articles"] and r.faits["inconnus"] > 0, r  # donnée absente = inconnu (E21)
     r = await VOIR.chercher_par_ingredient(e.source, e.p, moteur.Reglages(), "sardines", contient=True)

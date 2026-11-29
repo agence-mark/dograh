@@ -35,7 +35,7 @@ async def test_la_rubrique_lue_porte_la_consigne_et_garde_la_liste_complete():
 
 
 async def test_le_sans_d_une_rubrique_porte_la_consigne_et_garde_la_liste_complete():
-    r = await V._chercher_ce_qui_est_sans(_carte(signalements=[]), {}, REGLES, "pizzas sans lait", None)
+    r = await V.voir_produit(_carte(signalements=[]), PANIER, REGLES, None, "lait")  # décisions-du-coordinateur.md, 29/11, lot 9 : cases de la lecture (la chose par ``a_eviter``, fiche l.121-129)
     assert r.faits["sans"] == SEPT, r
     assert r.faits.get("a_faire"), r
 
@@ -66,7 +66,7 @@ async def test_voisin_une_carte_sans_rubrique_n_a_pas_de_consigne():
 async def test_voisin_rien_de_prouve_sans_la_chose_garde_sa_consigne_de_non_garanti():
     """« Sans lait » quand rien n'est prouvé : la consigne reste celle du module commun, inchangée."""
     carte = Carte([article("Reine", None), article("Maison", None)])
-    r = await V._chercher_ce_qui_est_sans(carte, {}, REGLES, "pizzas sans lait", None)
+    r = await V.voir_produit(carte, PANIER, REGLES, None, "lait")  # décisions-du-coordinateur.md, 29/11, lot 9 : cases de la lecture (la chose par ``a_eviter``, fiche l.121-129)
     assert r.faits["a_faire"] == INFO.CONSIGNE_NON_GARANTI, r
 
 

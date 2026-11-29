@@ -397,11 +397,11 @@ CAS_DU_KEBAB: list[Cas] = [
 ]
 
 
-def _allergie(*, signalements, option_=None, mot="lait", options=None):
+def _allergie(*, signalements, option_=None, mot="lait", options=None, la_liste=False):
     async def jouer(mp):
         if options is not None:
             mp.setattr(A_, "_options_obligatoires", lambda f: options)
-        return A_._signalement_dit(SourceAllergie(), fiche(signalements), option_, mot)
+        return A_._signalement_dit(SourceAllergie(), fiche(signalements), option_, mot, la_liste=la_liste)
     return jouer
 
 
@@ -414,7 +414,7 @@ CAS_DE_L_ALLERGIE: list[Cas] = [
         ),
     Cas("selon_option", _allergie(signalements=[], options=[option("sauce blanche", ["lait"]), option("sauce maison", None)]), "L",
         [("sauce blanche", "sauce blanche"), ("autres_a_confirmer", "Pour les autres")], "selon_option"),
-    Cas("liste_des_allergenes", _allergie(signalements=["lait", "gluten"], mot="allergènes"), "L", [("du lait", "du lait"), ("du gluten", "du gluten")], "liste"),
+    Cas("liste_des_allergenes", _allergie(signalements=["lait", "gluten"], mot="", la_liste=True), "L", [("du lait", "du lait"), ("du gluten", "du gluten")], "liste"),
     Cas("plusieurs_allergenes", _allergie(signalements=["lait"], mot="lait et kiwi"), "L", [("mot_inconnu", "Pour le reste de ce que vous citez")],
         "a_confirmer_par_l_equipe"),
 ]
@@ -485,7 +485,7 @@ CAS_NON_GARANTIS: list[tuple[str, Callable]] = [
 CAS_GARANTIS: list[tuple[str, Callable]] = [
     ("present", _allergie(signalements=["lait"])),
     ("absent_de_la_fiche", _allergie(signalements=["gluten"])),
-    ("liste_sans_inconnue", _allergie(signalements=["lait"], mot="allergènes", options=[option("sauce blanche", ["lait"])])),
+    ("liste_sans_inconnue", _allergie(signalements=["lait"], mot="", la_liste=True, options=[option("sauce blanche", ["lait"])])),
     ("selon_option_sans_inconnue", _allergie(signalements=[], options=[option("sauce blanche", ["lait"]), option("sauce rouge", ["gluten"])])),
     # A6 : « plusieurs » ne renvoie à l'équipe que si l'une de ses réponses y renvoie ; un sans-fiche dit « je ne peux pas vous le confirmer » (NON_CONFIRMABLE)
     ("plusieurs_sans_fiche", _allergie(signalements=None, mot="lait et gluten")),
@@ -571,8 +571,9 @@ CAS_DE_L_ENVOI: list[Cas] = [
 ]
 
 
-def _sans(articles_de_la_carte, produit="pizzas sans lait", signale=None):
-    return lambda: V_._chercher_ce_qui_est_sans(Carte(articles_de_la_carte), {}, REGLES, produit, signale)
+# décisions-du-coordinateur.md, 29/11, lot 9 : cases de la lecture (fiche l.121-129) : la liste par ``la_liste``, la chose évitée par ``a_eviter``, plus par un texte découpé
+def _sans(articles_de_la_carte, a_eviter="lait"):
+    return lambda: V_.voir_produit(Carte(articles_de_la_carte), PANIER_VIDE, REGLES, None, a_eviter)
 
 
 def _par_ingredient(articles_de_la_carte, chose="thon", *, contient=True):
@@ -584,11 +585,11 @@ _SELON = {**article_de_carte("Burger", []), "obligatoires": [[{"nom": "pain", "s
 CAS_DE_LA_RECHERCHE: list[Cas] = [
     Cas("article_sans_une_chose", _sans([article_de_carte("Reine", ["lait"]), article_de_carte("Margherita", ["gluten"]), article_de_carte("Veggie", [])]), "L",
         [("Margherita", "Margherita"), ("Veggie", "Veggie"), ("lait", "lait")], "OK"),
-    Cas("article_sans_une_chose_code_opaque", lambda: V_._chercher_ce_qui_est_sans(Carte([article_de_carte("Reine", ["ING-12"]), article_de_carte("Veggie", [])], libelles={"ING-12": "le lait"}), {}, REGLES,
-                                             "pizzas sans lait", None), "L", [("Veggie", "Veggie"), ("lait", "lait")], "OK"),
-    Cas("article_sans_une_chose_selon_le_choix", _sans([article_de_carte("Reine", []), _SELON], "sans gluten"), "L",
+    Cas("article_sans_une_chose_code_opaque", lambda: V_.voir_produit(Carte([article_de_carte("Reine", ["ING-12"]), article_de_carte("Veggie", [])], libelles={"ING-12": "le lait"}), PANIER_VIDE, REGLES,
+                                             None, "lait"), "L", [("Veggie", "Veggie"), ("lait", "lait")], "OK"),
+    Cas("article_sans_une_chose_selon_le_choix", _sans([article_de_carte("Reine", []), _SELON], "gluten"), "L",
         [("Reine", "Reine"), ("Burger", "Burger"), ("gluten", "gluten")], "OK"),
-    Cas("article_sans_une_chose_et_des_inconnus", _sans([article_de_carte("Reine", []), article_de_carte("Maison", None)], "pizzas sans gluten"), "L",
+    Cas("article_sans_une_chose_et_des_inconnus", _sans([article_de_carte("Reine", []), article_de_carte("Maison", None)], "gluten"), "L",
         [("Reine", "Reine"), ("1", INFO.POUR_LES_AUTRES_NON_GARANTI)], "OK"),
     Cas("articles_par_ingredient", _par_ingredient([article_de_carte("Reine", None, ["jambon"]), article_de_carte("Marine", None, ["thon"]), article_de_carte("Maison", None, None)]), "L",
         [("Marine", "Marine"), ("thon", "thon"), ("1", INFO.POUR_LES_AUTRES_NON_CONFIRMABLE)], "OK"),
