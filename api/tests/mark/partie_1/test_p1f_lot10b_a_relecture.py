@@ -21,10 +21,13 @@ import httpx
 import pytest
 from loguru import logger
 
-from api.services.restauration.caisse.prises import fiches
-from api.services.restauration.caisse.prises import capacites
+from api.services.restauration.caisse.prises import capacites, fiches
 from api.services.restauration.caisse.prises.hubrise_client import ClientHubrise
-from api.services.restauration.caisse.prises.prise import GesteNonPermis, Prise, PrisePortail
+from api.services.restauration.caisse.prises.prise import (
+    GesteNonPermis,
+    Prise,
+    PrisePortail,
+)
 from api.services.restauration.caisse.prises.prise_essai import PriseTest
 from api.services.restauration.caisse.prises.prise_hubrise import PriseHubrise
 
