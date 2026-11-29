@@ -1,7 +1,7 @@
 {
  "lot": "9b",
  "mode": "rapide",
- "commit_teste": "9da86cbfe484624088647a5cb8589ca31bbaec00",
+ "commit_teste": "cef016a8c13f6ba9d471c2122211d3f850db9f92",
  "base_de_comparaison": "54398bd5ad32a3ee43f378505250a7d5b7629622",
  "poste": "sa13",
  "vert": true,
@@ -26,7 +26,7 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.11s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.78s ========================"
   },
   "noqa": {
    "vert": true,
@@ -35,17 +35,17 @@
   "donnes": {
    "vert": true,
    "tests": [
-    "tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py",
-    "tests/mark/partie_1/test_p1f_lot9_listes_rubriques_regimes.py",
-    "tests/mark/partie_1/test_p1f_lot5_gabarit.py",
-    "tests/mark/partie_1/test_l00_glossaire.py",
-    "tests/mark/partie_1/test_inventaire_rustines.py",
-    "tests/mark/partie_1/test_p1f_lot8_pe_regime_liste.py",
-    "tests/mark/test_ra_a_r3_noms_reserves.py",
-    "tests/mark/partie_1/test_l02_contrat.py",
-    "tests/mark/partie_1/test_l05_latence.py"
+    "tests/mark/partie_1/test_p1f_lot9_case_contient.py",
+    "tests/mark/partie_1/test_p1f_lot9_a_eviter_sans_article.py",
+    "tests/mark/partie_1/test_p1f_lot9_case_rubrique.py",
+    "tests/mark/partie_1/test_p1f_lot9_case_la_liste.py",
+    "tests/mark/partie_1/test_p1f_lot9_cases_incompatibles.py",
+    "tests/mark/partie_1/test_p1f_lot9_aucun_mot_lu.py",
+    "tests/mark/partie_1/test_p1f_lot9_decoupes_retirees.py",
+    "tests/mark/partie_1/test_p1f_lot9_case_regime.py",
+    "tests/mark/test_restauration_voir_produit_sans_m104.py"
    ],
-   "sortie": "PASSED tests/mark/partie_1/test_l05_latence.py::test_connexion_rouverte_si_coupee\nPASSED tests/mark/partie_1/test_l05_latence.py::test_chargement_en_parallele_de_l_accueil\nPASSED tests/mark/partie_1/test_l05_latence.py::test_fiche_attend_le_chargement\nPASSED tests/mark/partie_1/test_l05_latence.py::test_chargement_en_echec_repli\nPASSED tests/mark/partie_1/test_l05_latence.py::test_decoupage_du_tour\n================= 106 passed, 2 warnings in 64.37s (0:01:04) =================="
+   "sortie": "PASSED tests/mark/test_restauration_voir_produit_sans_m104.py::test_toute_la_carte_quand_rien_n_est_nomme\nPASSED tests/mark/test_restauration_voir_produit_sans_m104.py::test_un_regime_ne_se_deduit_jamais\nPASSED tests/mark/test_restauration_voir_produit_sans_m104.py::test_un_article_precis_reste_la_question_sur_un_article\nPASSED tests/mark/test_restauration_voir_produit_sans_m104.py::test_l_etat_d_un_article\nPASSED tests/mark/test_restauration_voir_produit_sans_m104.py::test_les_regimes_reconnus\n======================= 63 passed, 1 warning in 11.18s ========================"
   }
  }
 }
