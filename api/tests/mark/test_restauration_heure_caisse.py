@@ -34,14 +34,14 @@ from api.tests.mark.test_restauration_caisse_routes import (  # noqa: F401
     _evenements,
     application_configuree,
 )
-from api.tests.mark.test_restauration_envoi_caisse import Secours, _commande
+from api.tests.mark.test_restauration_envoi_caisse import Secours, commande_en_base
 from api.tests.mark.test_restauration_hubrise_reception import _message, _ordre
 
 VINGT_HEURES = datetime(2026, 11, 20, 19, 0, tzinfo=UTC)
 
 
 async def _commande_a_vingt_heures(base: str, etab: int) -> str:
-    numero = await _commande(base, etab, statut="acceptee")
+    numero = await commande_en_base(base, etab, statut="acceptee")
     c = await schema.connecter(base)
     try:
         await c.execute("UPDATE mark.resto_commande SET heure_annoncee = $2, ref_fournisseur = '8qknnxn' WHERE numero = $1", uuid.UUID(numero), VINGT_HEURES)
@@ -155,7 +155,7 @@ async def test_une_caisse_qui_repond_avec_sa_propre_heure_est_reprise_a_l_envoi(
         await c.execute("INSERT INTO mark.resto_liaison (site_id, prise) VALUES ($1, 'test')", etab)
     finally:
         await c.close()
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     c = await schema.connecter(cas.base_a)
     try:
         await c.execute("UPDATE mark.resto_commande SET heure_annoncee = $2 WHERE numero = $1", uuid.UUID(numero), VINGT_HEURES)

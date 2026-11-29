@@ -20,7 +20,7 @@ from api.services.restauration.caisse import rattrapage as rat
 from api.tests.mark import equipe_commun as _equipe
 from api.tests.mark import test_contacts_portail as _contacts
 from api.tests.mark import test_restauration_caisse_routes as _routes
-from api.tests.mark.test_restauration_envoi_caisse import Secours, _commande, _etablissement_branche, _etat
+from api.tests.mark.test_restauration_envoi_caisse import Secours, commande_en_base, _etablissement_branche, _etat
 
 sans_preparation_des_organisations = _equipe.sans_preparation_des_organisations
 seconde_base = _contacts.seconde_base
@@ -34,7 +34,7 @@ def _transport(code: int) -> httpx.MockTransport:
 @pytest.mark.parametrize("code", [401, 403, 404])
 async def test_un_refus_definitif_de_hubrise_previent_le_restaurant_au_premier_essai(code, db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     secours = Secours()
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=_transport(code), secours=secours)
     assert (await _etat(cas.base_a, numero))["statut"] == "echec"  # avant : « envoyee », réessayée cinq fois
@@ -43,7 +43,7 @@ async def test_un_refus_definitif_de_hubrise_previent_le_restaurant_au_premier_e
 
 async def test_une_panne_de_hubrise_reste_une_panne_reessayee_sans_deranger_personne(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     secours = Secours()
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=_transport(503), secours=secours)
     assert (await _etat(cas.base_a, numero))["statut"] == "envoyee" and secours.messages == []
@@ -61,7 +61,7 @@ async def _etat_de_la_liaison(base: str, etab: int) -> str:
 async def test_tout_refus_definitif_rompt_la_liaison_et_pas_seulement_le_401(code, db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     """Reprise 4 de l'audit : la liaison n'était rompue que sur 401 ; sur 403 ou 404 elle restait « branchée » alors que la commande était en échec."""
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=_transport(code), secours=Secours())
     assert await _etat_de_la_liaison(cas.base_a, etab) == "rompue"
 
@@ -71,7 +71,7 @@ async def test_un_acces_retire_entre_le_premier_envoi_et_le_renvoi_previent_tout
     """Reprise 3 de l'audit : premier envoi en panne passagère (503), puis accès retiré ; au renvoi, la RECHERCHE avant renvoi reçoit le refus : c'est définitif, pas une panne (avant :
     cinq essais, alerte au dernier)."""
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     secours = Secours()
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=_transport(503), secours=secours)
     assert (await _etat(cas.base_a, numero))["statut"] == "envoyee" and secours.messages == []
@@ -83,7 +83,7 @@ async def test_un_acces_retire_entre_le_premier_envoi_et_le_renvoi_previent_tout
 async def test_un_404_sur_une_commande_precise_ne_rompt_pas_la_liaison(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     """Un 404 sur UNE commande (annulée côté caisse, effacée) n'est pas la perte de l'accès : la liaison reste branchée."""
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     secours = Secours()
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=_transport(503), secours=secours)
     c = await schema.connecter(cas.base_a)
@@ -103,7 +103,7 @@ async def test_pas_d_annonce_ni_d_alerte_quand_le_statut_n_est_pas_passe_a_echec
     from api.db.bases_clients import restauration
 
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
 
     async def la_caisse_recoit_puis_refuse(requete):
         c = await schema.connecter(cas.base_a)
@@ -125,7 +125,7 @@ async def test_pas_d_annonce_ni_d_alerte_pour_une_commande_a_reprendre_dont_le_p
     from api.db.bases_clients import restauration
 
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     c = await schema.connecter(cas.base_a)
     try:
         await c.execute("UPDATE mark.resto_commande SET heure_annoncee = $2 WHERE numero = $1", uuid.UUID(numero), horloge(cas.base_a).maintenant() + timedelta(minutes=5))

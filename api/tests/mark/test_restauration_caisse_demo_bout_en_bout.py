@@ -38,7 +38,7 @@ from api.tests.mark.equipe_commun import client_http, sans_preparation_des_organ
 from api.tests.mark.test_base_client import base_essai  # noqa: F401
 from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
 from api.tests.mark.test_restauration_caisse_routes import _corps, _etablissements_propres, _evenements  # noqa: F401
-from api.tests.mark.test_restauration_envoi_caisse import Secours, _commande, _etat
+from api.tests.mark.test_restauration_envoi_caisse import Secours, commande_en_base, _etat
 
 SECRET = "secret-de-notre-application"
 
@@ -106,7 +106,7 @@ async def test_parcours_complet_commande_prise_caisse_message_signe_statut_et_di
         assert (liaison["prise"], liaison["etat"], liaison["point_de_vente"]) == ("hubrise", "ok", r["point_de_vente"])
     finally:
         await base.close()
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     secours = Secours()
     issue = await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse, secours=secours)
     assert issue.issue == "envoyee" and secours.messages == []
@@ -123,7 +123,7 @@ async def test_parcours_complet_commande_prise_caisse_message_signe_statut_et_di
 
 async def test_le_message_rendu_en_double_ne_fait_avancer_la_commande_qu_une_fois(db_session, seconde_base, sans_preparation_des_organisations, demo_allumee, monkeypatch):  # noqa: F811
     cas, etab, r, caisse, _ = await _cas_branche(db_session, seconde_base, monkeypatch, doublon=True)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse, secours=Secours())
     reception = Reception(caisse)
     await _livrer(cas, r, reception)
@@ -135,11 +135,11 @@ async def test_le_message_rendu_en_double_ne_fait_avancer_la_commande_qu_une_foi
 async def test_une_caisse_stricte_refuse_un_produit_inconnu_et_un_prix_different(db_session, seconde_base, sans_preparation_des_organisations, demo_allumee, monkeypatch):  # noqa: F811
     cas, etab, r, caisse, _ = await _cas_branche(db_session, seconde_base, monkeypatch, reponse="controle")
     secours = Secours()
-    inconnu = await _commande(cas.base_a, etab)
+    inconnu = await commande_en_base(cas.base_a, etab)
     base = await schema.connecter(cas.base_a)
     try:
         await base.execute("UPDATE mark.resto_commande_ligne SET code_caisse = 'N-EXISTE-PAS' WHERE numero = $1", uuid.UUID(inconnu))
-        prix = await _commande(cas.base_a, etab)
+        prix = await commande_en_base(cas.base_a, etab)
         await base.execute("UPDATE mark.resto_commande_ligne SET prix_unitaire = 900 WHERE numero = $1", uuid.UUID(prix))
     finally:
         await base.close()
@@ -148,20 +148,20 @@ async def test_une_caisse_stricte_refuse_un_produit_inconnu_et_un_prix_different
         assert issue.issue == "refusee", numero
         assert (await _etat(cas.base_a, numero))["statut"] == "refusee"
     assert len(secours.messages) == 2 and await db_client.lister_commandes_de_demo(r["id"]) == []  # rien n'est arrivé dans la caisse
-    ok = await _commande(cas.base_a, etab)
+    ok = await commande_en_base(cas.base_a, etab)
     assert (await ec.envoyer_la_commande(cas.a, cas.base_a, etab, ok, transport=caisse, secours=Secours())).issue == "envoyee"  # le bon code, le bon prix : elle accepte
 
 
 async def test_une_caisse_muette_ou_trop_lente_est_indisponible_une_caisse_lente_dans_le_delai_accepte(db_session, seconde_base, sans_preparation_des_organisations, demo_allumee, monkeypatch):  # noqa: F811
     cas, etab, r, caisse, _ = await _cas_branche(db_session, seconde_base, monkeypatch, reponse="silence")
-    muette = await _commande(cas.base_a, etab)
+    muette = await commande_en_base(cas.base_a, etab)
     assert (await ec.envoyer_la_commande(cas.a, cas.base_a, etab, muette, transport=caisse, secours=Secours())).issue == "a_reprendre"
     assert (await _etat(cas.base_a, muette))["statut"] == "envoyee"  # à reprendre : personne n'est dérangé, l'envoi sera repris
     await restaurants.regler(cas.a, r["id"], {"comportement": {"reponse": "accepte", "delai_s": 12}})  # plus que les 10 s de la requête
-    trop_lente = await _commande(cas.base_a, etab)
+    trop_lente = await commande_en_base(cas.base_a, etab)
     assert (await ec.envoyer_la_commande(cas.a, cas.base_a, etab, trop_lente, transport=caisse, secours=Secours())).issue == "a_reprendre"
     await restaurants.regler(cas.a, r["id"], {"comportement": {"reponse": "accepte", "delai_s": 6}})  # lente, mais elle répond
-    lente = await _commande(cas.base_a, etab)
+    lente = await commande_en_base(cas.base_a, etab)
     assert (await ec.envoyer_la_commande(cas.a, cas.base_a, etab, lente, transport=caisse, secours=Secours())).issue == "envoyee"
 
 

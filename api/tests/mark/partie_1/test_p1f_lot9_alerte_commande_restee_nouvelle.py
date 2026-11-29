@@ -21,8 +21,8 @@ from api.tests.mark import test_restauration_rattrapage as _rattrapage
 
 # Les fixtures du dossier sont reprises par nom (pytest les trouve sur le module), sans import de nom ni rustine de lint ; les aides des autres tests, par leur module.
 Secours = _envoi.Secours
-commande_en_base = _envoi._commande
-branche_de_la_caisse = _rattrapage._branche
+commande_en_base = _envoi.commande_en_base
+branche_de_la_caisse = _rattrapage.branche_de_la_caisse
 sans_preparation_des_organisations = _equipe.sans_preparation_des_organisations
 seconde_base = _contacts.seconde_base
 application_configuree = _routes.application_configuree

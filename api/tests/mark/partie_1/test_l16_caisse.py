@@ -29,7 +29,7 @@ from api.tests.mark.test_restauration_caisse_routes import _corps, application_c
 from api.tests.mark.test_restauration_envoi_caisse import (
     CaisseQuiRegistre,
     Secours,
-    _commande,
+    commande_en_base,
     _etablissement_branche,
     _etat,
 )
@@ -239,7 +239,7 @@ async def test_erreur_de_code_n_est_pas_une_panne(db_session, seconde_base, sans
     from api.services.restauration.caisse import envoi_caisse as ec
 
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
 
     def casse(_commande, **_plus):
         raise AttributeError("'NoneType' object has no attribute 'get'")
@@ -260,7 +260,7 @@ async def test_panne_cinq_essais_puis_alerte(db_session, seconde_base, sans_prep
     from api.services.restauration.caisse import envoi_caisse as ec
 
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab, statut="envoyee", tentatives=ec.TENTATIVES_MAX - 1)
+    numero = await commande_en_base(cas.base_a, etab, statut="envoyee", tentatives=ec.TENTATIVES_MAX - 1)
     caisse, secours = CaisseQuiRegistre(mode="panne"), Secours()
     issue = await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse.transport, secours=secours)
     assert issue.issue == "a_reprendre"
@@ -279,7 +279,7 @@ async def test_commande_restee_nouvelle_cinq_minutes_alerte(db_session, seconde_
     try:
         for jour in range(1, 8):
             await c.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) VALUES ($1, $2, '11:00'::text::time, '14:00'::text::time)", etab, jour)
-        numero = await _commande(cas.base_a, etab, statut="envoyee")
+        numero = await commande_en_base(cas.base_a, etab, statut="envoyee")
         await c.execute("UPDATE mark.resto_commande SET ref_fournisseur = 'caisse-1' WHERE numero = $1", uuid.UUID(numero))
         envoi = datetime(2026, 11, 12, 12, 0, tzinfo=PARIS)  # un jeudi à midi, ouvert
         secours = Secours()
@@ -301,7 +301,7 @@ async def test_commande_restee_nouvelle_cinq_minutes_alerte(db_session, seconde_
             assert (await restauration.changer_statut(c, etab, numero, "envoyee", "acceptee", "caisse")).statut == "OK"
         assert await c.fetchval("SELECT acceptee_le FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) == envoi + timedelta(minutes=12)
         # fermé (trois heures du matin) : une commande envoyée la veille au soir et restée nouvelle n'alerte pas
-        autre = await _commande(cas.base_a, etab, statut="envoyee")
+        autre = await commande_en_base(cas.base_a, etab, statut="envoyee")
         nuit = datetime(2026, 11, 13, 3, 0, tzinfo=PARIS)
         await c.execute("UPDATE mark.resto_commande SET ref_fournisseur = 'caisse-2', envoyee_le = $2 WHERE numero = $1", uuid.UUID(autre), nuit - timedelta(hours=1))
         assert await passer(nuit) == 0 and len(secours.messages) == 1
@@ -341,7 +341,7 @@ async def test_heure_de_la_caisse_posee_seulement_si_la_caisse_l_a_changee(db_se
         return httpx.MockTransport(repondre)
 
     for confirmee, attendue in ((None, nous), ("2026-11-12T19:50:00+01:00", datetime.fromisoformat("2026-11-12T19:50:00+01:00"))):
-        numero = await _commande(cas.base_a, etab)
+        numero = await commande_en_base(cas.base_a, etab)
         await _lignes(cas.base_a, "UPDATE mark.resto_commande SET heure_annoncee = $2 WHERE numero = $1 RETURNING 1", uuid.UUID(numero), nous)
         await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse_qui(confirmee), secours=Secours())
         assert (await _lignes(cas.base_a, "SELECT heure_annoncee FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)))[0]["heure_annoncee"] == attendue
@@ -394,7 +394,7 @@ async def test_envoi_hors_du_tour(db_session, seconde_base, sans_preparation_des
     from api.services.restauration.caisse import envoi_caisse as ec
 
     cas, etab = await _etablissement_branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     caisse, secours = CaisseQuiRegistre(mode="perd_la_reponse"), Secours()
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse.transport, secours=secours)  # la caisse l'a, la réponse est perdue
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse.transport, secours=secours)  # le renvoi cherche d'abord par notre numéro

@@ -35,11 +35,11 @@ from api.tests.mark.test_restauration_caisse_routes import (  # noqa: F401
     _evenements,
     application_configuree,
 )
-from api.tests.mark.test_restauration_envoi_caisse import CaisseQuiRegistre, Secours, _commande, _etat
+from api.tests.mark.test_restauration_envoi_caisse import CaisseQuiRegistre, Secours, commande_en_base, _etat
 from api.tests.mark.test_restauration_hubrise_reception import _ordre
 
 
-async def _branche(db_session, seconde_base):  # noqa: F811
+async def branche_de_la_caisse(db_session, seconde_base):
     cas = await _etablissements_propres(db_session, seconde_base)
     pdv = "pdv-rat-" + uuid.uuid4().hex[:6]
     await _brancher(cas, cas.sites_a[0], cas.a, cas.base_a, _caisse_enregistree(pdv=pdv), cas.admin.id)
@@ -55,10 +55,10 @@ async def _vieillir(base: str, numero: str, minutes: int) -> None:
 
 
 async def test_le_rattrapage_reprend_une_commande_a_reprendre_une_seule_fois(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
-    cas, etab, _ = await _branche(db_session, seconde_base)
-    a_reprendre = await _commande(cas.base_a, etab, statut="envoyee", tentatives=1)
-    trop_recente = await _commande(cas.base_a, etab, statut="envoyee", tentatives=1)
-    chez_b = await _commande(cas.base_b, cas.sites_b[0])  # l'autre organisation, pas dans les bases données
+    cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
+    a_reprendre = await commande_en_base(cas.base_a, etab, statut="envoyee", tentatives=1)
+    trop_recente = await commande_en_base(cas.base_a, etab, statut="envoyee", tentatives=1)
+    chez_b = await commande_en_base(cas.base_b, cas.sites_b[0])  # l'autre organisation, pas dans les bases données
     await _vieillir(cas.base_a, a_reprendre, 10)
     caisse = CaisseQuiRegistre()
     secours = Secours()
@@ -74,13 +74,13 @@ async def test_le_rattrapage_reprend_une_commande_a_reprendre_une_seule_fois(db_
 
 
 async def test_une_commande_sans_reponse_previent_une_fois_et_seulement_quand_il_le_faut(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
-    cas, etab, _ = await _branche(db_session, seconde_base)
+    cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
     c = await schema.connecter(cas.base_a)
     try:
-        sans_reponse = await _commande(cas.base_a, etab, statut="envoyee")
-        recente = await _commande(cas.base_a, etab, statut="envoyee")
-        prise = await _commande(cas.base_a, etab, statut="acceptee")
-        jamais_arrivee = await _commande(cas.base_a, etab, statut="envoyee")
+        sans_reponse = await commande_en_base(cas.base_a, etab, statut="envoyee")
+        recente = await commande_en_base(cas.base_a, etab, statut="envoyee")
+        prise = await commande_en_base(cas.base_a, etab, statut="acceptee")
+        jamais_arrivee = await commande_en_base(cas.base_a, etab, statut="envoyee")
         for numero in (sans_reponse, recente, prise, jamais_arrivee):
             await c.execute("UPDATE mark.resto_commande SET ref_fournisseur = $2 WHERE numero = $1", uuid.UUID(numero), None if numero == jamais_arrivee else "r-" + numero[:6])
     finally:
@@ -126,8 +126,8 @@ async def _passif(base: str, etab: int, passif: bool, releve_il_y_a_min: int | N
 
 
 async def test_le_mode_passif_releve_les_messages_gardes_et_ne_les_acquitte_qu_une_fois_traites(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
-    cas, etab, pdv = await _branche(db_session, seconde_base)
-    numero = await _commande(cas.base_a, etab, statut="envoyee")
+    cas, etab, pdv = await branche_de_la_caisse(db_session, seconde_base)
+    numero = await commande_en_base(cas.base_a, etab, statut="envoyee")
     await _passif(cas.base_a, etab, True, None)
     evenements = [
         {"id": "ev-passif-1", "resource_type": "order", "event_type": "update", "order_id": "8qknnxn"},
@@ -145,7 +145,7 @@ async def test_le_mode_passif_releve_les_messages_gardes_et_ne_les_acquitte_qu_u
 
 
 async def test_en_mode_normal_la_releve_attend_son_seuil_et_une_liaison_rompue_n_est_pas_relevee(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
-    cas, etab, pdv = await _branche(db_session, seconde_base)
+    cas, etab, pdv = await branche_de_la_caisse(db_session, seconde_base)
     caisse = _caisse_passive(pdv, [], ordres={})
     await _passif(cas.base_a, etab, False, 1)  # relevée il y a une minute : pas encore (seuil 5 min)
     assert await hr.releve_des_messages_hubrise(None, bases=[(cas.a, cas.base_a)], transport=caisse) == {}
@@ -162,7 +162,7 @@ async def test_en_mode_normal_la_releve_attend_son_seuil_et_une_liaison_rompue_n
 
 
 async def test_un_jeton_refuse_a_la_releve_rompt_la_liaison(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
-    cas, etab, pdv = await _branche(db_session, seconde_base)
+    cas, etab, pdv = await branche_de_la_caisse(db_session, seconde_base)
     await _passif(cas.base_a, etab, True, None)
     caisse = _caisse_passive(pdv, [], ordres={}, jeton_faux=True)
     bilan = await hr.releve_des_messages_hubrise(None, bases=[(cas.a, cas.base_a)], transport=caisse)
@@ -177,7 +177,7 @@ async def test_un_jeton_refuse_a_la_releve_rompt_la_liaison(db_session, seconde_
 
 
 async def test_la_relecture_de_nuit_remet_ruptures_et_etat_d_aplomb_et_saute_une_liaison_rompue(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
-    cas, etab, pdv = await _branche(db_session, seconde_base)
+    cas, etab, pdv = await branche_de_la_caisse(db_session, seconde_base)
     c = await schema.connecter(cas.base_a)
     try:
         for code in ("TIRA-1", "SUPP-OEUF"):
