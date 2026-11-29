@@ -385,9 +385,6 @@
    "PLR0912": 3,
    "PLR0915": 1
   },
-  "services/commande/moteur/changement.py": {
-   "C901": 1
-  },
   "services/commande/moteur/enregistrement.py": {
    "C901": 1,
    "PLR0912": 1
@@ -679,8 +676,7 @@
   },
   "services/pipecat/avant_la_requete.py": {
    "C901": 1,
-   "PLR0912": 1,
-   "S110": 1
+   "PLR0912": 1
   },
   "services/pipecat/call_monitor_processor.py": {
    "S110": 2,
@@ -906,7 +902,7 @@
    "PLR0915": 1
   },
   "services/restauration/carte_et_allergenes/voir_un_article.py": {
-   "C901": 2,
+   "C901": 1,
    "PLR0912": 1
   },
   "services/service_client/action.py": {
@@ -1138,7 +1134,7 @@
   "services/workflow/pipecat_engine.py": {
    "PLR0915": 5,
    "BLE001": 11,
-   "C901": 10,
+   "C901": 9,
    "PLR0912": 4,
    "S110": 1
   },
@@ -1888,6 +1884,7 @@
   "services/commande/parole.py",
   "services/commande/phrases_du_manque.py",
   "services/commande/porte.py",
+  "services/commande/porte_du_service.py",
   "services/commande/registre.py",
   "services/commande/reglages.py",
   "services/commande/resultat.py",
@@ -2150,6 +2147,7 @@
   "services/modifications_live.py",
   "services/modules/__init__.py",
   "services/modules/appel.py",
+  "services/modules/crochets.py",
   "services/modules/etat.py",
   "services/modules/etiquettes.py",
   "services/modules/lecture.py",
@@ -2357,6 +2355,7 @@
   "services/restauration/appel_et_memoire/etiquettes.py",
   "services/restauration/appel_et_memoire/flux.py",
   "services/restauration/appel_et_memoire/memoire_de_l_appel.py",
+  "services/restauration/attentes.py",
   "services/restauration/caisse/__init__.py",
   "services/restauration/caisse/annulation_caisse.py",
   "services/restauration/caisse/caisse.py",
@@ -2371,6 +2370,7 @@
   "services/restauration/caisse/caisse_demo/restaurants.py",
   "services/restauration/caisse/caisse_demo/scenarios.py",
   "services/restauration/caisse/caisse_demo/transport.py",
+  "services/restauration/caisse/envoi_a_la_fin.py",
   "services/restauration/caisse/envoi_caisse.py",
   "services/restauration/caisse/heure_caisse.py",
   "services/restauration/caisse/imprimante.py",
@@ -2404,6 +2404,7 @@
   "services/restauration/carte_et_allergenes/scan_carte.py",
   "services/restauration/carte_et_allergenes/signalements.py",
   "services/restauration/carte_et_allergenes/voir_un_article.py",
+  "services/restauration/crochets.py",
   "services/restauration/envois_et_sms/__init__.py",
   "services/restauration/envois_et_sms/envois.py",
   "services/restauration/envois_et_sms/secours.py",

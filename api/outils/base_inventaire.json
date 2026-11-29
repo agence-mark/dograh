@@ -986,8 +986,15 @@
     "question_gardee": 1
    },
    "erreurs_avalees": 0,
-   "noms_prives": 2,
+   "noms_prives": 1,
    "lecture_de_mots": 1,
+   "fonctions_longues": {}
+  },
+  "services/commande/porte_du_service.py": {
+   "drapeaux": {},
+   "erreurs_avalees": 0,
+   "noms_prives": 1,
+   "lecture_de_mots": 0,
    "fonctions_longues": {}
   },
   "services/commande/registre.py": {
@@ -1471,13 +1478,6 @@
     "CallEventRecorder._handle_frame": 83
    }
   },
-  "services/outils_mark/attente_par_case.py": {
-   "drapeaux": {},
-   "erreurs_avalees": 1,
-   "noms_prives": 0,
-   "lecture_de_mots": 0,
-   "fonctions_longues": {}
-  },
   "services/outils_mark/comportement.py": {
    "drapeaux": {},
    "erreurs_avalees": 2,
@@ -1585,13 +1585,6 @@
    "fonctions_longues": {
     "AgentRuntimeFactory.build": 173
    }
-  },
-  "services/pipecat/avant_la_requete.py": {
-   "drapeaux": {},
-   "erreurs_avalees": 1,
-   "noms_prives": 0,
-   "lecture_de_mots": 0,
-   "fonctions_longues": {}
   },
   "services/pipecat/call_monitor_processor.py": {
    "drapeaux": {},
@@ -1797,7 +1790,7 @@
     "_create_realtime_user_turn_config": 90,
     "_run_pipeline_telephony_impl": 113,
     "_run_pipeline_smallwebrtc_impl": 93,
-    "_run_pipeline_corps": 1256
+    "_run_pipeline_corps": 1252
    }
   },
   "services/pipecat/service_factory.py": {
@@ -1942,31 +1935,10 @@
    "noms_prives": 0,
    "lecture_de_mots": 0,
    "fonctions_longues": {
-    "executer_la_fiche_de_reservation": 108
+    "executer_la_fiche_de_reservation": 104
    }
   },
   "services/restauration/appel_et_memoire/conservation.py": {
-   "drapeaux": {},
-   "erreurs_avalees": 0,
-   "noms_prives": 2,
-   "lecture_de_mots": 0,
-   "fonctions_longues": {}
-  },
-  "services/restauration/carte_et_allergenes/allergie_de_la_commande.py": {
-   "drapeaux": {},
-   "erreurs_avalees": 0,
-   "noms_prives": 4,
-   "lecture_de_mots": 0,
-   "fonctions_longues": {}
-  },
-  "services/restauration/carte_et_allergenes/voir_un_article.py": {
-   "drapeaux": {},
-   "erreurs_avalees": 0,
-   "noms_prives": 5,
-   "lecture_de_mots": 0,
-   "fonctions_longues": {}
-  },
-  "services/restauration/source_commande.py": {
    "drapeaux": {},
    "erreurs_avalees": 0,
    "noms_prives": 2,
@@ -2544,7 +2516,7 @@
     "PipecatEngine._prepare_node": 193,
     "PipecatEngine.set_node": 88,
     "PipecatEngine.queue_node_opening": 146,
-    "PipecatEngine._end_call": 176,
+    "PipecatEngine._end_call": 171,
     "PipecatEngine.queue_speech": 124
    }
   },
@@ -2651,7 +2623,7 @@
    "lecture_de_mots": 0,
    "fonctions_longues": {
     "_TextChatCaptureProcessor.process_frame": 92,
-    "_executer_le_tour": 865,
+    "_executer_le_tour": 862,
     "_executer_le_tour.jouer_un_passage": 361,
     "extract_text_chat_final_disposition": 119,
     "extract_text_chat_final_variables": 185
@@ -2663,7 +2635,7 @@
    "noms_prives": 0,
    "lecture_de_mots": 0,
    "fonctions_longues": {
-    "complete_text_chat_session": 132,
+    "complete_text_chat_session": 126,
     "execute_pending_text_chat_turn": 100
    }
   },
@@ -2714,7 +2686,7 @@
   },
   "services/workflow/verite_des_actions.py": {
    "drapeaux": {},
-   "erreurs_avalees": 24,
+   "erreurs_avalees": 23,
    "noms_prives": 0,
    "lecture_de_mots": 0,
    "fonctions_longues": {}
