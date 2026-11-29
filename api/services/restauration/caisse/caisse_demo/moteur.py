@@ -266,7 +266,7 @@ def _ordre_complet(restaurant: dict[str, Any], corps: dict[str, Any], identifian
         "id": identifiant, "location_id": restaurant["point_de_vente"], "ref": None, "private_ref": corps.get("private_ref"), "status": corps["status"],
         "service_type": corps.get("service_type"), "service_type_ref": None, "created_at": quand, "created_by": NOM_CANAL, "channel": NOM_CANAL, "connection_name": None,
         "expected_time": corps.get("expected_time"), "expected_time_pickup": None, "asap": corps.get("expected_time") is None, "confirmed_time": None, "driver_pickup_url": None,
-        "customer_notes": corps.get("customer_notes"), "seller_notes": None, "collection_code": None, "coupon_codes": [], "total": _euros(calcul["total"]),
+        "customer_notes": corps.get("customer_notes"), "seller_notes": None, "collection_code": corps.get("collection_code"), "coupon_codes": [], "total": _euros(calcul["total"]),
         "total_discrepancy": None, "payment_discrepancy": _euros(calcul["ecart"]), "items": items, "deals": corps.get("deals") or {},
         "discounts": [
             {"id": _identifiant(), "private_ref": None, "ref": None, "pricing_effect": "price_off", "pricing_value": d.get("price_off"), "deleted": False, **d}

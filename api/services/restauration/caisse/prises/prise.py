@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any
 
 from api.services.restauration.caisse.prises import adaptation
-from api.services.restauration.caisse.prises.capacites import Capacites
+from api.services.restauration.caisse.prises.capacites import Capacites, Relecture
 from api.services.restauration.caisse.prises.fiches import FICHES
 
 
@@ -89,6 +89,12 @@ class Prise:
         self._exiger(adaptation.doit_chercher_avant_renvoi(self.capacites), "chercher une commande par notre numéro")
         return await self.faire_chercher(numero)
 
+    async def relire_commande(self, numero: str, ref_fournisseur: str | None = None) -> Relecture:
+        """Lot 10B-a : où en est la commande chez la caisse ? Un des quatre mots communs, ou ``lecture_impossible`` (jamais une exception, jamais un mot deviné).
+        Par l'identifiant de la caisse quand on l'a, sinon par NOTRE numéro. Permis selon la fiche seulement."""
+        self._exiger(self.capacites.relit_une_commande, "relire une commande")
+        return await self.faire_relire(numero, ref_fournisseur)
+
     async def lire_carte(self) -> dict:
         self._exiger(self.capacites.carte == "lue", "lire la carte")
         return await self.faire_lire_carte()
@@ -138,6 +144,9 @@ class Prise:
         raise NotImplementedError
 
     async def faire_chercher(self, numero: str) -> dict | None:
+        raise NotImplementedError
+
+    async def faire_relire(self, numero: str, ref_fournisseur: str | None) -> Relecture:
         raise NotImplementedError
 
     async def faire_lire_carte(self) -> dict:
