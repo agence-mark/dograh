@@ -1,0 +1,48 @@
+"""[.mark] Lot 10C : la garde ne prend pas un ``noqa`` déplacé pour un ``noqa`` ajouté.
+
+Une fonction découpée emporte son ``noqa`` ailleurs dans le même fichier : le diff le montre retiré d'un endroit et ajouté
+à un autre. Chaque ligne ajoutée qui porte un ``noqa`` est appariée à une ligne retirée identique (espaces de tête et de fin
+enlevés), du même fichier ; chaque retirée ne sert qu'une fois. Ce qui reste sans jumelle est un vrai ajout.
+"""
+
+from api.outils import garde_de_lot as G
+
+NOQA = "except Exception as e:  # noqa: BLE001 -- une porte ne coûte jamais l'appel"
+
+
+def _diff(chemin: str, retirees: list[str], debut: int, ajoutees: list[str]) -> str:
+    return (
+        f"diff --git a/{chemin} b/{chemin}\n--- a/{chemin}\n+++ b/{chemin}\n"
+        f"@@ -9,{len(retirees)} +{debut},{len(ajoutees)} @@\n"
+        + "".join(f"-{ligne}\n" for ligne in retirees)
+        + "".join(f"+{ligne}\n" for ligne in ajoutees)
+    )
+
+
+def _source(*lignes: str) -> str:
+    return "\n".join(lignes) + "\n"
+
+
+def test_un_noqa_deplace_dans_le_meme_fichier_n_est_pas_un_ajout():
+    diff = _diff("api/a.py", [f"        {NOQA}"], 3, [f"    {NOQA}"])
+    source = _source("x = 1", "try:", f"    {NOQA}")
+    assert G.noqa_ajoutes_du_diff(diff, lambda _chemin: source) == []
+
+
+def test_un_noqa_vraiment_neuf_reste_refuse():
+    diff = _diff("api/a.py", [], 3, [f"    {NOQA}"])
+    source = _source("x = 1", "try:", f"    {NOQA}")
+    assert len(G.noqa_ajoutes_du_diff(diff, lambda _chemin: source)) == 1
+
+
+def test_une_ligne_de_plus_que_de_retirees_reste_refusee():
+    diff = _diff("api/a.py", [f"        {NOQA}"], 3, [f"    {NOQA}", f"    {NOQA}"])
+    source = _source("x = 1", "try:", f"    {NOQA}", f"    {NOQA}")
+    assert len(G.noqa_ajoutes_du_diff(diff, lambda _chemin: source)) == 1
+
+
+def test_un_noqa_deplace_vers_un_autre_fichier_reste_refuse():
+    diff = _diff("api/a.py", [f"    {NOQA}"], 1, []) + _diff("api/b.py", [], 3, [f"    {NOQA}"])
+    source = _source("x = 1", "try:", f"    {NOQA}")
+    ajoutes = G.noqa_ajoutes_du_diff(diff, lambda _chemin: source)
+    assert len(ajoutes) == 1 and ajoutes[0].startswith("api/b.py:3")
