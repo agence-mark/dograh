@@ -43,16 +43,15 @@ from api.db.bases_clients.restauration_carte import (
 )
 from api.db.bases_clients.restauration_commun import (
     MODES,
+    MORTS_EN_SQL,
     SOURCES,
     Resultat,
     cle_du_client,
     debut_du_jour_de_service_de,
     fuseau_de,
     maintenant,
-    neuve_morte_d_une_vivante,
     poser_session,
     prendre_le_numero_du_jour,
-    remplacee_par_une_neuve_vivante,
 )
 from api.db.bases_clients.instantane import oublier
 from api.db.bases_clients.restauration_reglage import reglages_de_l_enregistrement, reglages_du_module
@@ -1366,21 +1365,32 @@ async def statut_commande(
     return Resultat("OK", {"commandes": [_commande(r) for r in lignes]})
 
 
+# 10B-c (audit de Fable, D1) : UNE commande par famille (la racine et tout ce qui la remplace, de maillon en maillon), lue sur le jour de service ($1 l'établissement, $2 et $3 ses
+# bornes) : la vivante la plus avancée dans la chaîne (``pas`` : la distance à la racine, l'heure de création ne départage que deux neuves du même rang) ; si aucune ne vit, la dernière. Une commande remplacée par une neuve vivante, même à plusieurs maillons, n'est jamais rendue : un numéro
+# court, une commande. Le cloisonnement par établissement est dans chaque lecture de la requête.
+_UNE_PAR_FAMILLE = (
+    "WITH RECURSIVE montee AS ("
+    "SELECT numero AS depart, numero, remplace, 0 AS pas FROM mark.resto_commande WHERE site_id = $1 AND cree_le >= $2 AND cree_le < $3 "
+    "UNION ALL SELECT m.depart, p.numero, p.remplace, m.pas + 1 FROM montee m JOIN mark.resto_commande p ON p.site_id = $1 AND p.numero = m.remplace), "
+    "famille AS (SELECT depart AS numero, numero AS racine, pas FROM montee WHERE remplace IS NULL), "
+    "retenue_de_la_famille AS (SELECT DISTINCT ON (f.racine) c.numero FROM famille f JOIN mark.resto_commande c ON c.site_id = $1 AND c.numero = f.numero "
+    f"ORDER BY f.racine, (c.statut IN {MORTS_EN_SQL}), f.pas DESC, c.cree_le DESC)"
+)
+
+
 async def commandes_du_jour_de_service(
     connexion: asyncpg.Connection, etablissement_id: int, exclure_appel: str | None = None, jour: date | None = None,
 ) -> list[dict[str, Any]]:
     """Les commandes de CET établissement dans le jour de service, les plus récentes d'abord, au plus ``LIMITE_DES_COMMANDES_DU_JOUR``, chacune avec ses lignes
     (``lignes`` : ``[{nom, quantite}]``) lues dans la MÊME requête. ``exclure_appel`` : la retenue de l'appel en cours n'est pas une commande « retrouvée » (une commande sans
-    appel, du portail ou de la caisse, reste lue). Appelée avec la lecture du jour seulement : le filtre de l'établissement et du jour est dans la requête."""
+    appel, du portail ou de la caisse, reste lue). 10B-c (audit de Fable, D1) : une seule commande par famille de remplacements (``_UNE_PAR_FAMILLE``). Appelée avec la lecture du jour seulement : le filtre de l'établissement et du jour est dans la requête."""
     debut, fin = await _fenetre(connexion, etablissement_id, jour)
     rows = await connexion.fetch(
+        f"{_UNE_PAR_FAMILLE} "
         "SELECT c.numero, c.numero_court, c.statut, c.mode, c.total, c.telephone, c.prenom, c.adresse, c.heure_voulue, c.heure_annoncee, "
         "COALESCE(json_agg(json_build_object('nom', l.nom, 'quantite', l.quantite) ORDER BY l.rang) FILTER (WHERE l.numero IS NOT NULL), '[]'::json) AS lignes "
         "FROM mark.resto_commande c LEFT JOIN mark.resto_commande_ligne l ON l.numero = c.numero AND l.site_id = c.site_id "
-        "WHERE c.site_id = $1 AND c.cree_le >= $2 AND c.cree_le < $3 AND ($4::text IS NULL OR c.appel_id IS DISTINCT FROM $4) "
-        # 10B-c (garde 1 ; audit de Pierre, point 8) : une commande qu'une neuve VIVANTE remplace n'est plus une commande à retrouver (la neuve la porte, sous le même
-        # numéro court) ; une neuve morte (refusée, en échec, annulée) ne la cache plus, et elle-même n'est pas rendue tant que la remplacée vit
-        f"AND NOT {remplacee_par_une_neuve_vivante('c')} AND NOT {neuve_morte_d_une_vivante('c')} "
+        "WHERE c.site_id = $1 AND c.numero IN (SELECT numero FROM retenue_de_la_famille) AND ($4::text IS NULL OR c.appel_id IS DISTINCT FROM $4) "
         "GROUP BY c.numero ORDER BY c.cree_le DESC LIMIT $5",
         etablissement_id, debut, fin, exclure_appel, LIMITE_DES_COMMANDES_DU_JOUR,
     )

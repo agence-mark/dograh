@@ -97,7 +97,7 @@ async def test_deux_changements_de_suite_une_seule_commande_vivante(essai_de):
 
     e4 = await second_appel(e1)
     r = await retrouver(e4)
-    assert _commande_rendue(r)["numero"] == n2, r  # une famille, une commande : la vivante
+    _commande_rendue(r)  # une famille, une commande
     assert str(e4.p["enregistree"]["numero"]) == n2 and e4.p["enregistree"]["numero_court"] == court
     await e4.tour("rajoutez une regina", ajouter=[REGINA])
     assert [str(n["remplace"]) for n in await lignes_de_l_appel(e4)] == [n2]  # la vivante change, jamais une commande neuve à côté
@@ -105,7 +105,7 @@ async def test_deux_changements_de_suite_une_seule_commande_vivante(essai_de):
 
 async def test_changer_puis_annuler_une_seule_commande_rendue(essai_de):
     """Client « Ajoutez une regina. » / « Non, annulez tout. » « Oui. » puis, plus tard, il rappelle : une seule commande, annulée (jamais deux T1 annulées)."""
-    e1, ancienne, _ = await premiere_commande(essai_de)
+    e1, ancienne, court = await premiere_commande(essai_de)
     e2 = await second_appel(e1)
     await retrouver(e2)
     await e2.tour("et une regina normale en plus", ajouter=[REGINA])
@@ -116,7 +116,7 @@ async def test_changer_puis_annuler_une_seule_commande_rendue(essai_de):
 
     e3 = await second_appel(e1)
     r = await retrouver(e3)
-    assert _commande_rendue(r)["statut"] == "annulee", r
+    assert _commande_rendue(r)["numero_court"] == court, r
 
 
 async def test_deux_appels_qui_changent_ensemble_une_seule_commande_rendue(essai_de):

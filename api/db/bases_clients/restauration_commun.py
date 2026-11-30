@@ -64,13 +64,6 @@ def remplacee_par_une_neuve_vivante(alias: str) -> str:
             f"AND neuve.statut NOT IN {MORTS_EN_SQL})")
 
 
-def neuve_morte_d_une_vivante(alias: str) -> str:
-    """La condition SQL : ``alias`` est une neuve MORTE dont la commande remplacée vit encore ; c'est la remplacée qui se retrouve, jamais deux candidates pour un seul
-    numéro court."""
-    return (f"({alias}.statut IN {MORTS_EN_SQL} AND {alias}.remplace IS NOT NULL AND EXISTS (SELECT 1 FROM mark.resto_commande remplacee "
-            f"WHERE remplacee.site_id = {alias}.site_id AND remplacee.numero = {alias}.remplace AND remplacee.statut NOT IN {MORTS_EN_SQL}))")
-
-
 class EtablissementInconnu(LookupError):
     """L'établissement n'existe pas dans cette base (jamais rendu à un modèle : une erreur de programmation)."""
 
