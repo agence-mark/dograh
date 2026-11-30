@@ -218,10 +218,22 @@ async def _annuler_la_commande_visee(source: Source, p: dict[str, Any], regles: 
         return avec_le_panier(_r("INTERDIT", {"raison": "annulation_impossible", "numero_court": commande.get("numero_court")}, ""), p)
     neuve = str(commande["numero"]) if str(commande["numero"]) != remplace else None
     await vider_commande(source, p, regles)
+    _oublier_la_personne_retrouvee(p)
     ETAPE.transition(p, ETAPE.ANNULEE_APRES_ENREGISTREMENT, numero_court=commande.get("numero_court"), numero=None,
                      demandee={"numero": remplace, "ou_en_est": commande.get("ou_en_est"), **({"neuve": neuve} if neuve else {})})
     CONV.poser_question(p, None)
     return avec_le_panier(_r("OK", {"annulation_notee": True, "commande_annulee": commande.get("numero_court")}, ""), p)
+
+
+def _oublier_la_personne_retrouvee(p: dict[str, Any]) -> None:
+    """Second audit de Pierre (point 10) : une commande retrouvée par deux données (un autre téléphone) puis annulée : la personne qui parle n'est pas son client ; la commande
+    dite ensuite est une commande neuve, sans son téléphone, son adresse, sa note ni son règlement (le numéro est redemandé). « Gardez-la » les recharge avec la commande."""
+    if not p.pop(ETAPE.CLE_DONNEES_GARDEES_AU_CODE, None):
+        return
+    for cle in ("adresse", "zone", "commune_hors_zone", "note", "consigne_livreur", "paiement"):
+        p[cle] = None
+    p["client"], p["reglement_voulu"] = {}, {}
+    p.pop("numero_dicte_accepte", None)
 
 
 def _manque_pour_remplacer(source: Source, p: dict[str, Any]) -> str | None:
