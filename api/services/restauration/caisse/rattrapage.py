@@ -36,8 +36,10 @@ from api.constants import TEXT_CHAT_INACTIVITY_SWEEP_LOOKBACK_SECONDS
 from api.schemas.workflow_configurations import MAX_CALL_DURATION_SECONDS
 from api.services.restauration.appel_et_memoire.memoire_de_l_appel import (
     AnnulationAPoser,
+    FicheFinie,
     EtatDeLAppel,
     annulations_a_poser_en_base,
+    fiches_aux_notes_en_base,
     etats_des_appels_en_base,
 )
 from api.services.restauration.caisse.envoi_a_la_fin import (
@@ -61,6 +63,7 @@ EtatsDesAppels = Callable[[list[str], int], Awaitable["dict[str, EtatDeLAppel] |
 # 10B-c (audit de Pierre, point 5) : les fiches finales relues pour une annulation restée à poser ; au-delà d'un jour, la commande est servie (ou alertée) depuis longtemps
 FENETRE_DES_ANNULATIONS_RESTEES = timedelta(days=1)
 AnnulationsAPoser = Callable[[int, datetime], Awaitable["list[AnnulationAPoser] | None"]]
+FichesAuxNotes = Callable[[int, datetime], Awaitable["list[FicheFinie] | None"]]
 
 
 async def par_base(bases: list[tuple[int, str]] | None, travail: Callable[[Any, int, str], Awaitable[Any]]) -> dict[str, Any]:
@@ -86,6 +89,7 @@ async def par_base(bases: list[tuple[int, str]] | None, travail: Callable[[Any, 
 async def rattrapage_des_envois(
     _ctx=None, bases: list[tuple[int, str]] | None = None, *, transport: Any = None, secours: Secours | None = None,
     etats_des_appels: EtatsDesAppels = etats_des_appels_en_base, annulations_a_poser: AnnulationsAPoser = annulations_a_poser_en_base,
+    fiches_aux_notes: FichesAuxNotes = fiches_aux_notes_en_base,
 ) -> dict[str, Any]:
     async def travail(connexion, organization_id: int, nom_base: str) -> int:
         envoyees = 0

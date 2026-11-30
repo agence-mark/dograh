@@ -365,6 +365,22 @@ class AnnulationAPoser:
     cree_le: datetime | None = None
 
 
+@dataclass(frozen=True)
+class FicheFinie:
+    """Reprise 5 (second audit de Pierre, point 2) : la fiche finale d'un appel qui a noté quelque chose pour la commande (``notes_du_greffier``) : l'appel, son état avec
+    la fiche de la commande (``etat.commande``) et l'heure de son début (``cree_le`` ; ``None`` : seul « terminé » le dit fini)."""
+
+    appel_id: str
+    etat: EtatDeLAppel
+    cree_le: datetime | None = None
+
+
+async def fiches_aux_notes_en_base(organization_id: int, depuis: datetime) -> list[FicheFinie] | None:
+    """Voir ``FicheFinie`` : les appels de l'organisation commencés depuis ``depuis`` dont la fiche porte des notes du greffier, en deux lectures de la base principale (filtrées par
+    ``organization_id`` dans la requête). Illisible : ``None`` (au journal ; le filet ne décide rien sur une lecture ratée)."""
+    return []
+
+
 async def annulations_a_poser_en_base(organization_id: int, depuis: datetime) -> list[AnnulationAPoser] | None:
     """Les annulations restées à poser dans les fiches finales des appels de l'organisation commencés depuis ``depuis``, en UNE lecture de la base principale (filtrée par
     ``organization_id`` dans la requête). Illisible : ``None`` (au journal ; le filet ne décide rien sur une lecture ratée)."""
