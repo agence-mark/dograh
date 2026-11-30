@@ -517,12 +517,14 @@ class SourceClasseur:
             logger.error("retrouver une commande : la lecture du jour est impossible ({})", type(panne).__name__)
             return Resultat("INDISPONIBLE", {"lecture_impossible": True})
         du_numero = [c for c in lues if telephone_affiche and _telephone_concorde(telephone_affiche, c["telephone"])]
-        par_concordance = [c for c in lues if retrouvee_par_concordance(champs_concordants(demande, c))]
+        concordants = {c["numero"]: champs_concordants(demande, c) for c in lues}
+        par_concordance = [c for c in lues if retrouvee_par_concordance(concordants[c["numero"]])]
 
         def _vue(c: dict[str, Any]) -> dict[str, Any]:
             heure = c["heure_voulue"] or c["heure_annoncee"]
             return {
                 "numero": str(c["numero"]), "numero_court": c["numero_court"], "statut": c["statut"], "ou_en_est": OU_EN_EST[c["statut"]], "mode": c["mode"], "total": c["total"],
+                "concordants": sorted(concordants[c["numero"]]),
                 "quand_dit": quand_dit(heure, maintenant_, fuseau) if heure else None, "contenu": [{"nom": ligne["nom"], "quantite": ligne["quantite"]} for ligne in c["lignes"]],
             }
 

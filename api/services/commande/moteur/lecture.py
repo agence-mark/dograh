@@ -189,6 +189,13 @@ def _commande_retrouvee(c: dict[str, Any], trouvee_par: str) -> dict[str, Any]:
     }
 
 
+def _designees_du_numero_qui_appelle(du_numero: list[dict[str, Any]], demande: dict[str, Any]) -> list[dict[str, Any]]:
+    """Parmi les commandes du numéro qui appelle, celles que la personne désigne : rien de dit (hors son propre téléphone, qui ne départage personne) = toutes ; sinon celles qui
+    concordent avec au moins un champ dit, et AUCUNE si elle en désigne une autre (« la L14 » quand le téléphone n'a que la L12 : la L12 n'est pas rendue)."""
+    dits = {c for c, v in demande.items() if c != "telephone" and v not in (None, "", [])}
+    return [c for c in du_numero if set(c["concordants"]) & dits] if dits else du_numero
+
+
 async def _retrouver_d_un_appel_a_l_autre(source: Source, p: dict[str, Any], appelant: "Appelant", demande: dict[str, Any], essais: int, transfert_regle: bool) -> Resultat:
     """Retrouver une commande du jour d'un appel à l'autre (tranche 10B-b). Le numéro qui appelle suffit (``numero_qui_appelle`` ; plusieurs commandes : ``candidats``) ;
     d'un autre téléphone il faut deux champs dont un propre à la personne, et UNE seule commande (``deux_donnees``). Contre la pêche : tant que rien n'est retrouvé, aucun fait
@@ -198,7 +205,7 @@ async def _retrouver_d_un_appel_a_l_autre(source: Source, p: dict[str, Any], app
     lu = await source.retrouver_par_concordance(demande, telephone_affiche=appelant.telephone_affiche, exclure_appel=appelant.appel_id)
     if lu.statut != "OK":
         return avec_le_panier(_r("INDISPONIBLE", {**lu.faits, "transfert": transfert}, ""), p)
-    du_numero = lu.faits["du_numero_qui_appelle"]
+    du_numero = _designees_du_numero_qui_appelle(lu.faits["du_numero_qui_appelle"], demande)
     if len(du_numero) > 1:
         candidats = [{"numero_court": c["numero_court"], "quand_dit": c.get("quand_dit"), "contenu": c["contenu"]} for c in du_numero]
         return avec_le_panier(_r("AMBIGU", {"trouvee_par": "numero_qui_appelle", "candidats": candidats}, "", "reference"), p)

@@ -102,7 +102,7 @@ class Source(Protocol):
     async def retrouver_par_concordance(self, demande: dict[str, Any], *, telephone_affiche: str | None, exclure_appel: str | None) -> Resultat:
         """Retrouver une commande du jour d'un appel à l'autre (tranche 10B-b) : ``OK`` avec ``faits.du_numero_qui_appelle`` (les commandes du numéro qui appelle) et
         ``faits.par_concordance`` (celles qui concordent avec ``demande`` par au moins deux champs dont un propre à la personne) ; chacune ``{numero, numero_court, statut,
-        ou_en_est, mode, quand_dit, total, contenu: [{nom, quantite}]}``. ``exclure_appel`` : la commande retenue de CET appel n'est pas « retrouvée ». Base indisponible :
+        ou_en_est, mode, quand_dit, total, concordants, contenu: [{nom, quantite}]}`` (``concordants`` : les champs dits qui concordent avec CETTE commande). ``exclure_appel`` : la commande retenue de CET appel n'est pas « retrouvée ». Base indisponible :
         ``INDISPONIBLE`` avec ``lecture_impossible``, jamais ``INTROUVABLE``."""
 
     async def envoyer(self, quoi: str, telephone: str | None, cle_unique: str, organisation: int | None) -> Resultat:

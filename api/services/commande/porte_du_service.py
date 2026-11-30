@@ -22,6 +22,7 @@ from api.services.commande.moteur.socle import CLE_STATUT_LU, STATUTS_PERDUS
 from api.services.commande.porte import (
     A_FAIRE_DE_LA_COMMANDE_PERDUE,
     CLE_DES_PAROLES,
+    ESSAIS_DE_RETROUVER,
     faits_publics_de_la_commande,
     ouvrir_la_source,
     poser_l_issue,
@@ -61,7 +62,7 @@ async def _retrouver_par_le_moteur_unique(ctx: Any, fiche: dict[str, Any], deman
     """Version 7 : le service retrouve avec le même moteur que la fiche de la commande (le numéro qui appelle, ou deux données ; jamais D60). Deux recherches sans résultat :
     ``deja_demande``. Rend ``A_FAIRE_DE_LA_COMMANDE_PERDUE`` quand la commande retrouvée est perdue et qu'aucun message n'est laissé, sinon ``""``."""
     essais = int(fiche.get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0)
-    if essais >= 2:
+    if essais >= ESSAIS_DE_RETROUVER:
         refus.append(B.refus("deja_demande", ["retrouver_une_commande_enregistree"], reste="deux recherches n'ont rien retrouvé : la case ne se rejoue plus dans cet appel"))
         return ""
     appelant = moteur.Appelant(affiche, str(ctx.run_id) if getattr(ctx, "run_id", None) else None)
