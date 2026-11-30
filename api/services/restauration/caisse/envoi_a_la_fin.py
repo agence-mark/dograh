@@ -47,6 +47,8 @@ logger = logging.getLogger(__name__)  # le journal standard (repris par celui de
 # 10B-c (X15) : les raisons d'alerte quand la caisse a déjà fini (ou presque) la commande qu'un appel change ou annule ; le texte par raison s'écrit en 10B-d
 RAISON_PRETE_CHANGEE = "prete_changee"
 RAISON_PRETE_ANNULEE = "prete_annulee"
+# 10B-c (audit de Fable, m2) : un appel a dit « oui » à l'annulation d'une commande qu'un autre appel change avant : le changement part, l'annulation ne disparaît pas sans trace
+RAISON_ANNULEE_ET_CHANGEE = "annulee_et_changee"
 
 
 def numero_accorde(fiche: dict | None) -> str | None:
@@ -140,7 +142,8 @@ async def envoyer_la_commande_retenue(
     if (await accorder_la_retenue(c, etablissement_id, numero, "agent", ancienne=ancienne)).statut != "OK":
         return  # une autre fin l'a déjà fait passer : un seul geste (l'ancienne n'est pas touchée)
     commande = await commande_complete(c, etablissement_id, numero)
-    if commande is not None and organization_id is not None:
+    if commande is not None and organization_id is not None and not etat["annulation_demandee_par"]:
+        # m1 : une commande dont l'annulation est demandée par un autre appel n'est ni « créée » au portail ni confirmée par SMS
         await _dire_la_commande_creee(c, organization_id, etablissement_id, commande)
     await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, secours=secours, connexion=c)
 
@@ -152,13 +155,15 @@ async def _prise(c: Any, organization_id: int | None, nom_base: str, etablisseme
 async def _remplacement_permis(
     c: Any, organization_id: int | None, nom_base: str, etablissement_id: int, numero: str, remplace: str, secours: Secours
 ) -> tuple[bool, tuple[str, str] | None]:
-    """10B-c (E6, X6, X15) : l'ancienne est relue chez la caisse (sinon d'après la base). Prête ou finie : la neuve ne part pas (``retenue → annulee``) et le restaurant
+    """10B-c (E6, X6, X15) : l'ancienne est relue chez la caisse (sinon d'après la base). Annulation demandée par un autre appel : le restaurant est alerté (``RAISON_ANNULEE_ET_CHANGEE``), une fois (la neuve ne repasse pas ici). Prête ou finie : la neuve ne part pas (``retenue → annulee``) et le restaurant
     est alerté (``RAISON_PRETE_CHANGEE``). Jamais envoyée : elle est annulée en base seule et la neuve part sans marque ; un refus (l'envoi vient de la prendre) mène au cas
     suivant. Sinon la neuve part marquée et l'ancienne est retirée après son envoi réussi (``envoi_caisse.envoyer_la_commande``). Rend ``(la neuve part, l'ancienne à annuler
     avec son accord)`` : audit de Pierre (point 3), l'annulation d'une ancienne jamais envoyée et l'accord de la neuve vont dans UNE transaction (``accorder_la_retenue``)."""
     ancienne = await liaison_db.etat_de_la_commande(c, etablissement_id, remplace)
     if ancienne is None:
         return True, None
+    if ancienne["annulation_demandee_par"]:
+        await alerter(c, organization_id, etablissement_id, numero, secours, RAISON_ANNULEE_ET_CHANGEE)  # m2 : la neuve part, la demande d'annulation ne disparaît pas sans trace
     if await ou_en_est_chez_la_caisse(await _prise(c, organization_id, nom_base, etablissement_id), ancienne) in ("prete", "finie"):
         if (await restauration.changer_statut(c, etablissement_id, numero, "retenue", "annulee", "agent")).statut == "OK":
             await alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_CHANGEE)
