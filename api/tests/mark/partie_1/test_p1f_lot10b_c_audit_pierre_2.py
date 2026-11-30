@@ -269,6 +269,26 @@ async def test_annulation_apres_une_allergie_vise_la_commande_gardee(essai_de):
     assert await lignes_de_l_appel(e2) == []
 
 
+async def test_nouvel_accord_apres_une_allergie_dit_le_nouveau_total(essai_de):
+    """Client « Ma fille est allergique aux noix. Ajoutez une regina. » / « Oui. » / avant : le modèle reçoit le total de la commande d'avant (la regina oubliée) /
+    après : le total redit est celui de la commande écrite."""
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+
+    async def rattraper(delai: float) -> bool:
+        e2.fiche_de_l_appel["allergie"] = "noix"
+        return True
+
+    e2.ctx.rattraper = rattraper
+    await e2.tour("ma fille est allergique aux noix")
+    await e2.tour("et une regina normale en plus", ajouter=[REGINA])
+    await AC.jusqu_a_l_enregistrement(e2)
+    neuve = (await lignes_de_l_appel(e2))[0]
+    assert neuve["total"] > (await ligne(e2, ancienne))["total"], neuve
+    assert e2.p["enregistree"]["total"] == neuve["total"], e2.p["enregistree"]
+
+
 async def test_gardez_la_puis_un_ajout_change_la_commande(essai_de):
     """Client « Annulez-la. » / « Oui. » / « Non, gardez-la, et ajoutez une regina. » / avant : deux tickets (l'ancienne et une commande neuve avec la seule regina) /
     après : la neuve remplace l'ancienne (margherita et regina), un seul ticket de plus, l'ancienne retirée."""
