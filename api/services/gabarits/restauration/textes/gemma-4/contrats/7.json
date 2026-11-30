@@ -528,6 +528,18 @@
     {
      "type": "function",
      "function": {
+      "name": "transferer_au_restaurant",
+      "description": "Passe la personne qui appelle au restaurant. Quand le retour de la fiche ou de lire dit transfert possible et qu'elle veut parler à quelqu'un, ou qu'une commande déjà prête ne peut plus être changée : tu lui dis d'abord que tu la passes au restaurant, puis tu appelles cet outil. Sans transfert possible, ou après un renvoi sans réponse, tu ne l'appelles pas.",
+      "parameters": {
+       "type": "object",
+       "properties": {},
+       "required": []
+      }
+     }
+    },
+    {
+     "type": "function",
+     "function": {
       "name": "rendre_la_main",
       "description": "Elle demande ce que la commande ne traite pas : une réservation, une commande d'un appel précédent, une réclamation, un message. Jamais pour une réponse, un article de plus ou une question sur un plat.",
       "parameters": {
