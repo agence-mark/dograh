@@ -444,12 +444,16 @@ _NEUVE_PARTIE = (
 
 async def anciennes_a_retirer(connexion: asyncpg.Connection, etablissement_id: int, *, limite: int = 50) -> list[str]:
     """10B-c (audit de Pierre, point 2) : les commandes de CET établissement encore vivantes (ni annulées, ni refusées, ni en échec, ni ``retenue``) dont une neuve qui les
-    remplace est déjà partie : la fin de l'appel n'a pas pu les retirer (coupure entre l'envoi de la neuve et le retrait). Pas encore alertées (``filet_alerte_le``) : une
+    remplace (directement ou par la chaîne ``remplace``) est déjà partie : la fin de l'appel n'a pas pu les retirer (coupure entre l'envoi de la neuve et le retrait). Pas encore alertées (``filet_alerte_le``) : une
     ancienne que le filet n'a pas pu retirer n'est plus relue. Numéros longs, les plus anciennes d'abord."""
     lignes = await connexion.fetch(
-        # lue depuis les neuves (index ``resto_commande_remplace_idx``), jamais en balayant toutes les commandes vivantes du site
-        "SELECT DISTINCT a.numero, a.maj_le FROM mark.resto_commande n JOIN mark.resto_commande a ON a.site_id = n.site_id AND a.numero = n.remplace "
-        f"WHERE n.site_id = $1 AND n.remplace IS NOT NULL AND {_NEUVE_PARTIE} AND a.statut NOT IN ('annulee', 'refusee', 'echec', 'retenue') AND a.filet_alerte_le IS NULL "
+        # lue depuis les neuves (index ``resto_commande_remplace_idx``), jamais en balayant toutes les commandes vivantes du site ; reprise 5 (m1) : toute la chaîne ``remplace``
+        # au-dessus d'une neuve partie, pas seulement son parent (un maillon du milieu déjà annulé ne cache plus l'origine restée vivante)
+        "WITH RECURSIVE chaine(numero, remplace) AS ("
+        f"SELECT n.numero, n.remplace FROM mark.resto_commande n WHERE n.site_id = $1 AND n.remplace IS NOT NULL AND {_NEUVE_PARTIE} "
+        "UNION SELECT p.numero, p.remplace FROM mark.resto_commande p JOIN chaine c ON p.numero = c.remplace AND p.site_id = $1 WHERE p.remplace IS NOT NULL) "
+        "SELECT DISTINCT a.numero, a.maj_le FROM chaine ch JOIN mark.resto_commande a ON a.site_id = $1 AND a.numero = ch.remplace "
+        "WHERE a.statut NOT IN ('annulee', 'refusee', 'echec', 'retenue') AND a.filet_alerte_le IS NULL "
         "ORDER BY a.maj_le, a.numero LIMIT $2",
         etablissement_id, limite,
     )
