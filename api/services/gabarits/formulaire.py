@@ -115,8 +115,9 @@ INVENTAIRE: dict[str, dict[str, tuple[str, str]]] = {
         "numero_mode": (C, "reglages_du_module"), "prefixe_mixte": (C, "reglages_du_module"), "notes_libres": (C, "reglages_du_module"),
         "pause_caisse_pause_telephone": (C, "reglages_du_module"), "sources": (C, "reglages_du_module"), "moities_prix": (C, "reglages_du_module"),
         "filet_retenue_min": (C, "reglages_du_module"),
-        # Tranche 10B-c (migration 058) : la marque d'une commande modifiée, le changement d'un appel à l'autre
-        "marque_modification": (C, "reglages_du_module"), "changer_d_un_appel_a_l_autre": (C, "reglages_du_module"),
+        # Tranche 10B-c (migration 058) : les textes du ticket d'une commande modifiée, le changement d'un appel à l'autre
+        "marque_modification": (C, "reglages_du_module"), "aucun_article_change": (C, "reglages_du_module"), "mot_du_retrait": (C, "reglages_du_module"),
+        "changer_d_un_appel_a_l_autre": (C, "reglages_du_module"),
     },
     "resto_reglage_type": {
         "site_id": ID, "maj_le": DATE, "type": (A, "services"), "ouvert": (A, "services"), "delai_minimal": (B, "temps_de_preparation"),

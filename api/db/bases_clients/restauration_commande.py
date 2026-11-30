@@ -1245,22 +1245,24 @@ async def produits_des_codes(connexion: asyncpg.Connection, etablissement_id: in
 
 
 async def _modification(connexion: asyncpg.Connection, etablissement_id: int, remplace: uuid.UUID | None) -> dict | None:
-    """10B-c (X9) : ce que la caisse doit savoir d'une neuve qui remplace une commande DÉJÀ partie (``envoyee_le`` ou ``ref_fournisseur``) : la marque du réglage, le numéro
-    court remplacé et les lignes d'avant (la différence s'écrit à la traduction). ``None`` sans remplacement, ou quand l'ancienne n'est jamais partie (une seule version
+    """10B-c (X9) : ce que la caisse doit savoir d'une neuve qui remplace une commande DÉJÀ partie (``envoyee_le`` ou ``ref_fournisseur``) : les textes du ticket
+    réglés (la marque, ``aucun_article_change``, ``mot_du_retrait`` ; audit M4), le numéro court remplacé et les lignes d'avant, leurs choix et retraits compris (la
+    différence s'écrit à la traduction). ``None`` sans remplacement, ou quand l'ancienne n'est jamais partie (une seule version
     existe chez la caisse : la neuve, sans marque). L'ancienne et ses lignes en UNE requête, dans CET établissement."""
     if remplace is None:
         return None
     r = await connexion.fetchrow(
         "SELECT c.numero_court, c.envoyee_le, c.ref_fournisseur, "
-        "COALESCE(json_agg(json_build_object('code_caisse', l.code_caisse, 'nom', l.nom, 'quantite', l.quantite) ORDER BY l.rang) "
+        "COALESCE(json_agg(json_build_object('code_caisse', l.code_caisse, 'nom', l.nom, 'quantite', l.quantite, 'choix', l.choix, 'retires', l.retires) ORDER BY l.rang) "
         "FILTER (WHERE l.numero IS NOT NULL), '[]'::json) AS lignes "
         "FROM mark.resto_commande c LEFT JOIN mark.resto_commande_ligne l ON l.numero = c.numero AND l.site_id = c.site_id "
         "WHERE c.site_id = $1 AND c.numero = $2 GROUP BY c.numero", etablissement_id, remplace)
     if r is None or (r["envoyee_le"] is None and not r["ref_fournisseur"]):
         return None
     lignes = json.loads(r["lignes"]) if isinstance(r["lignes"], str) else r["lignes"]
-    marque = (await reglages_du_module(connexion, etablissement_id))["marque_modification"]
-    return {"marque": marque, "remplace": r["numero_court"], "lignes_avant": lignes}
+    reglages = await reglages_du_module(connexion, etablissement_id)
+    return {"marque": reglages["marque_modification"], "aucun_article_change": reglages["aucun_article_change"], "mot_du_retrait": reglages["mot_du_retrait"],
+            "remplace": r["numero_court"], "lignes_avant": lignes}
 
 
 async def statut_commande(

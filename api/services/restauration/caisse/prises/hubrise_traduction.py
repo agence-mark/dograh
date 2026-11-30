@@ -517,9 +517,9 @@ def articles_de_la_formule(ligne: dict, cle: str) -> list[dict[str, Any]]:
     return articles
 
 
-def difference_des_lignes(avant: list[dict], apres: list[dict]) -> str:
-    """10B-c (X9) : ce qui change d'une version à l'autre, par code de caisse et quantité (« + 1 <nom>, - 1 <nom> ») ; ``aucun article changé`` quand seules d'autres
-    données changent (prénom, heure, note)."""
+def difference_des_lignes(avant: list[dict], apres: list[dict], textes: dict) -> str:
+    """10B-c (X9) : ce qui change d'une version à l'autre, par code de caisse et quantité (« + 1 <nom>, - 1 <nom> ») ; le texte réglé ``aucun_article_change`` de
+    ``textes`` (la modification, audit M4) quand seules d'autres données changent (prénom, heure, note)."""
     quantites: dict[str, int] = {}
     noms: dict[str, str] = {}
     for signe, lignes in ((-1, avant), (1, apres)):
@@ -528,7 +528,7 @@ def difference_des_lignes(avant: list[dict], apres: list[dict]) -> str:
             quantites[code] = quantites.get(code, 0) + signe * int(ligne.get("quantite") or 1)
             noms.setdefault(code, str(ligne.get("nom") or code))
     morceaux = [f"{'+' if n > 0 else '-'} {abs(n)} {noms[code]}" for code, n in quantites.items() if n]
-    return ", ".join(morceaux) or "aucun article changé"
+    return ", ".join(morceaux) or textes["aucun_article_change"]
 
 
 def _notes_du_remplacement(commande: dict, note: str | None) -> str:
@@ -536,7 +536,7 @@ def _notes_du_remplacement(commande: dict, note: str | None) -> str:
     note entière de la neuve. La neuve est une commande CRÉÉE : sa note, qui ouvre par l'allergie (E22), reste dans la note imprimée ; jamais en ``seller_notes``, dont ce
     qu'une caisse fait n'est pas vu (audit 10B-c, B1)."""
     modification = commande["modification"]
-    tete = f"{modification['marque']} : remplace {modification['remplace']} : {difference_des_lignes(modification.get('lignes_avant') or [], commande.get('lignes') or [])}"
+    tete = f"{modification['marque']} : remplace {modification['remplace']} : {difference_des_lignes(modification.get('lignes_avant') or [], commande.get('lignes') or [], modification)}"
     return " ; ".join(m for m in (tete, note) if m)
 
 

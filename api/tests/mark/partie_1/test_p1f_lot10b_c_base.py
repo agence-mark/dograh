@@ -40,7 +40,7 @@ async def _colonnes(c) -> dict[str, tuple[str, str | None]]:
     rows = await c.fetch(
         "SELECT table_name || '.' || column_name AS nom, data_type, column_default FROM information_schema.columns "
         "WHERE table_schema = 'mark' AND ((table_name = 'resto_commande' AND column_name IN ('remplace', 'annulation_demandee_par')) "
-        "OR (table_name = 'resto_reglage' AND column_name IN ('marque_modification', 'changer_d_un_appel_a_l_autre')))")
+        "OR (table_name = 'resto_reglage' AND column_name IN ('marque_modification', 'changer_d_un_appel_a_l_autre', 'aucun_article_change', 'mot_du_retrait')))")
     return {r["nom"]: (r["data_type"], r["column_default"]) for r in rows}
 
 
@@ -52,6 +52,7 @@ async def test_migration_058_monte_et_descend(base_prete):
         assert monte["resto_commande.remplace"][0] == "uuid" and monte["resto_commande.annulation_demandee_par"][0] == "text", monte
         assert "MODIFICATION COMMANDE EN COURS" in (monte["resto_reglage.marque_modification"][1] or ""), monte
         assert (monte["resto_reglage.changer_d_un_appel_a_l_autre"][1] or "").lower() == "true", monte
+        assert "aucun article changé" in (monte["resto_reglage.aucun_article_change"][1] or "") and "sans" in (monte["resto_reglage.mot_du_retrait"][1] or ""), monte  # audit M4
         await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('E')")
         site = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom) SELECT id, 'a', 'A' FROM mark.entreprise LIMIT 1 RETURNING id")
         numero = uuid.uuid4()
