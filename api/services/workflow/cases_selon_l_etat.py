@@ -1,9 +1,9 @@
 """[.mark] Chantier Partie 1, lot 2 (E26, le ``requires`` de Rasa) : une case sans objet à ce moment n'existe pas pour le modèle.
 
 Un connecteur qui le déclare dit, d'après la fiche de l'appel, les cases de ses outils qui ont un objet maintenant
-(``Connecteur.cases_visibles(fiche) -> frozenset`` de chemins : ``reponse``, ``reponse.sens``, ``ajouter[].composition``) et la forme qui change
-avec l'état (``Connecteur.forme_selon_l_etat(fiche) -> {"requises": {chemin: [...]}, "descriptions": {chemin: texte}}``). Le connecteur dit ; ce
-mécanisme ne sait aucun métier.
+(``Connecteur.cases_visibles(fiche, version) -> frozenset`` de chemins : ``reponse``, ``reponse.sens``, ``ajouter[].composition``) et la forme qui change
+avec l'état (``Connecteur.forme_selon_l_etat(fiche, version) -> {"requises": {chemin: [...]}, "descriptions": {chemin: texte}}``) ; ``version`` est
+la version du gabarit du nœud, posée dans le contexte de l'appel (T49). Le connecteur dit ; ce mécanisme ne sait aucun métier.
 
 Appliqué juste avant chaque requête (``avant_la_requete``, après les portes fermées), sur une COPIE du contexte : l'historique n'est pas touché.
 **La liste exacte des cases envoyées au modèle est gardée dans le tour** (D52) : ``fiche["cases_montrees"] = {nom de l'outil: [chemins]}``, lue par la
@@ -124,6 +124,10 @@ def outils_selon_l_etat(moteur: Any, outils: Any) -> tuple[Any, dict[str, list[s
     gardes, montrees = [], {}
     from pipecat.adapters.schemas.function_schema import FunctionSchema
 
+    from api.services.integrations.connectors.catalogue import version_du_gabarit
+
+    version = version_du_gabarit(getattr(moteur, "_call_context_vars", None))  # T49 : la version du nœud dont les outils sont chargés
+
     for outil in standard:
         nom = getattr(outil, "name", None)
         c = _connecteur_de(moteur, nom) if nom else None
@@ -131,8 +135,8 @@ def outils_selon_l_etat(moteur: Any, outils: Any) -> tuple[Any, dict[str, list[s
             gardes.append(outil)
             continue
         try:
-            visibles = frozenset(c.cases_visibles(fiche))
-            forme = c.forme_selon_l_etat(fiche) if c.forme_selon_l_etat is not None else {}
+            visibles = frozenset(c.cases_visibles(fiche, version))
+            forme = c.forme_selon_l_etat(fiche, version) if c.forme_selon_l_etat is not None else {}
         except Exception as erreur:
             etat = sorted(k for k in fiche if not str(k).startswith("_"))[:20]
             logger.error(f"[cases] cases de l'outil {nom!r} (connecteur {c.nom}) illisibles : {erreur!r} ; clés de la fiche : {etat}")

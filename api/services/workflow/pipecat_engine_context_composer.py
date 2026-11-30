@@ -11,8 +11,14 @@ if TYPE_CHECKING:
     from api.services.workflow.pipecat_engine_custom_tools import CustomToolManager
     from api.services.workflow.workflow_graph import Node, WorkflowGraph
 
+from loguru import logger
+
+from api.services.integrations.connectors.catalogue import CLE_VERSION_DU_GABARIT
 from api.services.workflow.pipecat_engine_custom_tools import get_function_schema
 from api.services.workflow.tools.knowledge_base import get_knowledge_base_tool
+
+# [.mark] T49 : l'attribut du moteur qui retient que l'absence de version du gabarit a été dite (une ligne de journal par appel).
+ATTRIBUT_REPLI_DIT = "_version_du_gabarit_absente_dite"
 
 # ---------------------------------------------------------------------------
 # Recording response mode markers
@@ -92,6 +98,21 @@ def compose_system_prompt_for_node(
     )
 
 
+def poser_la_version_du_gabarit(node: "Node", custom_tool_manager: "CustomToolManager") -> None:
+    """[.mark] T49 : avant le chargement des outils d'un nœud, la version du gabarit qui l'a écrit (``gabarit_version`` du nœud) est posée dans le
+    contexte de l'appel, où le schéma des outils, les cases selon l'état et les portes la lisent. Un nœud sans version : la version courante, dite
+    une fois par appel au journal. Chaque nœud pose la sienne."""
+    engine = getattr(custom_tool_manager, "_engine", None)
+    contexte = getattr(engine, "_call_context_vars", None)
+    if not isinstance(contexte, dict):
+        return
+    version = getattr(getattr(node, "data", None), "gabarit_version", None)
+    contexte[CLE_VERSION_DU_GABARIT] = version
+    if version is None and not getattr(engine, ATTRIBUT_REPLI_DIT, False):
+        setattr(engine, ATTRIBUT_REPLI_DIT, True)
+        logger.warning(f"[.mark] Étape {getattr(node, 'id', '?')!r} sans version du gabarit : ses outils suivent la version courante")
+
+
 async def compose_functions_for_node(
     *,
     node: "Node",
@@ -128,6 +149,7 @@ async def compose_functions_for_node(
 
     # Custom tools
     if node.tool_uuids and custom_tool_manager:
+        poser_la_version_du_gabarit(node, custom_tool_manager)
         custom_tool_schemas = await custom_tool_manager.get_tool_schemas(
             node.tool_uuids,
             mcp_tool_filters=getattr(node, "mcp_tool_filters", None),

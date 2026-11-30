@@ -24,7 +24,7 @@ from pipecat.adapters.schemas.function_schema import FunctionSchema
 
 from api.services.integrations.connectors import anticipation
 from api.services.integrations.connectors.champs_requis import Patience, resoudre
-from api.services.integrations.connectors.catalogue import trouver
+from api.services.integrations.connectors.catalogue import trouver, version_du_gabarit
 from api.services.integrations.connectors.execution import (
     ActionInconnue,
     arguments_permis,
@@ -136,7 +136,9 @@ def schema(
     tool: Any, nom_de_fonction: str, contexte: dict | None = None
 ) -> FunctionSchema | None:
     """The function the model sees: the action's description and declared parameters.
-    ``contexte``: the call's context, where a closed list built at pick-up is read."""
+    ``contexte``: the call's context, where a closed list built at pick-up is read. [.mark] T49 : une action qui a le crochet
+    ``selon_la_version`` donne sa description et ses cases selon la version du gabarit du nœud (posée dans ``contexte``) ; la description
+    rangée en base n'est alors pas lue (l'outil de l'organisation est partagé par des agents de versions différentes)."""
     config = config_de(tool)
     trouve = trouver(config.get("connecteur", ""), config.get("action", ""))
     if trouve is None:
@@ -145,11 +147,15 @@ def schema(
         )
         return None
     _, action = trouve
+    if action.selon_la_version is not None:
+        description, parametres = action.selon_la_version(version_du_gabarit(contexte))
+    else:
+        description, parametres = (getattr(tool, "description", None) or action.description), action.parametres
     return FunctionSchema(
         name=nom_de_fonction,
-        description=(getattr(tool, "description", None) or action.description),
-        properties={p.nom: _propriete(p, contexte) for p in action.parametres},
-        required=[p.nom for p in action.parametres if p.obligatoire],
+        description=description,
+        properties={p.nom: _propriete(p, contexte) for p in parametres},
+        required=[p.nom for p in parametres if p.obligatoire],
     )
 
 
