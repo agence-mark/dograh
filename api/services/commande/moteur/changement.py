@@ -146,8 +146,9 @@ async def garder_la_commande(source: Source, p: dict[str, Any], appel_id: str | 
         logger.warning("[.mark] « gardez-la » : la marque d'annulation de cet appel n'est plus sur la commande (déjà retirée ou réglée) : rien de plus à retirer")
     p.pop(ETAPE.CLE_ANNULATION_DEMANDEE)
     neuve = demandee.get("neuve")
-    rechargee = bool(neuve) and await reprendre_la_commande_visee(source, p, str(neuve), str(demandee.get("ou_en_est")), remplace=numero)
-    rechargee = rechargee or await reprendre_la_commande_visee(source, p, numero, str(demandee.get("ou_en_est")))
+    par, ou_en_est = demandee.get("trouvee_par"), str(demandee.get("ou_en_est"))  # l'origine de la reprise survit à l'annulation : « gardez-la » recharge comme la recherche
+    rechargee = bool(neuve) and await reprendre_la_commande_visee(source, p, str(neuve), ou_en_est, trouvee_par=par, remplace=numero)
+    rechargee = rechargee or await reprendre_la_commande_visee(source, p, numero, ou_en_est, trouvee_par=par)
     return avec_le_panier(_r("OK", {"annulation_retiree": True, **({} if rechargee else {"commande_rechargee": False})}, ""), p)
 
 
@@ -220,10 +221,11 @@ async def _annuler_la_commande_visee(source: Source, p: dict[str, Any], regles: 
         logger.warning(f"[.mark] commande {commande.get('numero_court')} : la demande d'annulation est refusée par la base (déjà remise, annulée ou demandée par un autre appel)")
         return avec_le_panier(_r("INTERDIT", {"raison": "annulation_impossible", "numero_court": commande.get("numero_court")}, ""), p)
     neuve = str(commande["numero"]) if str(commande["numero"]) != remplace else None
+    par = "deux_donnees" if p.get(ETAPE.CLE_DONNEES_GARDEES_AU_CODE) else None  # lu AVANT l'oubli de la personne : « gardez-la » le rejoue
     await vider_commande(source, p, regles)
     _oublier_la_personne_retrouvee(p)
     ETAPE.transition(p, ETAPE.ANNULEE_APRES_ENREGISTREMENT, numero_court=commande.get("numero_court"), numero=None,
-                     demandee={"numero": remplace, "ou_en_est": commande.get("ou_en_est"), **({"neuve": neuve} if neuve else {})})
+                     demandee={"numero": remplace, "ou_en_est": commande.get("ou_en_est"), **({"neuve": neuve} if neuve else {}), **({"trouvee_par": par} if par else {})})
     CONV.poser_question(p, None)
     return avec_le_panier(_r("OK", {"annulation_notee": True, "commande_annulee": commande.get("numero_court")}, ""), p)
 

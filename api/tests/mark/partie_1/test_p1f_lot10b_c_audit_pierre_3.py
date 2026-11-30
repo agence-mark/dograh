@@ -709,4 +709,4 @@ async def test_gardez_la_garde_au_code_les_donnees_d_un_inconnu(essai_de):
     connu = await second_appel(e1)
     await retrouver(connu)
     vu_connu, _ = await enchainement(connu)
-    assert "Lilas" in vu_connu and "4512" in vu_connu, vu_connu  # le témoin : par son propre numéro, les données de la commande sont lues
+    assert commande["prenom"] in vu_connu and "4512" in vu_connu, vu_connu  # le témoin : par son propre numéro, les données de la commande sont lues
