@@ -57,8 +57,9 @@ class Source(Protocol):
     async def regles_d_information(self) -> dict[str, Any]:
         """Ce que l'établissement a écrit pour répondre sur les allergies et le halal (``{}`` pour une source qui n'en a pas)."""
 
-    async def verifier_un_creneau(self, mode: str, voulue: datetime) -> Resultat | None:
-        """Le refus de l'heure voulue (fermé, trop tôt, créneau plein), ou ``None`` si elle passe."""
+    async def verifier_un_creneau(self, mode: str, voulue: datetime, remplace: str | None = None) -> Resultat | None:
+        """Le refus de l'heure voulue (fermé, trop tôt, créneau plein), ou ``None`` si elle passe. ``remplace`` (10B-c, audit de Pierre, point 11) : le numéro long de la
+        commande que celle-ci remplace : son heure gardée n'est jamais contrôlée ; une heure changée l'est, sans que la remplacée prenne sa place dans le quart d'heure."""
 
     async def quand_dit(self, voulue: datetime) -> str:
         """L'heure voulue en mots (le jour d'abord quand ce n'est pas aujourd'hui)."""

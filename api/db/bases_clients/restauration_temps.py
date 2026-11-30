@@ -12,6 +12,7 @@ L'heure vient de la source d'heure de l'organisation (D6). Le calcul est dans ``
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -60,14 +61,17 @@ def _ajout_actif(reglage: dict | None, moment: datetime) -> int:
     return reglage["minutes_ajoutees"] if jusqu_a is None or jusqu_a > moment else 0
 
 
-async def _charges_par_quart(connexion: asyncpg.Connection, etablissement_id: int, type_: str, prete: datetime) -> dict[datetime, int]:
-    """Ce qui est déjà annoncé dans chaque quart d'heure qui suit ``prete`` (les demandes de CE type et de CET établissement, encore vivantes)."""
+async def _charges_par_quart(
+    connexion: asyncpg.Connection, etablissement_id: int, type_: str, prete: datetime, sans: uuid.UUID | None = None,
+) -> dict[datetime, int]:
+    """Ce qui est déjà annoncé dans chaque quart d'heure qui suit ``prete`` (les demandes de CE type et de CET établissement, encore vivantes). ``sans`` (10B-c, audit de
+    Pierre, point 11) : la racine d'une commande qu'on remplace ; ni elle ni ses versions ne prennent la place de la neuve."""
     debut = annonce_heure.quart_de(prete)
     fin = debut + timedelta(minutes=annonce_heure.QUART * annonce_heure.QUARTS_MAX)
     lignes = await connexion.fetch(
         "SELECT heure_annoncee FROM mark.resto_commande WHERE site_id = $1 AND mode = $2 AND heure_annoncee >= $3 AND heure_annoncee < $4 "
-        "AND statut <> ALL($5::text[])",
-        etablissement_id, type_, debut, fin, list(ETATS_FINAUX),
+        "AND statut <> ALL($5::text[]) AND ($6::uuid IS NULL OR (numero <> $6 AND remplace IS DISTINCT FROM $6))",
+        etablissement_id, type_, debut, fin, list(ETATS_FINAUX), sans,
     )
     charges: dict[datetime, int] = {}
     for ligne in lignes:
@@ -78,11 +82,11 @@ async def _charges_par_quart(connexion: asyncpg.Connection, etablissement_id: in
 
 async def annonce_pour(
     connexion: asyncpg.Connection, etablissement_id: int, type_: str, moment: datetime | None = None, zone_id: int | None = None,
-    *, etat: dict | None = None,
+    *, etat: dict | None = None, sans: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """Ce que le code annonce maintenant pour ce type (et cette zone pour la livraison) : ``{annonce, format, delai_minutes, ajout_minutes,
     attente_minutes}``. Le délai est celui du type, ou celui de la ZONE, EN ENTIER (E-42) ; la durée ajoutée vient par-dessus ; l'attente vient de la
-    capacité par quart d'heure. Une zone d'un autre établissement : ``LookupError`` (jamais le délai d'une autre)."""
+    capacité par quart d'heure (``sans`` : comme ``_charges_par_quart``). Une zone d'un autre établissement : ``LookupError`` (jamais le délai d'une autre)."""
     if type_ not in TYPES or type_ == "reservation":
         raise ValueError(f"Pas d'heure annoncée pour le type {type_!r}")
     moment = moment or await maintenant(connexion)
@@ -103,21 +107,21 @@ async def annonce_pour(
     attente = 0
     if capacite:
         prete = moment + timedelta(minutes=base + ajout)
-        attente = annonce_heure.attente_par_quart(prete, await _charges_par_quart(connexion, etablissement_id, type_, prete), capacite)
+        attente = annonce_heure.attente_par_quart(prete, await _charges_par_quart(connexion, etablissement_id, type_, prete, sans), capacite)
     return {
         "annonce": annonce_heure.annoncer(moment, base, ajout, attente, format_),
         "format": format_, "delai_minutes": base, "ajout_minutes": ajout, "attente_minutes": attente,
     }
 
 
-async def creneau_complet(connexion: asyncpg.Connection, etablissement_id: int, type_: str, heure: datetime) -> datetime | None:
+async def creneau_complet(connexion: asyncpg.Connection, etablissement_id: int, type_: str, heure: datetime, sans: uuid.UUID | None = None) -> datetime | None:
     """``None`` quand le quart d'heure de ``heure`` a de la place (ou qu'aucune capacité n'est réglée) ; sinon le début du premier quart d'heure
-    suivant qui en a. Les demandes déjà annoncées de CE type et de CET établissement comptent, les terminées et annulées non."""
+    suivant qui en a. Les demandes déjà annoncées de CE type et de CET établissement comptent, les terminées et annulées non (ni ``sans``, comme ``_charges_par_quart``)."""
     reglage = await reglage_du_type(connexion, etablissement_id, type_)
     capacite = reglage["capacite_quart_heure"] if reglage else None
     if not capacite:
         return None
-    attente = annonce_heure.attente_par_quart(heure, await _charges_par_quart(connexion, etablissement_id, type_, heure), capacite)
+    attente = annonce_heure.attente_par_quart(heure, await _charges_par_quart(connexion, etablissement_id, type_, heure, sans), capacite)
     return heure + timedelta(minutes=attente) if attente else None
 
 

@@ -683,10 +683,15 @@ def quand_dit(heure: datetime, maintenant_: datetime, fuseau: ZoneInfo) -> str:
 
 async def creneau_refuse(
     connexion: asyncpg.Connection, etablissement_id: int, mode: str, heure_voulue: datetime | None, maintenant_: datetime, fuseau: ZoneInfo,
+    *, remplacee: asyncpg.Record | None = None,
 ) -> Resultat | None:
     """D15 : ce que l'heure voulue (ou le moment même, sans heure) a de refusable, sinon ``None``. Dans l'ordre : l'attente plus tard permise par le
     réglage du type, les jours à l'avance, le délai minimal, l'ouverture AU MOMENT VOULU (le refus dit alors quand on rouvre), la place du quart
-    d'heure (le premier libre est proposé). Lecture seule : sert à l'enregistrement et à l'agent, avant la relecture."""
+    d'heure (le premier libre est proposé). Lecture seule : sert à l'enregistrement et à l'agent, avant la relecture. 10B-c (audit de Pierre, point 11) : ``remplacee``
+    (``commande_remplacee``) : l'heure gardée de la commande qu'on remplace n'est jamais contrôlée (le restaurant l'a déjà acceptée) ; une heure changée l'est comme pour
+    une commande neuve, sans que la commande remplacée (ni ses versions) ne prenne sa place dans le quart d'heure."""
+    if heure_gardee(remplacee, heure_voulue):
+        return None
     plus_tard = heure_voulue is not None and heure_voulue > maintenant_ + timedelta(minutes=1)
     reglage = await connexion.fetchrow("SELECT * FROM mark.resto_reglage_type WHERE site_id = $1 AND type = $2", etablissement_id, mode)
     if plus_tard:
@@ -711,7 +716,7 @@ async def creneau_refuse(
             faits["heure_demandee_dite"] = quand_dit(heure_voulue, maintenant_, fuseau)  # idem : une autre heure demandée est un autre refus
         return _refus(statut_de_fermeture(raison), "heure_voulue" if plus_tard else None, **faits)
     if plus_tard:
-        libre = await creneau_complet(connexion, etablissement_id, mode, heure_voulue)
+        libre = await creneau_complet(connexion, etablissement_id, mode, heure_voulue, remplacee["racine"] if remplacee else None)
         if libre is not None:
             return _refus(
                 "ARGUMENT_INVALIDE", "heure_voulue",
@@ -720,8 +725,23 @@ async def creneau_refuse(
     return None
 
 
-def _manques_de_la_demande(brouillon: dict, jeton_relecture: str | None, maintenant_: datetime) -> Resultat | None:
-    """Les manques, un à la fois, dans l'ordre où on les demande : le premier refus, ou ``None`` quand la demande est complète."""
+async def commande_remplacee(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID | None) -> asyncpg.Record | None:
+    """10B-c (audit de Pierre, point 11) : la commande ``numero`` de CET établissement qu'une neuve remplace, ``{heure_voulue, racine}`` (``racine`` : celle qui est en caisse,
+    la première de la chaîne) ; ``None`` sans remplacement ou pour une commande inconnue ici. Une requête."""
+    if not numero:
+        return None
+    return await connexion.fetchrow(
+        "SELECT heure_voulue, COALESCE(remplace, numero) AS racine FROM mark.resto_commande WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
+
+
+def heure_gardee(remplacee: asyncpg.Record | None, heure_voulue: datetime | None) -> bool:
+    """L'heure voulue est celle de la commande remplacée (planifiée) : le client ne l'a pas changée (audit de Pierre, point 11)."""
+    return remplacee is not None and heure_voulue is not None and heure_voulue == remplacee["heure_voulue"]
+
+
+def _manques_de_la_demande(brouillon: dict, jeton_relecture: str | None, maintenant_: datetime, *, gardee: bool = False) -> Resultat | None:
+    """Les manques, un à la fois, dans l'ordre où on les demande : le premier refus, ou ``None`` quand la demande est complète. ``gardee`` (point 11) : l'heure voulue est
+    celle de la commande remplacée, jamais « passée »."""
     mode = brouillon.get("mode")
     client = brouillon.get("client") or {}
     heure_voulue = brouillon.get("heure_voulue")
@@ -740,7 +760,7 @@ def _manques_de_la_demande(brouillon: dict, jeton_relecture: str | None, mainten
         return _refus("INCOMPLETE", "relecture")
     if cree_par not in ("agent", "portail", "caisse"):
         return _refus("ARGUMENT_INVALIDE", "cree_par")
-    if heure_voulue is not None and (heure_voulue.tzinfo is None or heure_voulue < maintenant_):
+    if heure_voulue is not None and (heure_voulue.tzinfo is None or (heure_voulue < maintenant_ and not gardee)):
         return _refus("ARGUMENT_INVALIDE", "heure_voulue")
     if len(str(client.get("prenom") or "")) > 60:
         return _refus("ARGUMENT_INVALIDE", "prenom")
@@ -792,12 +812,14 @@ async def _zone_et_frais(connexion: asyncpg.Connection, etablissement_id: int, m
 
 
 async def _heure_annoncee(
-    connexion: asyncpg.Connection, etablissement_id: int, mode: str, heure_voulue: datetime | None, maintenant_: datetime, zone: dict | None, etat: Any
+    connexion: asyncpg.Connection, etablissement_id: int, mode: str, heure_voulue: datetime | None, maintenant_: datetime, zone: dict | None, etat: Any,
+    sans: uuid.UUID | None = None,
 ) -> tuple[dict | None, datetime]:
-    """``(annonce, heure annoncée)`` : l'heure voulue quand il y en a une, sinon l'annonce du délai (type, zone, attente de capacité) dans le format réglé."""
+    """``(annonce, heure annoncée)`` : l'heure voulue quand il y en a une, sinon l'annonce du délai (type, zone, attente de capacité) dans le format réglé ; ``sans`` : la
+    racine d'une commande remplacée, qui ne prend pas la place de sa neuve (point 11)."""
     if heure_voulue is not None:
         return None, heure_voulue
-    annonce = await annonce_pour(connexion, etablissement_id, mode, maintenant_, zone["id"] if zone else None, etat=etat)
+    annonce = await annonce_pour(connexion, etablissement_id, mode, maintenant_, zone["id"] if zone else None, etat=etat, sans=sans)
     return annonce, annonce["annonce"].prete
 
 
@@ -823,6 +845,8 @@ def _enregistree(faits: dict, annonce: dict | None, mode: str, maintenant_: date
     25/11 9 h 30) : le modèle dit la confirmation d'après ces faits ; aucune phrase."""
     # M121 : l'heure annoncée d'une livraison compte le délai de la zone en entier (E-42) : c'est son ARRIVÉE, pas l'heure où elle est prête.
     faits["mode"] = mode
+    if faits["heure_annoncee"] < maintenant_:
+        faits["heure_annoncee_passee"] = True  # 10B-c (audit de Pierre, point 11) : l'heure gardée d'une commande changée est déjà passée ; le modèle le sait
     if annonce is None:
         # Chantier Partie 1, lot 6 (L06-41, ``banc-b2/guichet_candidat.py`` ``_enregistrer``) : la même forme que l'annonce d'un délai.
         faits["quand_dit"] = f"pour {quand_dit(faits['heure_annoncee'], maintenant_, fuseau)}"
@@ -1104,7 +1128,9 @@ async def _controler_la_commande(
     fuseau = ZoneInfo(await fuseau_de(connexion, etablissement_id))
     mode = brouillon.get("mode")
     heure_voulue = brouillon.get("heure_voulue")
-    refus = _manques_de_la_demande(brouillon, jeton_relecture, maintenant_) or await creneau_refuse(connexion, etablissement_id, mode, heure_voulue, maintenant_, fuseau)
+    remplacee = await commande_remplacee(connexion, etablissement_id, brouillon.get("remplace"))  # point 11 : l'heure gardée n'est jamais contrôlée
+    refus = (_manques_de_la_demande(brouillon, jeton_relecture, maintenant_, gardee=heure_gardee(remplacee, heure_voulue))
+             or await creneau_refuse(connexion, etablissement_id, mode, heure_voulue, maintenant_, fuseau, remplacee=remplacee))
     if refus is not None:
         return refus, None, None
     moment = heure_voulue or maintenant_  # l'ouverture au moment de la commande (l'heure voulue si elle est planifiée)
@@ -1126,7 +1152,7 @@ async def _controler_la_commande(
     if erreur:
         return erreur, None, None
     paiement, moyens, reste = _reglement_du_brouillon(brouillon)
-    annonce, heure_annoncee = await _heure_annoncee(connexion, etablissement_id, mode, heure_voulue, maintenant_, zone, etat)  # écrite ici, sur la demande : la puce ne la touche plus
+    annonce, heure_annoncee = await _heure_annoncee(connexion, etablissement_id, mode, heure_voulue, maintenant_, zone, etat, remplacee["racine"] if remplacee else None)  # écrite ici, sur la demande : la puce ne la touche plus
     a = _ACommande(
         etablissement_id, brouillon, mode, brouillon.get("client") or {}, brouillon.get("cree_par", "agent"), heure_voulue, heure_annoncee, zone, retenues, calculees,
         sous_total, frais, total, paiement, moyens, reste, _cle_doublon(brouillon, calculees), maintenant_, fuseau, reglages, statut,

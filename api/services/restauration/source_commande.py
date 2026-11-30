@@ -36,6 +36,7 @@ from api.db.bases_clients.restauration_commande import (
     formules_de_la_carte,
     reecrire_la_commande,
     chiffrer_panier,
+    commande_remplacee,
     creneau_refuse,
     statut_de_fermeture,
 )
@@ -433,11 +434,14 @@ class SourceClasseur:
         local = quand.astimezone(ZoneInfo(await fuseau_de(self.c, self.lieu.etablissement_id)))
         return heure_en_lettres(local.hour, local.minute)
 
-    async def verifier_un_creneau(self, mode: str, voulue: datetime) -> Resultat | None:
+    async def verifier_un_creneau(self, mode: str, voulue: datetime, remplace: str | None = None) -> Resultat | None:
         """D15 : l'heure voulue tient-elle (réglage du type, jours à l'avance, délai minimal, ouvert à cette heure, place) ? ``None`` si oui,
-        sinon le refus (statut, phrase qui dit quand on rouvre ou le premier créneau libre, ``manque = heure_voulue``). Lecture seule."""
-        fuseau = ZoneInfo(await fuseau_de(self.c, self.lieu.etablissement_id))
-        return await creneau_refuse(self.c, self.lieu.etablissement_id, mode, voulue, await maintenant(self.c), fuseau)
+        sinon le refus (statut, phrase qui dit quand on rouvre ou le premier créneau libre, ``manque = heure_voulue``). Lecture seule. ``remplace`` (point 11) : comme
+        ``Source.verifier_un_creneau``."""
+        etablissement = self.lieu.etablissement_id
+        fuseau = ZoneInfo(await fuseau_de(self.c, etablissement))
+        remplacee = await commande_remplacee(self.c, etablissement, remplace)
+        return await creneau_refuse(self.c, etablissement, mode, voulue, await maintenant(self.c), fuseau, remplacee=remplacee)
 
     async def quand_dit(self, voulue: datetime) -> str:
         """« dix-neuf heures trente » le jour même, « vendredi treize novembre à dix-neuf heures trente » un autre jour. (Appelle la fonction du même nom de ``restauration_commande``.)"""
