@@ -10,6 +10,7 @@ fin de l'appel, avec le SMS de confirmation et ``commande.creee`` (``caisse/envo
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -25,6 +26,8 @@ from api.db.bases_clients.restauration_signalement_carte import signaler_une_reg
 from api.db.bases_clients.annonce_heure import dite
 from api.db.bases_clients.recherche_liste_moteur import Reglages as ReglagesDeRecherche
 from api.db.bases_clients.restauration_commande import (
+    OU_EN_EST,
+    commandes_du_jour_de_service,
     quand_dit,
     article_de_la_carte,
     commande_complete,
@@ -34,7 +37,7 @@ from api.db.bases_clients.restauration_commande import (
     creneau_refuse,
     statut_de_fermeture,
 )
-from api.db.bases_clients.restauration_commun import Connexion, fuseau_de, maintenant
+from api.db.bases_clients.restauration_commun import PANNES_DE_BASE, Connexion, fuseau_de, maintenant
 from api.db.bases_clients.restauration_reglage import (
     PRISE_PAR_DEFAUT,
     prise_de_l_etablissement,
@@ -50,10 +53,17 @@ from api.db.bases_clients.restauration_zone import (
     verifier_adresse as verifier_l_adresse,
 )
 from api.services.actions_communes.moyens_de_paiement import LIBELLES_DITS, MOYEN_DE_BASE_SELON_LA_FICHE, RESERVES_AU_MODE
+from api.db.bases_clients.recherche_liste import Element
+from api.db.bases_clients.recherche_liste_moteur import chercher_dans_l_index, index_de
+from api.services.actions_communes.forme import lire_un_nombre, norm
 from api.services.commande.briques.formule import declinaisons_de_la_formule
+from api.services.commande.lecture import en_chiffres, une_quantite
 from api.services.commande.parole import heure_en_lettres
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import enregistrer_source
+from api.services.communes.base import normaliser
+from api.services.verification.comparer import egal
+from api.services.voies.analyse import sans_type
 from api.services.restauration.envois_et_sms import envois
 from api.services.restauration.envois_et_sms.sms_restauration import Envoi
 from api.services.restauration.appel_et_memoire import flux
@@ -172,6 +182,100 @@ def rubriques_de_la_carte(carte: dict[str, Any]) -> list[str]:
 def regimes_proposes() -> list[str]:
     """Les régimes que ``lire`` propose au modèle : ceux du code (``LES_REGIMES``), une constante."""
     return [dit for dit, _ in LES_REGIMES]
+
+
+# --------------------------------------------------------------------------- retrouver une commande d'un appel à l'autre (tranche 10B-b)
+
+# Les champs que la personne dit pour retrouver sa commande. Propres à elle : le numéro, le téléphone, le prénom, l'adresse ; communs à tout le monde : les articles, le total.
+CHAMPS_PROPRES = frozenset({"numero_de_commande", "telephone", "prenom", "adresse"})
+CHIFFRES_DU_TELEPHONE = 9  # « 06 12… » et « +33 6 12… » sont le même numéro : les neuf derniers chiffres
+
+
+def _chiffres(texte: Any) -> str:
+    return "".join(c for c in str(texte or "") if c.isdigit())
+
+
+def _numero_de(texte: Any) -> tuple[str, int] | None:
+    """``("l", 12)`` pour « L12 », « L douze » ; ``("", 12)`` pour « douze » ; ``None`` si ce n'est pas un numéro."""
+    mots: list[str] = []
+    for mot in norm(texte).split():
+        collee = re.fullmatch(r"([a-z]+)(\d+)", mot)
+        mots += list(collee.groups()) if collee else [mot]
+    lettre = ""
+    if len(mots) > 1 and mots[0].isalpha() and len(mots[0]) == 1:
+        lettre = mots.pop(0)
+    n = lire_un_nombre(mots)
+    return None if n is None else (lettre, n)
+
+
+def _numero_concorde(dit: Any, numero_court: str) -> bool:
+    """Mêmes chiffres que le numéro court ; si une lettre est dite, la même que son préfixe (« E12 » n'est pas « L12 »)."""
+    dite, gardee = _numero_de(dit), _numero_de(numero_court)
+    if dite is None or gardee is None:
+        return False
+    return dite[1] == gardee[1] and (not dite[0] or dite[0] == gardee[0][:1])
+
+
+def _telephone_concorde(dit: Any, telephone: Any) -> bool:
+    a, b = _chiffres(dit), _chiffres(telephone)
+    return len(a) >= CHIFFRES_DU_TELEPHONE and len(b) >= CHIFFRES_DU_TELEPHONE and a[-CHIFFRES_DU_TELEPHONE:] == b[-CHIFFRES_DU_TELEPHONE:]
+
+
+def _voie_et_numero(adresse: Any) -> tuple[str, str]:
+    """(la voie sans son type, le numéro de voie) : « 12 rue de la République » -> (« republique », « 12 »)."""
+    mots = normaliser(str(adresse or "")).split()
+    numero = ""
+    if mots and re.fullmatch(r"\d+\w?", mots[0]):
+        numero = mots.pop(0)
+    return sans_type(" ".join(mots)), numero
+
+
+def _adresse_concorde(dit: Any, adresse: Any) -> bool:
+    gardee = adresse.get("voie") if isinstance(adresse, dict) else None
+    if not dit or not gardee:
+        return False
+    voie_dite, numero_dit = _voie_et_numero(dit)
+    voie_gardee, numero_garde = _voie_et_numero(gardee)
+    return bool(voie_dite) and voie_dite == voie_gardee and (not numero_dit or not numero_garde or numero_dit == numero_garde)
+
+
+def _total_concorde(dit: Any, total: int) -> bool:
+    """Le chiffre dit en euros, sans les centimes : « quinze » pour 15,90 € (``total // 100``), jamais « seize »."""
+    if isinstance(dit, bool):
+        return False
+    if isinstance(dit, (int, float)):
+        return int(dit) == total // 100
+    mots = [m for m in norm(en_chiffres(str(dit or ""))).split() if m not in ("euro", "euros")]
+    n = lire_un_nombre(mots)
+    return n is not None and n == total // 100
+
+
+def _articles_concordent(dits: Any, lignes: list[dict[str, Any]]) -> bool:
+    """Chaque article dit (un ou deux, ensemble UN champ) est retrouvé, sans doute, parmi les lignes de CETTE commande (la recherche de la carte, sur ses seuls noms)."""
+    dits = [d for d in (dits if isinstance(dits, list) else [dits]) if str(d or "").strip()][:2]
+    if not dits or not lignes:
+        return False
+    index = index_de([Element(id=str(i), libelle=str(ligne["nom"])) for i, ligne in enumerate(lignes)])
+    return all(chercher_dans_l_index(index, une_quantite(en_chiffres(str(d)))[1])["statut"] == "RETENU" for d in dits)
+
+
+def champs_concordants(demande: dict[str, Any], commande: dict[str, Any]) -> frozenset[str]:
+    """Les champs dits qui concordent avec UNE commande (règles fermées, aucun seuil : numéro, téléphone, prénom au son, voie, total sans centimes, articles)."""
+    prenom = commande.get("prenom")
+    regles = {
+        "numero_de_commande": lambda v: _numero_concorde(v, commande["numero_court"]),
+        "telephone": lambda v: _telephone_concorde(v, commande.get("telephone")),
+        "prenom": lambda v: bool(prenom) and egal("nom", v, {"nom": prenom}),
+        "adresse": lambda v: _adresse_concorde(v, commande.get("adresse")),
+        "total": lambda v: _total_concorde(v, int(commande["total"])),
+        "articles": lambda v: _articles_concordent(v, commande.get("lignes") or []),
+    }
+    return frozenset(champ for champ, regle in regles.items() if demande.get(champ) not in (None, "", []) and regle(demande[champ]))
+
+
+def retrouvee_par_concordance(concordants: frozenset[str]) -> bool:
+    """Au moins deux champs dont un propre à la personne : « deux reines, au nom de Karim » oui ; deux articles et un total, jamais."""
+    return len(concordants) >= 2 and bool(concordants & CHAMPS_PROPRES)
 
 
 class SourceClasseur:
@@ -399,6 +503,30 @@ class SourceClasseur:
             for c in r.faits["commandes"]
         ]
         return Resultat("OK", {"commandes": commandes})
+
+    async def retrouver_par_concordance(self, demande: dict[str, Any], *, telephone_affiche: str | None, exclure_appel: str | None) -> Resultat:
+        """Retrouver la commande du JOUR DE SERVICE d'un appel à l'autre (tranche 10B-b) : ``OK`` avec ``du_numero_qui_appelle`` (les commandes de ce numéro) et
+        ``par_concordance`` (celles qui concordent avec ``demande`` par au moins deux champs dont un propre à la personne : jamais une concordance partielle, aucun oracle),
+        chacune ``{numero, numero_court, statut, ou_en_est, mode, quand_dit, total, contenu}``. La base qui tombe : ``INDISPONIBLE`` + ``lecture_impossible``,
+        jamais « introuvable » ; la panne est journalisée sans donnée de la personne."""
+        try:
+            lues = await commandes_du_jour_de_service(self.c, self.lieu.etablissement_id, exclure_appel)
+            fuseau = ZoneInfo(await fuseau_de(self.c, self.lieu.etablissement_id))
+            maintenant_ = await maintenant(self.c)
+        except PANNES_DE_BASE as panne:
+            logger.error("retrouver une commande : la lecture du jour est impossible ({})", type(panne).__name__)
+            return Resultat("INDISPONIBLE", {"lecture_impossible": True})
+        du_numero = [c for c in lues if telephone_affiche and _telephone_concorde(telephone_affiche, c["telephone"])]
+        par_concordance = [c for c in lues if retrouvee_par_concordance(champs_concordants(demande, c))]
+
+        def _vue(c: dict[str, Any]) -> dict[str, Any]:
+            heure = c["heure_voulue"] or c["heure_annoncee"]
+            return {
+                "numero": str(c["numero"]), "numero_court": c["numero_court"], "statut": c["statut"], "ou_en_est": OU_EN_EST[c["statut"]], "mode": c["mode"], "total": c["total"],
+                "quand_dit": quand_dit(heure, maintenant_, fuseau) if heure else None, "contenu": [{"nom": ligne["nom"], "quantite": ligne["quantite"]} for ligne in c["lignes"]],
+            }
+
+        return Resultat("OK", {"du_numero_qui_appelle": [_vue(c) for c in du_numero], "par_concordance": [_vue(c) for c in par_concordance]})
 
     async def envoyer(self, quoi: str, telephone: str | None, cle_unique: str, organisation: int | None) -> Resultat:
         """Un message demandé par l'appelant (la carte, le lien d'avis) : ``OK`` s'il est parti, ``DEJA_FAIT`` s'il l'a déjà été dans cet appel, ``REFUSEE`` s'il ne peut

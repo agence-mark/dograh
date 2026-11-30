@@ -15,7 +15,7 @@ from api.schemas.apres_appel import numero_e164
 from api.services.actions_communes import barrieres as B
 from api.services.actions_communes.enveloppe import Enveloppe
 from api.services.actions_communes.forme import valeur_dite_par_elle
-from api.services.commande import moteur
+from api.services.commande import contrat, moteur
 from api.services.commande import panier as P
 from api.services.commande.lire import lecture_sur_une_copie
 from api.services.commande.moteur.socle import CLE_STATUT_LU, STATUTS_PERDUS
@@ -28,6 +28,10 @@ from api.services.commande.porte import (
     regles_de_la_commande,
 )
 from api.services.commande.porte import executer as executer_de_la_commande
+from api.services.etablissements.appel import CLE_NUMERO_TRANSFERT
+from api.services.integrations.connectors.catalogue import version_de_l_appel
+
+VERSION_DU_MOTEUR_UNIQUE = 7  # à partir d'ici le service retrouve par le même moteur que la fiche de la commande (tranche 10B-b) : plus de D60, deux données ou le numéro qui appelle
 
 
 async def executer(action: Any, arguments: dict[str, Any], ctx: Any, delai_s: float) -> dict[str, Any]:
@@ -80,6 +84,23 @@ async def executer_la_fiche_du_service(fiche_du_modele: dict[str, Any], ctx: Any
         if inventes:
             refus.append(B.refus("valeur_pas_dans_ses_mots", ["retrouver_une_commande_enregistree"], valeurs={c: "" for c in inventes},
                                  reste="un numéro se prend seulement s'il est dit"))
+        elif (version_de_l_appel(ctx.appel) or 0) >= VERSION_DU_MOTEUR_UNIQUE:
+            essais = int(fiche.get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0)
+            if essais >= 2:
+                refus.append(B.refus("deja_demande", ["retrouver_une_commande_enregistree"], reste="deux recherches n'ont rien retrouvé : la case ne se rejoue plus dans cet appel"))
+            else:
+                regles = regles_de_la_commande(ctx)
+                appelant = moteur.Appelant(affiche, str(ctx.run_id) if getattr(ctx, "run_id", None) else None)
+                async with ouvrir_la_source(ctx) as source:
+                    r = await moteur.retrouver_commande(source, P.du_dossier(ctx.fiche), regles, appelant, demande={c: v for c, v in demande.items() if v not in (None, "", [])},
+                                                        essais=essais, transfert_regle=bool((ctx.appel or {}).get(CLE_NUMERO_TRANSFERT)))
+                resultats.append({"operation": "retrouver_une_commande_enregistree", "statut_du_module": r.statut, "faits": faits_publics_de_la_commande(r)})
+                if r.statut == "OK" and r.faits.get(CLE_STATUT_LU):
+                    fiche[CLE_COMMANDE_RETROUVEE] = r.faits[CLE_STATUT_LU]
+                    if r.faits[CLE_STATUT_LU] in STATUTS_PERDUS and not fiche.get(CLE_MESSAGE_LAISSE):
+                        perdue = A_FAIRE_DE_LA_COMMANDE_PERDUE
+                elif r.statut == "INTROUVABLE":
+                    fiche[contrat.CLE_ESSAIS_DE_RETROUVER] = essais + 1
         else:
             exige = retrouver_par_telephone_dicte_exige_le_numero(fiche_du_modele, affiche, f"Q-{int(fiche.get('service_prochain_q') or 1)}")
             if exige is not None:

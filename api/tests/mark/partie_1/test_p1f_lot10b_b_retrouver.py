@@ -58,11 +58,12 @@ async def poser(m, court: str, *, site: int | None = None, statut: str = "envoye
                 total: int = 1590, lignes=(("Pizza Regina", 2),), appel: str | None = "appel-passe", il_y_a: timedelta = timedelta(minutes=30)) -> str:
     """Une commande déjà passée, écrite telle que la caisse la garde (le test choisit chaque champ qu'il veut faire concorder)."""
     numero = uuid.uuid4()
+    annoncee = JEUDI_MIDI - il_y_a + timedelta(minutes=50)
     adresse = json.dumps({"voie": voie, "commune": "Senlis"}) if voie else None
     await m.c.execute(
-        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, telephone, prenom, adresse, total, statut, appel_id, cree_le) "
-        "VALUES ($1, $2, $3, 'emporter', $4, $5, $6::jsonb, $7, $8, $9, $10)",
-        numero, court, site or m.a, tel, prenom, adresse, total, statut, appel, JEUDI_MIDI - il_y_a,
+        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, telephone, prenom, adresse, total, statut, appel_id, cree_le, heure_annoncee) "
+        "VALUES ($1, $2, $3, 'emporter', $4, $5, $6::jsonb, $7, $8, $9, $10, $11)",
+        numero, court, site or m.a, tel, prenom, adresse, total, statut, appel, JEUDI_MIDI - il_y_a, annoncee,
     )
     for rang, (nom, quantite) in enumerate(lignes, 1):
         await m.c.execute(
@@ -78,6 +79,11 @@ def source_de(m, site: int | None = None) -> SourceClasseur:
 
 async def retrouver(m, demande: dict, *, affiche: str | None = AUTRE_TEL, appel: str = "appel-courant", essais: int = 0, transfert: bool = False):
     return await moteur.retrouver_commande(source_de(m), P.nouveau(), Reglages(), Appelant(affiche, appel), None, demande=demande, essais=essais, transfert_regle=transfert)
+
+
+def sans_panier(r) -> dict:
+    """Les faits de la recherche, sans le résumé du panier que tout retour du moteur porte."""
+    return {k: v for k, v in r.faits.items() if k != "panier"}
 
 
 def faits_du_modele(r) -> str:
@@ -186,11 +192,11 @@ async def test_une_seule_donnee_de_plus_puis_transfert(monde):
     rien = await retrouver(monde, {"prenom": "Zoe"})  # zéro champ concordant
     un = await retrouver(monde, {"prenom": "Karim"})  # un champ concordant
     assert (rien.statut, un.statut) == ("INTROUVABLE", "INTROUVABLE")
-    assert rien.faits == un.faits == {"il_manque": "une_donnee"}, (rien.faits, un.faits)  # aucun oracle : « ce prénom a commandé » ne se lit pas
+    assert sans_panier(rien) == sans_panier(un) == {"il_manque": "une_donnee"}, (sans_panier(rien), sans_panier(un))  # aucun oracle : « ce prénom a commandé » ne se lit pas
     second = await retrouver(monde, {"prenom": "Karim"}, essais=1, transfert=True)
-    assert second.faits == {"il_manque": "rien", "transfert": "possible"}, second.faits
+    assert sans_panier(second) == {"il_manque": "rien", "transfert": "possible"}, second.faits
     sans_numero = await retrouver(monde, {"prenom": "Karim"}, essais=1, transfert=False)
-    assert sans_numero.faits == {"il_manque": "rien", "transfert": "impossible"}, sans_numero.faits
+    assert sans_panier(sans_numero) == {"il_manque": "rien", "transfert": "impossible"}, sans_numero.faits
     for r in (rien, un, second):
         assert "L12" not in faits_du_modele(r) and "Karim" not in faits_du_modele(r) and "regina" not in faits_du_modele(r).lower()
 
@@ -220,7 +226,7 @@ async def test_plusieurs_commandes_candidats_sans_effet(monde):
     assert [tuple(x) for x in avant] == [tuple(x) for x in await monde.c.fetch("SELECT numero, statut, maj_le FROM mark.resto_commande ORDER BY numero")]
     # d'un autre téléphone : deux commandes aussi concordantes l'une que l'autre ne donnent jamais de candidats
     autre = await retrouver(monde, {"prenom": "Karim", "adresse": VOIE})
-    assert autre.statut == "INTROUVABLE" and "candidats" not in autre.faits and autre.faits == {"il_manque": "une_donnee"}, autre
+    assert autre.statut == "INTROUVABLE" and "candidats" not in autre.faits and sans_panier(autre) == {"il_manque": "une_donnee"}, autre
 
 
 # --------------------------------------------------------------------------- X4

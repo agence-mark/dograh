@@ -79,6 +79,16 @@ for _final in ("refusee", "annulee"):
     TRANSITIONS[_final] = frozenset()
 # § 17 (Evan, 24/11) : écrite au « oui » par l'agent, la commande attend la fin de l'appel : elle part (``nouvelle``) ou, jamais réaccordée, elle est annulée.
 TRANSITIONS["retenue"] = frozenset({"nouvelle", "annulee"})
+# Tranche 10B-b : où en est une commande, en quatre mots FERMÉS que le modèle reçoit (jamais l'étape brute de la préparation). Une seule table : la relecture de la caisse
+# (``caisse/prises/capacites.py``) en importe les quatre mots. Chaque statut de la base en a un (test : ``TRANSITIONS`` et le CHECK de la migration 054).
+MOTS_OU_EN_EST = ("pas_encore_partie", "en_caisse", "prete", "finie")
+OU_EN_EST: dict[str, str] = {
+    "retenue": "pas_encore_partie", "nouvelle": "pas_encore_partie",
+    "envoyee": "en_caisse", "recue": "en_caisse", "acceptee": "en_caisse", "en_preparation": "en_caisse",
+    "prete": "prete",
+    "terminee": "finie", "annulee": "finie", "refusee": "finie", "echec": "finie",
+}
+LIMITE_DES_COMMANDES_DU_JOUR = 500  # la recherche par concordance lit au plus ces commandes (les plus récentes), jamais toute la table
 # Décision d'Evan, 30/11 : le portail ne connaît pas ``retenue`` (la commande n'existe pour lui qu'à la fin de l'appel) ; la route du statut ne publie que ces statuts.
 STATUTS_DU_PORTAIL = tuple(sorted(statut for statut in TRANSITIONS if statut != "retenue"))
 
@@ -1214,6 +1224,25 @@ async def statut_commande(
     if not lignes:
         return Resultat("INTROUVABLE", {})
     return Resultat("OK", {"commandes": [_commande(r) for r in lignes]})
+
+
+async def commandes_du_jour_de_service(
+    connexion: asyncpg.Connection, etablissement_id: int, exclure_appel: str | None = None, jour: date | None = None,
+) -> list[dict[str, Any]]:
+    """Les commandes de CET établissement dans le jour de service, les plus récentes d'abord, au plus ``LIMITE_DES_COMMANDES_DU_JOUR``, chacune avec ses lignes
+    (``lignes`` : ``[{nom, quantite}]``) lues dans la MÊME requête. ``exclure_appel`` : la retenue de l'appel en cours n'est pas une commande « retrouvée » (une commande sans
+    appel, du portail ou de la caisse, reste lue). Appelée avec la lecture du jour seulement : le filtre de l'établissement et du jour est dans la requête."""
+    debut, fin = await _fenetre(connexion, etablissement_id, jour)
+    rows = await connexion.fetch(
+        "SELECT c.numero, c.numero_court, c.statut, c.mode, c.total, c.telephone, c.prenom, c.adresse, c.heure_voulue, c.heure_annoncee, "
+        "COALESCE(json_agg(json_build_object('nom', l.nom, 'quantite', l.quantite) ORDER BY l.rang) FILTER (WHERE l.numero IS NOT NULL), '[]'::json) AS lignes "
+        "FROM mark.resto_commande c LEFT JOIN mark.resto_commande_ligne l ON l.numero = c.numero AND l.site_id = c.site_id "
+        "WHERE c.site_id = $1 AND c.cree_le >= $2 AND c.cree_le < $3 AND ($4::text IS NULL OR c.appel_id IS DISTINCT FROM $4) "
+        "GROUP BY c.numero ORDER BY c.cree_le DESC LIMIT $5",
+        etablissement_id, debut, fin, exclure_appel, LIMITE_DES_COMMANDES_DU_JOUR,
+    )
+    return [{**dict(r), "lignes": json.loads(r["lignes"]) if isinstance(r["lignes"], str) else r["lignes"],
+             "adresse": json.loads(r["adresse"]) if isinstance(r["adresse"], str) else r["adresse"]} for r in rows]
 
 
 async def _fenetre(connexion: asyncpg.Connection, etablissement_id: int, jour: date | None) -> tuple[datetime, datetime]:

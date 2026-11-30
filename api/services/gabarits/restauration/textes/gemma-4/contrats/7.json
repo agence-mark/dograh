@@ -263,6 +263,40 @@
          },
          "description": "Les articles qu'elle demande en plus, un objet par article et par variante : seulement ce qu'elle vient de demander dans ce tour. Seule case qui additionne. Jamais l'article d'une proposition qu'elle accepte."
         },
+        "retrouver_une_commande_enregistree": {
+         "type": "object",
+         "description": "Elle veut retrouver une commande passée dans un appel d'avant : seulement ce qu'elle dit, jamais ce que tu devines. Son numéro qui appelle suffit, sinon deux données dont une qui la désigne.",
+         "properties": {
+          "numero_de_commande": {
+           "type": "string",
+           "description": "Le numéro de commande dit, avec sa lettre."
+          },
+          "telephone": {
+           "type": "string",
+           "description": "Le téléphone dit pour la commande, en chiffres."
+          },
+          "prenom": {
+           "type": "string",
+           "description": "Le prénom de la commande, tel que dit."
+          },
+          "articles": {
+           "type": "array",
+           "maxItems": 2,
+           "items": {
+            "type": "string"
+           },
+           "description": "Un ou deux articles de la commande, ses mots."
+          },
+          "total": {
+           "type": "number",
+           "description": "Le total dit, en euros."
+          },
+          "adresse": {
+           "type": "string",
+           "description": "L'adresse de livraison dite."
+          }
+         }
+        },
         "mode_de_retrait": {
          "type": "string",
          "description": "Le mode de retrait."

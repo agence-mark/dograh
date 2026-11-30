@@ -154,11 +154,15 @@ async def remises_disponibles(
 
 
 
-async def retrouver_commande(source: Source, p: dict[str, Any], regles: Reglages, appelant: "Appelant", numero: str | None = None) -> Resultat:
+async def retrouver_commande(source: Source, p: dict[str, Any], regles: Reglages, appelant: "Appelant", numero: str | None = None, *,
+                             demande: dict[str, Any] | None = None, essais: int = 0, transfert_regle: bool = False) -> Resultat:
     """Retrouve une commande du jour : par son numéro (``numero``, court ou long), sinon par le numéro qui s'affiche. Le statut est LU dans le classeur,
     jamais deviné. À l'appelant on ne dit que « enregistrée » et l'heure (E-36) : les étapes de la préparation servent le suivi, pas l'appel. Une commande
     annulée ou qui n'est pas passée est dite telle quelle ; plusieurs commandes : on demande laquelle. Aucune plainte ici : le passage de main est celui de l'équipe.
-    C7 B4 : le modèle dit tout cela d'après les faits (``etat`` fermé, son heure, les candidats), aucun texte de secours ; E-36 : le statut lu (``statut_lu``) reste au code."""
+    C7 B4 : le modèle dit tout cela d'après les faits (``etat`` fermé, son heure, les candidats), aucun texte de secours ; E-36 : le statut lu (``statut_lu``) reste au code.
+    ``demande`` (la fiche à cases, version 7) : la recherche d'un appel à l'autre, ``retrouver_une_commande_enregistree`` ; voir ``_retrouver_d_un_appel_a_l_autre``."""
+    if demande is not None:
+        return await _retrouver_d_un_appel_a_l_autre(source, p, appelant, demande, essais, transfert_regle)
     if numero and numero.strip():
         trouve = await source.retrouver(numero=numero.strip())
     elif appelant.telephone_affiche:
@@ -175,3 +179,33 @@ async def retrouver_commande(source: Source, p: dict[str, Any], regles: Reglages
     c = commandes[0]
     faits = {"numero_court": c["numero_court"], "etat": etat_dit(c["statut"]), CLE_STATUT_LU: c["statut"], "mode": c["mode"], "quand_dit": c.get("quand_dit")}
     return avec_le_panier(_r("OK", faits, ""), p)
+
+
+def _commande_retrouvee(c: dict[str, Any], trouvee_par: str) -> dict[str, Any]:
+    """Les faits d'une commande retrouvée : où elle en est (quatre mots fermés), ce qu'elle contient, quand. L'étape brute reste au code (``statut_lu``)."""
+    return {
+        "trouvee_par": trouvee_par, "ou_en_est": c["ou_en_est"], "mode": c["mode"], CLE_STATUT_LU: c["statut"],
+        "commande": {"numero_court": c["numero_court"], "quand_dit": c.get("quand_dit"), "contenu": c["contenu"], "total": c["total"]},
+    }
+
+
+async def _retrouver_d_un_appel_a_l_autre(source: Source, p: dict[str, Any], appelant: "Appelant", demande: dict[str, Any], essais: int, transfert_regle: bool) -> Resultat:
+    """Retrouver une commande du jour d'un appel à l'autre (tranche 10B-b). Le numéro qui appelle suffit (``numero_qui_appelle`` ; plusieurs commandes : ``candidats``) ;
+    d'un autre téléphone il faut deux champs dont un propre à la personne, et UNE seule commande (``deux_donnees``). Contre la pêche : tant que rien n'est retrouvé, aucun fait
+    sur aucune commande ; la première absence demande UNE donnée de plus (``il_manque = une_donnee``, quel que soit le nombre de champs qui concordaient), la seconde
+    ``rien`` avec le transfert que la règle de l'appel permet ; jamais de candidats d'un autre téléphone. La base qui tombe : ``lecture_impossible``, jamais ``INTROUVABLE``."""
+    transfert = "possible" if transfert_regle else "impossible"
+    lu = await source.retrouver_par_concordance(demande, telephone_affiche=appelant.telephone_affiche, exclure_appel=appelant.appel_id)
+    if lu.statut != "OK":
+        return avec_le_panier(_r("INDISPONIBLE", {**lu.faits, "transfert": transfert}, ""), p)
+    du_numero = lu.faits["du_numero_qui_appelle"]
+    if len(du_numero) > 1:
+        candidats = [{"numero_court": c["numero_court"], "quand_dit": c.get("quand_dit"), "contenu": c["contenu"]} for c in du_numero]
+        return avec_le_panier(_r("AMBIGU", {"trouvee_par": "numero_qui_appelle", "candidats": candidats}, "", "reference"), p)
+    if du_numero:
+        return avec_le_panier(_r("OK", _commande_retrouvee(du_numero[0], "numero_qui_appelle"), ""), p)
+    par_concordance = lu.faits["par_concordance"]
+    if len(par_concordance) == 1:
+        return avec_le_panier(_r("OK", _commande_retrouvee(par_concordance[0], "deux_donnees"), ""), p)
+    faits = {"il_manque": "une_donnee"} if essais < 1 else {"il_manque": "rien", "transfert": transfert}
+    return avec_le_panier(_r("INTROUVABLE", faits, ""), p)

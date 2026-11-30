@@ -59,7 +59,8 @@ def test_retrouver_case_de_la_7_coupee_en_6():
         du_modele = {"a_dire": "Je cherche.", CASE: {"prenom": "Zoe"}}
         reste, ecartee, entiere = B.ecarter_les_cases_sans_objet(du_modele, montrees["fiche"])
         if refusee:
-            assert entiere is None and ecartee["raison"] == "case_sans_objet" and CASE not in reste, (version, ecartee)
+            refus = ecartee or entiere  # la fiche qui ne porte que cette case est refusée entière ; avec d'autres cases, seule la sienne est écartée
+            assert refus["raison"] == "case_sans_objet" and (entiere is not None or CASE not in reste), (version, ecartee, entiere)
         else:
             assert (ecartee, entiere) == (None, None) and CASE in reste
         assert (CASE in PO._schema_de_la_fiche(SimpleNamespace(appel={CLE: version}))) is not refusee
