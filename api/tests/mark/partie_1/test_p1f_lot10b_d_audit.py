@@ -70,3 +70,22 @@ async def test_d1_meme_fiche_que_la_recherche(essai_de, monkeypatch, case):
     r = await retrouver(e, **{case: LES_8_CASES[case]}, _parole=PAROLES[case])
     assert faits(r, K.CASE_RETROUVER)["ou_en_est"] == "prete" and "commande_pas_modifiable" in raisons(r), r
     assert e.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]["raison"] == "prete_changement_demande", e.fiche_de_l_appel
+
+
+# --------------------------------------------------------------------------- D2 : annuler une prête retrouvée au tour d'avant
+
+async def test_d2_annuler_une_prete_retrouvee_au_tour_d_avant_alerte(essai_de, monkeypatch):
+    """« Où en est ma commande ? » (tour 1) puis « Annulez-la » (tour 2) : la case d'annulation est montrée, la demande est notée, l'alerte « annulation demandée » part à la fin,
+    le statut ne bouge pas, et le fait rendu au modèle ne dit jamais « annulée »."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, numero, court = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    avant = await ligne(e, numero)
+    await retrouver(e)
+    r = await e.tour("annulez-la", annuler_une_commande_enregistree=True)
+    assert "commande_pas_modifiable" in raisons(r) and "case_sans_objet" not in raisons(r), r
+    assert "commande_annulee" not in json.dumps(r, default=str) and '"annulee"' not in json.dumps(r, default=str), r
+    assert any("prete" in json.dumps(x, default=str) for x in r["refus"] if x["raison"] == "commande_pas_modifiable"), r
+    assert e.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]["raison"] == "prete_annulation_demandee", e.fiche_de_l_appel
+    await e.finir_l_appel()
+    assert await ligne(e, numero) == avant and (await ligne(e, numero))["statut"] == "prete"
+    assert (len(courriels), len(textos)) == (1, 1) and court in courriels[0][1] and "annuler" in courriels[0][1], (courriels, textos)
