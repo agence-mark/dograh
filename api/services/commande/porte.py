@@ -430,7 +430,7 @@ async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: mote
         return moteur.repondre_au_numero_affiche(p, sens, appelant)  # C7 : la seule voie par laquelle le numéro qui s'affiche est gardé ou refusé
     if question["type"] == RQ.TYPE_ANNULATION:
         if sens == "accepte":
-            return await moteur.annuler_commande_enregistree(source, p, regles)  # DC4, second temps : annulée, puis confirmée par le code
+            return await moteur.annuler_commande_enregistree(source, p, regles, appelant.appel_id)  # DC4, second temps : annulée, puis confirmée par le code
         if sens == "refuse":
             return Resultat("OK", {"annulation_abandonnee": True}, "")  # seul un « non » dit abandonne ; la commande reste enregistrée
         # Pierre 7 : « autre » (une fiche sans réponse, un mauvais numéro écartés, « euh attendez ») n'abandonne rien : la question reste posée
@@ -1324,7 +1324,7 @@ async def _case_annuler_enregistree(f: LaFiche) -> tuple[Resultat, str]:
         # DC4 (Evan, 22/11) : premier temps : la question de confirmation, posée par le modèle avec le montant (exigé de sa phrase, C6 n° 7) ; rien n'est annulé avant le « oui »
         RQ.demander_l_annulation(f.p)
         return Resultat("OK", {"confirmation_demandee": True}, ""), "annuler_une_commande_enregistree"
-    return await moteur.annuler_commande_enregistree(f.source, f.p, f.regles), "annuler_une_commande_enregistree"  # la raison du refus (introuvable)
+    return await moteur.annuler_commande_enregistree(f.source, f.p, f.regles, f.appelant.appel_id), "annuler_une_commande_enregistree"  # la raison du refus (introuvable)
 
 
 ESSAIS_DE_RETROUVER = 2  # recherches sans résultat permises dans un appel : la première demande une donnée de plus, la seconde dit qu'il manque tout et ouvre le transfert

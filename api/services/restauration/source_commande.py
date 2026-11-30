@@ -736,6 +736,11 @@ class SourceClasseur:
                                {"numero": numero, "de": commande["statut"], "vers": "annulee", "source": "agent"})
         return r
 
+    async def demander_l_annulation(self, numero: str, appel_id: str) -> bool:
+        """10B-c (C3) : la marque « annulation demandée par cet appel » sur la commande ``numero`` de CET établissement (contrat ``Source.demander_l_annulation``) ;
+        ni la caisse ni le portail n'en savent rien pendant l'appel. Une panne de base lève."""
+        return await liaison_db.demander_l_annulation(self.c, self.lieu.etablissement_id, numero, appel_id)
+
     def statut_de_l_enregistrement(self) -> str:
         """Toujours ``ENREGISTREE`` : au « oui », la commande est en base, la caisse ne l'a pas encore (§ 17) ; ce qu'elle sait dire ne change rien ici."""
         return "ENREGISTREE"

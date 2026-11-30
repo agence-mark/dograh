@@ -30,6 +30,21 @@ from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
 
 CLE_ANNULATION_A_REFAIRE = "annulation_a_refaire"  # le numéro de la ligne dont la marque « accord retiré » ou l'annulation n'a pas abouti (une donnée, jamais un drapeau)
+# 10B-c (C3) : le numéro long de la commande d'un AUTRE appel dont l'annulation, demandée au « oui », n'a pas pu être marquée en base (une donnée, jamais un drapeau)
+CLE_ANNULATION_DEMANDEE_A_REFAIRE = "annulation_demandee_a_refaire"
+
+
+async def tenter_la_demande_d_annulation(source: Source, p: dict[str, Any], numero: str, appel_id: str) -> None:
+    """10B-c (C3) : la marque « annulation demandée par cet appel » sur la commande ``numero`` d'un autre appel ; rien n'est dit à la caisse (la fin de l'appel ou le filet
+    la règle). Une panne de base garde le numéro dans ``CLE_ANNULATION_DEMANDEE_A_REFAIRE`` : la retente de chaque tour la rejoue, sinon la fin de l'appel la pose d'après
+    la fiche finale ; journalisée avec sa trace, jamais le numéro."""
+    try:
+        await source.demander_l_annulation(numero, appel_id)
+    except PANNES_DE_BASE:
+        logger.exception("[.mark] la base est en panne à la demande d'annulation d'une commande d'un autre appel : elle est retentée aux tours suivants, sinon à la fin de l'appel")
+        p[CLE_ANNULATION_DEMANDEE_A_REFAIRE] = numero
+        return
+    p.pop(CLE_ANNULATION_DEMANDEE_A_REFAIRE, None)
 
 
 async def tenter_l_annulation(source: Source, p: dict[str, Any], numero: str, **options: bool) -> Resultat | None:
@@ -45,10 +60,15 @@ async def tenter_l_annulation(source: Source, p: dict[str, Any], numero: str, **
     return r
 
 
-async def refaire_l_annulation(source: Source, p: dict[str, Any]) -> None:
+async def refaire_l_annulation(source: Source, p: dict[str, Any], appel_id: str | None = None) -> None:
     """T38 : retente l'annulation d'une ligne que la panne a laissée ``retenue``, tant que l'accord reste retiré (la commande n'est pas de nouveau enregistrée). Elle ne vise qu'une
     ligne encore ``retenue`` (``seulement_si_retenue`` : jamais la caisse) ; réussie, refusée, ou l'accord redonné (la ligne est rouverte, il ne faut plus l'annuler), elle n'est
-    plus retentée. Une annulation du panier (``porte.annuler``) ne touche pas la ligne en base : elle ne l'arrête pas. Rien n'est dit au client."""
+    plus retentée. Une annulation du panier (``porte.annuler``) ne touche pas la ligne en base : elle ne l'arrête pas. Rien n'est dit au client.
+    10B-c (C3) : d'abord la demande d'annulation d'une commande d'un autre appel restée à marquer (``appel_id`` : l'appel qui l'a demandée), quelle que soit l'étape : le
+    « oui » est dit, il vaut jusqu'à la fin de l'appel."""
+    demandee = p.get(CLE_ANNULATION_DEMANDEE_A_REFAIRE)
+    if demandee and appel_id:
+        await tenter_la_demande_d_annulation(source, p, str(demandee), appel_id)
     numero = p.get(CLE_ANNULATION_A_REFAIRE)
     if not numero:
         return
@@ -60,7 +80,7 @@ async def refaire_l_annulation(source: Source, p: dict[str, Any]) -> None:
         logger.warning(f"[.mark] la ligne à annuler n'est plus annulable ({r.statut}) : elle n'est plus retentée")
 
 
-async def annuler_commande_enregistree(source: Source, p: dict[str, Any], regles: Reglages) -> Resultat:
+async def annuler_commande_enregistree(source: Source, p: dict[str, Any], regles: Reglages, appel_id: str | None = None) -> Resultat:
     """Elle annule la commande de CET appel, déjà enregistrée (lot 8b-1b, E6 ; § 17 l.404) : sa ligne ``retenue`` passe à « annulée » en base au tour même (le filet
     du rattrapage ne peut jamais l'envoyer) ; la caisse n'en a jamais rien reçu, elle n'est ni lue ni informée (A8 tombe : plus de statut de caisse pendant l'appel). Refusée
     avec la raison quand la commande est introuvable ou que la base refuse (la ligne n'est plus ``retenue``). T37 : une base en panne au « oui » ne change rien pour le client ni
@@ -69,6 +89,8 @@ async def annuler_commande_enregistree(source: Source, p: dict[str, Any], regles
     commande = commande_de_l_appel(p)
     if commande is None:
         return avec_le_panier(_r("INTROUVABLE", {"raison": "commande_introuvable"}, ""), p)
+    if commande.get("remplace"):
+        return await _annuler_la_commande_visee(source, p, regles, commande, appel_id)
     # T37 : seul le panier compte pendant l'appel ; une panne garde le numéro à refaire (T38) et l'annulation vaut comme réussie
     r = await tenter_l_annulation(source, p, str(commande["numero"]))
     if r is None:
@@ -104,6 +126,21 @@ async def reprendre_la_commande_visee(source: Source, p: dict[str, Any], numero:
                    "remplace": lue["numero"], "ou_en_est": ou_en_est}
     ETAPE.transition(p, ETAPE.ENREGISTREE_EN_BASE, faits=enregistree, empreinte=P.empreinte(p), commande=P.commande_recue(p))
     return True
+
+
+async def _annuler_la_commande_visee(source: Source, p: dict[str, Any], regles: Reglages, commande: dict[str, Any], appel_id: str | None) -> Resultat:
+    """10B-c (E5, C3) : au « oui », la commande d'un autre appel reprise dans celui-ci est marquée « annulation demandée par cet appel » (jamais dite à la caisse pendant
+    l'appel) ; la nouvelle version que cet appel a pu écrire (``numero`` différent de ``remplace``) est annulée comme une ligne de l'appel (T38). Le fait rendu est
+    ``annulation_notee`` : une panne ne change rien pour le modèle (T37), la demande est retentée en silence. Le panier est vidé ; aucune ligne de la base n'est gardée
+    pour être rouverte (une commande dite ensuite est une commande neuve, jamais celle de l'autre appel)."""
+    remplace = str(commande["remplace"])
+    await tenter_la_demande_d_annulation(source, p, remplace, str(appel_id or ""))
+    if str(commande["numero"]) != remplace:
+        await tenter_l_annulation(source, p, str(commande["numero"]))  # la neuve est une ligne ``retenue`` de cet appel : une panne est retentée (T38)
+    await vider_commande(source, p, regles)
+    ETAPE.transition(p, ETAPE.ANNULEE_APRES_ENREGISTREMENT, numero_court=commande.get("numero_court"), numero=None)
+    CONV.poser_question(p, None)
+    return avec_le_panier(_r("OK", {"annulation_notee": True, "commande_annulee": commande.get("numero_court")}, ""), p)
 
 
 def _manque_pour_remplacer(source: Source, p: dict[str, Any]) -> str | None:

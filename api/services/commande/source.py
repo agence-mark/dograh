@@ -136,6 +136,10 @@ class Source(Protocol):
         ``seulement_si_retenue`` (T38, la retente) : une commande qui n'est plus « retenue » est refusée (``INTERDIT``) sans rien changer, la caisse n'est jamais touchée.
         ``OK``, ``DEJA_FAIT``, ``INTERDIT`` ou ``INTROUVABLE``."""
 
+    async def demander_l_annulation(self, numero: str, appel_id: str) -> bool:
+        """Tranche 10B-c (C3) : au « oui », la commande ``numero`` de CE lieu, prise d'un autre appel, reçoit la marque « annulation demandée par l'appel ``appel_id`` » ;
+        rien n'est dit à la destination pendant l'appel (la fin de l'appel ou le filet la règle). ``True`` si la marque de cet appel est posée. Une panne de base lève."""
+
     def statut_de_l_enregistrement(self) -> str:
         """``ENREGISTREE``, ou ``TRANSMISE`` quand la destination ne sait pas dire « acceptée »."""
 
