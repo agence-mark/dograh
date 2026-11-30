@@ -18,7 +18,7 @@ import pytest
 from api.services.annonce.constantes import FERME, OUVERT, SUR_RENDEZ_VOUS
 from api.services.commande import contrat as K
 from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
-from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import faits, premiere_commande, retrouver, second_appel, un_fait
+from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, faits, ligne, lignes_de_l_appel, premiere_commande, raisons, retrouver, second_appel, un_fait
 
 NUMERO_DU_RESTAURANT = "+33344556677"
 
@@ -40,6 +40,31 @@ async def _prete(essai_de, **appel: Any):
     return e2, numero, court
 
 
+def _enregistreurs(monkeypatch) -> tuple[list[tuple[str, str]], list[str]]:
+    """Ce que le restaurant reçoit, sans tiers : les courriels (sujet, texte) et les SMS (texte rempli). Rien n'est envoyé pour de vrai."""
+    from api.services.apres_appel import notification
+    from api.services.apres_appel import sms as sms_modele
+    from api.services.restauration.envois_et_sms import sms_restauration as sms_resto
+
+    courriels: list[tuple[str, str]] = []
+    textos: list[str] = []
+
+    async def notifier(_organisation, sujet, texte):
+        courriels.append((sujet, texte))
+
+    async def numeros(_connexion, _etablissement):
+        return ["+33600000001"]
+
+    async def envoyer(_organisation, _destinataire, modele, fiche, _cle):
+        textos.append(sms_modele.remplir(modele, fiche)[0])
+        return sms_resto.Envoi.PARTI
+
+    monkeypatch.setattr(notification, "notifier", notifier)
+    monkeypatch.setattr(sms_resto, "numeros_du_gerant", numeros)
+    monkeypatch.setattr(sms_resto, "envoyer_un_sms", envoyer)
+    return courriels, textos
+
+
 # --------------------------------------------------------------------------- le fait ``transfert``
 
 
@@ -57,3 +82,26 @@ async def test_transfert_impossible_apres_un_renvoi_deja_rate(essai_de):
     e.ctx.configurations = {"agents_specialises": [1]}
     f = await _introuvable_deux_fois(e, numero_transfert=NUMERO_DU_RESTAURANT)
     assert f["transfert"] == "impossible", f
+
+
+# --------------------------------------------------------------------------- X10 : la commande prête
+
+
+@pytest.mark.parametrize("entrees,alertes", [([{"issue": "sans_reponse"}], 1), ([{"issue": "decroche"}], 0), ([], 1)])
+async def test_prete_transfert_puis_alerte(essai_de, monkeypatch, entrees, alertes):
+    """Retrouvée ``prete`` : rien en caisse, refus, faits ``ou_en_est`` et ``transfert``, la demande est notée. À la fin : alerte au restaurant, sauf si un transfert a décroché ;
+    elle dit ce que le client voulait (l'article demandé)."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, numero, court = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    avant = await ligne(e, numero)
+    r = await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
+    f = faits(r, K.CASE_RETROUVER)
+    assert f["ou_en_est"] == "prete" and f["transfert"] == "possible", f
+    assert "commande_pas_modifiable" in raisons(r), r
+    assert e.p["lignes"] == [] and not e.p.get("enregistree") and await lignes_de_l_appel(e) == [] and await ligne(e, numero) == avant
+    assert e.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]["raison"] == "prete_changement_demande", e.fiche_de_l_appel
+    e.fiche_de_l_appel[CLE_TRANSFERTS] = list(entrees)
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (alertes, alertes), (courriels, textos)
+    if alertes:
+        assert court in courriels[0][1] and "regina" in courriels[0][1].lower() and "regina" in textos[0].lower(), (courriels, textos)
