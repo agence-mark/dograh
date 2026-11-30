@@ -12,6 +12,7 @@ est alerté ; le modèle n'a rien dit de faux (« sans garantie »).
 | X14 | ``test_changement_rejoue_sans_double`` | caisse en panne : la neuve est rejouée par l'envoi, l'ancienne « à dire » aussi ; un geste chacune ; alerte au 5e essai, une fois |
 | X15 | ``test_relecture_chez_la_caisse_a_la_fin`` | ancienne relue prête : l'annulation demandée part avec une alerte ; une neuve est annulée, rien envoyé, avec une alerte |
 | garde 7 | ``test_annulation_demandee_ne_part_plus`` | une commande marquée que l'envoi veut reprendre : rien ne part ; réglée une fois, au filet, quand la fin n'a pas eu lieu |
+| audit (panne) | ``test_remplacee_jamais_reprise_tant_que_la_neuve_tient`` | deux pannes (l'ancienne puis la neuve) : le rattrapage ne reprend que la neuve ; la neuve en échec, l'ancienne redevient envoyable |
 """
 
 from __future__ import annotations
@@ -201,3 +202,35 @@ async def test_annulation_demandee_ne_part_plus(essai_de, monkeypatch):
         await _le_filet(e2)
     assert (await ligne(e2, ancienne))["statut"] == "annulee"
     assert e2.source.prise.annulees == [ancienne] and _recues(e2, ancienne) == []
+
+
+# --------------------------------------------------------------------------- audit 10b-c, risque « l'ancienne repart avant la neuve après une panne »
+
+
+async def test_remplacee_jamais_reprise_tant_que_la_neuve_tient(essai_de):
+    """Ex. L12 partie sans réponse (caisse en panne) ; le client rappelle, ajoute une regina ; la neuve tombe aussi en panne / avant : au rattrapage, L12 repart d'abord
+    (l'ancien ticket, puis le nouveau marqué, puis l'annulation) / après : seule la neuve est reprise ; si elle tombe en échec, L12 redevient envoyable."""
+    from api.db.bases_clients import restauration_liaison as LIAISON
+    from api.db.bases_clients.restauration_commun import maintenant
+    from api.services.restauration.caisse.envoi_caisse import envoyer_la_commande
+
+    e1, ancienne, _ = await premiere_commande(essai_de, envoyer=False)
+    e1.source.prise.profil = "panne"
+    await e1.finir_l_appel()
+    assert (await ligne(e1, ancienne))["statut"] == "envoyee"
+    e2 = await second_appel(e1)
+    await changer(e2)
+    await e2.finir_l_appel()  # la caisse est toujours en panne : la neuve est à reprendre
+    neuve = str((await lignes_de_l_appel(e2))[0]["numero"])
+    assert (await ligne(e2, neuve))["statut"] == "envoyee" and (await ligne(e2, ancienne))["statut"] == "envoyee"
+
+    c, site = e2.monde.c, e2.monde.a
+    await c.execute("UPDATE mark.resto_commande SET maj_le = $2::timestamptz - interval '60 minutes' WHERE site_id = $1", site, await maintenant(c))
+    a_reprendre = await LIAISON.commandes_a_reprendre(c, site)
+    assert neuve in a_reprendre and ancienne not in a_reprendre, a_reprendre
+    e2.source.prise.profil = "tout_va_bien"
+    await envoyer_la_commande(None, e2.monde.base, site, ancienne, connexion=c)  # l'envoi lui-même la saute aussi
+    assert _recues(e2, ancienne) == []
+
+    await c.execute("UPDATE mark.resto_commande SET statut = 'echec' WHERE numero = $1", uuid.UUID(neuve))
+    assert ancienne in await LIAISON.commandes_a_reprendre(c, site)  # la neuve ne tient plus : l'ancienne n'est jamais perdue

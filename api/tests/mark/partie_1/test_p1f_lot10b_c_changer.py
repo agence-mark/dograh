@@ -11,11 +11,16 @@ Agent « C'est noté, j'ajoute une regina, je préviens la cuisine. » / fin de 
 |---|---|---|
 | X6 | ``test_pas_partie_une_seule_version_part`` | ancienne ``nouvelle`` jamais tentée, changée : à la fin, ancienne ``annulee``, neuve envoyée une fois, sans marque |
 | X8 | ``test_remplacer_cree_avant_d_annuler`` | neuve envoyée puis ancienne annulée ; envoi raté : ancienne intacte |
-| X9 | ``test_marque_reglable_et_difference`` | marque du réglage + « remplace L12 » + différence en tête de ``customer_notes`` ; la note ajoutée après coup en ``seller_notes`` |
+| X9 | ``test_marque_reglable_et_difference`` | marque du réglage + « remplace L12 » + différence en tête de ``customer_notes``, puis la note entière de la neuve (allergie comprise) ; jamais de ``seller_notes`` (audit B1) |
 | X20 | ``test_remplacement_compte_une_commande`` | ``nb_commandes`` inchangé à l'écriture de la neuve et à l'annulation de l'ancienne |
 | garde 1 | ``test_retrouver_ne_rend_pas_la_remplacee`` | après remplacement, le numéro qui appelle retrouve UNE commande, sous le même numéro court |
 | garde 2 | ``test_remplacement_pas_pris_pour_un_doublon`` | neuve au même contenu (le prénom seul change) : écrite à part, jamais rendue comme l'ancienne |
 | garde 3 | ``test_portail_remplace_aussi`` | prise du portail (C2) : neuve marquée, ancienne annulée en base, aucune réécriture d'une ligne partie |
+| audit B2 | ``test_lot_de_vente_garde_a_la_reprise`` | maki par 6 repris (12 pièces = 2 lots) ; « dix-huit au lieu de douze » : 3 lots en caisse, au prix de 3 lots |
+| audit B2 | ``test_prix_au_poids_garde_a_la_reprise`` | 300 g de houmous repris avec son poids et le prix de la portion ; il repart tel quel en caisse |
+| audit B2 | ``test_formule_et_ses_etapes_gardees_a_la_reprise`` | formule midi reprise avec ses étapes ; une soupe ajoutée : la formule repart identique, seule la soupe est dans la différence |
+| audit B3 | ``test_retrait_d_ingredient_dans_ce_qui_change_et_sur_le_ticket`` | « enlevez les champignons de la regina » : ``ce_qui_change`` le dit (avant, après) et le ticket porte « Regina … : sans champignons » |
+| audit M4 | ``test_textes_du_ticket_reglables`` | « aucun article changé » et le mot du retrait sont des réglages du module, comme la marque |
 """
 
 from __future__ import annotations
@@ -27,8 +32,10 @@ from typing import Any
 import pytest
 
 from api.services.commande import contrat as K
+from api.services.commande import panier as P
 from api.services.restauration.caisse.prises import hubrise_traduction as HT
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
+from api.tests.mark.partie_1.aides_briques import brique, objets_charges
 from api.tests.mark.partie_1.porte_essai import Essai
 
 REGINA = {"article": "regina", "quantite": 1, "variante": "Normale"}
@@ -180,9 +187,14 @@ async def test_marque_reglable_et_difference(essai_de):
     assert "regina" in note.split(f"remplace {court} :", 1)[1].lower(), note
     assert corps["collection_code"] == court  # le même numéro que le client a entendu
 
-    # Une note ajoutée après coup (la caisse porte une note de commande) : écrite pour la cuisine, à part.
-    modifiee = {**e2.source.prise.recues[-1], "note": "sonnez deux fois"}
-    assert HT.commande_vers_hubrise(modifiee).get("seller_notes") == "sonnez deux fois"
+    # Rapport d'audit ``fiches/10b-c-audit.md`` (B1, reprise du 30/11) : la neuve est une commande CRÉÉE ; sa note entière, allergie comprise (elle ouvre la note, E22),
+    # reste dans la note imprimée derrière la marque ; ``seller_notes`` n'est jamais écrit à la création (ce qu'une caisse en fait n'est pas vu, contrat § 2.2).
+    # Ex. Client « Ajoutez une regina, ma fille est allergique aux noix. » / ticket : la marque ET la ligne d'allergie.
+    modifiee = {**e2.source.prise.recues[-1], "note": "Allergie : noix ; sonnez deux fois"}
+    corps_modifie = HT.commande_vers_hubrise(modifiee)
+    assert corps_modifie["customer_notes"].startswith(f"MODIF CUISINE : remplace {court} : + 1 "), corps_modifie
+    assert corps_modifie["customer_notes"].endswith(" ; Allergie : noix ; sonnez deux fois"), corps_modifie
+    assert "seller_notes" not in corps_modifie, corps_modifie
     assert (await ligne(e2, ancienne))["statut"] == "annulee"
 
 
@@ -257,3 +269,116 @@ async def test_portail_remplace_aussi(essai_de):
     from api.db.bases_clients.restauration_commande import commande_complete
 
     assert (await commande_complete(e2.monde.c, e2.monde.a, str(neuve["numero"])))["modification"]["remplace"] == court
+
+
+# --------------------------------------------------------------------------- audit B2, B3, M4 (reprise du 30/11)
+
+
+def _ajout(parole: str, **article: Any):
+    async def geste(e: Essai) -> None:
+        await e.tour(parole, ajouter=[article])
+
+    return geste
+
+
+async def premiere_commande_de(essai_de, carte: str, *gestes) -> tuple[Essai, str, str]:
+    """Le premier appel sur une carte d'essai (``briques/QTE2``, ``casa-italia``…) : à emporter, les gestes, puis jusqu'à l'enregistrement ; envoyée à la fin de l'appel."""
+    e1 = await brique(essai_de, carte.removeprefix("briques/")) if carte.startswith("briques/") else await essai_de(carte)
+    if not carte.startswith("briques/"):
+        await AC.a_emporter(e1)
+    for geste in gestes:
+        await geste(e1)
+    await AC.refuser_la_proposition(e1)
+    await AC.jusqu_a_l_enregistrement(e1)
+    numero, court = str(e1.p["enregistree"]["numero"]), str(e1.p["enregistree"]["numero_court"])
+    await e1.finir_l_appel()
+    assert len(e1.source.prise.recues) == 1, e1.source.prise.recues
+    return e1, numero, court
+
+
+async def test_lot_de_vente_garde_a_la_reprise(essai_de):
+    """Ex. (maki vendus par 6, L12 = 2 lots = 12 pièces) Client « Mettez-en dix-huit au lieu de douze. » / avant : 18 lots, 108 maki en cuisine / après : 3 lots, 18 maki."""
+    e1, _, _ = await premiere_commande_de(essai_de, "briques/QTE2", _ajout("douze maki", article="maki", quantite=12))
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    reprise = e2.p["lignes"][0]
+    assert reprise.get("lot_de_vente") == 6 and P.pieces(reprise) == 12, reprise
+    r = await e2.tour("mettez-en dix-huit au lieu de douze", changer_quantite=[{"ligne": reprise["n"], "quantite": 18}])
+    assert e2.p["lignes"][0]["quantite"] == 3, (e2.p["lignes"], r)
+    assert [c["quantite"] for c in faits_du_changement(r)["ce_qui_change"]] == [6], r  # en pièces, comme la personne les dit
+    await e2.finir_l_appel()
+    maki = e2.source.prise.recues[-1]["lignes"]
+    assert [(l["quantite"], l["prix_unitaire"]) for l in maki] == [(3, 600)], maki  # trois lots au prix d'un lot
+
+
+async def test_prix_au_poids_garde_a_la_reprise(essai_de):
+    async def houmous(e: Essai) -> None:
+        await objets_charges(e)  # la sous-case ``poids`` n'existe que si la carte vend au poids (objets de l'appel)
+        await _ajout("trois cents grammes de houmous", article="houmous", quantite=1, poids="trois cents grammes")(e)
+
+    e1, _, _ = await premiere_commande_de(essai_de, "briques/QTE1", houmous)
+    e2 = await second_appel(e1)
+    await objets_charges(e2)
+    await retrouver(e2)
+    reprise = e2.p["lignes"][0]
+    assert (reprise.get("poids_g"), reprise.get("prix_du_poids")) == (300, 540), reprise  # 300 g à 18 € le kilo : l'état dit le prix de la ligne
+    r = await e2.tour("et une pita", ajouter=[{"article": "pita", "quantite": 1}])
+    assert faits_du_changement(r).get("changement_note") is True, r
+    await e2.finir_l_appel()
+    houmous = [l for l in e2.source.prise.recues[-1]["lignes"] if l["code_caisse"] == "P-HOUMOUS-UNIQUE"]
+    assert [(l["poids_g"], l["prix_unitaire"]) for l in houmous] == [(300, 540)], houmous
+
+
+async def test_formule_et_ses_etapes_gardees_a_la_reprise(essai_de):
+    async def formule(e: Essai) -> None:
+        await e.tour("la formule midi avec des nems", ajouter=[{"article": "formule midi", "quantite": 1, "composition": ["nems"]}])
+        q = AC.question_posee(e)
+        await e.tour("un bo bun", reponse={"question_id": q["id"], "valeurs": ["bo bun"]})
+
+    def etapes(lignes: list[dict[str, Any]]) -> list[tuple]:
+        return [(c["option_code"], c.get("etape")) for l in lignes if l.get("formule_id") for c in l["choix"]]
+
+    e1, _, court = await premiere_commande_de(essai_de, "briques/FOR2", formule)
+    partie = etapes(e1.source.prise.recues[0]["lignes"])
+    assert [code for code, _ in partie] == ["P-NEMS-UNIQUE", "P-BOBUN-UNIQUE"], partie
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    assert [(c["option_code"], c.get("etape")) for c in e2.p["lignes"][0]["choix"]] == partie, e2.p["lignes"]
+    r = await e2.tour("et une soupe pho", ajouter=[{"article": "soupe pho", "quantite": 1}])
+    assert [(c["nom"].lower(), c["quantite"]) for c in faits_du_changement(r)["ce_qui_change"]] == [("soupe pho", 1)], r
+    await e2.finir_l_appel()
+    neuve = e2.source.prise.recues[-1]
+    assert etapes(neuve["lignes"]) == partie, neuve["lignes"]  # la formule repart identique, ses étapes comprises
+    assert HT.difference_des_lignes(neuve["modification"]["lignes_avant"], neuve["lignes"], neuve["modification"]).lower() == "+ 1 soupe pho", neuve["modification"]
+
+
+async def test_retrait_d_ingredient_dans_ce_qui_change_et_sur_le_ticket(essai_de):
+    """Ex. Client « Enlevez les champignons de la regina. » / avant : ``ce_qui_change = []`` et le ticket dit « aucun article changé » (la pizza lancée reste telle quelle) /
+    après : le modèle reçoit la ligne avant et après, le ticket porte « Regina … : sans champignons »."""
+    e1, _, court = await premiere_commande_de(essai_de, "casa-italia", _ajout("une regina normale", **REGINA))
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    n = e2.p["lignes"][0]["n"]
+    r = await e2.tour("enlevez les champignons de la regina", changer_quantite=[{"ligne": n, "quantite": 1, "sans": ["champignons"]}])
+    change = faits_du_changement(r)["ce_qui_change"]
+    assert len(change) == 1 and "regina" in change[0]["nom"].lower(), change
+    assert (change[0]["avant"]["retires"], change[0]["apres"]["retires"], change[0]["pieces"]) == ([], ["champignons"], 1), change
+    await e2.finir_l_appel()
+    note = HT.commande_vers_hubrise(e2.source.prise.recues[-1])["customer_notes"]
+    difference = note.split(f"remplace {court} : ", 1)[1].lower()
+    assert difference.startswith("regina") and " : sans champignons" in difference and "aucun article" not in difference, note
+
+
+async def test_textes_du_ticket_reglables(essai_de):
+    """Audit M4 : les mots du ticket d'une commande modifiée sont des réglages du module (comme la marque), jamais du texte en dur."""
+    e1, _, court = await premiere_commande(essai_de)
+    e2 = await second_appel(e1)
+    await e2.monde.c.execute("UPDATE mark.resto_reglage SET aucun_article_change = 'MEMES ARTICLES', mot_du_retrait = 'SANS' WHERE site_id = $1", e2.monde.a)
+    await retrouver(e2)
+    await e2.tour("en fait c'est au nom de Karim", prenom="Karim")  # seul le prénom change
+    await e2.finir_l_appel()
+    note = HT.commande_vers_hubrise(e2.source.prise.recues[-1])["customer_notes"]
+    assert note.startswith(f"MODIFICATION COMMANDE EN COURS : remplace {court} : MEMES ARTICLES"), note
+    neuve = e2.source.prise.recues[-1]
+    sans = [{**l, "retires": ["basilic"]} for l in neuve["lignes"]]
+    assert " : SANS basilic" in HT.difference_des_lignes(neuve["modification"]["lignes_avant"], sans, neuve["modification"]), neuve["modification"]
