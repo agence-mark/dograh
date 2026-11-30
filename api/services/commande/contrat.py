@@ -72,6 +72,7 @@ class VueDeLaCommande:
     objets_de_la_carte: dict[str, bool] = field(default_factory=dict)
     commande_visee: bool = False  # une commande déjà passée a été retrouvée dans cet appel (tranche 10B-b)
     annulation_demandee: bool = False  # cet appel a demandé l'annulation d'une commande d'un autre appel (10B-c, audit de Pierre, point 12)
+    visee_prete: bool = False  # la commande retrouvée dans cet appel est prête (10B-d, audit : elle ne se change ni ne s'annule, mais la demande se dit et se note : les cases du changement et de l'annulation restent montrées)
     reprise_gardee: bool = False  # une allergie a retiré l'accord d'une commande d'un autre appel reprise ici : elle reste la commande visée (10B-c, audit de Pierre, R1)
 
     @classmethod
@@ -89,6 +90,11 @@ CLE_ESSAIS_DE_RETROUVER = "retrouver_essais"  # dans la fiche de l'appel : combi
 CLE_RETROUVEE_NON_RECHARGEE = "commande_retrouvee_non_rechargee"  # dans la fiche de l'appel : le numéro d'une commande retrouvée dont le rechargement a échoué (base coupée) ; tant qu'elle est là, le panier ne s'ouvre pas à côté
 CASE_RETROUVER = "retrouver_une_commande_enregistree"
 CASE_GARDER = "garder_la_commande"  # 10B-c (audit de Pierre, point 12) : « finalement, gardez-la », offerte seulement tant que la demande d'annulation tient
+
+
+def la_visee_est_prete(fiche_de_l_appel: dict[str, Any]) -> bool:
+    visee = fiche_de_l_appel.get(CLE_COMMANDE_VISEE)
+    return isinstance(visee, dict) and visee.get("ou_en_est") == "prete"
 
 
 def question_posee(question: dict | None, tour: int) -> bool:
@@ -115,6 +121,7 @@ def vue_de_l_appel(fiche: dict) -> VueDeLaCommande:
         ligne_de_formule=any(l.get("formule_id") or l.get("etapes") for l in p.get("lignes") or []),
         objets_de_la_carte=dict((fiche or {}).get(CLE_DES_OBJETS) or {}),
         commande_visee=bool((fiche or {}).get(CLE_COMMANDE_VISEE)),
+        visee_prete=la_visee_est_prete(fiche or {}),
         annulation_demandee=bool(p.get(ETAPE.CLE_ANNULATION_DEMANDEE)),
         reprise_gardee=ETAPE.reprise_gardee(p) is not None,
     )
@@ -237,7 +244,7 @@ def cases_cachees(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> set[s
         cachees |= set(CASES_DE_FIN)
     elif not billet_visible(vue):
         cachees.add("rendu_sur")
-    if not vue.lignes:
+    if not vue.lignes and not vue.visee_prete:  # prête : le client peut vouloir « enlever le tiramisu », le panier ne la charge pas ; la porte refuse et note
         cachees |= set(CASES_DES_LIGNES)
     cachees |= {"annuler_la_commande", "annuler_une_commande_enregistree"} - cases_d_annulation(vue, retrouver_offerte)
     if reponse_selon_la_question(vue) == "absente":

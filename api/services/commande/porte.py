@@ -1354,14 +1354,13 @@ def _transfert_de_l_appel(ctx: Any) -> str:
     return "possible" if CustomToolManager(moteur, agent=SimpleNamespace())._transfert_expose(outil) else "impossible"
 
 
-CASES_QUI_CHANGENT_LA_COMMANDE = frozenset({"ajouter", "retirer_article", "changer_quantite"})
 CASES_QUI_ANNULENT_LA_COMMANDE = frozenset({"annuler_une_commande_enregistree"})
+CASES_D_UNE_DEMANDE_SUR_UNE_PRETE = frozenset(contrat.CASES_QUI_CHANGENT_LA_COMMANDE) | CASES_QUI_ANNULENT_LA_COMMANDE  # la seule liste des cases qui changent est celle du contrat
 RAISONS_D_UNE_COMMANDE_PRETE = frozenset({"prete_changement_demande", "prete_annulation_demandee"})
 
 
 def _la_visee_est_prete(fiche_de_l_appel: dict[str, Any]) -> bool:
-    visee = fiche_de_l_appel.get(contrat.CLE_COMMANDE_VISEE)
-    return isinstance(visee, dict) and visee.get("ou_en_est") == "prete"
+    return contrat.la_visee_est_prete(fiche_de_l_appel)
 
 
 def _noter_la_demande_non_reglee(f: LaFiche, raison: str, cases: Iterable[str] = ()) -> None:
@@ -1371,7 +1370,7 @@ def _noter_la_demande_non_reglee(f: LaFiche, raison: str, cases: Iterable[str] =
     visee = f.ctx.fiche.get(contrat.CLE_COMMANDE_VISEE)
     lieu = getattr(f.source, "lieu", None)
     avant = f.ctx.fiche.get(contrat.CLE_DEMANDE_NON_REGLEE) or {}
-    demande = {**(avant.get("demande") or {} if avant.get("raison") == raison else {}), **{c: copy.deepcopy(f.fiche[c]) for c in cases if c in CASES_QUI_CHANGENT_LA_COMMANDE and c in f.fiche}}
+    demande = {**(avant.get("demande") or {} if avant.get("raison") == raison else {}), **{c: copy.deepcopy(f.fiche[c]) for c in cases if c in contrat.CASES_QUI_CHANGENT_LA_COMMANDE and c in f.fiche}}
     f.ctx.fiche[contrat.CLE_DEMANDE_NON_REGLEE] = {
         "raison": raison,
         **({"etablissement_id": lieu.etablissement_id} if lieu is not None else {}),
@@ -1384,7 +1383,7 @@ def _noter_la_demande_non_reglee(f: LaFiche, raison: str, cases: Iterable[str] =
 def _noter_la_demande_sur_une_prete(f: LaFiche, cases: Iterable[str]) -> None:
     """La commande visée est prête et la fiche voulait la changer ou l'annuler : annulation si une des cases annule, sinon changement ; les autres cases (les informations)
     ne sont pas une demande."""
-    cases = [c for c in cases if c in CASES_QUI_CHANGENT_LA_COMMANDE | CASES_QUI_ANNULENT_LA_COMMANDE]
+    cases = [c for c in cases if c in CASES_D_UNE_DEMANDE_SUR_UNE_PRETE]
     if cases and _la_visee_est_prete(f.ctx.fiche):
         annule = any(c in CASES_QUI_ANNULENT_LA_COMMANDE for c in cases)
         _noter_la_demande_non_reglee(f, "prete_annulation_demandee" if annule else "prete_changement_demande", cases)
@@ -1434,12 +1433,12 @@ def _refuse_faute_de_commande_modifiable(f: LaFiche, case: str) -> bool:
     if moteur.commande_de_l_appel(f.p) is not None:
         return False
     prete = _la_visee_est_prete(fiche_de_l_appel)
-    if case in CASES_QUI_CHANGENT_LA_COMMANDE and fiche_de_l_appel.get(contrat.CLE_RETROUVEE_NON_RECHARGEE):
+    if case in contrat.CASES_QUI_CHANGENT_LA_COMMANDE and fiche_de_l_appel.get(contrat.CLE_RETROUVEE_NON_RECHARGEE):
         f.refus.append(B.refus("commande_pas_modifiable", [case], a_faire=(
             "la commande qu'elle cherche est retrouvée mais ne se recharge pas (base indisponible) : rien n'est ajouté ni changé ; dis-lui avec tes mots que tu la rouvres, "
             "et refais la recherche")))
         return True
-    if not (prete and case in CASES_QUI_CHANGENT_LA_COMMANDE | CASES_QUI_ANNULENT_LA_COMMANDE):
+    if not (prete and case in CASES_D_UNE_DEMANDE_SUR_UNE_PRETE):
         return False
     _noter_la_demande_sur_une_prete(f, [case])
     f.refus.append(B.refus("commande_pas_modifiable", [case], ou_en_est="prete", transfert=_transfert_de_l_appel(f.ctx), a_faire=(
