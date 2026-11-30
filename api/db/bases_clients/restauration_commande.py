@@ -345,7 +345,7 @@ def _formule(panier: _Panier, f: dict, code: str, choisis: list[dict]) -> tuple[
             taux = _taux_de_la_carte(produit, panier.mode)
             if taux is not None:
                 parts_de_taux.append({"taux_tva": taux, "prix_unitaire": panier.prix(d), "quantite": c["quantite"]})
-            rendu.append({"option_code": c["option_code"], "quantite": c["quantite"], "choix": sous, "nom": _nom_de_la_declinaison(panier, c["option_code"]),
+            rendu.append({"option_code": c["option_code"], "quantite": c["quantite"], "choix": sous, "nom": _nom_de_la_declinaison(panier, c["option_code"]), "etape": ligne["nom"],
                           "prix": prix_ligne, "groupe": ligne["nom"], "retires": list(c.get("retires") or []), "produit_nom": produit["nom"],
                           "alcool": bool(produit.get("alcool")), "taux_tva": taux, **({"a_volonte": True} if ligne["a_volonte"] else {})})
     return rendu, supplement, alcool, taux_majoritaire(parts_de_taux), None
