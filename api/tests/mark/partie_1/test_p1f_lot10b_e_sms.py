@@ -343,11 +343,13 @@ async def test_sms_en_panne_de_base_ne_bloque_jamais_la_commande(essai_de, envoy
     assert _de(envoyes, MODIFIEE) == [], envoyes
 
 
-async def _copie_de_la_commande(c, numero: str, court: str) -> str:
-    """Une seconde commande vivante, copie de ``numero`` (autre numéro, autre numéro court), sans lien de remplacement."""
+async def _copie_de_la_commande(c, numero: str, court: str, site: int | None = None) -> str:
+    """Une seconde commande vivante, copie de ``numero`` (autre numéro, autre numéro court, éventuellement un autre établissement), sans lien de remplacement."""
     neuf = str(uuid.uuid4())
     await c.execute("CREATE TEMP TABLE copie_essai AS SELECT * FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero))
     await c.execute("UPDATE copie_essai SET numero = $1, numero_court = $2, remplace = NULL, cle_doublon = NULL, ref_fournisseur = ref_fournisseur || '-bis', annulation_demandee_par = NULL", uuid.UUID(neuf), court)
+    if site is not None:
+        await c.execute("UPDATE copie_essai SET site_id = $1", site)
     await c.execute("INSERT INTO mark.resto_commande SELECT * FROM copie_essai")
     await c.execute("DROP TABLE copie_essai")
     return neuf
@@ -413,3 +415,96 @@ async def test_sms_modifiee_ancienne_introuvable_aucun_sms(essai_de, envoyes, mo
     await e1.monde.c.execute("UPDATE mark.resto_commande SET telephone = '+33622222222' WHERE appel_id = $1", str(e2.ctx.run_id))  # numéro redit sur la neuve
     await e2.finir_l_appel()
     assert len(e2.source.prise.recues) == 2 and envoyes == [], envoyes  # la neuve part en caisse, aucun SMS
+
+
+# --------------------------------------------------------------------------- audit (reprise) : AUCUNE erreur ne coupe une commande, composition comprise
+
+ERREURS_DE_COMPOSITION = ["sain", "ancienne_valueerror", "envoi_actif_keyerror", "en_euros_typeerror", "ancienne_client_str"]
+
+
+@pytest.mark.parametrize("cas", ERREURS_DE_COMPOSITION)
+async def test_sms_aucune_erreur_de_composition_ne_coupe_l_envoi_de_la_neuve(essai_de, envoyes, monkeypatch, cas):
+    """Le SMS « modifiée » se compose et s'envoie par UNE fonction qui ne lève jamais : quelle que soit l'erreur, la neuve part en caisse ; le témoin sain envoie son SMS."""
+    from api.db.bases_clients import restauration_liaison as liaison_db
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    await _allumer_la_confirmation(e1)
+    reel = FIN.commande_complete
+    reel_envoi_actif = liaison_db.envoi_actif
+
+    async def ancienne_abimee(c, etablissement_id, numero):
+        if str(numero) != ancienne:
+            return await reel(c, etablissement_id, numero)
+        if cas == "ancienne_valueerror":
+            raise ValueError("json illisible")
+        lue = await reel(c, etablissement_id, numero)
+        lue["client"] = "pas un dict"
+        return lue
+
+    async def envoi_actif_abime(c, etablissement_id, type_, declencheur):
+        if declencheur == ENREGISTREE and type_ == "sms":
+            raise KeyError("x")
+        return await reel_envoi_actif(c, etablissement_id, type_, declencheur)
+
+    def en_euros_abime(montant):
+        raise TypeError("None")
+
+    if cas in ("ancienne_valueerror", "ancienne_client_str"):
+        monkeypatch.setattr(FIN, "commande_complete", ancienne_abimee)
+    elif cas == "envoi_actif_keyerror":
+        monkeypatch.setattr(liaison_db, "envoi_actif", envoi_actif_abime)
+    elif cas == "en_euros_typeerror":
+        monkeypatch.setattr(FIN, "en_euros", en_euros_abime)
+    envoyes.clear()
+    e2 = await second_appel(e1)
+    await changer(e2)
+    await e2.finir_l_appel()
+    assert len(e2.source.prise.recues) == 2, (cas, e2.source.prise.recues)  # la première, puis la neuve
+    assert len(_de(envoyes, MODIFIEE)) == (1 if cas == "sain" else 0), (cas, envoyes)
+
+
+@pytest.mark.parametrize("cas", ["sain", "valueerror", "keyerror_numero_court", "envoi_actif_typeerror"])
+async def test_sms_aucune_erreur_ne_coupe_la_boucle_des_annulations(essai_de, envoyes, monkeypatch, cas):
+    """Le SMS « annulée » : la première commande en erreur, la seconde est réglée ET le SMS de la seconde part, puis l'établissement suivant est réglé ; le témoin sain envoie les trois."""
+    from api.db.bases_clients import restauration_liaison as liaison_db
+
+    _alertes(monkeypatch)
+    e1, premiere, _ = await premiere_commande(essai_de)
+    c, site = e1.monde.c, e1.monde.a
+    autre_site = await c.fetchval(  # l'établissement suivant de la boucle de la fin de l'appel
+        "INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT entreprise_id, 'suite', 'suite', 'Europe/Paris' FROM mark.site WHERE id = $1 RETURNING id", site)
+    await c.execute("INSERT INTO mark.resto_liaison (site_id, prise) VALUES ($1, 'test') ON CONFLICT (site_id) DO NOTHING", autre_site)
+    await _allumer_la_confirmation(e1)
+    await _poser(c, autre_site, ENREGISTREE, "Confirmation de l'autre établissement")
+    seconde = await _copie_de_la_commande(c, premiere, "L98")
+    suivante = await _copie_de_la_commande(c, premiere, "L97", autre_site)
+    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '2 minutes' WHERE numero = $1", uuid.UUID(premiere))
+    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '1 minute' WHERE numero = ANY($1::uuid[])", [uuid.UUID(seconde), uuid.UUID(suivante)])
+    envoyes.clear()
+    reel, reel_envoi_actif = FIN.commande_complete, liaison_db.envoi_actif
+    appels_envoi_actif = {"n": 0}
+
+    async def commande_abimee(c_, etablissement_id, numero):
+        if str(numero) != premiere:
+            return await reel(c_, etablissement_id, numero)
+        if cas == "valueerror":
+            raise ValueError("json illisible")
+        lue = await reel(c_, etablissement_id, numero)
+        del lue["numero_court"]
+        return lue
+
+    async def envoi_actif_abime(c_, etablissement_id, type_, declencheur):
+        appels_envoi_actif["n"] += 1
+        if appels_envoi_actif["n"] == 1:
+            raise TypeError("x")
+        return await reel_envoi_actif(c_, etablissement_id, type_, declencheur)
+
+    if cas in ("valueerror", "keyerror_numero_court"):
+        monkeypatch.setattr(FIN, "commande_complete", commande_abimee)
+    elif cas == "envoi_actif_typeerror":
+        monkeypatch.setattr(liaison_db, "envoi_actif", envoi_actif_abime)
+    await FIN.envoyer_les_commandes_retenues(c, 990001, e1.monde.base, "appel-x", {"commande": {}})  # la boucle des établissements de la fin de l'appel
+    statuts = [(await ligne(e1, n))["statut"] for n in (premiere, seconde, suivante)]
+    assert statuts == ["annulee"] * 3, (cas, statuts)  # la seconde ET l'établissement suivant sont réglés
+    cles = sorted(e["cle"].split(":")[2] for e in _de(envoyes, ANNULEE))
+    assert seconde in cles and suivante in cles and (premiere in cles) == (cas == "sain"), (cas, envoyes)
