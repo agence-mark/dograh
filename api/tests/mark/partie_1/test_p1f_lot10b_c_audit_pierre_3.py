@@ -17,6 +17,13 @@ Sans modèle ni tiers : la vraie porte, la vraie base, la prise d'essai. Chaque 
 | 13, 14 | ``test_gardez_la_dit_au_modele_que_la_commande_est_gardee / test_tete_du_ticket_dit_l_allergie_seule`` | « gardez-la » est un fait ; la tête du ticket dit l'allergie seule |
 | 15, 16 | ``test_changement_de_mode_prend_le_prefixe_du_nouveau_mode`` | le mode change : la neuve prend le préfixe du nouveau mode |
 | petits | ``rang, issue gardez-la, étapes de formule, origine lue, ajout après panne, heure annoncée, annulation après remise, marque jamais vide, neuve partie, prénom/commune/paiement`` | les petits rejoués et lus |
+| reprise 5 | ``test_allergie_au_rappel_appel_coupe_le_filet_alerte_une_fois`` · ``test_migration_059_monte_et_descend`` | le filet alerte l'allergie dite au rappel d'un appel coupé, une fois par appel et par commande |
+| reprise 5 | ``test_livraison_dite_puis_adresse_dans_la_fiche_suivante_change_le_mode`` | le mode voulu d'un changement refusé faute d'adresse est gardé pour la fiche suivante |
+| reprise 5 | ``test_gardez_la_garde_au_code_les_donnees_d_un_inconnu`` · ``test_inventaire_une_seule_porte_pour_recharger_une_commande_retrouvee`` | « gardez-la » garde l'origine deux données ; un seul chemin recharge une commande retrouvée |
+| reprise 5 | ``test_rang_d_une_commande_changee_deux_fois_quand_une_autre_est_passee_entre_les_versions`` | le rang de fidélité se lit à l'origine de la chaîne ``remplace`` |
+| reprise 5 | ``test_note_libre_offert_n_est_pas_une_ligne_offerte`` · ``test_migration_060_monte_et_descend`` | l'article offert est une donnée de la ligne, plus un mot de la note |
+| reprise 5 | ``test_annule_apres_changement_serveur_mort_la_neuve_ne_part_pas`` | le « oui » d'annulation retire l'accord de la neuve |
+| reprise 5 | ``test_deux_appels_changent_la_meme_commande_une_seule_neuve_part`` · ``test_retrait_rate_puis_un_autre_changement_le_filet_retire_toute_la_chaine`` | une commande ne se remplace qu'une fois ; le filet retire toute la chaîne |
 """
 
 from __future__ import annotations
