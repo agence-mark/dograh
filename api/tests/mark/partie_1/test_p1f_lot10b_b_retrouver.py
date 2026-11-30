@@ -233,7 +233,7 @@ async def test_plusieurs_commandes_candidats_sans_effet(monde):
 # --------------------------------------------------------------------------- X4
 
 
-def _fiche(**panier) -> dict:
+def fiche_de_l_appel(**panier) -> dict:
     fiche = {K.CLE_DES_OBJETS: {"choix": True}, K.CLE_DU_TOUR: 1}
     P.du_dossier(fiche).update(panier)
     return fiche
@@ -241,13 +241,13 @@ def _fiche(**panier) -> dict:
 
 def test_cases_de_l_appel_a_l_autre_selon_l_etat():
     case = "retrouver_une_commande_enregistree"
-    assert case in K.cases_visibles(_fiche(), 7) and case not in K.cases_visibles(_fiche(), 6)
+    assert case in K.cases_visibles(fiche_de_l_appel(), 7) and case not in K.cases_visibles(fiche_de_l_appel(), 6)
     for commencee in (dict(mode="emporter"), dict(lignes=[{"n": 1, "nom": "Pizza", "quantite": 1}]), dict(enregistree=True)):
-        assert case not in K.cases_visibles(_fiche(**commencee), 7), commencee
-    visee = _fiche()
+        assert case not in K.cases_visibles(fiche_de_l_appel(**commencee), 7), commencee
+    visee = fiche_de_l_appel()
     visee[K.CLE_COMMANDE_VISEE] = {"numero_court": "L12"}
     assert case not in K.cases_visibles(visee, 7)
-    en_attente = _fiche()
+    en_attente = fiche_de_l_appel()
     from api.services.actions_communes import conversation as CONV
     CONV.poser_question(P.du_dossier(en_attente), {"id": "Q-1", "type": "etape", "texte": "x", "nee_au_tour": 0})
     assert case not in K.cases_visibles(en_attente, 7)

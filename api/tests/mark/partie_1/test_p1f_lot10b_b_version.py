@@ -18,7 +18,7 @@ import pytest
 from api.services.commande import porte as PO
 from api.services.commande import porte_du_service
 from api.services.gabarits.restauration import textes as TX
-from api.tests.mark.partie_1.test_p1f_lot10b_b_retrouver import _fiche
+from api.tests.mark.partie_1.test_p1f_lot10b_b_retrouver import fiche_de_l_appel
 from api.services.integrations.connectors.catalogue import CLE_VERSION_DU_GABARIT as CLE
 
 CASE = "retrouver_une_commande_enregistree"
@@ -54,7 +54,7 @@ def test_retrouver_case_de_la_7_coupee_en_6():
     assert _mots(json.dumps(case, ensure_ascii=False)) <= 140  # schéma court : une phrase par sous-case
     for version, refusee in ((6, True), (7, False)):
         agent = SimpleNamespace(current_node=SimpleNamespace(data=SimpleNamespace(gabarit_version=version)))
-        moteur = SimpleNamespace(_gathered_context=_fiche(), _call_context_vars={}, active_agent=agent, **{ATTRIBUT: {"fiche": "commande"}})
+        moteur = SimpleNamespace(_gathered_context=fiche_de_l_appel(), _call_context_vars={}, active_agent=agent, **{ATTRIBUT: {"fiche": "commande"}})
         _, montrees = CS.outils_selon_l_etat(moteur, ToolsSchema(standard_tools=[O.schema(_outil_de("fiche"), "fiche", {}, version)]))
         du_modele = {"a_dire": "Je cherche.", CASE: {"prenom": "Zoe"}}
         reste, ecartee, entiere = B.ecarter_les_cases_sans_objet(du_modele, montrees["fiche"])
