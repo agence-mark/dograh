@@ -24,7 +24,7 @@ from pipecat.adapters.schemas.function_schema import FunctionSchema
 
 from api.services.integrations.connectors import anticipation
 from api.services.integrations.connectors.champs_requis import Patience, resoudre
-from api.services.integrations.connectors.catalogue import trouver, version_du_gabarit
+from api.services.integrations.connectors.catalogue import CLE_VERSION_DU_GABARIT, trouver, version_du_gabarit
 from api.services.integrations.connectors.execution import (
     ActionInconnue,
     arguments_permis,
@@ -133,11 +133,11 @@ propriete_json = _propriete  # chantier Partie 1, lot 7 : le nom public, lu par 
 
 
 def schema(
-    tool: Any, nom_de_fonction: str, contexte: dict | None = None
+    tool: Any, nom_de_fonction: str, contexte: dict | None = None, gabarit_version: int | None = None
 ) -> FunctionSchema | None:
     """The function the model sees: the action's description and declared parameters.
     ``contexte``: the call's context, where a closed list built at pick-up is read. [.mark] T49 : une action qui a le crochet
-    ``selon_la_version`` donne sa description et ses cases selon la version du gabarit du nœud (posée dans ``contexte``) ; la description
+    ``selon_la_version`` donne sa description et ses cases selon ``gabarit_version``, la version du nœud dont on charge les outils ; la description
     rangée en base n'est alors pas lue (l'outil de l'organisation est partagé par des agents de versions différentes)."""
     config = config_de(tool)
     trouve = trouver(config.get("connecteur", ""), config.get("action", ""))
@@ -148,7 +148,7 @@ def schema(
         return None
     _, action = trouve
     if action.selon_la_version is not None:
-        description, parametres = action.selon_la_version(version_du_gabarit(contexte))
+        description, parametres = action.selon_la_version(gabarit_version)
     else:
         description, parametres = (getattr(tool, "description", None) or action.description), action.parametres
     return FunctionSchema(
@@ -273,7 +273,8 @@ def creer_gestionnaire(manager: Any, tool: Any, nom_de_fonction: str):
             if trouve is None:
                 raise ActionInconnue(str(config))
             _, action = trouve
-            arguments = arguments_permis(action, params.arguments)
+            version = version_du_gabarit(manager._agent)  # T49 : la version de l'agent dont c'est l'outil, celle que son modèle a reçue
+            arguments = arguments_permis(action, params.arguments, version)
             # Lot D : les champs que l'action lit, cherchés avant elle (fiche, traces, greffier).
             complements, absents = await resoudre(engine, config)
             if absents:
@@ -295,7 +296,8 @@ def creer_gestionnaire(manager: Any, tool: Any, nom_de_fonction: str):
             if isinstance(fiche, dict):
                 a = anticipation.pour_la_fiche(fiche, creer=False)
                 anticipee = a.prendre(nom_de_fonction, arguments, fiche) if a else None
-            appel = getattr(engine, "_call_context_vars", None) or {}
+            # T49 : la copie du contexte de CET appel porte la version de l'agent ; le contexte partagé n'est pas touché
+            appel = {**(getattr(engine, "_call_context_vars", None) or {}), CLE_VERSION_DU_GABARIT: version}
             numero = appel.get("caller_number")
             resultat = await executer(
                 organization_id,
@@ -387,7 +389,7 @@ def creer_gestionnaire(manager: Any, tool: Any, nom_de_fonction: str):
         # An internal action is never retried after the call: its own fallback (a call-back
         # request) is decided during the call (l-agent-collegue, P8).
         if trouve is not None and trouve[1].ecrit and interne is None:
-            mettre_de_cote(fiche, config, arguments_permis(trouve[1], params.arguments))
+            mettre_de_cote(fiche, config, arguments_permis(trouve[1], params.arguments, version_du_gabarit(manager._agent)))
         # correctifs-apres-banc-v4 (lot 4, 4.10) : après une phrase du code, le modèle reçoit le compte
         # rendu en français (le fait, la phrase entendue, ce qui est noté, ce qui n'est plus possible) à la
         # place de la consigne anglaise d'avant ; la phrase est déjà dans l'historique.

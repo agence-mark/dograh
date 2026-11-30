@@ -260,6 +260,7 @@ class CustomToolManager:
                 # [.mark] l-agent-travaille, L5: a connector's action (its declared parameters).
                 if tool.category == ToolCategory.INTEGRATION.value:
                     from api.services.integrations.connectors import outil as integration
+                    from api.services.integrations.connectors.catalogue import version_du_gabarit
                     from api.services.modules.appel import outil_coupe_dans_l_appel
 
                     # [.mark] cloture-code, F8 (M4): a switched-off module leaves no tool in the call.
@@ -267,8 +268,9 @@ class CustomToolManager:
                         continue
                     nom = tool_to_function_schema(tool)["function"]["name"]
                     # l-agent-collegue (C7): a closed list built at pick-up is read here.
+                    # T49 : la version du nœud de CET agent (jamais celle d'un autre agent du groupe, préparé pendant ce temps).
                     fs = integration.schema(
-                        tool, nom, getattr(self._engine, "_call_context_vars", None)
+                        tool, nom, getattr(self._engine, "_call_context_vars", None), version_du_gabarit(self._agent)
                     )
                     if fs is not None:
                         schemas.append(fs)

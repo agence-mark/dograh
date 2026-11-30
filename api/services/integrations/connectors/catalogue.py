@@ -20,15 +20,31 @@ from api.services.integrations.connectors.nango import Requete
 
 TYPES_DE_PARAMETRE = ("string", "number", "boolean", "integer", "array", "object")
 
-# [.mark] T49 : la clé du contexte de l'appel où le moteur pose la version du gabarit du nœud dont il charge les outils
-# (``pipecat_engine_context_composer``) ; lue par le schéma de l'outil, les cases selon l'état et les portes. Absente ou vide : la version courante.
+# [.mark] T49 : la version du gabarit se lit sur le NŒUD COURANT de l'agent concerné (``version_du_gabarit``), jamais dans le contexte partagé de
+# l'appel : préparer un collègue (avant le commit d'une passation) ne change rien pour l'agent qui parle. Seule la COPIE du contexte remise à UN appel
+# d'outil la porte, sous cette clé, pour l'action et sa barrière de format (``version_de_l_appel``). Absente ou vide : la version courante.
 CLE_VERSION_DU_GABARIT = "version_du_gabarit"
 
 
-def version_du_gabarit(appel: Any) -> int | None:
-    """La version du gabarit posée dans le contexte de l'appel ``appel``, ``None`` si aucune (la version courante s'applique)."""
-    valeur = appel.get(CLE_VERSION_DU_GABARIT) if isinstance(appel, dict) else None
+def _version_valide(valeur: Any) -> int | None:
     return valeur if isinstance(valeur, int) and not isinstance(valeur, bool) else None
+
+
+def version_du_gabarit(agent: Any) -> int | None:
+    """La version du gabarit du nœud courant de ``agent`` (``gabarit_version`` du nœud), ``None`` si aucune (la version courante s'applique)."""
+    return _version_valide(getattr(getattr(getattr(agent, "current_node", None), "data", None), "gabarit_version", None))
+
+
+def version_de_l_appel(appel: Any) -> int | None:
+    """La version du gabarit que la copie du contexte d'UN appel d'outil porte (posée à partir de ``version_du_gabarit``), ``None`` si aucune."""
+    return _version_valide(appel.get(CLE_VERSION_DU_GABARIT)) if isinstance(appel, dict) else None
+
+
+def parametres_de_l_action(action: "Action", gabarit_version: int | None = None) -> tuple["Parametre", ...]:
+    """Les cases de ``action`` dans la version ``gabarit_version`` du gabarit (``None`` ou action sans crochet : ses cases déclarées)."""
+    if gabarit_version is None or action.selon_la_version is None:
+        return action.parametres
+    return action.selon_la_version(gabarit_version)[1]
 
 
 @dataclass(frozen=True)

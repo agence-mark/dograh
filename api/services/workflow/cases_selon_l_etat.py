@@ -126,7 +126,7 @@ def outils_selon_l_etat(moteur: Any, outils: Any) -> tuple[Any, dict[str, list[s
 
     from api.services.integrations.connectors.catalogue import version_du_gabarit
 
-    version = version_du_gabarit(getattr(moteur, "_call_context_vars", None))  # T49 : la version du nœud dont les outils sont chargés
+    version = version_du_gabarit(getattr(moteur, "active_agent", None))  # T49 : la version du nœud de l'agent qui parle
 
     for outil in standard:
         nom = getattr(outil, "name", None)

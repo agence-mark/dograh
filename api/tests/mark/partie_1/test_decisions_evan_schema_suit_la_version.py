@@ -179,7 +179,7 @@ async def test_diffusion_fait_suivre_la_marque(monkeypatch):
 
 # --------------------------------------------------------------------------- B : le schéma suit la marque
 
-CLE = "version_du_gabarit"  # la clé du contexte de l'appel où le moteur pose la marque du nœud (``catalogue.CLE_VERSION_DU_GABARIT``)
+CLE = "version_du_gabarit"  # la clé où la marque voyage dans la copie du contexte d'UN appel d'outil (``catalogue.CLE_VERSION_DU_GABARIT``)
 
 
 def _outil_de(action: str) -> SimpleNamespace:
@@ -192,10 +192,10 @@ def _canon(x) -> str:
     return json.dumps(x, ensure_ascii=False, sort_keys=True)
 
 
-def _fonction_vue(action: str, contexte: dict) -> dict:
+def _fonction_vue(action: str, version: int | None) -> dict:
     from api.services.integrations.connectors import outil as O
 
-    fs = O.schema(_outil_de(action), action, contexte)
+    fs = O.schema(_outil_de(action), action, {}, version)
     return {"name": fs.name, "description": fs.description, "parameters": {"type": "object", "properties": fs.properties, "required": fs.required}}
 
 
@@ -207,7 +207,7 @@ def _du_contrat(action: str, version: int) -> dict:
 
 @pytest.mark.parametrize("action", ["fiche", "lire"])
 def test_agent_en_6_recoit_le_schema_6(action):
-    vue = _fonction_vue(action, {CLE: 6})
+    vue = _fonction_vue(action, 6)
     assert _canon(vue) == _canon(_du_contrat(action, 6))
     absentes = {"fiche": {"second_numero"}, "lire": {"contient", "rubrique", "regime", "la_liste"}}[action]
     assert not absentes & set(vue["parameters"]["properties"])  # les cases que la 7 ajoute, que son prompt n'explique pas
@@ -215,7 +215,7 @@ def test_agent_en_6_recoit_le_schema_6(action):
 
 @pytest.mark.parametrize("action", ["fiche", "lire"])
 def test_agent_en_7_recoit_le_schema_7(action):
-    assert _canon(_fonction_vue(action, {CLE: 7})) == _canon(_du_contrat(action, 7))
+    assert _canon(_fonction_vue(action, 7)) == _canon(_du_contrat(action, 7))
 
 
 def _fiche_au_recapitulatif(tour: int = 0) -> dict:
@@ -230,7 +230,7 @@ def _fiche_au_recapitulatif(tour: int = 0) -> dict:
     return fiche
 
 
-def _cases_du_tour(fiche: dict, appel: dict):
+def _cases_du_tour(fiche: dict, version: int | None):
     """La requête d'un tour : le schéma de l'outil chargé pour le nœud, réduit par le mécanisme commun selon l'état (les cases montrées)."""
     from pipecat.adapters.schemas.tools_schema import ToolsSchema
 
@@ -238,8 +238,9 @@ def _cases_du_tour(fiche: dict, appel: dict):
     from api.services.workflow import cases_selon_l_etat as CS
     from api.services.workflow.etat_des_connecteurs import ATTRIBUT
 
-    moteur = SimpleNamespace(_gathered_context=fiche, _call_context_vars=appel, **{ATTRIBUT: {"fiche": "commande"}})
-    outils, montrees = CS.outils_selon_l_etat(moteur, ToolsSchema(standard_tools=[O.schema(_outil_de("fiche"), "fiche", appel)]))
+    agent = SimpleNamespace(current_node=SimpleNamespace(data=SimpleNamespace(gabarit_version=version)))
+    moteur = SimpleNamespace(_gathered_context=fiche, _call_context_vars={}, active_agent=agent, **{ATTRIBUT: {"fiche": "commande"}})
+    outils, montrees = CS.outils_selon_l_etat(moteur, ToolsSchema(standard_tools=[O.schema(_outil_de("fiche"), "fiche", {}, version)]))
     return outils.standard_tools[0], montrees["fiche"]
 
 
@@ -248,8 +249,8 @@ def test_barriere_refuse_en_6_une_case_de_7(version, refusee):
     from api.services.actions_communes import barrieres as B
     from api.services.commande import porte as PO
 
-    appel = {CLE: version}
-    _, montrees = _cases_du_tour(_fiche_au_recapitulatif(), appel)
+    appel = {CLE: version}  # la copie du contexte que le gestionnaire de l'outil remet à l'action
+    _, montrees = _cases_du_tour(_fiche_au_recapitulatif(), version)
     assert ("second_numero" in montrees) is not refusee  # l'état ouvre les cases de fin : seule la version décide
     du_modele = {"a_dire": "Je note le second numéro.", "prenom": "Léa", "second_numero": "0612345678"}
     reste, ecartee, entiere = B.ecarter_les_cases_sans_objet(du_modele, montrees)
@@ -269,7 +270,7 @@ def test_textes_d_etat_suivent_la_version():
     assert t6 != t7
     for version, attendu in ((6, t6), (7, t7)):
         assert K.forme_selon_l_etat(fiche, version)["descriptions"]["reponse"] == attendu
-        envoye, _ = _cases_du_tour(fiche, {CLE: version})
+        envoye, _ = _cases_du_tour(fiche, version)
         assert envoye.properties["reponse"]["description"] == attendu, version
 
 
@@ -279,13 +280,11 @@ async def test_agent_sans_marque_repli_dit():
     from api.services.workflow.pipecat_engine_context_composer import compose_functions_for_node
 
     engine = SimpleNamespace(_call_context_vars={})
-    vus: list[dict] = []
 
     class Gestionnaire:
         _engine = engine
 
         async def get_tool_schemas(self, _uuids, mcp_tool_filters=None):
-            vus.append(dict(engine._call_context_vars))
             return []
 
     def noeud(marque):
@@ -298,10 +297,10 @@ async def test_agent_sans_marque_repli_dit():
             await compose_functions_for_node(node=noeud(marque), custom_tool_manager=Gestionnaire())
     finally:
         logger.remove(jeton)
-    assert [v.get(CLE, "absente") for v in vus] == [None, None, 6, None]  # chaque nœud pose la sienne avant le chargement de ses outils
     assert sum("sans version du gabarit" in ligne for ligne in journal) == 1, journal  # une ligne par appel
+    assert engine._call_context_vars == {}  # la version n'est jamais posée dans le contexte partagé
     # sans marque : le schéma courant (la 7)
-    assert _canon(_fonction_vue("fiche", {CLE: None})) == _canon(_du_contrat("fiche", 7)) == _canon(_fonction_vue("fiche", {}))
+    assert _canon(_fonction_vue("fiche", None)) == _canon(_du_contrat("fiche", 7))
 
 
 def test_la_reservation_ignore_la_version():
