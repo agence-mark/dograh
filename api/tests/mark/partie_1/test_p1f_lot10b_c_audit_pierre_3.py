@@ -796,3 +796,26 @@ async def test_migration_060_monte_et_descend(base_prete):
         assert 60 in await schema.appliquer_migrations(c) and await c.fetchval("SELECT offerte FROM mark.resto_commande_ligne WHERE numero = $1", numero) is True
     finally:
         await c.close()
+
+
+# --------------------------------------------------------------------------- reprise 5 : le « oui » d'annulation ferme aussi la neuve
+
+
+async def test_annule_apres_changement_serveur_mort_la_neuve_ne_part_pas(essai_de):
+    """« Et une regina en plus » (la neuve N1 est écrite), « non finalement annulez tout », « oui », puis le serveur meurt avant la fiche finale / avant : le filet envoyait N1
+    en cuisine (seule la racine portait la marque) / après : le « oui » retire l'accord de N1 dans la même écriture que la marque d'annulation ; le filet n'envoie rien, la racine
+    est annulée, et « gardez-la » (appel vivant) rend à N1 son accord."""
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_pierre import _le_filet, _recues, _oui
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import CASE_ANNULER, changer
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    e2 = await second_appel(e1)
+    await changer(e2)
+    neuve = str((await lignes_de_l_appel(e2))[0]["numero"])
+    await e2.tour("non, finalement annulez tout", **{CASE_ANNULER: True})
+    await _oui(e2)
+    assert (await ligne(e2, neuve))["accord_retire_le"] is not None  # la neuve a perdu son accord en même temps que la racine a reçu la marque
+    for _ in range(2):
+        await _le_filet(e2)
+    assert _recues(e2, neuve) == [], "la commande annulée est partie en cuisine"
+    assert (await ligne(e2, ancienne))["statut"] == "annulee"
