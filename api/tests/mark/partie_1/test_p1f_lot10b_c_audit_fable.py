@@ -9,6 +9,7 @@ Sans modèle ni tiers : la vraie porte, la vraie base, la prise d'essai. Chaque 
 | D1 | ``test_deux_appels_qui_changent_ensemble_une_seule_commande_rendue`` | deux appels changent la même commande en même temps, puis rappel : une seule commande rendue |
 | D2 | ``test_le_client_se_ravise_rien_ne_part`` | « une regina… non, finalement pas de regina » : rien en caisse, aucune annulation, l'ancienne garde son statut |
 | D3 | ``test_annulez_tout_puis_gardez_la_garde_l_ajout`` | « ajoutez une regina », « annulez tout », « oui », « non, gardez-la » : la commande gardée a la regina, un seul ticket |
+| Pierre 4 | ``test_ticket_de_secours_sort_quand_la_caisse_echoue`` | ticket en file, commande ``echec`` ou ``refusee`` : servi ; ``annulee`` : rien |
 | m1 | ``test_annulation_demandee_ni_sms_ni_commande_creee`` | commande dont l'annulation est demandée par un autre appel : aucun ``commande.creee``, aucun SMS |
 | m2 | ``test_annulation_et_changement_en_meme_temps_laissent_une_trace`` | l'annulation d'un appel et le changement d'un autre : le restaurant est alerté, une seule fois |
 | m3 | ``test_gardez_la_commande_plus_rechargeable_le_dit`` | « gardez-la » alors que la commande n'est plus rechargeable : le fait est rendu au modèle |
@@ -240,3 +241,22 @@ async def test_gardez_la_commande_plus_rechargeable_le_dit(essai_de):
     await e2.monde.c.execute("DELETE FROM mark.resto_commande_ligne WHERE numero = $1", uuid.UUID(ancienne))  # plus rien à recharger
     r = await e2.tour("non, finalement gardez-la", **{CASE_GARDER: True})
     assert un_fait(r, "annulation_retiree") is True and un_fait(r, "commande_rechargee") is False, r
+
+
+# --------------------------------------------------------------------------- note de Pierre du 30/11 (second audit), point 4
+
+
+@pytest.mark.parametrize("statut, servi", [("echec", True), ("refusee", True), ("annulee", False)])
+async def test_ticket_de_secours_sort_quand_la_caisse_echoue(essai_de, statut, servi):
+    """Le ticket de secours se crée juste après le passage à ``echec`` : il doit sortir (et l'alerte « non imprimé » le suivre) ; seule une commande ``annulee`` n'imprime rien."""
+    from api.services.restauration.caisse.prises import ticket as TICKET
+    from api.services.restauration.caisse.prises.imprimante_cloudprnt import donner_le_ticket
+
+    e1, numero, _ = await premiere_commande(essai_de)
+    c, site = e1.monde.c, e1.monde.a
+    assert await liaison_db.creer_le_ticket(c, site, numero)
+    await c.execute("UPDATE mark.resto_commande SET statut = $2 WHERE numero = $1", uuid.UUID(numero), statut)
+    assert (await liaison_db.ticket_a_imprimer(c, site) == numero) is servi
+    assert (numero in [t["numero"] for t in await liaison_db.tickets_non_imprimes(c, site, 0)]) is servi
+    corps = await donner_le_ticket(c, ORGANISATION_D_ESSAI, {"site_id": site}, TICKET.MEDIAS[0], numero)
+    assert (corps is not None) is servi
