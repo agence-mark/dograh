@@ -144,6 +144,10 @@ async def test_le_client_se_ravise_rien_ne_part(essai_de):
     e2, neuve = await _un_changement(e1)
     regina = next(l["n"] for l in e2.p["lignes"] if "regina" in l["nom"].lower())
     await e2.tour("non, finalement pas de regina", retirer_article=[regina])
+    # note de Pierre du 30/11 (point 12) : la commande redevient celle d'origine, à son prix, rien rechiffré ; la neuve écrite pour rien est annulée tout de suite
+    assert e2.p["enregistree"]["numero"] == ancienne == e2.p["enregistree"]["remplace"], e2.p["enregistree"]
+    assert e2.p["enregistree"]["total"] == (await ligne(e2, ancienne))["total"]
+    assert (await ligne(e2, neuve))["statut"] == "annulee"
     await e2.finir_l_appel()
     assert len(e2.source.prise.recues) == envois_avant, e2.source.prise.recues  # aucun ticket de plus
     assert e2.source.prise.annulees == []  # aucune annulation de l'ancienne
