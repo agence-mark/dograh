@@ -15,6 +15,7 @@ from typing import Any
 from loguru import logger
 
 from api.services.restauration.caisse.prises import hubrise_traduction as ht
+from api.services.restauration.caisse.prises.capacites import Relecture
 from api.services.restauration.caisse.prises.fiches import HUBRISE
 from api.services.restauration.caisse.prises.hubrise_client import ClientHubrise, ErreurHubrise
 from api.services.restauration.caisse.prises.prise import Prise, PrisePasBranchee, ResultatEnvoi, enregistrer_prise
@@ -102,6 +103,26 @@ class PriseHubrise(Prise):
             # La caisse A la commande (trouvée par notre numéro) mais notre lecture ne sait pas la lire : elle est connue, jamais renvoyée.
             logger.error(f"[.mark] HubRise knows the order but our reading of its answer failed ({type(erreur).__name__}): the order is kept as sent")
             return {"etape": ht.etape_de_statut(trouvees[0].get("status")), "ref_fournisseur": trouvees[0].get("id")}
+
+    async def faire_relire(self, numero: str, ref_fournisseur: str | None = None) -> Relecture:
+        """Lot 10B-a : par l'identifiant de la caisse quand on l'a, sinon par NOTRE numéro (``private_ref``), jamais par le numéro court (314b : filtre ignoré).
+        Panne, accès refusé ou statut hors de la table : ``lecture_impossible`` ; le journal ne porte que le nom de l'erreur."""
+        try:
+            if ref_fournisseur:
+                brute = await self._appel("GET", f"/location/orders/{ref_fournisseur}")
+            else:
+                trouvees = await self._appel("GET", "/location/orders", params={"private_ref": str(numero)})
+                if isinstance(trouvees, list) and not trouvees:
+                    return Relecture("pas_encore_partie", None, False)
+                brute = trouvees[0] if isinstance(trouvees, list) else None
+        except ErreurHubrise as erreur:
+            logger.warning(f"[.mark] HubRise order read: {type(erreur).__name__}")
+            return Relecture(None, ref_fournisseur, True)
+        mot = ht.ou_en_est_de_statut(brute.get("status")) if isinstance(brute, dict) else None
+        if mot is None:
+            logger.warning("[.mark] HubRise order read: status not in the table, read left undone")
+            return Relecture(None, ref_fournisseur, True)
+        return Relecture(mot, brute.get("id") or ref_fournisseur, False)
 
     async def faire_annuler(self, numero: str, ref_fournisseur: str | None = None) -> ResultatEnvoi:
         connue = await self.faire_chercher(numero)

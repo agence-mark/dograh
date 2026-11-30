@@ -24,12 +24,29 @@ ETAPES = frozenset({"recue", "acceptee", "en_preparation", "prete", "terminee", 
 # Valeur permise de l'étape renvoyée quand la prise ne sait pas dire où en est la commande (contrat § 3).
 ETAPE_INCONNUE = "inconnu"
 
+# Lot 10B-a : les quatre mots COMMUNS que rend « relire une commande chez la caisse » (contrat § 2.1). Une caisse dit son statut dans SES mots ;
+# la table qui les range vit dans le connecteur de la caisse, jamais ici. Pas de réponse sûre : ``lecture_impossible`` sur la relecture, jamais un mot deviné.
+OU_EN_EST_RELU = ("pas_encore_partie", "en_caisse", "prete", "finie")
+
 REPRESENTABLE = frozenset(
     {
         "imbrication", "retrait", "formules", "tva_par_mode", "allergenes",
         "horaires_carte", "plusieurs_paiements", "second_telephone",
     }
 )
+
+
+@dataclass(frozen=True)
+class Relecture:
+    """Ce que rend « relire une commande » : un des quatre mots communs, ou ``lecture_impossible`` (``ou_en_est`` vide). ``ref_fournisseur`` : l'identifiant de la caisse, quand on l'a."""
+
+    ou_en_est: str | None
+    ref_fournisseur: str | None
+    lecture_impossible: bool
+
+    def __post_init__(self):
+        if self.ou_en_est is not None and self.ou_en_est not in OU_EN_EST_RELU:
+            raise ValueError(f"Mot de relecture hors de la liste fermée : {self.ou_en_est!r}")
 
 
 @dataclass(frozen=True)
@@ -52,6 +69,9 @@ class Capacites:
     represente: frozenset[str]  # sous-ensemble de ``REPRESENTABLE``
     limites: tuple[str, ...]  # en clair
     adresses_permises: tuple[str, ...]  # liste fermée (D4, faille SSRF)
+    # Lot 10B-a : déclarées par CHAQUE fiche, sans valeur par défaut (un oubli casse à la construction).
+    lignes_ajoutees: bool  # la caisse accepte des lignes ajoutées à une commande déjà envoyée
+    note_de_commande: bool  # la caisse porte une note de la commande (la note du client)
 
     def __post_init__(self):
         for nom, permises in (
@@ -80,6 +100,11 @@ class Capacites:
     @property
     def lit_l_etat(self) -> bool:
         return self.etat_restaurant in ("lu", "lu_et_envoye")
+
+    @property
+    def relit_une_commande(self) -> bool:
+        """Le geste « relire une commande » : la caisse sait chercher avant un renvoi ET dire qu'une commande est prête."""
+        return self.anti_doublon == "chercher_avant_renvoi" and "prete" in self.etapes
 
     @property
     def ecrit_l_etat(self) -> bool:

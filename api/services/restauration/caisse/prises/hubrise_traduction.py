@@ -39,6 +39,13 @@ ETAPE_DE_STATUT = {
     "awaiting_shipment": "prete", "awaiting_collection": "prete", "in_delivery": "prete",
     "completed": "terminee", "rejected": "refusee", "cancelled": "annulee",
 }
+# Lot 10B-a : le statut brut de HubRise (documentation « Order Status » et essais 313b, 313d, 315b) rangé en l'un des quatre mots communs de « relire une commande ».
+# ``new`` = chez HubRise, pas encore reçue par la caisse ; ce qui n'est pas connu n'a PAS de mot (lecture impossible, jamais deviné). Table propre à la relecture : ``ETAPE_DE_STATUT`` sert l'envoi et ne bouge pas.
+OU_EN_EST_DE_STATUT = {
+    "new": "en_caisse", "received": "en_caisse", "accepted": "en_caisse", "in_preparation": "en_caisse",
+    "awaiting_shipment": "prete", "awaiting_collection": "prete", "in_delivery": "prete",
+    "completed": "finie", "cancelled": "finie", "rejected": "finie", "delivery_failed": "finie",
+}
 # Lot 11 : ``prix_fixe`` (la ligne a un prix fixe) part en ``fixed_price`` (documentation HubRise catalog-management, lue le 19/11), jamais en ``unchanged``.
 EFFET_VERS_HUBRISE = {"inchange": "unchanged", "pourcentage": "percentage_off", "remise": "price_off", "prix_fixe": "fixed_price"}
 EFFET_DE_HUBRISE = {v: k for k, v in EFFET_VERS_HUBRISE.items()}
@@ -510,6 +517,11 @@ def articles_de_la_formule(ligne: dict, cle: str) -> list[dict[str, Any]]:
     return articles
 
 
+def ou_en_est_de_statut(statut: Any) -> str | None:
+    """Le mot commun d'un statut HubRise ; ``None`` quand le statut n'est pas dans la table."""
+    return OU_EN_EST_DE_STATUT.get(statut) if isinstance(statut, str) else None
+
+
 def commande_vers_hubrise(commande: dict, *, formules: dict[str, dict] | None = None) -> dict:
     """La commande du format commun (déjà ``adapter_commande`` pour HubRise : sans imbrication) au corps de
     ``POST /location/orders`` (réponses 12 à 14). ``private_ref`` = NOTRE numéro : c'est lui qui sert l'anti-doublon (20).
@@ -527,6 +539,8 @@ def commande_vers_hubrise(commande: dict, *, formules: dict[str, dict] | None = 
     if adresse:
         contact |= {"address_1": adresse.get("voie") or adresse.get("ligne"), "postal_code": adresse.get("code_postal"), "city": adresse.get("commune")}
     corps["customer"] = {k: v for k, v in contact.items() if v}
+    if commande.get("numero_court"):
+        corps["collection_code"] = commande["numero_court"]  # lot 10B-a (310) : le ticket de la caisse porte le numéro que le client a entendu
     # Lot 16 : la consigne pour le livreur et ce qui est écrit pour le règlement (le moyen dit, le billet à rendre) vont dans ``customer.delivery_notes`` (champ de la documentation
     # HubRise « Create an order ») ; la note de la commande, sans la consigne déjà dite, dans ``customer_notes``.
     consigne = commande.get("consigne_livreur")

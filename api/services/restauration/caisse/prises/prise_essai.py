@@ -15,7 +15,7 @@ import asyncio
 from datetime import datetime, timedelta
 from typing import Any
 
-from api.services.restauration.caisse.prises.capacites import Capacites
+from api.services.restauration.caisse.prises.capacites import Capacites, Relecture
 from api.services.restauration.caisse.prises.fiches import TEST
 from api.services.restauration.caisse.prises.prise import Prise, ResultatEnvoi
 
@@ -83,6 +83,13 @@ class PriseTest(Prise):
     async def faire_chercher(self, numero: str) -> dict | None:
         connue = any(str(c["numero"]) == str(numero) for c in self.recues)
         return {"numero": str(numero), "etape": self._etape(), "ref_fournisseur": f"T-{str(numero)[:8]}"} if connue else None
+
+    async def faire_relire(self, numero: str, ref_fournisseur: str | None = None) -> Relecture:
+        if self.profil == "panne":
+            return Relecture(None, ref_fournisseur, True)
+        if not any(str(c["numero"]) == str(numero) for c in self.recues):
+            return Relecture("pas_encore_partie", None, False)
+        return Relecture("en_caisse", f"T-{str(numero)[:8]}", False)  # ``_etape()`` ne rend que ``acceptee`` ou ``recue`` : la commande est en caisse
 
     async def faire_lire_carte(self) -> dict:
         return self.carte

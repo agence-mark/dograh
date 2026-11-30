@@ -34,6 +34,8 @@ HUBRISE = Capacites(
         "compte gratuit : 5 commandes par mois",
     ),
     adresses_permises=ADRESSES_HUBRISE,  # D4, D5 ; la caisse de démo ajoute la sienne (Labo seulement, ``adresses.py``)
+    lignes_ajoutees=False,  # 316 : HubRise accepte, mais aucune caisse réelle ne l'a prouvé
+    note_de_commande=True,  # 312
 )
 
 IMPRIMANTE = Capacites(
@@ -51,6 +53,7 @@ IMPRIMANTE = Capacites(
         "statuts papier et capot",
     ),
     adresses_permises=(),  # aucune sortante : c'est l'imprimante qui vient
+    lignes_ajoutees=False, note_de_commande=False,
 )
 
 PORTAIL = Capacites(
@@ -65,6 +68,7 @@ PORTAIL = Capacites(
     represente=frozenset({"imbrication", "retrait", "formules", "tva_par_mode", "allergenes", "horaires_carte", "plusieurs_paiements", "second_telephone"}),
     limites=(),
     adresses_permises=(),
+    lignes_ajoutees=True, note_de_commande=True,  # le classeur est maître : la version change sur place
 )
 
 # Test : tout va bien côté caisse (comme HubRise), sans adresse : jamais d'appel sortant. Jamais proposée à l'écran,
