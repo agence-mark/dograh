@@ -1782,10 +1782,11 @@ STATUTS_ENREGISTRES = ("ENREGISTREE", "TRANSMISE")
 
 
 def _poser_l_issue_de_la_coupure(nom: str, p: dict[str, Any], ctx: Any) -> None:
-    """Une fiche coupée par son délai : commande déjà enregistrée, l'issue reste « enregistrée » et rien n'est joint à l'équipe (A2, pas de doublon) ;
+    """Une fiche coupée par son délai : commande déjà écrite par cet appel (point 14), l'issue reste « enregistrée » et rien n'est joint à l'équipe (A2, pas de doublon) ;
     sinon la commande en cours part à l'équipe."""
     if nom == "fiche" and ETAPE.enregistree(p):
-        poser_l_issue(ctx, "commande_enregistree")
+        if ETAPE.ecrite_par_cet_appel(p.get("enregistree")):  # point 14 : une commande d'un autre appel seulement reprise reste chez la caisse, rien à joindre
+            poser_l_issue(ctx, "commande_enregistree")
     elif _joindre_la_commande_au_message_de_l_equipe(p, ctx):
         poser_l_issue(ctx, "message_a_transmettre")
 
@@ -1898,7 +1899,7 @@ def _question_d_article_ouverte(p: dict[str, Any]) -> bool:
 def _poser_l_issue_de_la_fiche(ctx: Any, p: dict[str, Any], avant: dict[str, Any], resultats: list[dict[str, Any]] | None = None) -> None:
     """Après la fiche : enregistrée, ou annulée (en cours ou enregistrée) dans CE geste, même si un mode ou un « c'est tout » qui suit a effacé la marque et que le panier finit vide."""
     annulee_dans_la_fiche = any((x.get("faits") or {}).get("annulee") or (x.get("faits") or {}).get("commande_annulee") for x in resultats or [])
-    if p.get("enregistree") and not avant.get("enregistree"):
+    if ETAPE.ecrite_par_cet_appel(p.get("enregistree")) and not ETAPE.ecrite_par_cet_appel(avant.get("enregistree")):  # point 14 : une commande seulement reprise n'est pas écrite
         poser_l_issue(ctx, "commande_enregistree")
     elif (annulee_dans_la_fiche and _panier_vide_apres_l_annulation(p)) or (p.get("annulee") and not avant.get("annulee")) or (p.get("numero_de_la_commande_annulee") and p.get("numero_de_la_commande_annulee") != avant.get("numero_de_la_commande_annulee")):
         poser_l_issue(ctx, "commande_annulee")
@@ -1984,8 +1985,10 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
     except Exception as erreur:  # noqa: BLE001 -- R1 : au journal, l'appel continue, la commande en cours part à l'équipe (A35)
         logger.error(f"[.mark] commande {action.nom} en échec : {erreur!r}")
         if action.nom == "fiche" and ETAPE.enregistree(p):
-            # A2 : l'erreur est tombée APRÈS l'écriture : la commande de cet appel est enregistrée (constat sur l'état), jamais redite « pas enregistrée » ni jointe en double au message de l'équipe
-            poser_l_issue(ctx, "commande_enregistree")  # son issue est posée (jamais une seconde fois écrasée) : sortie avant ``_poser_l_issue_de_la_fiche``
+            # A2 : l'erreur est tombée APRÈS l'écriture : la commande de cet appel est enregistrée (constat sur l'état), jamais redite « pas enregistrée » ni jointe en double au message de l'équipe ;
+            # une commande d'un autre appel seulement reprise (point 14) est déjà chez la caisse : ni issue, ni message
+            if ETAPE.ecrite_par_cet_appel(p.get("enregistree")):
+                poser_l_issue(ctx, "commande_enregistree")  # son issue est posée (jamais une seconde fois écrasée) : sortie avant ``_poser_l_issue_de_la_fiche``
             return Enveloppe("FAIT", faits={"commande_enregistree": True, "numero": (p.get("enregistree") or {}).get("numero")}).vers_json()
         transmise = _joindre_la_commande_au_message_de_l_equipe(p, ctx)
         if transmise:

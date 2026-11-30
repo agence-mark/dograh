@@ -96,6 +96,12 @@ def annulee(p: dict[str, Any]) -> bool:
 def finie(p: dict[str, Any]) -> bool:
     return courante(p) in FINIES
 
+def ecrite_par_cet_appel(enregistree: dict[str, Any] | None) -> bool:
+    """10B-c (audit de Pierre, point 14) : cet appel a écrit une commande. Une commande d'un autre appel seulement reprise (``numero == remplace``) n'est pas écrite :
+    tant que rien ne change, la commande est celle de l'autre appel."""
+    return bool(enregistree) and enregistree.get("numero") != enregistree.get("remplace")
+
+
 
 def _relecture_posee(p: dict[str, Any]) -> bool:
     return isinstance(p.get("relecture"), dict) and bool(p["relecture"])
@@ -121,7 +127,7 @@ def _allergie(p: dict[str, Any], d: dict[str, Any]) -> None:
         # 10B-c (audit de Pierre, point 1) : une commande reprise d'un autre appel garde son lien ; tant que rien n'est écrit (``numero == remplace``), aucune ligne de cet appel
         if enregistree.get("remplace"):
             p[CLE_DE_LA_REPRISE] = {k: enregistree[k] for k in ("remplace", "ou_en_est") if enregistree.get(k)}
-        if enregistree.get("numero") != enregistree.get("remplace"):
+        if ecrite_par_cet_appel(enregistree):
             # accordée puis une allergie : la ligne ``retenue`` de cet appel est gardée sous son numéro pour le nouvel accord (``CLE_DE_LA_LIGNE_ANNULEE``, réécrite à sa place) ;
             # sans lui, la fin de l'appel l'annule (E3)
             p[CLE_DE_LA_LIGNE_ANNULEE] = enregistree.get("numero")
