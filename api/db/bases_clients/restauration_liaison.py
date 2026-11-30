@@ -501,6 +501,17 @@ async def retirer_la_demande_d_annulation(connexion: asyncpg.Connection, etablis
     return bool(retirees)
 
 
+async def annulation_demandee_par_un_autre_appel(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str) -> bool:
+    """10B-c (audit de Pierre, R3) : la commande ``numero`` de CET établissement, ou celle qu'elle remplace, porte déjà la marque « annulation demandée » d'un AUTRE appel
+    (la première demande règle). En UNE requête ; ``False`` pour une commande inconnue."""
+    return bool(await connexion.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM mark.resto_commande WHERE site_id = $2 AND annulation_demandee_par IS NOT NULL AND annulation_demandee_par <> $3 "
+        "AND numero IN (SELECT numero FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 "
+        "UNION SELECT remplace FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 AND remplace IS NOT NULL))",
+        uuid.UUID(str(numero)), etablissement_id, appel_id,
+    ))
+
+
 async def annulations_demandees(connexion: asyncpg.Connection, etablissement_id: int, appels: list[str]) -> list[str]:
     """10B-c (C3) : les commandes de CET établissement dont l'annulation a été demandée par l'un de ces appels et reste à régler (numéros longs, les plus anciennes d'abord)."""
     lignes = await connexion.fetch(

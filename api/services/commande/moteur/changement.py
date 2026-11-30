@@ -51,6 +51,15 @@ async def tenter_la_demande_d_annulation(source: Source, p: dict[str, Any], nume
     return bool(posee)
 
 
+async def _deja_demandee_ailleurs(source: Source, numero: str, appel_id: str) -> bool:
+    """R3 : la marque d'un autre appel sur la commande refusée. Une panne de base rend ``False`` (le refus reste « impossible », jamais un fait inventé), journalisée."""
+    try:
+        return await source.annulation_demandee_par_un_autre_appel(numero, appel_id)
+    except PANNES_DE_BASE:
+        logger.exception("[.mark] la base est en panne à la lecture de la marque d'annulation d'un autre appel : le refus reste dit tel quel")
+        return False
+
+
 async def tenter_l_annulation(source: Source, p: dict[str, Any], numero: str, **options: bool) -> Resultat | None:
     """La marque puis l'annulation de la ligne ``numero`` (``annuler_une_commande``, avec ses ``options``) : rend la réponse de la base (``OK``, ``DEJA_FAIT`` ou un refus) et retire
     ``CLE_ANNULATION_A_REFAIRE``. Une panne de base rend ``None`` : journalisée avec sa trace (jamais le numéro), le numéro est gardé dans la clé et la retente de chaque tour le rejoue."""
@@ -158,11 +167,15 @@ async def _annuler_la_commande_visee(source: Source, p: dict[str, Any], regles: 
     pour être rouverte (une commande dite ensuite est une commande neuve, jamais celle de l'autre appel) ; le numéro demandé est gardé (``ETAPE.CLE_ANNULATION_DEMANDEE``)
     pour « finalement, gardez-la ».
     Audit de Pierre (point 12) : la base REFUSE la marque (commande remise entre la recherche et le « oui ») : jamais « annulation notée » ; le refus
-    ``annulation_impossible`` est rendu, le panier et la nouvelle version restent tels quels."""
+    ``annulation_impossible`` est rendu, le panier et la nouvelle version restent tels quels ; refusée parce qu'un autre appel l'a déjà demandée (R3) : ``DEJA_FAIT`` et
+    le fait ``annulation_deja_demandee``."""
     remplace = str(commande["remplace"])
     if await tenter_la_demande_d_annulation(source, p, remplace, str(appel_id or "")) is False:
         if p.get(CLE_ANNULATION_DEMANDEE_A_REFAIRE) == remplace:
             p.pop(CLE_ANNULATION_DEMANDEE_A_REFAIRE)  # le client entend le refus : rien ne reste à poser ni à alerter
+        if await _deja_demandee_ailleurs(source, remplace, str(appel_id or "")):
+            # R3 : un autre appel a déjà dit « oui » à l'annulation de cette commande : un fait, jamais « impossible » ; le panier reste tel quel
+            return avec_le_panier(_r("DEJA_FAIT", {"annulation_deja_demandee": True, "numero_court": commande.get("numero_court")}, ""), p)
         logger.warning(f"[.mark] commande {commande.get('numero_court')} : la demande d'annulation est refusée par la base (déjà remise, annulée ou demandée par un autre appel)")
         return avec_le_panier(_r("INTERDIT", {"raison": "annulation_impossible", "numero_court": commande.get("numero_court")}, ""), p)
     if str(commande["numero"]) != remplace:
