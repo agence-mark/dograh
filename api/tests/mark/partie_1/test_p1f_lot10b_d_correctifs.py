@@ -128,3 +128,106 @@ def test_a2_l_allergie_et_la_consigne_restent_dans_le_sms_coupe():
         modele = f"{secours.LIGNE_ALLERGIE_DU_SMS} {EC.TEXTES_D_ALERTE[raison].sms}"
         texte = _sms_rendu(modele, allergie_dite="noix")
         assert "+33611111111" in texte and "noix" in texte and "prévenez la cuisine" in texte, (raison, texte)
+
+
+# --------------------------------------------------------------------------- A3 : sans numéro d'appelant, « numéro masqué » (jamais « Client - »)
+
+
+async def test_a3_sans_numero_d_appelant_le_restaurant_lit_numero_masque(monkeypatch):
+    """Commande sans téléphone (appel en numéro masqué) : le courriel et le SMS disent « numéro masqué », jamais « Client - » ; la raison sans commande aussi."""
+    from api.services.apres_appel import sms as sms_modele
+    from api.services.restauration.caisse import envoi_caisse as EC
+    from api.tests.mark.partie_1.test_p1f_lot10b_d_alerte import _alerter, _commande, _echelle
+
+    commande = _commande(client={"telephone": None})
+    vu = _echelle(monkeypatch, commande)
+    await _alerter(vu, "prete_annulation_demandee")
+    sujet_et_corps = " ".join(vu["courriels"][0])
+    assert "numéro masqué" in sujet_et_corps or "numéro masqué" in vu["courriels"][0][1], vu["courriels"]
+    assert "Client -" not in vu["courriels"][0][1], vu["courriels"]
+    sms = sms_modele.remplir(vu["sms"][0][0], vu["sms"][0][1])[0]
+    assert "numéro masqué" in sms and "Client ." not in sms and "Client :" not in sms, sms
+    _, sans_commande = EC.texte_du_secours(None, "introuvable", telephone="")
+    assert "numéro masqué" in sans_commande and "Client -" not in sans_commande, sans_commande
+
+
+# --------------------------------------------------------------------------- R1 : une case du panier dans la même fiche que la recherche d'une prête
+
+
+@pytest.mark.parametrize("case", ["retirer_article", "changer_quantite", "vider_le_panier"])
+async def test_r1_case_du_panier_dans_la_meme_fiche_que_retrouver(essai_de, monkeypatch, case):
+    """« Où en est ma commande ? Et enlevez le tiramisu » dans la même fiche : la prête est retrouvée, la case est refusée (``commande_pas_modifiable``, jamais ``case_sans_objet``) et
+    notée comme au tour 2 ; rien n'est changé en base ; à la fin le restaurant est alerté."""
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import faits, ligne, lignes_de_l_appel, raisons
+    from api.tests.mark.partie_1.test_p1f_lot10b_d_audit import LES_8_CASES, PAROLES
+
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, numero, court = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    avant = await ligne(e, numero)
+    r = await retrouver(e, **{case: LES_8_CASES[case]}, _parole=PAROLES[case])
+    assert faits(r, K.CASE_RETROUVER)["ou_en_est"] == "prete", r
+    assert "commande_pas_modifiable" in raisons(r) and "case_sans_objet" not in raisons(r), (case, raisons(r), r)
+    assert e.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]["raison"] == "prete_changement_demande", (case, e.fiche_de_l_appel)
+    assert e.p["lignes"] == [] and await lignes_de_l_appel(e) == [] and await ligne(e, numero) == avant, case
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (1, 1) and court in courriels[0][1], (case, courriels, textos)
+
+
+# --------------------------------------------------------------------------- R2 : une alerte dont aucun canal n'est parti n'est pas perdue
+
+
+def _canaux_en_panne(monkeypatch, *, courriel: bool, sms: bool) -> dict[str, bool]:
+    """Pose, par-dessus les enregistreurs, un courriel et un SMS qui tombent SANS lever vers l'appelant (la panne est avalée plus bas) tant que ``panne[...]`` est vrai."""
+    from api.services.apres_appel import notification
+    from api.services.restauration.envois_et_sms import sms_restauration as sms_resto
+
+    panne = {"courriel": courriel, "sms": sms}
+    vrai_notifier, vrai_envoyer = notification.notifier, sms_resto.envoyer_un_sms
+
+    async def notifier(organisation, sujet, texte):
+        if panne["courriel"]:
+            return []  # aucune adresse : rien n'est parti, sans lever (le ``notifier`` réel ne lève jamais)
+        return await vrai_notifier(organisation, sujet, texte)
+
+    async def envoyer(organisation, destinataire, modele, fiche, cle):
+        if panne["sms"]:
+            return sms_resto.Envoi.PANNE
+        return await vrai_envoyer(organisation, destinataire, modele, fiche, cle)
+
+    monkeypatch.setattr(notification, "notifier", notifier)
+    monkeypatch.setattr(sms_resto, "envoyer_un_sms", envoyer)
+    return panne
+
+
+@pytest.mark.parametrize("par_une_demande", [True, False])
+async def test_r2_les_deux_canaux_tombent_le_rejeu_alerte(essai_de, monkeypatch, par_une_demande):
+    """Le SMS et le courriel tombent sans lever : la clé de la fin est rendue (ou la marque d'allergie défaite), la fin rejouée alerte : 1 alerte, courriel et SMS."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    panne = _canaux_en_panne(monkeypatch, courriel=True, sms=True)
+    if par_une_demande:
+        e, _ = await _prete_et_demande(essai_de)
+    else:
+        e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+        await retrouver(e)
+        e.fiche_de_l_appel["allergie"] = "noix"
+    await e.finir_l_appel()
+    assert (courriels, textos) == ([], [])
+    panne.update(courriel=False, sms=False)
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)  # et la fin rejouée encore : rien de plus
+
+
+@pytest.mark.parametrize("canal", ["sms", "courriel"])
+async def test_r2_un_seul_canal_tombe_pas_de_doublon_au_rejeu(essai_de, monkeypatch, canal):
+    """Un canal est parti, l'autre est tombé : la clé reste prise, le rejeu ne renvoie pas le canal qui est déjà parti."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    panne = _canaux_en_panne(monkeypatch, courriel=canal == "courriel", sms=canal == "sms")
+    e, _ = await _prete_et_demande(essai_de)
+    await e.finir_l_appel()
+    parti = (len(courriels), len(textos))
+    assert parti == ((0, 1) if canal == "courriel" else (1, 0)), (courriels, textos)
+    panne.update(courriel=False, sms=False)
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == parti, (courriels, textos)
