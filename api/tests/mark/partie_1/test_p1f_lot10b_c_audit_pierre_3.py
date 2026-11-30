@@ -484,3 +484,24 @@ async def test_ajout_refuse_apres_une_panne_au_rechargement(essai_de, monkeypatc
     r = await e2.tour("ajoutez une regina normale", ajouter=[REGINA])
     assert not e2.p.get("lignes"), e2.p.get("lignes")
     assert any(x.get("raison") == "commande_pas_modifiable" for x in r.get("refus") or []), r
+
+
+# --------------------------------------------------------------------------- petits lus : l'heure annoncée d'une commande changée
+
+
+async def test_heure_annoncee_gardee_a_un_changement(essai_de):
+    """« Prête dans vingt minutes », puis « et une reine en plus » / avant : la neuve recalcule son délai à partir de maintenant, le client entend une autre heure pour la même
+    commande déjà en cuisine / après : l'heure annoncée est celle de la commande remplacée (tant qu'elle n'est pas passée et que le mode ne change pas)."""
+    from datetime import timedelta
+
+    from api.db.bases_clients.restauration_commun import maintenant
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    c = e1.monde.c
+    annoncee = (await maintenant(c) + timedelta(minutes=47)).replace(second=0, microsecond=0)
+    await c.execute("UPDATE mark.resto_commande SET heure_annoncee = $2, heure_voulue = NULL WHERE numero = $1", uuid.UUID(ancienne), annoncee)
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    await e2.tour("et une regina normale en plus", ajouter=[REGINA])
+    neuve = (await lignes_de_l_appel(e2))[0]
+    assert (await ligne(e2, str(neuve["numero"])))["heure_annoncee"] == annoncee, (await ligne(e2, str(neuve["numero"])))["heure_annoncee"]
