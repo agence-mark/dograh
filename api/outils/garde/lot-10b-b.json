@@ -1,7 +1,7 @@
 {
  "lot": "10b-b",
  "mode": "rapide",
- "commit_teste": "3acd95e9c02d03716c52f15ad02374b304bf03b9",
+ "commit_teste": "ab562916c3cbf3901a282428d36f2321522063bd",
  "base_de_comparaison": "6af2c59c37e4767633321514af9beb56c4faf9da",
  "poste": "sa10",
  "vert": true,
@@ -26,7 +26,7 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 11.16s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 11.42s ========================"
   },
   "noqa": {
    "vert": true,
@@ -40,7 +40,7 @@
     "tests/mark/partie_1/test_p1f_lot10a_jour_de_service.py",
     "tests/mark/partie_1/test_decisions_evan_annulation_ambigue.py"
    ],
-   "sortie": "PASSED tests/mark/partie_1/test_decisions_evan_annulation_ambigue.py::test_vider_puis_regina_sans_question\nPASSED tests/mark/partie_1/test_decisions_evan_annulation_ambigue.py::test_cases_exclues_inchangees\nPASSED tests/mark/partie_1/test_decisions_evan_annulation_ambigue.py::test_mot_annulation_ou_suite_range\nPASSED tests/mark/partie_1/test_decisions_evan_annulation_ambigue.py::test_annuler_pendant_une_question_de_taille\nPASSED tests/mark/partie_1/test_decisions_evan_annulation_ambigue.py::test_annuler_et_article_sur_commande_envoyee\n================== 228 passed, 1 warning in 87.64s (0:01:27) =================="
+   "sortie": "PASSED tests/mark/partie_1/test_decisions_evan_annulation_ambigue.py::test_vider_puis_regina_sans_question\nPASSED tests/mark/partie_1/test_decisions_evan_annulation_ambigue.py::test_cases_exclues_inchangees\nPASSED tests/mark/partie_1/test_decisions_evan_annulation_ambigue.py::test_mot_annulation_ou_suite_range\nPASSED tests/mark/partie_1/test_decisions_evan_annulation_ambigue.py::test_annuler_pendant_une_question_de_taille\nPASSED tests/mark/partie_1/test_decisions_evan_annulation_ambigue.py::test_annuler_et_article_sur_commande_envoyee\n================== 228 passed, 1 warning in 69.50s (0:01:09) =================="
   }
  }
 }
