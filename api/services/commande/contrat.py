@@ -82,6 +82,9 @@ class VueDeLaCommande:
 CLE_DES_OBJETS = "commande_objets_de_la_carte"
 CLE_DU_TOUR = "tour_de_la_personne"
 CLE_COMMANDE_VISEE = "commande_visee"  # dans la fiche de l'appel (jamais dans le panier) : ``{numero_court, numero}`` de la commande retrouvée par ``retrouver_une_commande_enregistree``
+# 10B-d : ce que la personne a demandé et que personne n'a réglé dans l'appel (dans la fiche de l'appel, jamais dans le panier) : ``{raison, etablissement_id, numero?, demande?}`` ; ``raison`` :
+# ``prete_changement_demande`` | ``prete_annulation_demandee`` (commande prête), ``introuvable``, ``panne_de_base``. La fin de l'appel en alerte l'établissement si aucun transfert n'a décroché.
+CLE_DEMANDE_NON_REGLEE = "demande_non_reglee"
 CLE_ESSAIS_DE_RETROUVER = "retrouver_essais"  # dans la fiche de l'appel : combien de recherches d'une commande déjà passée n'ont rien retrouvé (la base qui tombe ne compte pas)
 CLE_RETROUVEE_NON_RECHARGEE = "commande_retrouvee_non_rechargee"  # dans la fiche de l'appel : le numéro d'une commande retrouvée dont le rechargement a échoué (base coupée) ; tant qu'elle est là, le panier ne s'ouvre pas à côté
 CASE_RETROUVER = "retrouver_une_commande_enregistree"
