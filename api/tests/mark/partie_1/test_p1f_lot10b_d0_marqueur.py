@@ -14,13 +14,10 @@ import pytest
 
 from api.schemas.tool import TransferCallToolDefinition
 from api.services.gabarits import installation as I
-from api.tests.mark.equipe_commun import (
-    client_http,
-    creer_compte,
-    creer_organisation,
-    entetes,
-    sans_preparation_des_organisations,  # noqa: F401
-)
+from api.tests.mark import equipe_commun
+from api.tests.mark.equipe_commun import client_http, creer_compte, creer_organisation, entetes
+
+sans_preparation_des_organisations = equipe_commun.sans_preparation_des_organisations  # la fixture est reprise sous son nom
 
 NOM = "transferer_au_restaurant"
 DESTINATION = "{{numero_transfert}}"
