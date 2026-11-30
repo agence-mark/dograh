@@ -18,7 +18,6 @@ import asyncpg
 
 from api.db.bases_clients import horaires_caisse
 from api.db.bases_clients.restauration_commun import (
-    MORTS_EN_SQL,
     Resultat,
     maintenant,
     poser_session,
@@ -304,10 +303,11 @@ async def enregistrer_commande_de_la_caisse(
 MARGE_AVANT_L_HEURE = timedelta(minutes=10)
 
 
-# 10B-c (audit de Pierre, point 9) : le ticket d'une commande morte (annulée, refusée, en échec) ne s'imprime pas et ne donne pas d'alerte « non imprimé ».
+# 10B-c (audit de Pierre, point 9 et second audit, point 4) : le ticket d'une commande ANNULÉE ne s'imprime pas et ne donne pas d'alerte « non imprimé ». Une commande en échec ou
+# refusée garde son ticket : le ticket de secours se crée juste après son passage à ``echec`` et doit sortir.
 _COMMANDE_DU_TICKET_VIVANTE = (
     "NOT EXISTS (SELECT 1 FROM mark.resto_commande c WHERE c.numero = resto_ticket.numero AND c.site_id = resto_ticket.site_id "
-    f"AND c.statut IN {MORTS_EN_SQL})"
+    "AND c.statut = 'annulee')"
 )
 
 # 10B-c (audit, risque « l'ancienne repart avant la neuve après une panne ») : une commande qu'une neuve encore valable remplace ne repart jamais ; une neuve annulée,
