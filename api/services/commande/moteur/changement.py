@@ -224,7 +224,7 @@ def _faits_de_la_version(version: tuple[str, tuple[str, ...], tuple[str, ...]]) 
 
 def _changements_des_lignes(avant: dict[str, Any], apres: dict[str, Any]) -> list[dict[str, Any]]:
     """10B-c (E4 ; audit B3) : ce qui change, en pièces, par code, choix et retraits : ``{nom, quantite}`` (négative : un retrait ; ``choix`` et ``retires`` quand la
-    ligne en porte), ou ``{nom, pieces, avant, apres}`` quand seuls les choix ou les retraits d'une ligne changent (« enlevez les champignons »)."""
+    ligne en porte), ou ``{nom, pieces, avant, apres}`` quand seuls les choix ou les retraits d'une ligne changent (un ingrédient retiré)."""
     comptes: dict[tuple[str, tuple[str, ...], tuple[str, ...]], int] = {}
     noms: dict[str, str] = {}
     for signe, panier in ((-1, avant), (1, apres)):
