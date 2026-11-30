@@ -1410,6 +1410,20 @@ async def _case_garder(f: LaFiche) -> Resultat:
     return r
 
 
+def _noter_la_prete_retrouvee(f: LaFiche, numero: str, numero_court: str, ou_en_est: str) -> None:
+    """10B-d (A1) : la commande retrouvée est prête : son numéro est gardé dans la fiche de l'appel (sans jamais être relâché par « laissez ») pour qu'une allergie dite dans l'appel
+    arrive à la cuisine. Une autre commande retrouvée ensuite, non prête, remplace cette note."""
+    fiche_de_l_appel = f.ctx.fiche
+    lieu = getattr(f.source, "lieu", None)
+    if ou_en_est != "prete":
+        fiche_de_l_appel.pop(contrat.CLE_PRETE_RETROUVEE, None)
+        return
+    fiche_de_l_appel[contrat.CLE_PRETE_RETROUVEE] = {
+        "numero": numero, "numero_court": numero_court, **({"etablissement_id": lieu.etablissement_id} if lieu is not None else {}),
+        **({"telephone": telephone} if (telephone := contexte_appelant_affiche(f.ctx)) else {}),
+    }
+
+
 async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
     """``retrouver_une_commande_enregistree`` (version 7) : la commande du jour d'un appel d'avant, par le numéro qui appelle ou par deux données. Retrouvée : elle est « visée »
     dans la fiche de l'appel (la case se cache) ; introuvable : la recherche est comptée ; base indisponible : rien n'est compté, rien n'est dit de faux.
@@ -1434,6 +1448,7 @@ async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
         fiche_de_l_appel.pop(contrat.CLE_RETROUVEE_NON_RECHARGEE, None)
         fiche_de_l_appel.pop(contrat.CLE_DEMANDE_NON_REGLEE, None)  # retrouvée : ce qui n'était pas réglé (introuvable, base en panne) l'est
         fiche_de_l_appel[contrat.CLE_COMMANDE_VISEE] = {"numero_court": r.faits["commande"]["numero_court"], "numero": numero, "ou_en_est": r.faits["ou_en_est"]}
+        _noter_la_prete_retrouvee(f, numero, str(r.faits["commande"]["numero_court"]), str(r.faits["ou_en_est"]))
         if reprise:
             f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)
     elif r.statut == "INTROUVABLE":

@@ -25,9 +25,11 @@ from api.db.bases_clients.restauration_reglage import reglages_du_module
 from api.services.base_client import rattachement
 from api.services.commande import contrat
 from api.services.commande import panier as P
-from api.services.commande.moteur.socle import allergie_de_la_commande
 from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
-from api.services.restauration.caisse.envoi_caisse import RAISONS_SANS_COMMANDE, alerter, alerter_sans_commande, sans_lever, secours_par_defaut
+from api.services.restauration.caisse.envoi_a_la_fin import alerter_l_allergie_de_l_appel, allergie_dite
+from api.services.restauration.caisse.envoi_caisse import (
+    RAISONS_SANS_COMMANDE, alerter, alerter_l_allergie_sans_base, alerter_sans_commande, sans_lever, secours_par_defaut,
+)
 from api.services.restauration.caisse.prises.modification import difference_des_lignes
 from api.services.restauration.envois_et_sms.une_fois import oublier_une_fois, une_seule_fois
 
@@ -43,11 +45,6 @@ def _vers_le_restaurant(cible: Any) -> bool:
 def _un_transfert_a_decroche(fiche: dict) -> bool:
     """Un renvoi vers le RESTAURANT a décroché : le restaurant a eu la demande en direct, aucune alerte. Décroché vers une autre cible : l'alerte part (audit, D5)."""
     return any(isinstance(e, dict) and e.get("issue") == "decroche" and _vers_le_restaurant(e.get("cible")) for e in fiche.get(CLE_TRANSFERTS) or [])
-
-
-def _allergie_dite(fiche: dict) -> str:
-    """L'allergie de la commande de cet appel, lue par le lecteur de la commande (jamais une lecture de plus de ce que le greffier a noté)."""
-    return (allergie_de_la_commande(P.du_dossier(fiche)) or "") if isinstance(fiche.get(P.CLE), dict) else ""
 
 
 def _lignes_apres_la_demande(avant: list[dict], demande: dict) -> list[dict]:
@@ -130,25 +127,70 @@ async def _alerter_sur_la_base(c: Any, organization_id: int, run_id: Any, demand
                   avant_l_envoi=avant_l_envoi)
 
 
-async def _alerter(organization_id: int | None, run_id: Any, fiche: dict | None) -> None:
+def _la_demande(fiche: dict | None) -> dict | None:
+    """La demande non réglée à alerter : notée dans la fiche, d'une raison connue, et qu'aucun transfert vers le restaurant n'a décrochée. ``None`` sinon."""
     demande = fiche.get(contrat.CLE_DEMANDE_NON_REGLEE) if isinstance(fiche, dict) else None
     if not isinstance(demande, dict) or demande.get("raison") not in RAISONS_DE_LA_DEMANDE or _un_transfert_a_decroche(fiche):
+        return None
+    return demande
+
+
+def _la_prete_dont_l_allergie_reste_a_dire(fiche: dict | None, demande: dict | None, allergie: str) -> dict | None:
+    """A1 : la commande prête retrouvée dont l'allergie dite doit arriver à la cuisine EN PLUS : une allergie dite, une prête retrouvée dans l'appel (que la demande soit restée, retirée
+    par « laissez », ou jamais faite), et pas déjà portée par l'alerte de la demande d'une prête (le courriel et le SMS de la demande la disent), et que l'appel n'ait pas sa propre commande (l'allergie part avec elle). ``None`` sinon."""
+    prete = fiche.get(contrat.CLE_PRETE_RETROUVEE) if isinstance(fiche, dict) else None
+    panier = P.du_dossier(fiche) if isinstance(fiche, dict) and isinstance(fiche.get(P.CLE), dict) else {}
+    if panier.get("lignes") or panier.get("enregistree"):
+        return None  # « une commande à part » : l'allergie part avec la commande neuve (sa note), pas sur la prête qu'elle n'a pas touchée
+    if not allergie or not isinstance(prete, dict) or not prete.get("numero") or (demande is not None and demande["raison"] not in RAISONS_SANS_COMMANDE):
+        return None
+    return prete
+
+
+async def _alerter_l_allergie_de_la_prete(c: Any, organization_id: int, run_id: Any, prete: dict, allergie: str, telephone: str, avant_l_envoi: Callable[[], Awaitable[bool]]) -> None:
+    """L'allergie dite sur une commande prête : alerte ``allergie_non_transmise`` (courriel ET SMS), une fois par appel et par commande (la marque ``allergies_alertees_par`` : la fin rejouée
+    n'alerte pas deux fois). Base qui ne répond pas : le courriel part seul, sans la commande jointe, sous la clé de la fin."""
+    if c is None:
+        if await avant_l_envoi():
+            await alerter_l_allergie_sans_base(organization_id, secours_par_defaut, court=str(prete.get("numero_court") or ""), allergie=allergie, telephone=telephone)
+        return
+    await alerter_l_allergie_de_l_appel(c, organization_id, str(run_id), str(prete["numero"]), allergie)
+
+
+async def _alerter(organization_id: int | None, run_id: Any, fiche: dict | None) -> None:
+    demande = _la_demande(fiche)
+    allergie = allergie_dite(fiche)
+    prete = _la_prete_dont_l_allergie_reste_a_dire(fiche, demande, allergie)
+    if demande is None and prete is None:
         return  # rien à dire (aucune base ouverte), ou le restaurant a décroché
     if not organization_id or not run_id:
         logger.error(f"[.mark] Call {run_id} ended without its organization or id: its unsettled request is not alerted")
         return
-    cle = _CleDeFin(demande, run_id)
     c = await _se_connecter(organization_id, run_id)
+    try:
+        if prete is not None:
+            cle_allergie = _CleDeFin({"raison": "allergie_non_transmise", "etablissement_id": prete.get("etablissement_id")}, run_id)
+            try:
+                await _alerter_l_allergie_de_la_prete(c, organization_id, run_id, prete, allergie, str(prete.get("telephone") or ""), cle_allergie.prendre)
+            except Exception:  # noqa: BLE001 -- l'alerte de la demande part quand même ; au journal, avec sa pile
+                logger.exception(f"[.mark] Call {run_id}: alerting its allergy failed")
+        if demande is not None:
+            await _alerter_la_demande(c, organization_id, run_id, demande, allergie)
+    finally:
+        if c is not None:
+            await c.close()
+
+
+async def _alerter_la_demande(c: Any, organization_id: int, run_id: Any, demande: dict, allergie: str) -> None:
+    cle = _CleDeFin(demande, run_id)
     if c is None:  # la base ne répond pas : le courriel part seul, sans la commande
         await alerter_sans_commande(None, organization_id, None, "panne_de_base", secours_par_defaut, telephone=str(demande.get("telephone") or ""), cle="", avant_l_envoi=cle.prendre)
         return
     try:
-        await _alerter_sur_la_base(c, organization_id, run_id, demande, _allergie_dite(fiche), cle.prendre)
+        await _alerter_sur_la_base(c, organization_id, run_id, demande, allergie, cle.prendre)
     except BaseException:
         await cle.rendre()  # une panne après la clé : la fin rejouée alerte
         raise
-    finally:
-        await c.close()
 
 
 async def alerter_la_demande_non_reglee(organization_id: int | None, run_id: Any, fiche: dict | None) -> None:

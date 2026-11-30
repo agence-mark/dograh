@@ -30,7 +30,7 @@ from api.services.base_client import rattachement
 from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
 from api.services.commande.moteur.changement import CLE_ANNULATION_DEMANDEE_A_REFAIRE
-from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER
+from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, allergie_de_la_commande
 from api.services.commande.note import reunir_les_allergies
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.envoi_caisse import (
@@ -62,6 +62,17 @@ def numero_accorde(fiche: dict | None) -> str | None:
     p = P.du_dossier(fiche)
     numero = (p.get("enregistree") or {}).get("numero")
     return str(numero) if numero and ETAPE.courante(p) == ETAPE.ENREGISTREE else None
+
+
+def allergie_dite(fiche: dict | None) -> str:
+    """10B-d (A1) : l'allergie dite dans cet appel, à la fin : la porte unique de l'alerte d'une commande prête. Celle que le lecteur de la commande rend (``allergie_de_la_commande`` :
+    ce que le greffier a recopié dans le panier à un appel de la porte) ET celle qu'il a écrite depuis dans la fiche de l'appel (``fiche["allergie"]``), réunies : une allergie dite
+    après le dernier appel de la porte n'est jamais perdue. Vide : aucune."""
+    if not isinstance(fiche, dict):
+        return ""
+    du_panier = allergie_de_la_commande(P.du_dossier(fiche)) if isinstance(fiche.get(P.CLE), dict) else None
+    de_la_fiche = fiche.get("allergie")
+    return reunir_les_allergies(du_panier, de_la_fiche if isinstance(de_la_fiche, str) else None) or ""
 
 
 def allergie_non_transmise(fiche: dict | None) -> tuple[str, str] | None:

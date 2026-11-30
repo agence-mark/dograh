@@ -39,7 +39,7 @@ from api.services.restauration.caisse.prises.prise import (
     prise_de_l_etablissement,
 )
 from api.services.restauration.caisse.prises.modification import difference_des_lignes
-from api.services.restauration.envois_et_sms.secours import LIGNE_REMPLACE, secours_de_la_commande
+from api.services.restauration.envois_et_sms.secours import LIGNE_REMPLACE, RAISON_ALLERGIE_NON_TRANSMISE, secours_de_la_commande
 
 TENTATIVES_MAX = 5
 # 10B-c : la raison de l'alerte quand l'ancienne version d'une commande remplacée ne peut pas être retirée par la caisse (elle ne sait pas annuler : l'imprimante)
@@ -60,7 +60,6 @@ def identite_de_la_commande(commande: dict) -> tuple[str, str]:
     return commande.get("numero_court") or str(commande["numero"])[:8], (commande.get("client") or {}).get("telephone") or "-"
 
 
-RAISON_ALLERGIE_NON_TRANSMISE = "allergie_non_transmise"  # second audit de Pierre (point 2)
 RAISON_ACCORD_RETIRE = "accord_retire"  # 10B-d : le client a retiré son accord (allergie ou annulation) après son oui ; le filet (``rattrapage``) la pose
 
 
@@ -164,7 +163,7 @@ def detail_du_changement_perdu(commande: dict) -> str:
     return difference_des_lignes(modification.get("lignes_avant") or [], commande.get("lignes") or [], modification) if modification else ""
 
 
-def texte_du_secours(commande: dict | None, raison: str, detail: str = "", telephone: str = "", allergie: str = "") -> tuple[str, str]:
+def texte_du_secours(commande: dict | None, raison: str, detail: str = "", telephone: str = "", allergie: str = "", court: str = "") -> tuple[str, str]:
     """Le sujet et le texte du secours. Une raison de ``TEXTES_D_ALERTE`` a son texte (la commande n'est pas à saisir) ; toute autre est un envoi raté : la commande est jointe pour
     qu'une personne la saisisse à la main (texte d'avant, à l'octet). ``commande`` est ``None`` pour une raison sans commande (``RAISONS_SANS_COMMANDE``)."""
     entree = TEXTES_D_ALERTE.get(raison)
@@ -178,7 +177,7 @@ def texte_du_secours(commande: dict | None, raison: str, detail: str = "", telep
         if commande.get("modification"):  # 10B-c : une neuve qui en remplace une déjà partie ; le restaurant corrige l'ancienne
             corps = f"{LIGNE_REMPLACE.format(court=commande['modification']['remplace'])}\n{corps}"
         return f"Commande {court} non transmise à la caisse / not sent to the till", corps
-    court, tel = identite_de_la_commande(commande) if commande else ("", telephone or "-")
+    court, tel = identite_de_la_commande(commande) if commande else (court, telephone or "-")
     if raison == "prete_changee" and commande and commande.get("modification"):
         court = commande["modification"]["remplace"]  # l'ANCIENNE : c'est elle que le restaurant connaît
         detail = detail or detail_du_changement_perdu(commande)
@@ -411,6 +410,12 @@ async def alerter_l_allergie_non_transmise(connexion, organization_id: int | Non
     await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ALLERGIE_NON_TRANSMISE, detail=allergie)
 
 
+async def alerter_l_allergie_sans_base(organization_id: int | None, secours: Secours, *, court: str, allergie: str, telephone: str) -> None:
+    """10B-d (A1) : l'allergie dite sur une commande prête quand la base ne répond pas : le courriel part seul (sans SMS ni commande jointe), jamais perdu. Ne lève jamais."""
+    sujet, texte = texte_du_secours(None, RAISON_ALLERGIE_NON_TRANSMISE, detail=allergie, telephone=telephone, court=court)
+    await sans_lever(secours(organization_id, sujet, texte), f"The allergy message of order {court}")
+
+
 async def alerter_sans_commande(
     connexion, organization_id: int | None, etablissement_id: int | None, raison: str, secours: Secours, *, telephone: str, cle: str,
     avant_l_envoi: Callable[[], Awaitable[bool]] | None = None,
@@ -472,6 +477,7 @@ async def alerter(
         connexion, organization_id, etablissement_id, commande, raison, nouvelle=nouvelle_depuis_min is not None, modele_sms=entree.sms if entree else None,
         ticket=entree.ticket if entree else nouvelle_depuis_min is None, cle=cle_de_l_alerte(etablissement_id, numero, raison, cle_d_appel=cle_d_appel, allergie=allergie or (detail if raison == RAISON_ALLERGIE_NON_TRANSMISE else "")) if entree else None,
         detail=(detail_du_changement_perdu(commande) if raison == "prete_changee" and not detail else detail),
+        allergie=allergie,
     )
     logger.info(f"[.mark] Order {numero}: rescue ladder {bilan}")
     await sans_lever(secours(organization_id, sujet, texte), f"Order {numero}: the rescue message")

@@ -30,12 +30,14 @@ def _resume(commande: dict[str, Any]) -> str:
 
 MODELE_SMS_ENVOI_RATE = "Commande {{numero_court}} NON transmise a la caisse ({{raison}}) : {{resume}}. Client {{telephone}}"
 MODELE_SMS_RESTEE_NOUVELLE = "Commande {{numero_court}} sans reponse de la caisse ({{raison}}) : {{resume}}. Client {{telephone}}"
+RAISON_ALLERGIE_NON_TRANSMISE = "allergie_non_transmise"  # son texte porte déjà l'allergie : pas de ligne en plus
+LIGNE_ALLERGIE_DU_SMS = "ALLERGIE {{allergie_dite}}, prévenez la cuisine."  # 10B-d (A1) : en tête de tout SMS d'alerte d'une commande où une allergie a été dite
 LIGNE_REMPLACE = "Modification de {court}, l'ancienne est encore en caisse : corrigez-la, ne la refaites pas."  # 10B-d : une commande neuve qui en remplace une déjà partie
 
 
 async def secours_de_la_commande(
     connexion: Connexion, organization_id: int | None, etablissement_id: int, commande: dict[str, Any], raison: str, *, nouvelle: bool = False,
-    modele_sms: str | None = None, ticket: bool = True, cle: str | None = None, detail: str = "",
+    modele_sms: str | None = None, ticket: bool = True, cle: str | None = None, detail: str = "", allergie: str = "",
 ) -> dict[str, Any]:
     """L'échelle de secours. ``modele_sms`` et ``ticket`` viennent de la table des textes d'alerte (10B-d) ; les défauts sont ceux d'un envoi raté (``ticket=True`` : la commande
     s'imprime pour être saisie). Une commande sans numéro (un client qui n'a pas retrouvé la sienne) n'a ni ticket ni clé propre : ``cle`` est alors exigée."""
@@ -54,6 +56,9 @@ async def secours_de_la_commande(
             fiche = {"numero_court": commande.get("numero_court") or numero[:8], "resume": _resume(commande), "telephone": (commande.get("client") or {}).get("telephone") or "",
                      "raison": raison, **({"detail": detail} if detail else {})}
             modele = modele_sms or (MODELE_SMS_RESTEE_NOUVELLE if nouvelle else MODELE_SMS_ENVOI_RATE)
+            if allergie and modele_sms is not None and raison != RAISON_ALLERGIE_NON_TRANSMISE:  # 10B-d (A1) : l'allergie dite, EN TÊTE : le SMS coupé à 160 ne la perd jamais
+                modele = f"{LIGNE_ALLERGIE_DU_SMS} {modele}"
+                fiche["allergie_dite"] = allergie
             if commande.get("modification") and modele_sms is None:
                 modele = f"{LIGNE_REMPLACE.format(court=commande['modification']['remplace'])} {modele}"
             for destinataire in await sms_resto.numeros_du_gerant(connexion, etablissement_id):

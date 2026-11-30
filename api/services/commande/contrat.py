@@ -86,6 +86,9 @@ CLE_COMMANDE_VISEE = "commande_visee"  # dans la fiche de l'appel (jamais dans l
 # 10B-d : ce que la personne a demandé et que personne n'a réglé dans l'appel (dans la fiche de l'appel, jamais dans le panier) : ``{raison, etablissement_id, numero?, demande?}`` ; ``raison`` :
 # ``prete_changement_demande`` | ``prete_annulation_demandee`` (commande prête), ``introuvable``, ``panne_de_base``. La fin de l'appel en alerte l'établissement si aucun transfert n'a décroché.
 CLE_DEMANDE_NON_REGLEE = "demande_non_reglee"
+# 10B-d (A1) : la commande PRÊTE retrouvée dans cet appel, ``{numero, numero_court, etablissement_id, telephone}`` (dans la fiche de l'appel). Contrairement à ``CLE_COMMANDE_VISEE`` elle n'est jamais
+# relâchée par « laissez » : une allergie dite pendant l'appel arrive à la cuisine même quand la demande est retirée.
+CLE_PRETE_RETROUVEE = "prete_retrouvee"
 CLE_ESSAIS_DE_RETROUVER = "retrouver_essais"  # dans la fiche de l'appel : combien de recherches d'une commande déjà passée n'ont rien retrouvé (la base qui tombe ne compte pas)
 CLE_RETROUVEE_NON_RECHARGEE = "commande_retrouvee_non_rechargee"  # dans la fiche de l'appel : le numéro d'une commande retrouvée dont le rechargement a échoué (base coupée) ; tant qu'elle est là, le panier ne s'ouvre pas à côté
 CASE_RETROUVER = "retrouver_une_commande_enregistree"
