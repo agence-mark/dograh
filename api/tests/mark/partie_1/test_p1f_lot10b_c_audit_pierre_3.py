@@ -167,7 +167,6 @@ async def test_article_offert_jamais_repris_comme_paye(essai_de):
     await retrouver(e2)
     assert [l["code"] for l in e2.p["lignes"]] == ["PIZ-REGINA-NORMALE"], e2.p["lignes"]  # le Coca offert n'est pas une ligne commandée
     await e2.tour("et une regina de plus", ajouter=[{"article": "regina", "quantite": 1, "variante": "Normale"}])
-    await AC.jusqu_a_l_enregistrement(e2)
-    neuve = await commande_complete(e2.monde.c, e2.monde.a, str(e2.p["enregistree"]["numero"]))
+    neuve = await commande_complete(e2.monde.c, e2.monde.a, str((await lignes_de_l_appel(e2))[0]["numero"]))
     assert [(l["code_caisse"], l["quantite"]) for l in neuve["lignes"]] == [("PIZ-REGINA-NORMALE", 3), (coca, 1)], neuve["lignes"]
     assert neuve["total"] == 3 * 1290, neuve["total"]

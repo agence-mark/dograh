@@ -464,6 +464,9 @@ async def _zone_de_livraison(connexion: asyncpg.Connection, etablissement_id: in
     return zone, livraison_offerte.brique_off4_frais_retires(zone, sous_total)["frais"], None  # lot 14 (OFF4) : la règle nommée
 
 
+NOTE_DE_L_ARTICLE_OFFERT = "offert"  # second audit de Pierre (point 7) : la marque de la ligne offerte, écrite avec la commande ; une commande reprise ne la reprend pas (la remise la rajoute)
+
+
 async def _remises_du_panier(
     connexion: asyncpg.Connection, etablissement_id: int, panier: _Panier, mode: str, calculees: list[dict], sous_total: int,
     moment: datetime, client: dict | None, demandees: list[dict] | None, codes: Iterable[str] = (),
@@ -478,7 +481,7 @@ async def _remises_du_panier(
     offertes: dict[str, list[dict]] = {}
     for c in candidates:
         if c["ajout"] and c["montant"]:
-            lignes, _, erreur = _lignes(panier, [{"code_caisse": code, "quantite": q, "note": "offert"} for code, q in c["ajout"]])
+            lignes, _, erreur = _lignes(panier, [{"code_caisse": code, "quantite": q, "note": NOTE_DE_L_ARTICLE_OFFERT} for code, q in c["ajout"]])
             if erreur:
                 c["montant"] = None  # l'article offert n'est pas vendable à cet instant (rupture, choix obligatoire) : la remise ne s'applique pas
             else:

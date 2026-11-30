@@ -37,6 +37,7 @@ from api.db.bases_clients.restauration_commande import (
     reecrire_la_commande,
     chiffrer_panier,
     commande_remplacee,
+    NOTE_DE_L_ARTICLE_OFFERT,
     creneau_refuse,
     statut_de_fermeture,
 )
@@ -596,7 +597,8 @@ class SourceClasseur:
             return None
         produits = await produits_des_codes(self.c, etablissement, [l["code_caisse"] for l in commande["lignes"] if not l["formule_id"]])
         zone = await zone_de_l_etablissement(self.c, etablissement, commande["zone_id"])
-        lignes = [_ligne_pour_le_panier(l, produits.get(l["code_caisse"])) for l in commande["lignes"]]
+        # second audit de Pierre (point 7) : l'article offert a été ajouté par la remise, jamais commandé : il ne revient pas comme une ligne payée (la remise le rajoute à l'écriture)
+        lignes = [_ligne_pour_le_panier(l, produits.get(l["code_caisse"])) for l in commande["lignes"] if l["note"] != NOTE_DE_L_ARTICLE_OFFERT]
         client = commande["client"]
         # Audit de Pierre (point 6) : ses remises (par référence) et le code dit qui en a ouvert une, s'il vaut encore (une remise à code active de CET établissement)
         refs = [r["ref"] for r in commande["remises"] if r.get("ref")]
