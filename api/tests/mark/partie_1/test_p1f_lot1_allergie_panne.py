@@ -9,6 +9,7 @@ from __future__ import annotations
 from loguru import logger
 
 from api.services.actions_communes import du as DU
+from api.services.commande.moteur import CLE_NOTES_DU_GREFFIER
 from api.services.restauration.carte_et_allergenes import allergie_de_la_commande as ALLERGIE
 
 PANIER = {"lignes": [{"n": 1, "nom": "Regina", "quantite": 1}], "conversation": {"tour_de_l_appel": 2}, "notes_du_greffier": {"allergie": "noix"}}
@@ -16,7 +17,7 @@ PANIER = {"lignes": [{"n": 1, "nom": "Regina", "quantite": 1}], "conversation": 
 
 def _un_panier():
     p = {**PANIER, "lignes": [dict(l) for l in PANIER["lignes"]]}
-    p[ALLERGIE.CLE_NOTES_DU_GREFFIER] = {"allergie": "noix"}
+    p[CLE_NOTES_DU_GREFFIER] = {"allergie": "noix"}
     return p
 
 
