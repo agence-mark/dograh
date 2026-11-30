@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import json
+import uuid
 import pathlib
 
 import pytest
@@ -125,3 +126,61 @@ async def test_d3b_laissez_c_est_bon_efface_la_demande(essai_de, monkeypatch):
     assert K.CLE_DEMANDE_NON_REGLEE not in e.fiche_de_l_appel, e.fiche_de_l_appel
     await e.finir_l_appel()
     assert (courriels, textos) == ([], [])
+
+
+# --------------------------------------------------------------------------- D4 : la clé du SMS d'alerte porte l'appel (et l'allergie)
+
+def _sms_a_cle_unique(monkeypatch) -> list[tuple[str, str]]:
+    """Comme le vrai envoi : un SMS dont la clé est déjà prise n'est pas renvoyé (``DEJA_FAIT``). Rend les SMS partis ``(clé, texte)``."""
+    from api.services.apres_appel import sms as sms_modele
+    from api.services.restauration.envois_et_sms import sms_restauration as sms_resto
+
+    partis: list[tuple[str, str]] = []
+    prises: set[str] = set()
+
+    async def envoyer(_organisation, _destinataire, modele, fiche, cle):
+        if cle in prises:
+            return sms_resto.Envoi.DEJA_FAIT
+        prises.add(cle)
+        partis.append((cle, sms_modele.remplir(modele, fiche)[0]))
+        return sms_resto.Envoi.PARTI
+
+    monkeypatch.setattr(sms_resto, "envoyer_un_sms", envoyer)
+    return partis
+
+
+async def test_d4_deux_appels_meme_commande_meme_raison_deux_sms(essai_de, monkeypatch):
+    """Deux appels demandent un changement de la MÊME commande prête dans les 24 h : le restaurant reçoit deux SMS (la clé porte l'appel)."""
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import premiere_commande, second_appel
+
+    _enregistreurs(monkeypatch)
+    partis = _sms_a_cle_unique(monkeypatch)
+    e1, numero, _ = await premiere_commande(essai_de)
+    await e1.monde.c.execute("UPDATE mark.resto_commande SET statut = 'prete' WHERE numero = $1", uuid.UUID(numero))
+    for _ in range(2):
+        e = await second_appel(e1)
+        e.ctx.appel.update(numero_transfert=NUMERO_DU_RESTAURANT)
+        await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
+        await e.finir_l_appel()
+    assert len(partis) == 2 and partis[0][0] != partis[1][0], partis
+
+
+async def test_d4_meme_appel_rejoue_un_seul_sms(essai_de, monkeypatch):
+    _enregistreurs(monkeypatch)
+    partis = _sms_a_cle_unique(monkeypatch)
+    e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
+    await e.finir_l_appel()
+    await e.finir_l_appel()
+    assert len(partis) == 1, partis
+
+
+async def test_d4_deux_allergies_differentes_deux_sms(monkeypatch):
+    """L'allergie non transmise : une seconde allergie, dite sur la même commande dans les 24 h, part aussi ; la même allergie deux fois n'envoie qu'un SMS."""
+    from api.tests.mark.partie_1.test_p1f_lot10b_d_alerte import _alerter, _commande, _echelle
+
+    vu = _echelle(monkeypatch, _commande())
+    for allergie in ("arachide", "gluten", "arachide"):
+        await _alerter(vu, "allergie_non_transmise", detail=allergie)
+    cles = [cle for _m, _f, cle in vu["sms"]]
+    assert len(cles) == 3 and len(set(cles)) == 2 and cles[0] == cles[2] != cles[1], cles
