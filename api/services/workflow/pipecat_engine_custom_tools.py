@@ -1526,8 +1526,8 @@ class CustomToolManager:
         """[.mark] 10B-d0 (T-d1) : la destination ÉCRITE de l'outil (statique ou modèle ``{{numero_transfert}}``) se rend vide dans cet appel : aucun numéro réglé.
         Une destination résolue à l'appel (``dynamic``, ``context_mapping``) n'est jamais jugée ici : elle se règle au geste. Appelée par ``_transfert_expose``, qui ne lève jamais."""
         config = (getattr(tool, "definition", None) or {}).get("config") or {}
-        if config.get("destination_source", "static") != "static":
-            return False
+        if config.get("destination_source", "static") != "static" or not str(config.get("destination") or "").strip():
+            return False  # rien d'écrit : l'outil d'avant, exposé comme avant (le geste dira l'échec) ; seul un modèle écrit qui se rend vide cache l'outil
         rendue = _render_transfer_destination(
             config.get("destination", ""),
             getattr(self._engine, "_call_context_vars", None),
