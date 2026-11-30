@@ -80,60 +80,60 @@ TEXTES_D_ALERTE: dict[str, TexteDAlerte] = {
         "Commande {court} prête : changement demandé / ready: change asked",
         "La commande {court} est prête : le client voulait la changer ({detail}) et n'a pas eu le restaurant. Rien n'est changé en caisse.",
         "Order {court} is ready: the customer wanted to change it ({detail}) and did not reach the restaurant. Nothing is changed in the till.",
-        "Commande {{numero_court}} prête : le client voulait la changer ({{detail}}), il n'a pas eu le restaurant. Client {{telephone}}"),
+        "Client {{telephone}} : commande {{numero_court}} prête, le client voulait la changer, il n'a pas eu le restaurant : {{detail}}"),
     "prete_annulation_demandee": TexteDAlerte(
         "Commande {court} prête : annulation demandée / ready: cancellation asked",
         "La commande {court} est prête : le client voulait l'annuler et n'a pas eu le restaurant. Rien n'est changé en caisse.",
         "Order {court} is ready: the customer wanted to cancel it and did not reach the restaurant. Nothing is changed in the till.",
-        "Commande {{numero_court}} prête : le client voulait l'annuler, il n'a pas eu le restaurant. Client {{telephone}}"),
+        "Client {{telephone}} : commande {{numero_court}} prête, le client voulait l'annuler, il n'a pas eu le restaurant."),
     "introuvable": TexteDAlerte(
         "Commande introuvable : le client n'a pas eu le restaurant / order not found",
         "Un client voulait changer ou annuler une commande introuvable, il n'a pas eu le restaurant. Client {telephone}",
         "A customer wanted to change or cancel an order that was not found, and did not reach the restaurant. Customer {telephone}",
-        "Un client voulait changer ou annuler une commande introuvable, il n'a pas eu le restaurant. Client {{telephone}}"),
+        "Client {{telephone}} : voulait changer ou annuler une commande introuvable, il n'a pas eu le restaurant."),
     "panne_de_base": TexteDAlerte(
         "Commande illisible : le client n'a pas eu le restaurant / order unreadable",
         "Un client voulait changer ou annuler une commande, .mark n'a pas pu la lire, il n'a pas eu le restaurant. Client {telephone}",
         "A customer wanted to change or cancel an order, .mark could not read it, and the customer did not reach the restaurant. Customer {telephone}",
-        "Un client voulait changer ou annuler une commande, .mark n'a pas pu la lire, il n'a pas eu le restaurant. Client {{telephone}}"),
+        "Client {{telephone}} : voulait changer ou annuler une commande, .mark n'a pas pu la lire, il n'a pas eu le restaurant."),
     "prete_changee": TexteDAlerte(
         "Commande {court} devenue prête : changement non passé / became ready: change not made",
         "La commande {court} est devenue prête avant l'envoi du changement : rien n'est changé en caisse, le changement n'est PAS passé. Le client l'attend, à faire à la main ou à lui dire : {detail}",
         "Order {court} became ready before the change was sent: nothing is changed in the till, the change was NOT made. The customer is waiting: do it by hand or tell them: {detail}",
-        "Commande {{numero_court}} devenue prête, changement NON passé : {{detail}}. Client {{telephone}}"),
+        "Client {{telephone}} : commande {{numero_court}} devenue prête, changement NON passé : {{detail}}"),
     "prete_annulee": TexteDAlerte(
         "Commande {court} prête ou remise : annulation à vérifier / ready or handed over: check the cancellation",
         "La commande {court} est prête ou remise : l'annulation du client est partie ou n'a pas pu être posée, vérifiez en cuisine. Rien à ressaisir.",
         "Order {court} is ready or handed over: the customer's cancellation was sent or could not be placed, check in the kitchen. Nothing to enter again.",
-        "Commande {{numero_court}} prête ou remise : annulation du client à vérifier en cuisine. Rien à ressaisir. Client {{telephone}}"),
+        "Client {{telephone}} : commande {{numero_court}} prête ou remise, annulation du client à vérifier en cuisine. Rien à ressaisir."),
     "annulee_et_changee": TexteDAlerte(
         "Commande {court} annulée puis changée : à vérifier / cancelled then changed: check",
         "Commande {court} : le client a annulé l'ancienne version pendant qu'un autre appel la changeait. La nouvelle est partie en caisse : vérifiez avec le client. Rien à ressaisir.",
         "Order {court}: the customer cancelled the old version while another call changed it. The new one was sent to the till: check with the customer. Nothing to enter again.",
-        "Commande {{numero_court}} annulée et changée en même temps : la nouvelle est en caisse, vérifiez avec le client. Client {{telephone}}"),
+        "Client {{telephone}} : commande {{numero_court}} annulée et changée en même temps, la nouvelle est en caisse, vérifiez avec lui."),
     "changee_par_un_autre_appel": TexteDAlerte(
         "Commande {court} changée par un autre appel / changed by another call",
         "La commande {court} a été changée par un autre appel : la nouvelle version n'est pas partie, rien à ressaisir.",
         "Order {court} was changed by another call: the new version was not sent, nothing to enter again.",
-        "Commande {{numero_court}} changée par un autre appel : la nouvelle version n'est pas partie, rien à ressaisir. Client {{telephone}}"),
+        "Client {{telephone}} : commande {{numero_court}} changée par un autre appel, la nouvelle version n'est pas partie, rien à ressaisir."),
     RAISON_RETIRER_L_ANCIEN_TICKET: TexteDAlerte(
         "Commande {court} modifiée : retirez l'ancien ticket / changed: remove the old ticket",
         "La commande {court} est modifiée : retirez l'ancien ticket, le nouveau le remplace.",
         "Order {court} is changed: remove the old ticket, the new one replaces it.",
-        "Commande {{numero_court}} modifiée : retirez l'ancien ticket, le nouveau le remplace. Client {{telephone}}"),
+        "Client {{telephone}} : commande {{numero_court}} modifiée, retirez l'ancien ticket, le nouveau le remplace."),
     RAISON_ACCORD_RETIRE: TexteDAlerte(
         "Commande {court} : accord retiré, ne pas saisir / agreement withdrawn, do not enter",
         "Commande {court} : le client a retiré son accord (allergie ou annulation) après son oui. Ne la saisissez pas, vérifiez avec le client. Client {telephone}",
         "Order {court}: the customer withdrew their agreement (allergy or cancellation) after saying yes. Do not enter it, check with the customer. Customer {telephone}",
-        "Commande {{numero_court}} : le client a retiré son accord après son oui. Ne la saisissez pas, vérifiez avec lui. Client {{telephone}}"),
+        "Client {{telephone}} : commande {{numero_court}}, accord retiré après son oui. Ne la saisissez pas, vérifiez avec lui."),
     RAISON_ALLERGIE_NON_TRANSMISE: TexteDAlerte(
         "Allergie dite au rappel, commande {court} / allergy said on the call back",
         "Commande {court} : allergie dite au rappel, {detail}. La commande est déjà en caisse sans elle : prévenez la cuisine. Rien à ressaisir.",
         "Order {court}: allergy said on the call back, {detail}. The order is already in the till without it: tell the kitchen. Nothing to enter again.",
-        "Commande {{numero_court}} : allergie dite au rappel, {{detail}}. Déjà en caisse sans elle : prévenez la cuisine. Client {{telephone}}"),
+        "Client {{telephone}} : ALLERGIE {{detail}}, prévenez la cuisine. Commande {{numero_court}} déjà en caisse sans elle."),
     "annulation_perdue": TexteDAlerte(  # le courriel garde son texte (``texte_de_l_annulation_perdue``) ; le SMS dit l'essentiel
         "", "", "",
-        "Commande {{numero_court}} annulée chez nous, la caisse ne l'a pas reçue : annulez-la en caisse. Client {{telephone}}"),
+        "Client {{telephone}} : commande {{numero_court}} annulée chez nous, la caisse ne l'a pas reçue, annulez-la en caisse."),
 }
 RAISONS_SANS_COMMANDE = frozenset({"introuvable", "panne_de_base"})  # le client n'a pas retrouvé sa commande : seul son téléphone est connu
 RAISONS_AU_COURRIEL_PROPRE = frozenset({"annulation_perdue"})
