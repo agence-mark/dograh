@@ -17,6 +17,7 @@ from api.db.bases_clients.restauration_commande import commande_complete
 from api.db.bases_clients.restauration_commun import Connexion
 from api.services.restauration.caisse.envoi_caisse import (
     TENTATIVES_MAX,
+    TEXTES_D_ALERTE,
     Secours,
     identite_de_la_commande,
     secours_par_defaut,
@@ -24,6 +25,9 @@ from api.services.restauration.caisse.envoi_caisse import (
 from api.services.restauration.caisse.prises.prise import GesteNonPermis, Prise
 from api.services.restauration.envois_et_sms.secours import secours_de_la_commande
 from loguru import logger
+
+
+RAISON_ANNULATION_PERDUE = "annulation_perdue"  # sa clé dans ``TEXTES_D_ALERTE`` : le SMS ; le courriel est ``texte_de_l_annulation_perdue``
 
 
 def texte_de_l_annulation_perdue(commande: dict, essais: int) -> tuple[str, str]:
@@ -76,7 +80,10 @@ async def _alerter(connexion: Connexion, organization_id: int | None, etablissem
     if commande is None:
         return
     sujet, texte = texte_de_l_annulation_perdue(commande, essais)
-    bilan: Any = await secours_de_la_commande(connexion, organization_id, etablissement_id, commande, "annulation non reçue par la caisse")
+    # 10B-d : le SMS dit « annulez-la en caisse » (la commande, elle, EST en caisse), jamais « NON transmise » ; pas de ticket (il la ferait préparer)
+    bilan: Any = await secours_de_la_commande(
+        connexion, organization_id, etablissement_id, commande, RAISON_ANNULATION_PERDUE, modele_sms=TEXTES_D_ALERTE[RAISON_ANNULATION_PERDUE].sms, ticket=False,
+        cle=f"alerte:{etablissement_id}:{numero}:{RAISON_ANNULATION_PERDUE}")
     logger.info(f"[.mark] Order {numero}: cancellation rescue ladder {bilan}")
     try:
         await secours(organization_id, sujet, texte)

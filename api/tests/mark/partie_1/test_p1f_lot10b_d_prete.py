@@ -18,7 +18,7 @@ import pytest
 from api.services.annonce.constantes import FERME, OUVERT, SUR_RENDEZ_VOUS
 from api.services.commande import contrat as K
 from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
-from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, faits, ligne, lignes_de_l_appel, premiere_commande, raisons, retrouver, second_appel, un_fait
+from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, faits, ligne, lignes_de_l_appel, premiere_commande, raisons, retrouver, second_appel
 
 NUMERO_DU_RESTAURANT = "+33344556677"
 
@@ -46,8 +46,16 @@ def _enregistreurs(monkeypatch) -> tuple[list[tuple[str, str]], list[str]]:
     from api.services.apres_appel import sms as sms_modele
     from api.services.restauration.envois_et_sms import sms_restauration as sms_resto
 
+    from api.services.restauration.caisse import demande_non_reglee
+
     courriels: list[tuple[str, str]] = []
     textos: list[str] = []
+    deja: set[str] = set()  # la clé « une seule fois » en mémoire : jamais le Redis réel (le numéro d'appel d'essai revient d'un essai à l'autre)
+
+    async def une_seule_fois(cle):
+        premiere = cle not in deja
+        deja.add(cle)
+        return premiere
 
     async def notifier(_organisation, sujet, texte):
         courriels.append((sujet, texte))
@@ -60,6 +68,7 @@ def _enregistreurs(monkeypatch) -> tuple[list[tuple[str, str]], list[str]]:
         return sms_resto.Envoi.PARTI
 
     monkeypatch.setattr(notification, "notifier", notifier)
+    monkeypatch.setattr(demande_non_reglee, "une_seule_fois", une_seule_fois)
     monkeypatch.setattr(sms_resto, "numeros_du_gerant", numeros)
     monkeypatch.setattr(sms_resto, "envoyer_un_sms", envoyer)
     return courriels, textos

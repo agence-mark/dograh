@@ -215,9 +215,9 @@ def test_inventaire_des_raisons():
     une raison au texte propre ; une raison nouvelle sans texte fait échouer ce test."""
     rang = {"alerter": 5, "secours_de_la_commande": 4, "texte_du_secours": 1}
     vues: list[tuple[str, str]] = []
-    for chemin in (SERVICES / "restauration").rglob("*.py"):
-        arbre = ast.parse(chemin.read_text(encoding="utf-8"))
-        constantes = _constantes_de(arbre)
+    arbres = {chemin: ast.parse(chemin.read_text(encoding="utf-8")) for chemin in (SERVICES / "restauration").rglob("*.py")}
+    constantes = {nom: valeur for arbre in arbres.values() for nom, valeur in _constantes_de(arbre).items() if nom.startswith("RAISON")}  # une raison importée se lit où elle est écrite
+    for chemin, arbre in arbres.items():
         for appel in (n for n in ast.walk(arbre) if isinstance(n, ast.Call)):
             nom = appel.func.attr if isinstance(appel.func, ast.Attribute) else getattr(appel.func, "id", "")
             if nom not in rang:

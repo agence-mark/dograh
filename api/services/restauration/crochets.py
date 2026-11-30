@@ -46,6 +46,7 @@ from api.services.restauration.appel_et_memoire.direct_appel import (
 from api.services.restauration.appel_et_memoire.etiquettes import (
     injecter_l_ouverture_de_la_caisse,
 )
+from api.services.restauration.caisse.demande_non_reglee import alerter_la_demande_non_reglee
 from api.services.restauration.caisse.envoi_a_la_fin import (
     envoyer_la_commande_de_l_appel,
 )
@@ -161,6 +162,7 @@ async def fin_de_l_appel(f: FinDeLAppel) -> None:
     await memoire_de_l_appel.arreter_la_retente(f.run_id)  # T38 : avant l'envoi, jamais une annulation en vol pendant que la caisse reçoit
     try:
         await envoyer_la_commande_de_l_appel(f.organization_id, f.run_id, f.fiche)  # ne lève jamais
+        await alerter_la_demande_non_reglee(f.organization_id, f.run_id, f.fiche)  # 10B-d : ce que le client a demandé sans réponse ; ne lève jamais
         if direct is not None:
             await direct.fermer(f.fiche)
     finally:

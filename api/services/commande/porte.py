@@ -1374,6 +1374,7 @@ def _noter_la_demande_non_reglee(f: LaFiche, raison: str, cases: Iterable[str] =
     f.ctx.fiche[contrat.CLE_DEMANDE_NON_REGLEE] = {
         "raison": raison,
         **({"etablissement_id": lieu.etablissement_id} if lieu is not None else {}),
+        **({"telephone": telephone} if (telephone := contexte_appelant_affiche(f.ctx)) else {}),  # le téléphone du client : l'alerte d'une commande introuvable ne connaît que lui
         **({"numero": visee["numero"]} if isinstance(visee, dict) and raison.startswith("prete_") else {}),
         **({"demande": demande} if demande else {}),
     }

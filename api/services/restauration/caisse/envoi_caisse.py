@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -36,11 +37,11 @@ from api.services.restauration.caisse.prises.prise import (
     Prise,
     prise_de_l_etablissement,
 )
-from api.services.restauration.envois_et_sms.secours import secours_de_la_commande
+from api.services.restauration.caisse.prises.modification import difference_des_lignes
+from api.services.restauration.envois_et_sms.secours import LIGNE_REMPLACE, secours_de_la_commande
 
 TENTATIVES_MAX = 5
-# 10B-c : la raison de l'alerte quand l'ancienne version d'une commande remplacée ne peut pas être retirée par la caisse (elle ne sait pas annuler : l'imprimante) ;
-# le texte par raison s'écrit en 10B-d
+# 10B-c : la raison de l'alerte quand l'ancienne version d'une commande remplacée ne peut pas être retirée par la caisse (elle ne sait pas annuler : l'imprimante)
 RAISON_RETIRER_L_ANCIEN_TICKET = "retirer_l_ancien_ticket"
 
 Secours = Callable[[int | None, str, str], Awaitable[Any]]
@@ -58,23 +59,133 @@ def identite_de_la_commande(commande: dict) -> tuple[str, str]:
     return commande.get("numero_court") or str(commande["numero"])[:8], (commande.get("client") or {}).get("telephone") or "-"
 
 
-RAISON_ALLERGIE_NON_TRANSMISE = "allergie_non_transmise"  # second audit de Pierre (point 2) ; le texte par raison s'écrit en 10B-d
+RAISON_ALLERGIE_NON_TRANSMISE = "allergie_non_transmise"  # second audit de Pierre (point 2)
+RAISON_ACCORD_RETIRE = "accord_retire"  # 10B-d : le client a retiré son accord (allergie ou annulation) après son oui ; le filet (``rattrapage``) la pose
 
 
-def texte_du_secours(commande: dict, raison: str) -> tuple[str, str]:
-    """Le sujet et le texte du secours : la commande est jointe pour qu'une personne la saisisse à la main."""
-    court, telephone = identite_de_la_commande(commande)
+@dataclass(frozen=True)
+class TexteDAlerte:
+    """Ce que le RESTAURANT lit pour une raison : le sujet, le corps en français puis en anglais, le SMS. Jamais dit au client (le modèle dit les mots). ``ticket`` : aucune raison
+    de la table ne pose un ticket (il imprimerait une commande déjà en caisse, prête ou remise : deux préparations). Remplis par ``{court}``, ``{telephone}``, ``{detail}``."""
+
+    sujet: str
+    fr: str
+    en: str
+    sms: str
+    ticket: bool = False
+
+
+TEXTES_D_ALERTE: dict[str, TexteDAlerte] = {
+    "prete_changement_demande": TexteDAlerte(
+        "Commande {court} prête : changement demandé / ready: change asked",
+        "La commande {court} est prête : le client voulait la changer ({detail}) et n'a pas eu le restaurant. Rien n'est changé en caisse.",
+        "Order {court} is ready: the customer wanted to change it ({detail}) and did not reach the restaurant. Nothing is changed in the till.",
+        "Commande {{numero_court}} prête : le client voulait la changer ({{detail}}), il n'a pas eu le restaurant. Client {{telephone}}"),
+    "prete_annulation_demandee": TexteDAlerte(
+        "Commande {court} prête : annulation demandée / ready: cancellation asked",
+        "La commande {court} est prête : le client voulait l'annuler et n'a pas eu le restaurant. Rien n'est changé en caisse.",
+        "Order {court} is ready: the customer wanted to cancel it and did not reach the restaurant. Nothing is changed in the till.",
+        "Commande {{numero_court}} prête : le client voulait l'annuler, il n'a pas eu le restaurant. Client {{telephone}}"),
+    "introuvable": TexteDAlerte(
+        "Commande introuvable : le client n'a pas eu le restaurant / order not found",
+        "Un client voulait changer ou annuler une commande introuvable, il n'a pas eu le restaurant. Client {telephone}",
+        "A customer wanted to change or cancel an order that was not found, and did not reach the restaurant. Customer {telephone}",
+        "Un client voulait changer ou annuler une commande introuvable, il n'a pas eu le restaurant. Client {{telephone}}"),
+    "panne_de_base": TexteDAlerte(
+        "Commande illisible : le client n'a pas eu le restaurant / order unreadable",
+        "Un client voulait changer ou annuler une commande, .mark n'a pas pu la lire, il n'a pas eu le restaurant. Client {telephone}",
+        "A customer wanted to change or cancel an order, .mark could not read it, and the customer did not reach the restaurant. Customer {telephone}",
+        "Un client voulait changer ou annuler une commande, .mark n'a pas pu la lire, il n'a pas eu le restaurant. Client {{telephone}}"),
+    "prete_changee": TexteDAlerte(
+        "Commande {court} devenue prête : changement non passé / became ready: change not made",
+        "La commande {court} est devenue prête avant l'envoi du changement : rien n'est changé en caisse, le changement n'est PAS passé. Le client l'attend, à faire à la main ou à lui dire : {detail}",
+        "Order {court} became ready before the change was sent: nothing is changed in the till, the change was NOT made. The customer is waiting: do it by hand or tell them: {detail}",
+        "Commande {{numero_court}} devenue prête, changement NON passé : {{detail}}. Client {{telephone}}"),
+    "prete_annulee": TexteDAlerte(
+        "Commande {court} prête ou remise : annulation à vérifier / ready or handed over: check the cancellation",
+        "La commande {court} est prête ou remise : l'annulation du client est partie ou n'a pas pu être posée, vérifiez en cuisine. Rien à ressaisir.",
+        "Order {court} is ready or handed over: the customer's cancellation was sent or could not be placed, check in the kitchen. Nothing to enter again.",
+        "Commande {{numero_court}} prête ou remise : annulation du client à vérifier en cuisine. Rien à ressaisir. Client {{telephone}}"),
+    "annulee_et_changee": TexteDAlerte(
+        "Commande {court} annulée puis changée : à vérifier / cancelled then changed: check",
+        "Commande {court} : le client a annulé l'ancienne version pendant qu'un autre appel la changeait. La nouvelle est partie en caisse : vérifiez avec le client. Rien à ressaisir.",
+        "Order {court}: the customer cancelled the old version while another call changed it. The new one was sent to the till: check with the customer. Nothing to enter again.",
+        "Commande {{numero_court}} annulée et changée en même temps : la nouvelle est en caisse, vérifiez avec le client. Client {{telephone}}"),
+    "changee_par_un_autre_appel": TexteDAlerte(
+        "Commande {court} changée par un autre appel / changed by another call",
+        "La commande {court} a été changée par un autre appel : la nouvelle version n'est pas partie, rien à ressaisir.",
+        "Order {court} was changed by another call: the new version was not sent, nothing to enter again.",
+        "Commande {{numero_court}} changée par un autre appel : la nouvelle version n'est pas partie, rien à ressaisir. Client {{telephone}}"),
+    RAISON_RETIRER_L_ANCIEN_TICKET: TexteDAlerte(
+        "Commande {court} modifiée : retirez l'ancien ticket / changed: remove the old ticket",
+        "La commande {court} est modifiée : retirez l'ancien ticket, le nouveau le remplace.",
+        "Order {court} is changed: remove the old ticket, the new one replaces it.",
+        "Commande {{numero_court}} modifiée : retirez l'ancien ticket, le nouveau le remplace. Client {{telephone}}"),
+    RAISON_ACCORD_RETIRE: TexteDAlerte(
+        "Commande {court} : accord retiré, ne pas saisir / agreement withdrawn, do not enter",
+        "Commande {court} : le client a retiré son accord (allergie ou annulation) après son oui. Ne la saisissez pas, vérifiez avec le client. Client {telephone}",
+        "Order {court}: the customer withdrew their agreement (allergy or cancellation) after saying yes. Do not enter it, check with the customer. Customer {telephone}",
+        "Commande {{numero_court}} : le client a retiré son accord après son oui. Ne la saisissez pas, vérifiez avec lui. Client {{telephone}}"),
+    RAISON_ALLERGIE_NON_TRANSMISE: TexteDAlerte(
+        "Allergie dite au rappel, commande {court} / allergy said on the call back",
+        "Commande {court} : allergie dite au rappel, {detail}. La commande est déjà en caisse sans elle : prévenez la cuisine. Rien à ressaisir.",
+        "Order {court}: allergy said on the call back, {detail}. The order is already in the till without it: tell the kitchen. Nothing to enter again.",
+        "Commande {{numero_court}} : allergie dite au rappel, {{detail}}. Déjà en caisse sans elle : prévenez la cuisine. Client {{telephone}}"),
+    "annulation_perdue": TexteDAlerte(  # le courriel garde son texte (``texte_de_l_annulation_perdue``) ; le SMS dit l'essentiel
+        "", "", "",
+        "Commande {{numero_court}} annulée chez nous, la caisse ne l'a pas reçue : annulez-la en caisse. Client {{telephone}}"),
+}
+RAISONS_SANS_COMMANDE = frozenset({"introuvable", "panne_de_base"})  # le client n'a pas retrouvé sa commande : seul son téléphone est connu
+RAISONS_AU_COURRIEL_PROPRE = frozenset({"annulation_perdue"})
+# Un envoi raté : la commande n'est PAS en caisse, « saisir à la main » est vrai ; texte, SMS, ticket et clé inchangés (liste fermée, par le début de la raison)
+RAISONS_A_SAISIR = (
+    "refus de la caisse :", "erreur de .mark, pas de la caisse", "la caisse refuse notre accès", "la caisse ne répond pas", "commande retenue d'un appel qui n'a jamais fini", "ticket non imprimé",
+)
+RAISONS_AU_TEXTE_PROPRE = ("restée nouvelle depuis ",)  # la commande est arrivée en caisse : texte et SMS d'avant, sans ticket
+
+
+def _fiche_de_la_commande(commande: dict) -> str:
+    """Le bloc que tout courriel de secours joint : mode, heure, téléphone, total, lignes, note."""
     lignes = "\n".join(f"  {l['quantite']} x {l['nom']}" + (f" ({l['note']})" if l.get("note") else "") for l in commande.get("lignes") or [])
     heure = commande.get("heure_annoncee")
     corps = (
-        f"La commande {court} n'a pas pu être transmise à la caisse ({raison}). Elle est enregistrée ; il faut la saisir à la main.\n"
-        f"Order {court} could not be sent to the till ({raison}). It is saved; please enter it by hand.\n\n"
         f"Mode : {commande['mode']}\nHeure annoncée : {heure.strftime('%d/%m %H:%M') if heure else 'dès que possible'}\n"
         f"Téléphone : {(commande.get('client') or {}).get('telephone') or '-'}\nTotal : {en_euros(commande['total'])}\n\n{lignes}\n"
     )
     if commande.get("note"):
         corps += f"\nNote : {commande['note']}\n"
-    return f"Commande {court} non transmise à la caisse / not sent to the till", corps
+    return corps
+
+
+def detail_du_changement_perdu(commande: dict) -> str:
+    """La différence que le client voulait, comme la tête de la modification l'écrit (``difference_des_lignes``) : pour ``prete_changee``."""
+    modification = commande.get("modification") or {}
+    return difference_des_lignes(modification.get("lignes_avant") or [], commande.get("lignes") or [], modification) if modification else ""
+
+
+def texte_du_secours(commande: dict | None, raison: str, detail: str = "", telephone: str = "") -> tuple[str, str]:
+    """Le sujet et le texte du secours. Une raison de ``TEXTES_D_ALERTE`` a son texte (la commande n'est pas à saisir) ; toute autre est un envoi raté : la commande est jointe pour
+    qu'une personne la saisisse à la main (texte d'avant, à l'octet). ``commande`` est ``None`` pour une raison sans commande (``RAISONS_SANS_COMMANDE``)."""
+    entree = TEXTES_D_ALERTE.get(raison)
+    if entree is None:
+        assert commande is not None, raison
+        court, _ = identite_de_la_commande(commande)
+        corps = (
+            f"La commande {court} n'a pas pu être transmise à la caisse ({raison}). Elle est enregistrée ; il faut la saisir à la main.\n"
+            f"Order {court} could not be sent to the till ({raison}). It is saved; please enter it by hand.\n\n{_fiche_de_la_commande(commande)}"
+        )
+        if commande.get("modification"):  # 10B-c : une neuve qui en remplace une déjà partie ; le restaurant corrige l'ancienne
+            corps = f"{LIGNE_REMPLACE.format(court=commande['modification']['remplace'])}\n{corps}"
+        return f"Commande {court} non transmise à la caisse / not sent to the till", corps
+    court, tel = identite_de_la_commande(commande) if commande else ("", telephone or "-")
+    if raison == "prete_changee" and commande and commande.get("modification"):
+        court = commande["modification"]["remplace"]  # l'ANCIENNE : c'est elle que le restaurant connaît
+        detail = detail or detail_du_changement_perdu(commande)
+    valeurs = {"court": court, "telephone": tel, "detail": detail}
+    corps = f"{entree.fr.format(**valeurs)}\n{entree.en.format(**valeurs)}\n"
+    if commande:
+        corps += f"\n{_fiche_de_la_commande(commande)}"
+    return entree.sujet.format(**valeurs), corps
 
 
 async def secours_par_defaut(organization_id: int | None, sujet: str, texte: str) -> Any:
@@ -293,31 +404,50 @@ async def _prevenir_d_un_ecart_de_total(connexion, organization_id: int | None, 
 
 async def alerter_l_allergie_non_transmise(connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, allergie: str) -> None:
     """Second audit de Pierre (point 2) : une allergie dite au rappel, sur une commande déjà chez la caisse, que l'appel a quittée sans nouvel accord : la commande n'a pas changé, la
-    cuisine ne sait pas l'allergie. Le mail au restaurant la dit avec la commande ; ni nouveau ticket ni envoi (la commande d'origine reste telle qu'elle est). Rien de levé."""
-    commande = await commande_complete(connexion, etablissement_id, numero)
-    if commande is None:
-        return
-    _, texte = texte_du_secours(commande, RAISON_ALLERGIE_NON_TRANSMISE)
-    sujet = f"Allergie dite au rappel, commande {identite_de_la_commande(commande)[0]} / allergy said on the call back"
-    texte = (
-        f"Allergie dite au rappel, non transmise à la cuisine : {allergie}\n"
-        f"Allergy said on the call back, not passed to the kitchen: {allergie}\n\n{texte}"
-    )
-    await secours(organization_id, sujet, texte)  # une notification ne lève jamais (``apres_appel.notification``)
+    cuisine ne sait pas l'allergie. Le courriel ET le SMS la disent (texte de la table) ; ni nouveau ticket ni envoi. Rien de levé."""
+    await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ALLERGIE_NON_TRANSMISE, detail=allergie)
 
 
-async def alerter(connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, raison: str, *, nouvelle_depuis_min: int | None = None, delai_min: int | None = None) -> None:
+async def alerter_sans_commande(
+    connexion, organization_id: int | None, etablissement_id: int | None, raison: str, secours: Secours, *, telephone: str, cle: str,
+) -> None:
+    """Une raison sans commande (``RAISONS_SANS_COMMANDE`` : un client qui n'a pas retrouvé la sienne, ou que la base n'a pas pu lire) : le courriel dit le téléphone du client, le SMS
+    aussi. Sans connexion (la base ne répond pas) ou sans établissement : le courriel part seul. Rien de levé."""
+    sujet, texte = texte_du_secours(None, raison, telephone=telephone)
+    if connexion is not None and etablissement_id is not None:
+        bilan = await secours_de_la_commande(
+            connexion, organization_id, etablissement_id, {"numero": None, "numero_court": "", "lignes": [], "client": {"telephone": telephone}}, raison,
+            modele_sms=TEXTES_D_ALERTE[raison].sms, ticket=False, cle=cle,
+        )
+        logger.info(f"[.mark] Rescue ladder without an order ({raison}): {bilan}")
+    try:
+        await secours(organization_id, sujet, texte)
+    except Exception as erreur:  # noqa: BLE001 -- dire une panne ne doit pas en faire une seconde
+        logger.error(f"[.mark] The rescue message ({raison}) failed: {type(erreur).__name__}")
+
+
+async def alerter(
+    connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, raison: str, *, nouvelle_depuis_min: int | None = None,
+    delai_min: int | None = None, detail: str = "",
+) -> None:
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None:
         return
     if nouvelle_depuis_min is None:
-        sujet, texte = texte_du_secours(commande, raison)
+        sujet, texte = texte_du_secours(commande, raison, detail)
     else:
         if commande.get("heure_annoncee") is not None:  # le restaurant lit l'heure promise à SON heure, pas celle de la base
             commande = {**commande, "heure_annoncee": commande["heure_annoncee"].astimezone(ZoneInfo(await fuseau_de(connexion, etablissement_id)))}
         sujet, texte = texte_de_la_commande_restee_nouvelle(commande, nouvelle_depuis_min, delai_min)
     # L'échelle de Pierre (note HubRise § 10) : ticket sur l'imprimante liée, SMS au gérant, (appel : non fait) ; le mail ci-dessous part en plus.
-    bilan = await secours_de_la_commande(connexion, organization_id, etablissement_id, commande, raison, nouvelle=nouvelle_depuis_min is not None)
+    # Une raison de la table dit son SMS et ne pose pas de ticket, sous sa clé (jamais ``secours:`` : un secours d'envoi de la même commande la prendrait) ; une commande restée
+    # nouvelle est déjà en caisse : pas de ticket non plus ; l'envoi raté garde l'échelle d'avant.
+    entree = TEXTES_D_ALERTE.get(raison)
+    bilan = await secours_de_la_commande(
+        connexion, organization_id, etablissement_id, commande, raison, nouvelle=nouvelle_depuis_min is not None, modele_sms=entree.sms if entree else None,
+        ticket=entree.ticket if entree else nouvelle_depuis_min is None, cle=f"alerte:{etablissement_id}:{numero}:{raison}" if entree else None,
+        detail=(detail_du_changement_perdu(commande) if raison == "prete_changee" and not detail else detail),
+    )
     logger.info(f"[.mark] Order {numero}: rescue ladder {bilan}")
     try:
         await secours(organization_id, sujet, texte)
