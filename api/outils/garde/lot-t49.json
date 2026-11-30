@@ -1,7 +1,7 @@
 {
  "lot": "t49",
  "mode": "rapide",
- "commit_teste": "86a532307e33748e2d1a8fcc7c596d6ce8d7b5d4",
+ "commit_teste": "13987be3d7fc197fcca401c7ad6bf67d68ccb814",
  "base_de_comparaison": "18e5b70d57bb473a081f0bffff3da3efd66a89af",
  "poste": "sa10",
  "vert": true,
@@ -9,7 +9,7 @@
   "ruff": {
    "vert": true,
    "ecarts": [],
-   "fichiers_de_la_zone": 12
+   "fichiers_de_la_zone": 15
   },
   "linter": {
    "vert": true,
@@ -26,7 +26,7 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 11.49s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 11.43s ========================"
   },
   "noqa": {
    "vert": true,
@@ -35,16 +35,17 @@
   "donnes": {
    "vert": true,
    "tests": [
-    "tests/mark/partie_1/test_l19bis_installation.py",
-    "tests/mark/partie_1/test_p1f_lot4_installation.py",
-    "tests/mark/partie_1/test_l17_gabarit.py",
-    "tests/mark/partie_1/test_controle_installation.py",
-    "tests/mark/partie_1/test_l18_demos.py",
-    "tests/mark/partie_1/test_cloture_b4_passation.py",
-    "tests/mark/test_builder_batterie.py",
-    "tests/mark/partie_1/test_l08_briques.py"
+    "tests/mark/partie_1/test_t49_la_version_suit_l_agent_qui_parle.py",
+    "tests/mark/partie_1/test_decisions_evan_schema_suit_la_version.py",
+    "tests/mark/partie_1/test_p1f_lot5_gabarit.py",
+    "tests/mark/partie_1/test_l02_contrat.py",
+    "tests/mark/partie_1/test_p1f_lot7_outil.py",
+    "tests/mark/partie_1/test_p1f_lot9_listes_rubriques_regimes.py",
+    "tests/mark/partie_1/test_p1f_lot7_question_gardee.py",
+    "tests/mark/partie_1/test_l07_reservation.py",
+    "tests/mark/test_ra_a_r1_champs_caches.py"
    ],
-   "sortie": "PASSED tests/mark/partie_1/test_l08_briques.py::test_une_brique_sans_declaration_est_vue\nPASSED tests/mark/partie_1/test_l08_briques.py::test_regle_inconnue_en_note\nPASSED tests/mark/partie_1/test_l08_briques.py::test_route_signalements_de_carte\nPASSED tests/mark/partie_1/test_l08_briques.py::test_lire_la_carte_sans_article_rend_un_fait_lisible\nPASSED tests/mark/partie_1/test_l08_briques.py::test_un_mot_inconnu_dit_ce_que_l_article_propose\n================ 148 passed, 54 warnings in 324.27s (0:05:24) ================="
+   "sortie": "PASSED tests/mark/partie_1/test_l07_reservation.py::test_valeurs_du_manque_reservation\nPASSED tests/mark/partie_1/test_l07_reservation.py::test_le_manque_est_rendu_par_la_fiche\nPASSED tests/mark/test_ra_a_r1_champs_caches.py::test_aller_retour_garde_les_reglages_caches\nPASSED tests/mark/test_ra_a_r1_champs_caches.py::test_une_etape_et_une_liaison_supprimees_restent_supprimees\nPASSED tests/mark/test_ra_a_r1_champs_caches.py::test_un_champ_visible_modifie_dans_le_code_l_emporte\n================= 111 passed, 5 warnings in 85.71s (0:01:25) =================="
   }
  }
 }
