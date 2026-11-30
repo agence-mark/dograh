@@ -443,3 +443,21 @@ async def test_etapes_d_une_formule_ecrites_avec_la_commande(essai_de):
     complete = await commande_complete(e1.monde.c, e1.monde.a, ancienne)
     etapes = [c.get("etape") for l in complete["lignes"] if l.get("formule_id") for c in l["choix"]]
     assert len(etapes) == 2 and all(etapes) and etapes[0] != etapes[1], etapes
+
+
+# --------------------------------------------------------------------------- petits rejoués : la famille de l'appel en cours
+
+
+async def test_commande_d_origine_toujours_lue_quand_la_neuve_est_celle_de_cet_appel(essai_de):
+    """L12 est en cuisine, cet appel en a écrit la neuve (retenue) / avant : la famille ne garde que la neuve, que la lecture écarte (c'est celle de l'appel) : L12 n'est plus
+    retrouvable de cet appel / après : l'écartée n'est pas comptée, L12 reste lue."""
+    from api.db.bases_clients.restauration_commande import commandes_du_jour_de_service
+
+    e1, ancienne, court = await premiere_commande(essai_de)
+    c, site = e1.monde.c, e1.monde.a
+    await c.execute("CREATE TEMP TABLE neuve_de_l_appel AS SELECT * FROM mark.resto_commande WHERE numero = $1", uuid.UUID(ancienne))
+    await c.execute("UPDATE neuve_de_l_appel SET numero = gen_random_uuid(), cle_doublon = NULL, remplace = $1, statut = 'retenue', appel_id = 'appel-en-cours', "
+                    "envoyee_le = NULL, ref_fournisseur = NULL, cree_le = cree_le + interval '1 minute'", uuid.UUID(ancienne))
+    await c.execute("INSERT INTO mark.resto_commande SELECT * FROM neuve_de_l_appel")
+    vues = await commandes_du_jour_de_service(c, site, "appel-en-cours")
+    assert [v["numero_court"] for v in vues] == [court], vues
