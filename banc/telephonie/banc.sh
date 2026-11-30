@@ -5,6 +5,8 @@
 #   ./banc.sh demarrer        Asterisk, la sonde et SIPp
 #   ./banc.sh demarrer-fork   en plus : l'API du dépôt, sa base et Redis
 #   ./banc.sh preparer-fork   compte, configuration Asterisk, agent, extensions
+#   ./banc.sh mode [vrai|faux]   faux fournisseurs (défaut) ou vrais, par la passerelle
+#   ./banc.sh cles-absentes   compte les clés des vrais fournisseurs hors de .env
 #   ./banc.sh regler-plan     à refaire après un redémarrage d'Asterisk
 #   ./banc.sh regler-faux ['<json>' | zero]   délais et textes des faux fournisseurs
 #   ./banc.sh appeler-sortant [numéro]   appel sortant du fork vers SIPp en réception
@@ -37,6 +39,64 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 compose=(docker compose --profile fork --profile essais)
+
+# Le mode du banc se lit sur l'état réel, jamais dans un fichier qui pourrait
+# mentir après un redémarrage : il est « vrai » quand le conteneur de l'API est
+# relié au réseau de la passerelle (compose.vrai.yaml).
+mode_du_banc() {
+  if docker inspect \
+      --format '{{range $nom, $reseau := .NetworkSettings.Networks}}{{$nom}} {{end}}' \
+      banc-telephonie-mark-api-1 2> /dev/null | grep -q 'sortie-api'; then
+    echo vrai
+  else
+    echo faux
+  fi
+}
+# En mode vrai, chaque commande lit les deux fichiers de composition : un
+# « demarrer-fork » ne ramène pas le banc au mode faux par mégarde.
+if [[ "$(mode_du_banc)" == vrai ]]; then
+  export COMPOSE_FILE=compose.yaml:compose.vrai.yaml
+fi
+
+# En mode vrai, un appel vers le fork passe par de vrais fournisseurs et coûte de
+# l'argent. Seules les extensions des agents en français sont permises, et le
+# registre refuse l'appel de trop. Les extensions de la sonde (9000 à 9999) ne
+# touchent pas le fork : elles restent libres. Pour une nouvelle campagne
+# d'essais, effacer le registre à la main.
+EXTENSIONS_PAYANTES="8010 8013 8015"
+PLAFOND_D_APPELS_PAYANTS=6
+REGISTRE_DES_APPELS_PAYANTS=resultats/appels-payants.txt
+garde_des_appels_payants() {
+  local extension="$1" mesure="$2" passes
+  [[ "$(mode_du_banc)" == vrai ]] || return 0
+  [[ "$extension" == 9??? ]] && return 0
+  if [[ " $EXTENSIONS_PAYANTES " != *" $extension "* ]]; then
+    echo "Mode vrais fournisseurs : extension $extension refusée (permises : $EXTENSIONS_PAYANTES)." >&2
+    exit 1
+  fi
+  passes="$(grep -c . "$REGISTRE_DES_APPELS_PAYANTS" 2> /dev/null || true)"
+  passes="${passes:-0}"
+  if (( passes >= PLAFOND_D_APPELS_PAYANTS )); then
+    echo "Mode vrais fournisseurs : plafond de $PLAFOND_D_APPELS_PAYANTS appels payants atteint, appel refusé." >&2
+    exit 1
+  fi
+  echo "$(date '+%Y-%m-%d %H:%M:%S') extension=$extension mesure=$mesure" >> "$REGISTRE_DES_APPELS_PAYANTS"
+  echo "Appel payant $(( passes + 1 )) sur $PLAFOND_D_APPELS_PAYANTS (mesure $mesure)."
+}
+
+# Attend que le fork se soit reconnecté à Asterisk, après une recréation de l'API.
+attendre_le_fork() {
+  local application
+  application="$(sed -n 's/.*"application_stasis": "\(.*\)".*/\1/p' resultats/fork.json)"
+  for _ in $(seq 1 90); do
+    if docker compose exec -T asterisk asterisk -rx "ari show apps" | grep -q "$application"; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Le fork ne s'est pas reconnecté à Asterisk." >&2
+  exit 1
+}
 
 hasard() { LC_ALL=C tr -dc 'a-zA-Z0-9' < /dev/urandom | head -c "${1:-32}" || true; }
 
@@ -152,8 +212,82 @@ except urllib.error.HTTPError as refus:
     raise SystemExit(f"{refus.code} : {refus.read().decode()}")
 '
     ;;
+  mode)
+    # Le mode du banc : « faux » (le défaut, rien ne sort) ou « vrai » (vrais
+    # fournisseurs, par la passerelle, appels payants comptés).
+    #   ./banc.sh mode            dit le mode courant
+    #   ./banc.sh mode vrai       ./banc.sh mode faux
+    case "${2:-}" in
+      "")
+        echo "Mode du banc : $(mode_du_banc)."
+        ;;
+      vrai)
+        for cle in BANC_VRAI_SONIOX_STT_CLE BANC_VRAI_SONIOX_TTS_CLE BANC_VRAI_SCALEWAY_CLE; do
+          grep -Eq "^${cle}=.+" .env || { echo "Clé absente ou vide dans .env : $cle" >&2; exit 1; }
+        done
+        export COMPOSE_FILE=compose.yaml:compose.vrai.yaml
+        "${compose[@]}" up -d --wait passerelle faux api > /dev/null 2>&1 \
+          || { echo "Le banc ne démarre pas en mode vrai." >&2; exit 1; }
+        attendre_le_fork
+        set -a && . ./.env && set +a
+        # Preuves sans dépense, depuis le conteneur de l'API : les quatre noms se
+        # joignent, tout autre nom est refusé, le modèle et la voix existent.
+        docker compose exec -T \
+          -e BANC_VRAI_SONIOX_STT_CLE -e BANC_VRAI_SONIOX_TTS_CLE -e BANC_VRAI_SCALEWAY_CLE \
+          api python - < fork/verifier_fournisseurs.py
+        docker compose exec -T -e BANC_MODE=vrai \
+          -e BANC_COMPTE_COURRIEL -e BANC_COMPTE_MOT_DE_PASSE -e BANC_CLE_FACTICE \
+          -e BANC_VRAI_SONIOX_STT_CLE -e BANC_VRAI_SONIOX_TTS_CLE -e BANC_VRAI_SCALEWAY_CLE \
+          sonde python - < fork/preparer_donnees.py | grep -e "Fournisseurs" -e "REFUS"
+        regler_plan > /dev/null
+        echo "Banc en mode VRAIS FOURNISSEURS : chaque appel vers $EXTENSIONS_PAYANTES coûte."
+        ;;
+      faux)
+        # L'ordre compte : la clé du faux Soniox se vérifie sur api.soniox.com, que
+        # seul le mode faux mène au faux fournisseur. L'API repasse donc en mode
+        # faux AVANT que les faux fournisseurs lui soient renvoyés.
+        export COMPOSE_FILE=compose.yaml
+        "${compose[@]}" up -d --wait faux api > /dev/null 2>&1 \
+          || { echo "Le banc ne redémarre pas en mode faux." >&2; exit 1; }
+        attendre_le_fork
+        "$0" preparer-fork | grep "Fournisseurs"
+        docker compose -f compose.yaml -f compose.vrai.yaml --profile fork rm -sf passerelle > /dev/null 2>&1 || true
+        docker network rm banc-telephonie-mark_sortie-api banc-telephonie-mark_internet > /dev/null 2>&1 || true
+        echo "Banc en mode faux : $(mode_du_banc)."
+        "$0" cles-absentes
+        ;;
+      *)
+        echo "mode : vrai, faux, ou rien pour lire le mode courant" >&2
+        exit 1
+        ;;
+    esac
+    ;;
+  cles-absentes)
+    # Compte les endroits où l'une des trois clés des vrais fournisseurs figure :
+    # la base du banc (toutes ses tables, lues sur place, sans export), le dossier
+    # des résultats, les journaux des conteneurs. Ne rend que des comptes, jamais
+    # une valeur. Sort en erreur si un compte n'est pas nul.
+    set -a && . ./.env && set +a
+    en_base="$("${compose[@]}" exec -T \
+      -e BANC_VRAI_SONIOX_STT_CLE -e BANC_VRAI_SONIOX_TTS_CLE -e BANC_VRAI_SCALEWAY_CLE \
+      postgres sh -s < fork/compter_les_cles_en_base.sh)"
+    motifs() { printf '%s\n%s\n%s\n' "$BANC_VRAI_SONIOX_STT_CLE" "$BANC_VRAI_SONIOX_TTS_CLE" "$BANC_VRAI_SCALEWAY_CLE"; }
+    # « grep » sort en erreur quand il ne trouve rien, ce qui est ici le bon cas.
+    dans_les_resultats="$({ grep -rlF -f <(motifs) resultats 2> /dev/null || true; } | wc -l | tr -d ' ')"
+    dans_les_journaux=0
+    for conteneur in $(docker ps -a --filter "name=banc-telephonie-mark-" --format '{{.Names}}'); do
+      lignes="$(docker logs "$conteneur" 2>&1 | grep -cF -f <(motifs) || true)"
+      dans_les_journaux=$(( dans_les_journaux + lignes ))
+    done
+    echo "Clés des vrais fournisseurs : $en_base ligne(s) en base, $dans_les_resultats fichier(s) de resultats/, $dans_les_journaux ligne(s) de journaux de conteneurs."
+    [[ "$en_base" == 0 && "$dans_les_resultats" == 0 && "$dans_les_journaux" == 0 ]]
+    ;;
   appeler-sortant)
     # Appel sortant du fork vers SIPp en réception.
+    if [[ "$(mode_du_banc)" == vrai ]]; then
+      echo "Mode vrais fournisseurs : pas d'appel sortant, il coûterait sans être compté." >&2
+      exit 1
+    fi
     set -a && . ./.env && set +a
     docker compose exec -T \
       -e BANC_COMPTE_COURRIEL -e BANC_COMPTE_MOT_DE_PASSE \
@@ -296,6 +430,7 @@ except urllib.error.HTTPError as refus:
     ;;
   appeler)
     shift
+    garde_des_appels_payants "${1:?extension}" "${2:?nom de la mesure}"
     docker compose exec -T sipp /banc/appeler.sh "$@"
     ;;
   voix)
@@ -312,6 +447,7 @@ except urllib.error.HTTPError as refus:
     mesure="${3:?nom de la mesure}"
     nom="${4:?nom de la voix}"
     duree="${5:-30000}"
+    garde_des_appels_payants "$extension" "$mesure"
     docker compose exec -T sipp /banc/appeler.sh "$extension" "$mesure" "$duree" 0100000000 "/resultats/voix/$nom.pcap"
     ;;
   sonder)

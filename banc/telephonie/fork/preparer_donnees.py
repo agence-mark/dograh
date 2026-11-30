@@ -31,6 +31,44 @@ FICHIER_ETAT = Path(os.environ.get("BANC_FICHIER_FORK", "/resultats/fork.json"))
 # fournisseurs n'en lisent aucune.
 ADRESSE_FAUX = os.environ.get("BANC_FAUX_ADRESSE", "faux:8080")
 CLE_FACTICE = os.environ.get("BANC_CLE_FACTICE", "")
+# Le mode « vrais fournisseurs » (./banc.sh mode vrai). Les trois clés arrivent
+# par l'environnement du conteneur, le temps de cette commande. Elles ne sont
+# jamais affichées : tout texte passe par masquer() avant de sortir.
+MODE = os.environ.get("BANC_MODE", "faux")
+CLE_TRANSCRIPTION = os.environ.get("BANC_VRAI_SONIOX_STT_CLE", "")
+CLE_VOIX = os.environ.get("BANC_VRAI_SONIOX_TTS_CLE", "")
+CLE_MODELE = os.environ.get("BANC_VRAI_SCALEWAY_CLE", "")
+# Les réglages que .mark utilise (guide de l'équipe, parties 7 à 10 ; bancs des
+# 18 et 19/11/2026) : adresses européennes, fin de tour décidée par Soniox,
+# Gemma 4 chez Scaleway sans réflexion, voix française par défaut du produit.
+TRANSCRIPTION_VRAIE = {
+    "provider": "soniox",
+    "model": "stt-rt-v5",
+    "language": "fr",
+    "base_url": "wss://stt-rt.eu.soniox.com/transcribe-websocket",
+    "endpoint_detection": True,
+    "max_endpoint_delay_ms": 1500,
+    "endpoint_sensitivity": 0.3,
+    "endpoint_latency_adjustment_level": 2,
+}
+MODELE_VRAI = {
+    "provider": "openai",
+    "model": "gemma-4-26b-a4b-it",
+    "base_url": "https://api.scaleway.ai/v1",
+    "temperature": 0.5,
+    "reasoning_effort": "none",
+    # Une réponse qui s'emballe déborderait sur la phrase suivante de l'appelant,
+    # que SIPp joue à heure fixe sans écouter l'agent.
+    "max_tokens": 120,
+}
+VOIX_VRAIE = {
+    "provider": "soniox",
+    "model": "tts-rt-v2",
+    "voice": "Mathieu",
+    "language": "fr",
+    "base_url": "wss://tts-rt.eu.soniox.com/tts-websocket",
+    "text_aggregation_mode": "sentence",
+}
 
 NOM_CONFIGURATION = "banc-asterisk"
 NOM_AGENT = "agent-du-banc"
@@ -89,10 +127,71 @@ DEFINITION_AGENT = {
 }
 
 
+# Trois agents en français, pour les appels aux vrais fournisseurs. Un vrai
+# modèle ne suit pas un prompt comme le faux : l'agent n'a qu'un nœud de début
+# (aucun lien que le modèle pourrait prendre pour raccrocher), son accueil est
+# un texte fixe (de durée connue), et sa sortie d'impasse est éteinte (elle
+# compte les répliques que l'agent redit, ce qu'un agent tenu à six mots fait).
+ACCUEIL_FRANCAIS = "Restaurant du banc, bonjour."
+PROMPT_COURT = (
+    "Tu es l'accueil téléphonique d'un restaurant. Tu réponds en français, par "
+    "une seule phrase de six mots au plus, jamais deux fois la même. Tu ne poses "
+    "aucune question. Tu ne mets jamais fin à l'appel."
+)
+PROMPT_OUTIL = (
+    PROMPT_COURT
+    + " Dès que l'appelant parle d'horaires, d'ouverture ou de fermeture, appelle "
+    "l'outil horaires_du_jour avant de répondre, à chaque fois, même si tu "
+    "connais déjà la réponse."
+)
+PROMPT_LONG = (
+    "Tu es l'accueil téléphonique d'un restaurant. Tu réponds en français, "
+    "toujours par trois phrases complètes d'une douzaine de mots chacune. Tu ne "
+    "poses aucune question. Tu ne mets jamais fin à l'appel."
+)
+NOM_OUTIL_HORAIRES = "horaires du jour"
+AGENTS_FRANCAIS = {
+    # clé de l'état : (nom de l'agent, extension, prompt, avec l'outil des horaires)
+    "agent_fr_court": ("agent-du-banc-fr-court", "8010", PROMPT_COURT, False),
+    "agent_fr_outil": ("agent-du-banc-fr-outil", "8013", PROMPT_OUTIL, True),
+    "agent_fr_long": ("agent-du-banc-fr-long", "8015", PROMPT_LONG, False),
+}
+
+
+def masquer(texte: str) -> str:
+    """Le texte sans aucune des trois clés. Tout ce que ce script affiche passe
+    par ici : une clé ne doit jamais atteindre un terminal ni un journal."""
+    for cle in (CLE_TRANSCRIPTION, CLE_VOIX, CLE_MODELE):
+        if cle:
+            texte = texte.replace(cle, "***")
+    return texte
+
+
 class RefusApi(Exception):
     def __init__(self, code: int, corps: str) -> None:
-        super().__init__(f"{code} : {corps[:400]}")
+        super().__init__(f"{code} : {masquer(corps)[:400]}")
         self.code = code
+        self.corps = corps
+
+    def motifs(self) -> list[str]:
+        """Ce que le fork reproche, sans aucune valeur envoyée : pour chaque
+        reproche, le service (« model ») et le message, ou à défaut le seul
+        emplacement du champ. Un texte de validation peut citer la valeur
+        refusée : il n'est jamais recopié."""
+        try:
+            detail = json.loads(self.corps).get("detail")
+        except (ValueError, AttributeError):
+            return []
+        reproches = detail if isinstance(detail, list) else []
+        motifs = []
+        for reproche in reproches:
+            if not isinstance(reproche, dict):
+                continue
+            if "model" in reproche and "message" in reproche:
+                motifs.append(masquer(f"{reproche['model']} : {reproche['message']}"))
+            elif "loc" in reproche:
+                motifs.append("champ refusé : " + ".".join(map(str, reproche["loc"])))
+        return motifs
 
 
 def appeler(
@@ -203,6 +302,133 @@ def fournisseurs(jeton: str) -> None:
         jeton,
     )
     print(f"Fournisseurs de l'organisation réglés sur {ADRESSE_FAUX}.")
+
+
+def fournisseurs_vrais(jeton: str) -> None:
+    """Règle l'organisation du banc sur les vrais fournisseurs, par la même
+    route de l'écran. Le fork vérifie chaque clé à l'enregistrement, sur l'adresse
+    européenne. Un refus arrête tout, sans autre essai : la consigne est de ne
+    pas réessayer ailleurs (une clé d'un projet hors d'Europe y serait refusée)."""
+    manquantes = [
+        nom
+        for nom, cle in (
+            ("BANC_VRAI_SONIOX_STT_CLE", CLE_TRANSCRIPTION),
+            ("BANC_VRAI_SONIOX_TTS_CLE", CLE_VOIX),
+            ("BANC_VRAI_SCALEWAY_CLE", CLE_MODELE),
+        )
+        if not cle
+    ]
+    if manquantes:
+        print("Clé absente ou vide : " + ", ".join(manquantes), file=sys.stderr)
+        raise SystemExit(1)
+    try:
+        appeler(
+            "PUT",
+            "/user/configurations/user",
+            {
+                "stt": {**TRANSCRIPTION_VRAIE, "api_key": CLE_TRANSCRIPTION},
+                "llm": {**MODELE_VRAI, "api_key": CLE_MODELE},
+                "tts": {**VOIX_VRAIE, "api_key": CLE_VOIX},
+            },
+            jeton,
+        )
+    except RefusApi as refus:
+        print(
+            f"Vrais fournisseurs REFUSÉS à l'enregistrement (code {refus.code}). "
+            "Rien n'est enregistré, aucun autre essai n'est fait.",
+            file=sys.stderr,
+        )
+        for motif in refus.motifs():
+            print(f"  - {motif}", file=sys.stderr)
+        raise SystemExit(3) from None
+    print(
+        "Fournisseurs de l'organisation réglés sur les VRAIS : "
+        f"transcription {TRANSCRIPTION_VRAIE['model']} ({TRANSCRIPTION_VRAIE['base_url']}), "
+        f"modèle {MODELE_VRAI['model']} ({MODELE_VRAI['base_url']}), "
+        f"voix {VOIX_VRAIE['voice']} ({VOIX_VRAIE['base_url']})."
+    )
+
+
+def outil_des_horaires(jeton: str) -> str:
+    """L'outil des agents en français : une route du faux fournisseur, locale au
+    banc, qui rend des horaires et note l'appel au journal."""
+    existants = appeler("GET", "/tools/", jeton=jeton)
+    liste = existants.get("tools", []) if isinstance(existants, dict) else existants
+    for outil in liste:
+        if outil["name"] == NOM_OUTIL_HORAIRES:
+            return str(outil["tool_uuid"])
+    cree = appeler(
+        "POST",
+        "/tools/",
+        {
+            "name": NOM_OUTIL_HORAIRES,
+            "description": (
+                "Donne les horaires d'ouverture et de fermeture du restaurant. "
+                "À appeler à chaque question sur les horaires."
+            ),
+            "category": "http_api",
+            "definition": {
+                "schema_version": 1,
+                "type": "http_api",
+                "config": {"method": "GET", "url": f"http://{ADRESSE_FAUX}/horaires"},
+            },
+        },
+        jeton,
+    )
+    assert isinstance(cree, dict)
+    print(f"Outil « {NOM_OUTIL_HORAIRES} » créé.")
+    return str(cree["tool_uuid"])
+
+
+def agent_francais(jeton: str, etat: dict, cle: str, outil: str) -> int:
+    """Un agent en français d'un seul nœud, publié avec sa sortie d'impasse éteinte."""
+    if etat.get(cle):
+        return int(etat[cle])
+    nom, _extension, prompt, avec_outil = AGENTS_FRANCAIS[cle]
+    donnees = {
+        "name": "Accueil",
+        "prompt": prompt,
+        "is_start": True,
+        "allow_interrupt": True,
+        "add_global_prompt": False,
+        "greeting_type": "text",
+        "greeting": ACCUEIL_FRANCAIS,
+    }
+    if avec_outil:
+        donnees["tool_uuids"] = [outil]
+    definition = {
+        "nodes": [
+            {
+                "id": "1",
+                "type": "startCall",
+                "position": {"x": 0, "y": 0},
+                "data": donnees,
+            }
+        ],
+        "edges": [],
+    }
+    reponse = appeler(
+        "POST",
+        "/workflow/create/definition",
+        {"name": nom, "workflow_definition": definition},
+        jeton,
+    )
+    assert isinstance(reponse, dict)
+    identifiant = int(reponse["id"])
+    appeler(
+        "PUT",
+        f"/workflow/{identifiant}",
+        {"workflow_configurations": {"moteur_sortie_d_impasse": False}},
+        jeton,
+    )
+    try:
+        appeler("POST", f"/workflow/{identifiant}/publish", jeton=jeton)
+        publication = "publié"
+    except RefusApi as refus:
+        # Sans brouillon à publier, le réglage est déjà celui de l'agent.
+        publication = f"publication non faite (code {refus.code})"
+    print(f"Agent « {nom} » créé (id {identifiant}), {publication}.")
+    return identifiant
 
 
 def agent(jeton: str, etat: dict) -> int:
@@ -342,7 +568,10 @@ def principal() -> int:
     etat = json.loads(FICHIER_ETAT.read_text()) if FICHIER_ETAT.exists() else {}
     jeton = ouvrir_session()
     configuration = configuration_asterisk(jeton)
-    fournisseurs(jeton)
+    if MODE == "vrai":
+        fournisseurs_vrais(jeton)
+    else:
+        fournisseurs(jeton)
     identifiant_agent = agent(jeton, etat)
     numero(jeton, configuration["id"], EXTENSION_AVEC_AGENT, identifiant_agent)
     numero(jeton, configuration["id"], EXTENSION_SANS_AGENT, None)
@@ -350,8 +579,17 @@ def principal() -> int:
     numero(jeton, configuration["id"], EXTENSION_TRANSFERT, agent_transfert)
     agent_outil = agent_avec_outil(jeton, etat, outil_d_essai(jeton))
     numero(jeton, configuration["id"], EXTENSION_OUTIL, agent_outil)
+    # Les agents en français existent dans les deux modes : seul le réglage des
+    # fournisseurs de l'organisation décide si un appel vers eux coûte.
+    horaires = outil_des_horaires(jeton)
+    agents_francais = {}
+    for cle, (_nom, extension, _prompt, _avec_outil) in AGENTS_FRANCAIS.items():
+        agents_francais[cle] = agent_francais(jeton, etat, cle, horaires)
+        numero(jeton, configuration["id"], extension, agents_francais[cle])
 
     etat = {
+        **agents_francais,
+        "mode": MODE,
         "configuration": configuration["id"],
         "agent": identifiant_agent,
         "agent_transfert": agent_transfert,

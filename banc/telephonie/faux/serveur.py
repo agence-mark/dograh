@@ -47,6 +47,15 @@ def application() -> web.Application:
     async def sante(_requete: web.Request) -> web.Response:
         return web.json_response({"etat": "pret"})
 
+    async def horaires(_requete: web.Request) -> web.Response:
+        """Ce que rend l'outil des agents du mode « vrais fournisseurs » : des
+        horaires qu'un vrai modèle peut redire. L'appel est noté au journal, à la
+        même horloge que la capture de SIPp : c'est lui qui date l'appel d'outil."""
+        journal.noter("outil", "horaires_demandes")
+        return web.json_response(
+            {"ouverture": "12 heures", "fermeture": "22 heures 30", "jour": "tous"}
+        )
+
     async def lire_reglages(_requete: web.Request) -> web.Response:
         return web.json_response(reglages.valeur.en_dictionnaire())
 
@@ -77,6 +86,7 @@ def application() -> web.Application:
     app.add_routes(
         [
             web.get("/sante", sante),
+            web.get("/horaires", horaires),
             web.get("/reglages", lire_reglages),
             web.put("/reglages", modifier_reglages),
             web.delete("/reglages", remettre_a_zero),

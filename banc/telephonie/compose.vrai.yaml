@@ -1,0 +1,58 @@
+# Mode « vrais fournisseurs » du banc de téléphonie.
+#
+# Ce fichier se charge EN PLUS de compose.yaml, et seulement par
+# « ./banc.sh mode vrai ». Sans lui, le banc est celui de compose.yaml : faux
+# fournisseurs, réseau fermé, rien ne sort.
+#
+# Ce qu'il change, et rien d'autre :
+#   - une passerelle, seule reliée à Internet, qui ne relaie que quatre noms
+#     (passerelle/nginx.conf) ;
+#   - un réseau fermé « sortie-api » que seules l'API et la passerelle partagent :
+#     aucun autre conteneur du banc ne peut joindre la passerelle ;
+#   - le détournement de api.soniox.com vers le faux fournisseur est levé ;
+#   - l'API retrouve les autorités de certification de son image.
+#
+# Les appels passés dans ce mode coûtent de l'argent : « ./banc.sh » les compte
+# et refuse le septième.
+services:
+  passerelle:
+    profiles: ["fork"]
+    image: nginx:1.30.7-alpine
+    volumes:
+      - ./passerelle/nginx.conf:/etc/nginx/nginx.conf:ro
+      # Le journal des connexions sorties du banc : resultats/passerelle.log.
+      - ./resultats:/journal
+    networks:
+      internet: {}
+      sortie-api:
+        # L'API résout ces quatre noms vers la passerelle. Tout autre nom ne se
+        # résout pas : les deux réseaux de l'API sont fermés.
+        aliases:
+          - api.eu.soniox.com
+          - stt-rt.eu.soniox.com
+          - tts-rt.eu.soniox.com
+          - api.scaleway.ai
+
+  faux:
+    networks:
+      banc:
+        # Le nom api.soniox.com ne mène plus au faux fournisseur.
+        aliases: !override []
+
+  api:
+    environment:
+      # L'autorité du faux fournisseur n'est plus la seule reconnue.
+      SSL_CERT_FILE: !reset null
+    networks:
+      - banc
+      - sortie-api
+    depends_on:
+      passerelle:
+        condition: service_started
+
+networks:
+  # Fermé : il ne sert qu'à mener l'API à la passerelle.
+  sortie-api:
+    internal: true
+  # Le seul réseau du banc qui sort. Seule la passerelle le rejoint.
+  internet: {}
