@@ -527,3 +527,17 @@ async def test_annulation_demandee_sur_une_commande_remise_avant_la_fin_alerte(e
     await e2.monde.c.execute("UPDATE mark.resto_commande SET statut = 'terminee' WHERE numero = $1", uuid.UUID(ancienne))
     await e2.finir_l_appel()
     assert len([t for _, t in alertes if court in t and FIN.RAISON_PRETE_ANNULEE in t]) == 1, alertes
+
+
+# --------------------------------------------------------------------------- petits lus : la marque d'annulation sans appel
+
+
+async def test_marque_d_annulation_jamais_vide(essai_de):
+    """Un appel sans identifiant ne peut pas poser « annulation demandée par … » / avant : la marque est posée VIDE (« »), qu'aucune fin d'appel ni aucun filet ne règle jamais /
+    après : refusée (``False``), la commande est intacte et le modèle ne dit pas « annulée »."""
+    from api.db.bases_clients import restauration_liaison as liaison_db
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    c, site = e1.monde.c, e1.monde.a
+    assert await liaison_db.demander_l_annulation(c, site, ancienne, "") is False
+    assert (await ligne(e1, ancienne))["annulation_demandee_par"] is None
