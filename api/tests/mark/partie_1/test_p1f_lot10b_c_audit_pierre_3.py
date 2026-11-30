@@ -561,3 +561,25 @@ async def test_annulation_de_la_neuve_partie_marque_aussi_l_origine_pas_encore_r
     assert await liaison_db.demander_l_annulation(c, site, neuve, "appel-suivant") is True
     assert (await ligne(e1, neuve))["annulation_demandee_par"] == "appel-suivant"
     assert (await ligne(e1, ancienne))["annulation_demandee_par"] == "appel-suivant"
+
+
+# --------------------------------------------------------------------------- petits lus : prénom, commune et paiement d'une commande retrouvée par deux données
+
+
+async def test_prenom_commune_et_paiement_restent_au_code_apres_deux_donnees(essai_de):
+    """Un inconnu donne le numéro de téléphone et la rue de la commande (jamais le prénom) / avant : l'état donné au modèle écrit le prénom, la commune et le moyen de paiement
+    de l'autre personne / après : seuls « posé » les remplace, comme le téléphone et la rue."""
+    from api.services.commande import etat_pour_le_modele as ETAT
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    await e1.monde.c.execute(
+        "UPDATE mark.resto_commande SET adresse = '{\"voie\": \"12 rue des Lilas\", \"code_postal\": \"60300\", \"commune\": \"Senlis\"}'::jsonb WHERE numero = $1", uuid.UUID(ancienne))
+    commande = await ligne(e1, ancienne)
+    assert commande["prenom"], commande
+    e2 = Essai(e1.monde, e1.monkeypatch, appelant="+33699999999")
+    e2.source.prise = e1.source.prise
+    await e2.tour("mon numéro c'est le zéro six douze trente-quatre cinquante-six soixante-dix-huit, au douze rue des Lilas",
+                  **{K.CASE_RETROUVER: {"telephone": "0612345678", "adresse": "12 rue des Lilas"}})
+    assert (e2.p.get("enregistree") or {}).get("numero") == ancienne, e2.retours[-1]
+    vu = ETAT.texte(e2.fiche_de_l_appel, e2.ctx.appel) or ""
+    assert commande["prenom"] not in vu and "Senlis" not in vu and "moyen de paiement" not in vu, vu
