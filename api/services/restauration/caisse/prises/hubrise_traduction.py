@@ -517,6 +517,20 @@ def articles_de_la_formule(ligne: dict, cle: str) -> list[dict[str, Any]]:
     return articles
 
 
+def difference_des_lignes(avant: list[dict], apres: list[dict]) -> str:
+    """10B-c (X9) : ce qui change d'une version à l'autre, par code de caisse et quantité (« + 1 Regina, - 1 Margherita ») ; ``aucun article changé`` quand seules d'autres
+    données changent (prénom, heure, note)."""
+    quantites: dict[str, int] = {}
+    noms: dict[str, str] = {}
+    for signe, lignes in ((-1, avant), (1, apres)):
+        for ligne in lignes:
+            code = str(ligne.get("code_caisse"))
+            quantites[code] = quantites.get(code, 0) + signe * int(ligne.get("quantite") or 1)
+            noms.setdefault(code, str(ligne.get("nom") or code))
+    morceaux = [f"{'+' if n > 0 else '-'} {abs(n)} {noms[code]}" for code, n in quantites.items() if n]
+    return ", ".join(morceaux) or "aucun article changé"
+
+
 def ou_en_est_de_statut(statut: Any) -> str | None:
     """Le mot commun d'un statut HubRise ; ``None`` quand le statut n'est pas dans la table."""
     return OU_EN_EST_DE_STATUT.get(statut) if isinstance(statut, str) else None
@@ -547,6 +561,15 @@ def commande_vers_hubrise(commande: dict, *, formules: dict[str, dict] | None = 
     if livraison := _notes_de_livraison(commande, consigne):
         corps["customer"]["delivery_notes"] = livraison
     note = _note_sans_la_consigne(commande.get("note"), consigne)
+    modification = commande.get("modification")
+    if modification:
+        # 10B-c (X9) : la neuve remplace une commande déjà partie : la marque du réglage, le numéro court remplacé et la différence, en tête ; une note ajoutée après
+        # coup (absente de l'ancienne) est écrite pour la cuisine à part (``seller_notes``, 312)
+        ajoutee = note if note and note != _note_sans_la_consigne(modification.get("note_avant"), consigne) else None
+        if ajoutee:
+            corps["seller_notes"] = ajoutee
+        tete = f"{modification['marque']} : remplace {modification['remplace']} : {difference_des_lignes(modification.get('lignes_avant') or [], commande.get('lignes') or [])}"
+        note = " ; ".join(m for m in (tete, None if ajoutee else note) if m)
     if note:
         corps["customer_notes"] = note
     heure = commande.get("heure_voulue")

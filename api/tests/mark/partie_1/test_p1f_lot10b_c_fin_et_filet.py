@@ -50,7 +50,8 @@ def _alertes(monkeypatch) -> list[tuple[str, str]]:
 
 
 async def _le_filet(e, termine: bool = True) -> None:
-    """Le filet du rattrapage sur l'appel de l'essai, noté terminé sans fiche finale (serveur mort), ses lignes vieilles d'une heure."""
+    """Le filet du rattrapage sur l'appel de l'essai, noté terminé sans fiche finale (serveur mort), ses lignes vieilles d'une heure. ``termine=False`` : une partie au
+    clavier encore ouverte (à la voix, une heure après le dernier « oui », l'appel est fini même non noté : ``rattrapage.appel_fini``)."""
     from api.db.bases_clients.restauration_commun import maintenant
     from api.services.restauration.caisse import rattrapage
     from api.services.restauration.caisse.prises.prise import poser_prise_de_test
@@ -60,7 +61,7 @@ async def _le_filet(e, termine: bool = True) -> None:
     await e.monde.c.execute("INSERT INTO mark.resto_liaison (site_id, prise) VALUES ($1, 'test') ON CONFLICT (site_id) DO NOTHING", e.monde.a)
 
     async def etats_des_appels(cles: list[str], organization_id: int) -> dict:
-        return {c: MEMOIRE.EtatDeLAppel(termine=termine, au_clavier=False) for c in cles if c == str(e.ctx.run_id)}
+        return {c: MEMOIRE.EtatDeLAppel(termine=termine, au_clavier=not termine) for c in cles if c == str(e.ctx.run_id)}
 
     async def secours(_organisation, sujet, texte):
         pass

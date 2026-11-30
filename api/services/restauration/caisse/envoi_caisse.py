@@ -24,7 +24,7 @@ from loguru import logger
 from api.db.bases_clients import connexion as base_client
 from api.db.bases_clients import restauration
 from api.db.bases_clients import restauration_liaison as liaison_db
-from api.db.bases_clients.restauration_commande import commande_complete
+from api.db.bases_clients.restauration_commande import OU_EN_EST, commande_complete
 from api.db.bases_clients.restauration_commun import Connexion, fuseau_de, maintenant
 from api.services.actions_communes.euros import en_euros
 from api.services.base_client.rattachement import organisations_rattachees
@@ -33,11 +33,15 @@ from api.services.restauration.caisse.heure_caisse import prevenir_l_appelant
 from api.services.restauration.caisse.prises.envoi import EnvoiApplique, envoyer_une_commande
 from api.services.restauration.caisse.prises.prise import (
     ContexteDePrise,
+    Prise,
     prise_de_l_etablissement,
 )
 from api.services.restauration.envois_et_sms.secours import secours_de_la_commande
 
 TENTATIVES_MAX = 5
+# 10B-c : la raison de l'alerte quand l'ancienne version d'une commande remplacée ne peut pas être retirée par la caisse (elle ne sait pas annuler : l'imprimante) ;
+# le texte par raison s'écrit en 10B-d
+RAISON_RETIRER_L_ANCIEN_TICKET = "retirer_l_ancien_ticket"
 
 Secours = Callable[[int | None, str, str], Awaitable[Any]]
 
@@ -117,6 +121,9 @@ async def envoyer_la_commande(
             if organization_id is not None:
                 await flux.emettre(organization_id, etablissement_id, "commande.heure", {"numero": numero_s, "heure_annoncee": apres["heure_annoncee"]})
             await prevenir_l_appelant(c, organization_id, etablissement_id, numero_s, apres["heure_annoncee"])
+        if issue.issue == "envoyee" and avant["remplace"]:
+            # 10B-c (X8) : la neuve est en caisse, ALORS l'ancienne est retirée (créer puis annuler ; un envoi raté la laisse intacte)
+            await annuler_en_caisse(c, organization_id, etablissement_id, prise, avant["remplace"], secours)
         if issue.ecart_de_total is not None:
             await _prevenir_d_un_ecart_de_total(c, organization_id, etablissement_id, numero_s, secours, *issue.ecart_de_total)
         if issue.total_non_relu:
@@ -151,6 +158,42 @@ async def envoyer_la_commande(
     finally:
         if propre:
             await c.close()
+
+
+def jamais_envoyee(etat: dict) -> bool:
+    """10B-c : la caisse n'a jamais pu recevoir cette commande (pas encore partie, aucune tentative, aucune référence de la caisse) : l'annuler ne dit rien à personne."""
+    return etat["statut"] in ("retenue", "nouvelle") and not etat["tentatives"] and not etat["ref_fournisseur"]
+
+
+async def ou_en_est_chez_la_caisse(prise: Prise | None, etat: dict) -> str:
+    """10B-c (E6) : où en est la commande, relue chez la caisse quand sa fiche le permet (10B-a), sinon d'après son statut en base ; une lecture impossible vaut le statut
+    en base (jamais un mot deviné)."""
+    if prise is not None and prise.capacites.relit_une_commande:
+        relue = await prise.relire_commande(etat["numero"], etat["ref_fournisseur"])
+        if not relue.lecture_impossible and relue.ou_en_est:
+            return relue.ou_en_est
+    return OU_EN_EST[etat["statut"]]
+
+
+async def annuler_en_caisse(connexion, organization_id: int | None, etablissement_id: int, prise: Prise | None, numero: str, secours: Secours) -> bool:
+    """10B-c : le geste unique qui annule une commande déjà partie (la version remplacée, ou une annulation demandée par un autre appel) : ``annulee`` en base par le
+    chemin fermé (un seul geste passe, rejoué : rien), le flux le sait, puis la caisse par ``dire_l_annulation`` (gardée « à dire », 5 essais, alerte) ; une caisse qui ne
+    sait pas annuler (l'imprimante) : le restaurant est alerté de retirer l'ancien ticket. ``True`` si ce geste l'a annulée."""
+    from api.services.restauration.caisse.annulation_caisse import dire_l_annulation
+
+    etat = await liaison_db.etat_de_la_commande(connexion, etablissement_id, numero)
+    if etat is None:
+        return False
+    if (await restauration.changer_statut(connexion, etablissement_id, numero, etat["statut"], "annulee", "agent")).statut != "OK":
+        return False
+    await _dire(connexion, organization_id, etablissement_id, numero, etat["statut"], "annulee")
+    if jamais_envoyee(etat):
+        return True
+    if prise is not None and prise.capacites.annulation:
+        await dire_l_annulation(connexion, organization_id, etablissement_id, prise, numero, secours=secours)
+    else:
+        await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET)
+    return True
 
 
 def texte_de_la_commande_restee_nouvelle(commande: dict, minutes: int, delai_min: int | None = None) -> tuple[str, str]:

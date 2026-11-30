@@ -7,7 +7,8 @@ Chaque tâche parcourt les bases clientes rattachées, une par une, puis les ét
   ``envoyer_la_commande`` : la prise cherche par NOTRE numéro avant de renvoyer ; filet (lot 8b-1a, E11 ; lot 8b-1b, T24) : une commande ``retenue`` dont la fin de
   l'appel n'a pas été jouée (serveur redémarré) part comme à la fin de l'appel, après le délai réglé du module (``filet_retenue_min``), dès que son appel est noté terminé
   OU ne peut plus être en cours (un appel planté n'est jamais noté terminé) ; il relit la fiche finale de l'appel (base principale) et applique la règle de la fin d'appel : une
-  ligne que la fiche ne finit pas « enregistrée » sous son numéro ne part pas (T37) ; une ligne qui ne peut vraiment pas partir alerte le restaurant une fois ;
+  ligne que la fiche ne finit pas « enregistrée » sous son numéro ne part pas (T37) ; une ligne qui ne peut vraiment pas partir alerte le restaurant une fois ; 10B-c (C3) :
+  une annulation demandée par un appel fini sans sa fin est réglée par la même fonction que la fin de l'appel (``regler_les_annulations_demandees``) ;
 - ``alerte_des_commandes_sans_reponse`` (chaque minute) : une commande que la caisse a reçue mais pas prise en charge depuis ``alerte_sans_reponse_min`` minutes
   (réglable, T-09), ou dès l'heure promise moins la marge ``MARGE_AVANT_L_HEURE`` si elle vient avant, prévient une personne, UNE fois par commande ;
 - ``relecture_de_nuit`` (la nuit) : relecture complète de la carte, des ruptures et de l'état de chaque caisse (filet de tout ce qu'un message aurait manqué) ; une
@@ -34,7 +35,7 @@ from api.services.commande import panier as P
 from api.constants import TEXT_CHAT_INACTIVITY_SWEEP_LOOKBACK_SECONDS
 from api.schemas.workflow_configurations import MAX_CALL_DURATION_SECONDS
 from api.services.restauration.appel_et_memoire.memoire_de_l_appel import EtatDeLAppel, etats_des_appels_en_base
-from api.services.restauration.caisse.envoi_a_la_fin import envoyer_la_commande_retenue, numero_accorde
+from api.services.restauration.caisse.envoi_a_la_fin import envoyer_la_commande_retenue, numero_accorde, regler_les_annulations_demandees
 from api.services.restauration.caisse.envoi_caisse import Secours, alerter, secours_par_defaut, envoyer_la_commande
 from api.services.restauration.caisse.prises.prise import ContexteDePrise, capacites_de, prise_de_l_etablissement
 from api.services.restauration.caisse.synchro_caisse import importer_la_caisse
@@ -77,6 +78,7 @@ async def rattrapage_des_envois(
         envoyees = 0
         for etablissement_id in await liaison_db.ids_des_sites(connexion):
             envoyees += await _partir_les_retenues_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
+            await _regler_les_annulations_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
             for numero in await liaison_db.commandes_a_reprendre(connexion, etablissement_id):
                 await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, transport=transport, secours=secours, connexion=connexion)
                 envoyees += 1
@@ -105,6 +107,23 @@ async def _partir_les_retenues_des_appels_finis(
     return parties
 
 
+async def _regler_les_annulations_des_appels_finis(
+    connexion, organization_id: int, nom_base: str, etablissement_id: int, etats_des_appels: EtatsDesAppels, secours: Secours
+) -> None:
+    """10B-c (C3, garde 7) : les annulations demandées par un appel fini sans sa fin (même ``appel_fini`` que les retenues, depuis la demande) sont réglées par la fonction de
+    la fin d'appel ; un appel peut-être encore en cours ne règle rien. L'état des appels de chaque page se lit en UNE requête ; une lecture ratée ne décide rien."""
+    moment = await maintenant(connexion)
+    apres = None
+    while page := await liaison_db.annulations_demandees_a_reprendre(connexion, etablissement_id, apres=apres):
+        etats = await etats_des_appels(sorted({appel_id for _, appel_id, _ in page}), organization_id)
+        if etats is None:
+            break
+        finis = sorted({appel_id for _, appel_id, maj_le in page if appel_fini(etats.get(appel_id), maj_le, moment)})
+        if finis:
+            await regler_les_annulations_demandees(connexion, organization_id, nom_base, etablissement_id, finis, secours=secours)
+        apres = (page[-1][2], page[-1][0])
+
+
 def appel_fini(etat: EtatDeLAppel | None, dernier_oui: datetime, moment: datetime) -> bool:
     """L'appel est-il fini ? Noté terminé ; ou, à la voix, plus long que tout appel depuis le dernier « oui » (planté sans être noté). Au clavier, le balayage des parties
     inactives le note terminé. Inconnu : non. Un appel peut-être encore en cours n'est jamais pris pour fini (§ 17 : rien ne part pendant l'appel)."""
@@ -126,7 +145,7 @@ async def _une_retenue(
         if sans_accord:
             return await _ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id, etablissement_id, numero, secours)
         logger.warning(f"[.mark] Order {numero}: its call ended without its end hook, the catch-up sends it")
-        await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero)
+        await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero, secours=secours)
         return 1
     if maj_le > moment - LIMITE_DU_FILET:
         return 0

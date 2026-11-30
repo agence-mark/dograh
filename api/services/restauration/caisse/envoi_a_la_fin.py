@@ -7,7 +7,9 @@ clavier : la fin de la partie ou le tour qui la finit) appelle ``envoyer_la_comm
   jamais accordée) : rien ne part. Jamais l'interrupteur du module (la fin est jouée pour tous les modules, audit 8a) ;
 - la ligne dont le panier de la fiche finale est à l'étape « enregistrée » sous ce numéro est accordée : ``retenue → nouvelle``, puis ``commande.creee``, le SMS de
   confirmation et l'envoi (``envoyer_la_commande``, le geste unique) ; toute autre ligne ``retenue`` de l'appel : ``retenue → annulee`` (sans caisse) ;
-- rejouée (deux fins, fiche ``None`` d'un montage tombé) : sans effet double, ``changer_statut`` ne laisse passer qu'un geste et une fiche illisible ne fait rien.
+- rejouée (deux fins, fiche ``None`` d'un montage tombé) : sans effet double, ``changer_statut`` ne laisse passer qu'un geste et une fiche illisible ne fait rien ;
+- 10B-c : une neuve qui remplace une commande d'un autre appel ne part que si l'ancienne n'est ni prête ni finie (``_remplacement_permis``) ; les annulations que l'appel a
+  demandées sont réglées par ``regler_les_annulations_demandees``, la même fonction que le filet du rattrapage.
 
 Sa propre connexion : la mémoire de l'appel peut être fermée ou balayée. ⛔ Ne lève jamais (R1) : un échec est au journal, la ligne reste ``retenue``.
 """
@@ -21,16 +23,30 @@ from zoneinfo import ZoneInfo
 
 from api.db.bases_clients import connexion as base_client
 from api.db.bases_clients import restauration
+from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import commande_complete
 from api.db.bases_clients.restauration_commun import fuseau_de
 from api.services.base_client import rattachement
 from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
+from api.services.commande.moteur.changement import CLE_ANNULATION_DEMANDEE_A_REFAIRE
 from api.services.restauration.appel_et_memoire import flux
-from api.services.restauration.caisse.envoi_caisse import envoyer_la_commande
+from api.services.restauration.caisse.envoi_caisse import (
+    Secours,
+    alerter,
+    annuler_en_caisse,
+    envoyer_la_commande,
+    jamais_envoyee,
+    ou_en_est_chez_la_caisse,
+    secours_par_defaut,
+)
+from api.services.restauration.caisse.prises.prise import ContexteDePrise, Prise, prise_de_l_etablissement
 from api.services.restauration.envois_et_sms import envois
 
 logger = logging.getLogger(__name__)  # le journal standard (repris par celui de l'application) : l'échec y est écrit avec sa pile
+# 10B-c (X15) : les raisons d'alerte quand la caisse a déjà fini (ou presque) la commande qu'un appel change ou annule ; le texte par raison s'écrit en 10B-d
+RAISON_PRETE_CHANGEE = "prete_changee"
+RAISON_PRETE_ANNULEE = "prete_annulee"
 
 
 def numero_accorde(fiche: dict | None) -> str | None:
@@ -67,8 +83,9 @@ async def envoyer_la_commande_de_l_appel(organization_id: int | None, run_id: An
 
 
 async def envoyer_les_commandes_retenues(c: Any, organization_id: int | None, nom_base: str, appel_id: str, fiche: dict) -> None:
-    """Sur la connexion donnée : chaque ligne ``retenue`` de l'appel ``appel_id`` part (celle que la fiche finit accordée) ou est annulée. Sans organisation
-    (un essai) : ni portail ni SMS, comme pendant l'appel."""
+    """Sur la connexion donnée : chaque ligne ``retenue`` de l'appel ``appel_id`` part (celle que la fiche finit accordée) ou est annulée ; puis les annulations que
+    l'appel a demandées sur des commandes d'autres appels sont réglées (10B-c, C3), la marque restée à poser dans la fiche finale (panne au « oui ») d'abord. Sans
+    organisation (un essai) : ni portail ni SMS, comme pendant l'appel."""
     lignes = await c.fetch("SELECT numero::text AS numero, site_id FROM mark.resto_commande WHERE appel_id = $1 AND statut = 'retenue'", appel_id)
     accorde = numero_accorde(fiche)
     for ligne in lignes:
@@ -76,6 +93,11 @@ async def envoyer_les_commandes_retenues(c: Any, organization_id: int | None, no
             await envoyer_la_commande_retenue(c, organization_id, nom_base, ligne["site_id"], ligne["numero"])
         else:
             await _annuler(c, ligne["site_id"], ligne["numero"])
+    a_poser = P.du_dossier(fiche).get(CLE_ANNULATION_DEMANDEE_A_REFAIRE)
+    for etablissement_id in await liaison_db.ids_des_sites(c):
+        if a_poser and await liaison_db.demander_l_annulation(c, etablissement_id, str(a_poser), appel_id):
+            a_poser = None  # la commande est de cet établissement : la marque est posée
+        await regler_les_annulations_demandees(c, organization_id, nom_base, etablissement_id, [appel_id])
 
 
 async def _annuler(c: Any, etablissement_id: int, numero: str) -> None:
@@ -83,14 +105,61 @@ async def _annuler(c: Any, etablissement_id: int, numero: str) -> None:
     await restauration.changer_statut(c, etablissement_id, numero, "retenue", "annulee", "agent")
 
 
-async def envoyer_la_commande_retenue(c: Any, organization_id: int | None, nom_base: str, etablissement_id: int, numero: str) -> None:
-    """Accordée : ``retenue → nouvelle``, puis ``commande.creee``, le SMS et l'envoi. Le geste de la fin de l'appel, et du filet du rattrapage (E11)."""
+async def envoyer_la_commande_retenue(
+    c: Any, organization_id: int | None, nom_base: str, etablissement_id: int, numero: str, *, secours: Secours | None = None
+) -> None:
+    """Accordée : ``retenue → nouvelle``, puis ``commande.creee``, le SMS et l'envoi. Le geste de la fin de l'appel, et du filet du rattrapage (E11). 10B-c (C1) : une
+    neuve qui ``remplace`` une commande d'un autre appel passe d'abord par ``_remplacement_permis``."""
+    etat = await liaison_db.etat_de_la_commande(c, etablissement_id, numero)
+    if etat is None or etat["statut"] != "retenue":
+        return  # une autre fin l'a déjà fait passer : un seul geste
+    if etat["remplace"] and not await _remplacement_permis(c, organization_id, nom_base, etablissement_id, numero, etat["remplace"], secours or secours_par_defaut):
+        return
     if (await restauration.changer_statut(c, etablissement_id, numero, "retenue", "nouvelle", "agent")).statut != "OK":
         return  # une autre fin l'a déjà fait passer : un seul geste
     commande = await commande_complete(c, etablissement_id, numero)
     if commande is not None and organization_id is not None:
         await _dire_la_commande_creee(c, organization_id, etablissement_id, commande)
-    await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, connexion=c)
+    await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, secours=secours, connexion=c)
+
+
+async def _prise(c: Any, organization_id: int | None, nom_base: str, etablissement_id: int) -> Prise:
+    return await prise_de_l_etablissement(ContexteDePrise(c, organization_id, etablissement_id, nom_base, None))
+
+
+async def _remplacement_permis(c: Any, organization_id: int | None, nom_base: str, etablissement_id: int, numero: str, remplace: str, secours: Secours) -> bool:
+    """10B-c (E6, X6, X15) : l'ancienne est relue chez la caisse (sinon d'après la base). Prête ou finie : la neuve ne part pas (``retenue → annulee``) et le restaurant
+    est alerté (``RAISON_PRETE_CHANGEE``). Jamais envoyée : elle est annulée en base seule et la neuve part sans marque ; un refus (l'envoi vient de la prendre) mène au cas
+    suivant. Sinon la neuve part marquée et l'ancienne est retirée après son envoi réussi (``envoi_caisse.envoyer_la_commande``). ``True`` : la neuve part."""
+    ancienne = await liaison_db.etat_de_la_commande(c, etablissement_id, remplace)
+    if ancienne is None:
+        return True
+    if await ou_en_est_chez_la_caisse(await _prise(c, organization_id, nom_base, etablissement_id), ancienne) in ("prete", "finie"):
+        if (await restauration.changer_statut(c, etablissement_id, numero, "retenue", "annulee", "agent")).statut == "OK":
+            await alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_CHANGEE)
+        return False
+    if jamais_envoyee(ancienne):
+        await restauration.changer_statut(c, etablissement_id, remplace, ancienne["statut"], "annulee", "agent")  # refusé : l'envoi l'a prise, elle sera retirée après la neuve
+    return True
+
+
+async def regler_les_annulations_demandees(
+    c: Any, organization_id: int | None, nom_base: str, etablissement_id: int, appels: list[str], *, secours: Secours | None = None
+) -> None:
+    """10B-c (E6, C3) : LA fonction qui règle les annulations demandées par ces appels (finis) sur des commandes de CET établissement, à la fin de l'appel et au filet.
+    Chacune passe par ``annuler_en_caisse`` (un seul geste, la caisse informée avec ses essais) ; relue prête ou finie chez la caisse, l'annulation part quand même
+    (contrat § 3) et le restaurant est alerté (``RAISON_PRETE_ANNULEE``). Rejouée : rien de double."""
+    numeros = await liaison_db.annulations_demandees(c, etablissement_id, appels)
+    if not numeros:
+        return
+    prise = await _prise(c, organization_id, nom_base, etablissement_id)
+    for numero in numeros:
+        etat = await liaison_db.etat_de_la_commande(c, etablissement_id, numero)
+        if etat is None:
+            continue
+        ou_en_est = await ou_en_est_chez_la_caisse(prise, etat)
+        if await annuler_en_caisse(c, organization_id, etablissement_id, prise, numero, secours or secours_par_defaut) and ou_en_est in ("prete", "finie"):
+            await alerter(c, organization_id, etablissement_id, numero, secours or secours_par_defaut, RAISON_PRETE_ANNULEE)
 
 
 async def _dire_la_commande_creee(c: Any, organization_id: int, etablissement_id: int, commande: dict) -> None:
