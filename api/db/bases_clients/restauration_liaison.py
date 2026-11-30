@@ -297,18 +297,26 @@ async def enregistrer_commande_de_la_caisse(
 MARGE_AVANT_L_HEURE = timedelta(minutes=10)
 
 
+# 10B-c (audit, risque « l'ancienne repart avant la neuve après une panne ») : une commande qu'une neuve encore valable remplace ne repart jamais ; une neuve annulée,
+# refusée ou en échec ne tient plus, l'ancienne redevient envoyable (jamais perdue). Une seule écriture, lue par la reprise et par l'état d'une commande.
+REMPLACEE_PAR_UNE_NEUVE = (
+    "EXISTS (SELECT 1 FROM mark.resto_commande neuve WHERE neuve.site_id = resto_commande.site_id AND neuve.remplace = resto_commande.numero "
+    "AND neuve.statut NOT IN ('annulee', 'refusee', 'echec'))"
+)
+
+
 async def commandes_a_reprendre(connexion: asyncpg.Connection, etablissement_id: int, *, limite: int = 50) -> list[str]:
     """Les commandes de CET établissement restées ``nouvelle`` ou ``envoyee`` dont l'envoi est à reprendre : la reprise est ESPACÉE (2, 4, 8 puis 15 minutes
     après le dernier essai, selon le nombre d'essais déjà faits) pour ne pas harceler une caisse qui se remet. Une commande qui a une heure promise est AUSSI réveillée
     quand l'heure promise moins ``MARGE_AVANT_L_HEURE`` est atteinte (au plus une fois par minute), pour que le restaurant soit prévenu à temps.
-    Une commande déjà arrivée chez la caisse (``ref_fournisseur``) n'est jamais reprise : elle y est, l'alerte « restée nouvelle » veille sur elle. Rejouable sans effet double : la prise
-    cherche par notre numéro avant de renvoyer."""
+    Une commande déjà arrivée chez la caisse (``ref_fournisseur``) n'est jamais reprise : elle y est, l'alerte « restée nouvelle » veille sur elle ; une commande remplacée par
+    une neuve qui tient non plus (``REMPLACEE_PAR_UNE_NEUVE``). Rejouable sans effet double : la prise cherche par notre numéro avant de renvoyer."""
     maintenant_ = await maintenant(connexion)
     lignes = await connexion.fetch(
         "SELECT numero FROM mark.resto_commande WHERE site_id = $1 AND statut IN ('nouvelle', 'envoyee') "
         "AND cree_par <> 'caisse' AND ref_fournisseur IS NULL AND (maj_le <= $2::timestamptz - (LEAST(power(2, tentatives), 15) * interval '1 minute') "
         "OR (heure_annoncee IS NOT NULL AND heure_annoncee - $4::interval <= $2::timestamptz AND maj_le <= $2::timestamptz - interval '1 minute')) "
-        "AND NOT EXISTS (SELECT 1 FROM mark.resto_ticket t WHERE t.numero = resto_commande.numero) ORDER BY maj_le LIMIT $3",
+        f"AND NOT EXISTS (SELECT 1 FROM mark.resto_ticket t WHERE t.numero = resto_commande.numero) AND NOT {REMPLACEE_PAR_UNE_NEUVE} ORDER BY maj_le LIMIT $3",
         etablissement_id, maintenant_, limite, MARGE_AVANT_L_HEURE,
     )
     return [str(r["numero"]) for r in lignes]
@@ -624,18 +632,20 @@ async def tickets_non_imprimes(connexion: asyncpg.Connection, etablissement_id: 
 
 
 async def etat_de_la_commande(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> dict | None:
-    """``{numero, statut, heure_annoncee, ref_fournisseur, tentatives, remplace, annulation_demandee_par}`` de la commande de CET établissement ; ``None`` si ce n'en est pas
-    une (ou numéro mal formé). 10B-c : ``remplace`` (la commande que celle-ci remplace) et ``annulation_demandee_par`` (l'appel qui a demandé son annulation)."""
+    """``{numero, statut, heure_annoncee, ref_fournisseur, tentatives, remplace, annulation_demandee_par, remplacee}`` de la commande de CET établissement ; ``None`` si ce
+    n'en est pas une (ou numéro mal formé). 10B-c : ``remplace`` (la commande que celle-ci remplace), ``annulation_demandee_par`` (l'appel qui a demandé son annulation) et
+    ``remplacee`` (une neuve qui tient la remplace : ``REMPLACEE_PAR_UNE_NEUVE``)."""
     try:
         n = uuid.UUID(str(numero))
     except ValueError:
         return None
     r = await connexion.fetchrow(
-        "SELECT numero, statut, heure_annoncee, ref_fournisseur, tentatives, remplace, annulation_demandee_par FROM mark.resto_commande WHERE numero = $1 AND site_id = $2",
+        f"SELECT numero, statut, heure_annoncee, ref_fournisseur, tentatives, remplace, annulation_demandee_par, {REMPLACEE_PAR_UNE_NEUVE} AS remplacee "
+        "FROM mark.resto_commande WHERE numero = $1 AND site_id = $2",
         n, etablissement_id)
     return None if r is None else {
         "numero": str(r["numero"]), "statut": r["statut"], "heure_annoncee": r["heure_annoncee"], "ref_fournisseur": r["ref_fournisseur"], "tentatives": r["tentatives"],
-        "remplace": str(r["remplace"]) if r["remplace"] else None, "annulation_demandee_par": r["annulation_demandee_par"]}
+        "remplace": str(r["remplace"]) if r["remplace"] else None, "annulation_demandee_par": r["annulation_demandee_par"], "remplacee": r["remplacee"]}
 
 
 async def ref_de_la_commande_de_la_caisse(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> str | None:

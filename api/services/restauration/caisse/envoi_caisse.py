@@ -112,6 +112,10 @@ async def envoyer_la_commande(
             # 10B-c (C3) : un appel a demandé son annulation ; sa fin (ou le filet) la règle : elle ne part plus
             logger.info(f"[.mark] Order {numero_s}: its cancellation was asked during a call, it is not sent")
             return None
+        if avant["remplacee"]:
+            # 10B-c (audit) : une neuve qui tient la remplace ; c'est la neuve qui part (puis annule celle-ci), jamais l'ancien ticket avant le nouveau
+            logger.info(f"[.mark] Order {numero_s}: a newer version replaces it, it is not sent")
+            return None
         prise = await prise_de_l_etablissement(ContexteDePrise(c, organization_id, etablissement_id, nom_base, transport))
         issue = await envoyer_une_commande(c, etablissement_id, prise, numero_s)
         apres = await liaison_db.etat_de_la_commande(c, etablissement_id, numero_s)
