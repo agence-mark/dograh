@@ -184,6 +184,7 @@ async def envoyer_la_commande_retenue(
     commande = await commande_complete(c, etablissement_id, numero)
     if commande is not None and organization_id is not None and not etat["annulation_demandee_par"]:
         # m1 : une commande dont l'annulation est demandée par un autre appel n'est ni « créée » au portail ni confirmée par SMS
+        await _dire_au_portail_la_commande_creee(organization_id, etablissement_id, commande)
         await _dire_la_commande_creee(c, organization_id, etablissement_id, commande)
     await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, secours=secours, connexion=c)
 
@@ -263,12 +264,18 @@ async def _dire_la_commande_annulee(
     await envois.envoyer_apres(c, organization_id, etablissement_id, envois.COMMANDE_ANNULEE, None, {}, f"{numero}:annulee", composer=composer)
 
 
-async def _dire_la_commande_modifiee(c: Any, organization_id: int, etablissement_id: int, commande: dict, heure: str) -> None:
+async def _heure_du_client(c: Any, etablissement_id: int, heure_annoncee: datetime) -> str:
+    """L'heure annoncée, à l'heure de l'établissement (« HH:MM »). Lecture du fuseau : à n'appeler que DANS le composeur d'un SMS (la porte ne lève jamais)."""
+    return heure_annoncee.astimezone(ZoneInfo(await fuseau_de(c, etablissement_id))).strftime("%H:%M")
+
+
+async def _dire_la_commande_modifiee(c: Any, organization_id: int, etablissement_id: int, commande: dict) -> None:
     """10B-e (C5, C8) : la neuve qui remplace une commande. Le SMS part au téléphone de la commande REMPLACÉE (le propriétaire), jamais à celui de la neuve (un numéro redit pendant
     l'appel ne reçoit rien), seulement si la confirmation est allumée et que l'heure est connue (« prête à . » n'est jamais dit). Audit : l'ancienne introuvable, aucun SMS (jamais
-    un repli vers le téléphone de la neuve). Aucun ``try`` ici : la lecture de l'ancienne et la composition sont données à la porte (``envois``), qui ne lève jamais : aucune erreur
-    d'un SMS ne coupe l'envoi de la neuve en caisse."""
-    if not heure:
+    un repli vers le téléphone de la neuve). Aucun ``try`` ni ``await`` ici hors de la porte : la lecture de l'ancienne, celle du fuseau et la composition sont données à la porte
+    (``envois``), qui ne lève jamais : aucune erreur d'un SMS ne coupe l'envoi de la neuve en caisse."""
+    heure_annoncee = commande.get("heure_annoncee")
+    if not isinstance(heure_annoncee, datetime):
         return
 
     async def composer() -> tuple[str | None, dict[str, Any]] | None:
@@ -278,25 +285,32 @@ async def _dire_la_commande_modifiee(c: Any, organization_id: int, etablissement
             return None
         client = ancienne.get("client") or {}
         return client.get("telephone"), {
-            "prenom": client.get("prenom") or "", "numero_court": commande["numero_court"], "total": en_euros(commande["total"]), "heure": heure,
+            "prenom": client.get("prenom") or "", "numero_court": commande["numero_court"], "total": en_euros(commande["total"]),
+            "heure": await _heure_du_client(c, etablissement_id, heure_annoncee),
         }
 
     await envois.envoyer_apres(c, organization_id, etablissement_id, envois.COMMANDE_MODIFIEE, None, {}, str(commande["numero"]), composer=composer)
 
 
-async def _dire_la_commande_creee(c: Any, organization_id: int, etablissement_id: int, commande: dict) -> None:
-    """Le portail l'apprend (``commande.creee``) et le client reçoit son SMS de confirmation, seulement si l'établissement l'a allumé (éteint par défaut, lot 7, E-18)."""
-    heure_annoncee = commande.get("heure_annoncee")
+async def _dire_au_portail_la_commande_creee(organization_id: int, etablissement_id: int, commande: dict) -> None:
+    """Le portail l'apprend (``commande.creee``). Le flux ne lève jamais (R1) ; ce n'est pas un SMS."""
     await flux.emettre(
         organization_id, etablissement_id, "commande.creee",
-        {"numero": str(commande["numero"]), "numero_court": commande["numero_court"], "mode": commande["mode"], "heure_annoncee": heure_annoncee, "total": commande["total"]},
+        {"numero": str(commande["numero"]), "numero_court": commande["numero_court"], "mode": commande["mode"], "heure_annoncee": commande.get("heure_annoncee"), "total": commande["total"]},
     )
-    client = commande.get("client") or {}
-    heure = heure_annoncee.astimezone(ZoneInfo(await fuseau_de(c, etablissement_id))).strftime("%H:%M") if isinstance(heure_annoncee, datetime) else ""
+
+
+async def _dire_la_commande_creee(c: Any, organization_id: int, etablissement_id: int, commande: dict) -> None:
+    """Le client reçoit son SMS de confirmation, seulement si l'établissement l'a allumé (éteint par défaut, lot 7, E-18) ; une neuve qui remplace dit « modifiée ». Aucun ``await`` ici
+    hors de la porte : le fuseau se lit dans son composeur (une panne ne coupe jamais l'envoi en caisse)."""
     if commande.get("remplace"):
-        await _dire_la_commande_modifiee(c, organization_id, etablissement_id, commande, heure)  # 10B-e : une neuve qui remplace dit « modifiée », jamais « enregistrée »
+        await _dire_la_commande_modifiee(c, organization_id, etablissement_id, commande)  # 10B-e : une neuve qui remplace dit « modifiée », jamais « enregistrée »
         return
-    await envois.envoyer_apres(
-        c, organization_id, etablissement_id, envois.COMMANDE_ENREGISTREE, client.get("telephone"),
-        {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"], "heure": heure, "quand": heure}, str(commande["numero"]),
-    )
+    heure_annoncee = commande.get("heure_annoncee")
+
+    async def composer() -> tuple[str | None, dict[str, Any]] | None:
+        client = commande.get("client") or {}
+        heure = await _heure_du_client(c, etablissement_id, heure_annoncee) if isinstance(heure_annoncee, datetime) else ""
+        return client.get("telephone"), {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"], "heure": heure, "quand": heure}
+
+    await envois.envoyer_apres(c, organization_id, etablissement_id, envois.COMMANDE_ENREGISTREE, None, {}, str(commande["numero"]), composer=composer)
