@@ -26,6 +26,7 @@ from api.db.bases_clients import restauration
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import accorder_la_retenue, commande_complete
 from api.db.bases_clients.restauration_commun import fuseau_de
+from api.services.actions_communes.euros import en_euros
 from api.services.base_client import rattachement
 from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
@@ -183,6 +184,7 @@ async def envoyer_la_commande_retenue(
     commande = await commande_complete(c, etablissement_id, numero)
     if commande is not None and organization_id is not None and not etat["annulation_demandee_par"]:
         # m1 : une commande dont l'annulation est demandée par un autre appel n'est ni « créée » au portail ni confirmée par SMS
+        await _dire_au_portail_la_commande_creee(organization_id, etablissement_id, commande)
         await _dire_la_commande_creee(c, organization_id, etablissement_id, commande)
     await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, secours=secours, connexion=c)
 
@@ -230,20 +232,85 @@ async def regler_les_annulations_demandees(
         if etat is None:
             continue
         ou_en_est = await ou_en_est_chez_la_caisse(prise, etat)
-        if await annuler_en_caisse(c, organization_id, etablissement_id, prise, numero, secours or secours_par_defaut) and ou_en_est in ("prete", "finie"):
+        if not await annuler_en_caisse(c, organization_id, etablissement_id, prise, numero, secours or secours_par_defaut):
+            continue
+        if ou_en_est in ("prete", "finie"):
             await alerter(c, organization_id, etablissement_id, numero, secours or secours_par_defaut, RAISON_PRETE_ANNULEE)
+        else:
+            await _dire_la_commande_annulee(c, organization_id, etablissement_id, numero, appels, set(numeros))  # 10B-e (C3, C4) : jamais « annulée » sur une prête ni quand la caisse n'a pas reçu (lu dans la porte)
+
+
+async def _dire_la_commande_annulee(
+    c: Any, organization_id: int | None, etablissement_id: int, numero: str, appels: list[str], a_regler: set[str]
+) -> None:
+    """10B-e (C3, C4) : le client apprend que SA commande, annulée par un autre appel, l'est (SMS ``commande_annulee``, au téléphone de la commande annulée), si la confirmation est
+    allumée. Une fois (clé ``{numero}:annulee``). La seule porte de ce SMS : la boucle de ``regler_les_annulations_demandees``, jamais ``annuler_en_caisse`` (trois appelants).
+    Audit : AU PLUS UN SMS par geste du client. La marque d'annulation est posée aussi sur la racine d'une neuve ; le SMS part pour la commande déjà enregistrée que le client a visée,
+    jamais pour une neuve écrite par ces appels (son téléphone peut être un numéro redit) ni pour une commande dont la racine est réglée dans la même boucle (c'est elle qui parle).
+    Aucun ``try`` ici : la lecture et l'envoi sont la composition donnée à la porte (``envois``), qui ne lève jamais."""
+
+    async def composer() -> tuple[str | None, dict[str, Any]] | None:
+        if await liaison_db.annulation_en_attente(c, etablissement_id, numero):
+            return None  # la caisse n'a pas reçu l'annulation : le client n'est pas prévenu (cette lecture ne sert qu'au SMS : en panne, elle ne coupe pas la boucle)
+        commande = await commande_complete(c, etablissement_id, numero)
+        if commande is None:
+            return None
+        if commande.get("appel_id") in appels or (commande.get("remplace") and str(commande["remplace"]) in a_regler):
+            logger.info(f"[.mark] Order {numero}: cancelled with another order of the same request, no 'cancelled' SMS for it")
+            return None
+        client = commande.get("client") or {}
+        return client.get("telephone"), {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"]}
+
+    await envois.envoyer_apres(c, organization_id, etablissement_id, envois.COMMANDE_ANNULEE, None, {}, f"{numero}:annulee", composer=composer)
+
+
+async def _heure_du_client(c: Any, etablissement_id: int, heure_annoncee: datetime) -> str:
+    """L'heure annoncée, à l'heure de l'établissement (« HH:MM »). Lecture du fuseau : à n'appeler que DANS le composeur d'un SMS (la porte ne lève jamais)."""
+    return heure_annoncee.astimezone(ZoneInfo(await fuseau_de(c, etablissement_id))).strftime("%H:%M")
+
+
+async def _dire_la_commande_modifiee(c: Any, organization_id: int, etablissement_id: int, commande: dict) -> None:
+    """10B-e (C5, C8) : la neuve qui remplace une commande. Le SMS part au téléphone de la commande REMPLACÉE (le propriétaire), jamais à celui de la neuve (un numéro redit pendant
+    l'appel ne reçoit rien), seulement si la confirmation est allumée et que l'heure est connue (« prête à . » n'est jamais dit). Audit : l'ancienne introuvable, aucun SMS (jamais
+    un repli vers le téléphone de la neuve). Aucun ``try`` ni ``await`` ici hors de la porte : la lecture de l'ancienne, celle du fuseau et la composition sont données à la porte
+    (``envois``), qui ne lève jamais : aucune erreur d'un SMS ne coupe l'envoi de la neuve en caisse."""
+    heure_annoncee = commande.get("heure_annoncee")
+    if not isinstance(heure_annoncee, datetime):
+        return
+
+    async def composer() -> tuple[str | None, dict[str, Any]] | None:
+        ancienne = await commande_complete(c, etablissement_id, str(commande["remplace"]))
+        if ancienne is None:
+            logger.warning(f"[.mark] Order {commande['numero']}: the order it replaces is not found, no 'modified' SMS")
+            return None
+        client = ancienne.get("client") or {}
+        return client.get("telephone"), {
+            "prenom": client.get("prenom") or "", "numero_court": commande["numero_court"], "total": en_euros(commande["total"]),
+            "heure": await _heure_du_client(c, etablissement_id, heure_annoncee),
+        }
+
+    await envois.envoyer_apres(c, organization_id, etablissement_id, envois.COMMANDE_MODIFIEE, None, {}, str(commande["numero"]), composer=composer)
+
+
+async def _dire_au_portail_la_commande_creee(organization_id: int, etablissement_id: int, commande: dict) -> None:
+    """Le portail l'apprend (``commande.creee``). Le flux ne lève jamais (R1) ; ce n'est pas un SMS."""
+    await flux.emettre(
+        organization_id, etablissement_id, "commande.creee",
+        {"numero": str(commande["numero"]), "numero_court": commande["numero_court"], "mode": commande["mode"], "heure_annoncee": commande.get("heure_annoncee"), "total": commande["total"]},
+    )
 
 
 async def _dire_la_commande_creee(c: Any, organization_id: int, etablissement_id: int, commande: dict) -> None:
-    """Le portail l'apprend (``commande.creee``) et le client reçoit son SMS de confirmation, seulement si l'établissement l'a allumé (éteint par défaut, lot 7, E-18)."""
+    """Le client reçoit son SMS de confirmation, seulement si l'établissement l'a allumé (éteint par défaut, lot 7, E-18) ; une neuve qui remplace dit « modifiée ». Aucun ``await`` ici
+    hors de la porte : le fuseau se lit dans son composeur (une panne ne coupe jamais l'envoi en caisse)."""
+    if commande.get("remplace"):
+        await _dire_la_commande_modifiee(c, organization_id, etablissement_id, commande)  # 10B-e : une neuve qui remplace dit « modifiée », jamais « enregistrée »
+        return
     heure_annoncee = commande.get("heure_annoncee")
-    await flux.emettre(
-        organization_id, etablissement_id, "commande.creee",
-        {"numero": str(commande["numero"]), "numero_court": commande["numero_court"], "mode": commande["mode"], "heure_annoncee": heure_annoncee, "total": commande["total"]},
-    )
-    client = commande.get("client") or {}
-    heure = heure_annoncee.astimezone(ZoneInfo(await fuseau_de(c, etablissement_id))).strftime("%H:%M") if isinstance(heure_annoncee, datetime) else ""
-    await envois.envoyer_apres(
-        c, organization_id, etablissement_id, envois.COMMANDE_ENREGISTREE, client.get("telephone"),
-        {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"], "heure": heure, "quand": heure}, str(commande["numero"]),
-    )
+
+    async def composer() -> tuple[str | None, dict[str, Any]] | None:
+        client = commande.get("client") or {}
+        heure = await _heure_du_client(c, etablissement_id, heure_annoncee) if isinstance(heure_annoncee, datetime) else ""
+        return client.get("telephone"), {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"], "heure": heure, "quand": heure}
+
+    await envois.envoyer_apres(c, organization_id, etablissement_id, envois.COMMANDE_ENREGISTREE, None, {}, str(commande["numero"]), composer=composer)

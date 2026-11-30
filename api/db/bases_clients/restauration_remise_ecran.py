@@ -34,6 +34,25 @@ ENVOIS: dict[str, dict[str, Any]] = {
     "heure_changee": {"trous": ["prenom", "numero_court", "heure"], "defaut": "Bonjour {{prenom}}, l'heure de votre commande {{numero_court}} change : {{heure}}."},
 }
 
+# Tranche 10B-e (C1) : les deux SMS d'une commande changée ou annulée suivent l'interrupteur de la confirmation ; ils ne sont PAS dans ``ENVOIS`` (l'écran en montre 7, le schéma
+# en borne 7) : leur écran de réglage vient en Partie 2. Le texte écrit en base pour ce déclencheur, sinon celui-ci ; le code ne remplit que les trous.
+ENVOIS_QUI_SUIVENT: dict[str, dict[str, Any]] = {
+    "commande_modifiee": {
+        "trous": ["prenom", "numero_court", "total", "heure"],
+        "defaut": "Bonjour {{prenom}}, votre commande {{numero_court}} est modifiée : {{total}}, prête à {{heure}}.",
+    },
+    "commande_annulee": {"trous": ["prenom", "numero_court"], "defaut": "Bonjour {{prenom}}, votre commande {{numero_court}} est annulée."},
+}
+
+
+async def texte_de_l_envoi(connexion: asyncpg.Connection, etablissement_id: int, declencheur: str) -> str:
+    """Le texte du SMS d'un déclencheur qui suit celui de la confirmation (``ENVOIS_QUI_SUIVENT``) : la ligne de CET établissement (allumée ou non : l'interrupteur est
+    celui de la confirmation), sinon le texte du catalogue."""
+    texte = await connexion.fetchval(
+        "SELECT texte FROM mark.resto_envoi WHERE site_id = $1 AND type = 'sms' AND declencheur = $2 ORDER BY id LIMIT 1", etablissement_id, declencheur
+    )
+    return texte or ENVOIS_QUI_SUIVENT[declencheur]["defaut"]
+
 
 class RemiseRefusee(ValueError):
     """``code`` fermé : ``introuvable``, ``lecture_seule`` (remise de la caisse ou de .mark), ``transition``, ``trop_nombreuses``."""

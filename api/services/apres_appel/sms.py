@@ -125,11 +125,13 @@ async def envoyer(
             f"Twilio does not answer ({type(erreur).__name__}).", definitif=False
         ) from None
     if reponse.status_code >= 400:
+        # Le ``message`` de Twilio peut citer le numéro du client (« The 'To' number +33… is not a valid phone number ») : jamais au journal ni dans l'erreur.
+        # Forme documentée : ``{status, message, code, more_info}`` (https://www.twilio.com/docs/usage/twilios-response) ; on garde le code et le statut HTTP.
         try:
-            corps = reponse.json()
-            raison = f"{corps.get('code')}: {corps.get('message')}"
-        except ValueError:
-            raison = f"HTTP {reponse.status_code}"
+            code = reponse.json().get("code")
+        except (ValueError, AttributeError):
+            code = None
+        raison = f"code {code}, HTTP {reponse.status_code}" if isinstance(code, int) else f"HTTP {reponse.status_code}"
         logger.warning(f"[.mark] SMS refused by Twilio: {raison}")
         raise EchecTwilio(
             f"Twilio refused the SMS ({raison}).",

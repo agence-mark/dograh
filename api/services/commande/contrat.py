@@ -220,8 +220,9 @@ def cases_de_la_carte(vue: VueDeLaCommande) -> set[str]:
 
 def retrouver_cachee(vue: VueDeLaCommande) -> bool:
     """``retrouver_une_commande_enregistree`` (la fiche, version 7) sert à reprendre une commande d'un appel d'avant : cachée dès qu'une commande est commencée, enregistrée ou visée,
-    ou qu'une question attend. La case du même nom de l'étape « service » n'est pas concernée (elle a sa propre fiche)."""
-    return bool(vue.lignes or vue.mode or vue.enregistree or vue.commande_visee or vue.question)
+    ou qu'une question attend. La case du même nom de l'étape « service » n'est pas concernée (elle a sa propre fiche). 10B-e : aussi cachée quand l'établissement a ÉTEINT
+    « changer d'un appel à l'autre » (``objets_de_la_carte["retrouver"]`` faux, dit par ``charger_pour_l_appel`` ; une vue sans la clé, banc et rendus compris, est inchangée)."""
+    return bool(vue.lignes or vue.mode or vue.enregistree or vue.commande_visee or vue.question or (vue.objets_de_la_carte or {}).get("retrouver") is False)
 
 
 def cases_cachees(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> set[str]:

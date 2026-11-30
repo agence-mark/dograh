@@ -1,0 +1,51 @@
+{
+ "lot": "10b-e",
+ "mode": "rapide",
+ "commit_teste": "9f8e4bebb0a22251ef7ef5f298702791f8b16e4f",
+ "base_de_comparaison": "4c80919cbac8e2588977e4bf213a84cfc8d6c766",
+ "poste": "sa12",
+ "vert": true,
+ "controles": {
+  "ruff": {
+   "vert": true,
+   "ecarts": [],
+   "fichiers_de_la_zone": 8
+  },
+  "linter": {
+   "vert": true,
+   "ignore_imports": 4,
+   "ignore_imports_max": 4,
+   "sortie": [
+    "---------------------------------------",
+    "",
+    "Le moteur commun ne connait pas le metier restauration KEPT (4 ignored imports)",
+    "Le moteur d'appel et les connecteurs ne connaissent pas le metier restauration KEPT",
+    "",
+    "Contracts: 2 kept, 0 broken."
+   ]
+  },
+  "inventaire": {
+   "vert": true,
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.72s ========================"
+  },
+  "noqa": {
+   "vert": true,
+   "ajoutes": []
+  },
+  "donnes": {
+   "vert": true,
+   "tests": [
+    "tests/mark/partie_1/test_p1f_lot10b_e_sms.py",
+    "tests/mark/partie_1/test_p1f_lot10b_e_reglages.py",
+    "tests/mark/partie_1/test_p1f_lot10b_e_inventaire.py",
+    "tests/mark/partie_1/test_p1f_lot10b_e_journal_sms.py",
+    "tests/mark/test_restauration_envois.py",
+    "tests/mark/partie_1/test_p1f_lot8_envoi_fin_d_appel.py",
+    "tests/mark/partie_1/test_p1f_lot7_envoi_parti_ou_refuse.py",
+    "tests/mark/partie_1/test_p1f_lot7c2_envoi.py",
+    "tests/mark/partie_1/test_p1f_lot8_crochets_fin.py"
+   ],
+   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot8_crochets_fin.py::test_la_fin_par_inactivite_passe_par_le_meme_point\nPASSED tests/mark/partie_1/test_p1f_lot8_crochets_fin.py::test_un_point_de_reprise_illisible_n_empeche_ni_la_fin_ni_le_crochet\nPASSED tests/mark/partie_1/test_p1f_lot8_crochets_fin.py::test_une_fin_ne_lit_pas_la_definition_d_un_run_detache_et_va_jusqu_au_bout\nPASSED tests/mark/partie_1/test_p1f_lot8_crochets_fin.py::test_la_connexion_de_l_appel_est_fermee_meme_commande_coupee\nPASSED tests/mark/partie_1/test_p1f_lot8_crochets_fin.py::test_la_connexion_de_l_appel_est_fermee_meme_commande_coupee_au_clavier\n================= 90 passed, 3 warnings in 123.35s (0:02:03) =================="
+  }
+ }
+}
