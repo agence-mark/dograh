@@ -12,9 +12,8 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 from zoneinfo import ZoneInfo
-
-from loguru import logger
 
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import commande_complete
@@ -26,22 +25,19 @@ DECLENCHEUR = "heure_changee"
 
 
 async def prevenir_l_appelant(connexion: Connexion, organization_id: int | None, etablissement_id: int, numero: str, heure: datetime) -> bool:
-    """Vrai si un SMS est parti. Faux : l'envoi est éteint (par défaut), le client n'a pas de mobile français, ou le SMS n'a pas pu partir (dit au journal)."""
-    envoi = await liaison_db.envoi_actif(connexion, etablissement_id, "sms", DECLENCHEUR)
-    if envoi is None or organization_id is None:
-        return False
-    try:
+    """Vrai si un SMS est parti. Faux : l'envoi est éteint (par défaut), le client n'a pas de mobile français, ou le SMS n'a pas pu partir (dit au journal).
+    10B-e (C7) : la porte unique des SMS au client (``envois``) lit l'interrupteur d'abord (éteint : la commande n'est jamais lue), puis la commande et le fuseau dans le
+    composeur : aucune lecture faite pour ce SMS ne coupe la reprise de l'heure, la porte ne lève jamais."""
+
+    async def composer() -> tuple[str | None, dict[str, Any]] | None:
         commande = await commande_complete(connexion, etablissement_id, numero)
         if commande is None:
-            return False
+            return None
         local = heure.astimezone(ZoneInfo(await fuseau_de(connexion, etablissement_id)))
         client = commande.get("client") or {}
-        fiche = {"prenom": client.get("prenom") or "", "heure": local.strftime("%H:%M"), "numero_court": commande.get("numero_court") or ""}
-        # 10B-e (C7) : la porte unique des SMS au client (``envois``) ; l'interrupteur est lu d'abord ci-dessus (éteint : la commande n'est jamais lue)
-        return await envois.envoyer_apres(connexion, organization_id, etablissement_id, DECLENCHEUR, client.get("telephone") or "", fiche, f"{numero}:{heure.isoformat()}")
-    except Exception as erreur:  # noqa: BLE001 -- ne casse jamais la reprise de l'heure
-        logger.error(f"[.mark] Order {numero}: the 'time changed' SMS failed: {type(erreur).__name__}")
-        return False
+        return client.get("telephone") or "", {"prenom": client.get("prenom") or "", "heure": local.strftime("%H:%M"), "numero_court": commande.get("numero_court") or ""}
+
+    return await envois.envoyer_apres(connexion, organization_id, etablissement_id, DECLENCHEUR, None, {}, f"{numero}:{heure.isoformat()}", composer=composer)
 
 
 async def appliquer_l_heure(
