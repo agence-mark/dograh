@@ -272,3 +272,39 @@ async def test_ancienne_annulee_chez_nous_et_dite_a_la_caisse_en_une_transaction
     for _ in range(2):
         await _le_filet(e2)
     assert (await ligne(e2, ancienne))["statut"] == "annulee" and e2.source.prise.annulees == [ancienne]
+
+
+# --------------------------------------------------------------------------- point 14
+
+FAITS_A_DIRE = {
+    "annulation_retiree": True, "annulation_deja_demandee": True, "remise_ne_s_applique_plus": ["Deux euros"], "heure_annoncee_passee": True, "changement_annule": True,
+    "commande_rechargee": False,
+}
+
+
+def test_chaque_fait_nouveau_a_sa_consigne():
+    """Les faits ajoutés en 10B-c (``annulation_retiree``, ``annulation_deja_demandee``, ``remise_ne_s_applique_plus``, ``heure_annoncee_passee``, ``changement_annule``,
+    ``commande_rechargee`` faux) ont chacun leur consigne, par le mécanisme des consignes ; un fait absent n'en a pas, et ``commande_rechargee`` vrai non plus."""
+    from api.services.commande.porte import consignes_des_faits
+    from api.services.commande.resultat import Resultat
+
+    for fait, valeur in FAITS_A_DIRE.items():
+        consignes = consignes_des_faits([Resultat("OK", {fait: valeur}, "")])
+        assert len(consignes) == 1 and consignes[0][1], (fait, consignes)
+    assert consignes_des_faits([Resultat("OK", {"total": 1200, "commande_rechargee": True}, "")]) == []
+    deux = consignes_des_faits([Resultat("OK", {"annulation_retiree": True}, ""), Resultat("OK", {"annulation_retiree": True, "commande_rechargee": False}, "")])
+    assert len(deux) == 2, deux  # une consigne par fait, jamais deux fois la même
+
+
+async def test_gardez_la_dit_au_modele_que_la_commande_est_gardee(essai_de):
+    """« Annulez-la », « oui », « finalement gardez-la » : le retour porte la consigne de dire que la commande est gardée (avant : ``a_faire`` vide)."""
+    from api.services.actions_communes import conversation as CONV
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import CASE_ANNULER
+
+    e1, _, _ = await premiere_commande(essai_de)
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    await e2.tour("annulez-la", **{CASE_ANNULER: True})
+    await e2.tour("oui", reponse={"question_id": CONV.question_de(e2.p)["id"], "sens": "accepte"})
+    r = await e2.tour("non, finalement gardez-la", **{K.CASE_GARDER: True})
+    assert un_fait(r, "annulation_retiree") is True and "gardée" in str(r.get("a_faire")), r
