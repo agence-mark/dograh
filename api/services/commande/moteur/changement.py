@@ -130,35 +130,44 @@ async def garder_la_commande(source: Source, p: dict[str, Any], appel_id: str | 
     base (la fin de l'appel et le filet n'ont plus rien à régler), la demande restée à poser après une panne n'est plus retentée. Le fait rendu est ``annulation_retiree``.
     Sans demande dans cet appel : ``case_sans_objet``. Une panne de base lève (la porte dit l'indisponibilité, jamais « retirée ») ; rien n'est retiré du panier avant.
     Audit de Pierre (R2) : gardée, elle redevient la commande de CET appel (``reprendre_la_commande_visee``) : un ajout dit ensuite la change (une seule commande en
-    caisse, jamais une neuve à côté d'elle)."""
+    caisse, jamais une neuve à côté d'elle). Audit de Fable (D3) : ce que cet appel avait déjà changé (la neuve, gardée ``retenue`` au « oui ») est ce qui est rechargé, jamais
+    la commande d'avant : « ajoutez une regina », « annulez tout », « oui », « non, gardez-la » garde la regina. Audit de Fable (m3) : une commande qui ne se recharge plus est
+    un fait (``commande_rechargee`` faux), le modèle ne dit pas qu'elle peut encore changer."""
     demandee = p.get(ETAPE.CLE_ANNULATION_DEMANDEE)
     if not demandee:
         return avec_le_panier(_r("INTERDIT", {"raison": "case_sans_objet"}, ""), p)
     numero = str(demandee["numero"])
     if p.get(CLE_ANNULATION_DEMANDEE_A_REFAIRE) == numero:
         p.pop(CLE_ANNULATION_DEMANDEE_A_REFAIRE)  # jamais posée (panne au « oui ») : elle n'est plus retentée
-    await source.retirer_la_demande_d_annulation(numero, str(appel_id or ""))
+    elif not await source.retirer_la_demande_d_annulation(numero, str(appel_id or "")):
+        logger.warning("[.mark] « gardez-la » : la marque d'annulation de cet appel n'est plus sur la commande (déjà retirée ou réglée) : rien de plus à retirer")
     p.pop(ETAPE.CLE_ANNULATION_DEMANDEE)
-    await reprendre_la_commande_visee(source, p, numero, str(demandee.get("ou_en_est")))
-    return avec_le_panier(_r("OK", {"annulation_retiree": True}, ""), p)
+    neuve = demandee.get("neuve")
+    rechargee = bool(neuve) and await reprendre_la_commande_visee(source, p, str(neuve), str(demandee.get("ou_en_est")), remplace=numero)
+    rechargee = rechargee or await reprendre_la_commande_visee(source, p, numero, str(demandee.get("ou_en_est")))
+    return avec_le_panier(_r("OK", {"annulation_retiree": True, **({} if rechargee else {"commande_rechargee": False})}, ""), p)
 
 
 OU_EN_EST_A_REPRENDRE = ("pas_encore_partie", "en_caisse")  # 10B-c (E3) : une commande retrouvée qui se change ou s'annule encore (prête : 10B-d ; finie : jamais)
 _REPRISES_DE_LA_COMMANDE = ("mode", "zone", "adresse", "heure_voulue", "client", "paiement", "note", "consigne_livreur", "codes_dits", "remises_du_code")
 
 
-async def reprendre_la_commande_visee(source: Source, p: dict[str, Any], numero: str, ou_en_est: str, *, trouvee_par: str | None = None) -> bool:
+async def reprendre_la_commande_visee(
+    source: Source, p: dict[str, Any], numero: str, ou_en_est: str, *, trouvee_par: str | None = None, remplace: str | None = None,
+) -> bool:
     """Tranche 10B-c (E3, C1) : la commande retrouvée d'un autre appel devient la commande de CET appel, dans le panier : ses lignes (numérotées à la suite), son mode, sa zone,
     son adresse, son heure, son client, son règlement, sa note ; l'étape devient « enregistrée » avec ``remplace`` = son numéro. Une donnée, aucun drapeau : tant que
     ``enregistree.numero == enregistree.remplace``, rien n'est changé (aucune neuve écrite). Rien n'est repris quand la commande n'est plus modifiable, ou quand cet appel a
     déjà sa commande (des lignes, une commande enregistrée) : jamais deux commandes mêlées. ``True`` : reprise.
     Audit de Pierre (point 13) : retrouvée par deux données (``trouvee_par``, un autre téléphone), ses données personnelles rechargées sont notées
     (``ETAPE.CLE_DONNEES_GARDEES_AU_CODE``) : elles restent au code, l'état donné au modèle ne les écrit pas. Point 6 : ses codes dits et ses remises (``remises`` de
-    l'étape, ``{ref, nom}``) sont repris : la neuve garde la remise du code, et une remise qui tombe au changement est un fait."""
+    l'étape, ``{ref, nom}``) sont repris : la neuve garde la remise du code, et une remise qui tombe au changement est un fait.
+    Audit de Fable (D3) : ``remplace`` (le numéro d'une commande d'un autre appel) : ``numero`` est la neuve de cet appel qui la remplace, gardée au « oui » d'une annulation
+    et rechargée par « gardez-la » ; elle reste la commande de cet appel, sous son numéro."""
     if ou_en_est not in OU_EN_EST_A_REPRENDRE or p.get("lignes") or p.get("dits_en_attente") or p.get("enregistree"):
         return False
     lue = await source.commande_pour_le_panier(numero)
-    if lue is None:
+    if lue is None or not lue["lignes"]:  # introuvable, ou plus aucune ligne à recharger : rien n'est repris (m3 : « gardez-la » le dit)
         return False
     for cle in _REPRISES_DE_LA_COMMANDE:
         p[cle] = copy.deepcopy(lue[cle])
@@ -168,7 +177,7 @@ async def reprendre_la_commande_visee(source: Source, p: dict[str, Any], numero:
                                                 "consigne_livreur": lue["consigne_livreur"], "note": lue["note"]}
     P.toucher(p)  # les lignes reçoivent leur numéro à la suite (``prochaine_ligne``), la version avance
     enregistree = {"numero": lue["numero"], "numero_court": lue["numero_court"], "heure_annoncee": lue["heure_annoncee"], "total": lue["total"],
-                   "remplace": lue["numero"], "ou_en_est": ou_en_est, "remises": lue["remises"]}
+                   "remplace": remplace or lue["numero"], "ou_en_est": ou_en_est, "remises": lue["remises"]}
     ETAPE.transition(p, ETAPE.ENREGISTREE_EN_BASE, faits=enregistree, empreinte=P.empreinte(p), commande=P.commande_recue(p))
     p[ETAPE.CLE_ORIGINE_DE_LA_REPRISE] = {"numero": lue["numero"], "enregistree": copy.deepcopy(enregistree), "empreinte": P.empreinte(p), "commande": P.commande_recue(p)}
     return True
@@ -192,11 +201,10 @@ async def _annuler_la_commande_visee(source: Source, p: dict[str, Any], regles: 
             return avec_le_panier(_r("DEJA_FAIT", {"annulation_deja_demandee": True, "numero_court": commande.get("numero_court")}, ""), p)
         logger.warning(f"[.mark] commande {commande.get('numero_court')} : la demande d'annulation est refusée par la base (déjà remise, annulée ou demandée par un autre appel)")
         return avec_le_panier(_r("INTERDIT", {"raison": "annulation_impossible", "numero_court": commande.get("numero_court")}, ""), p)
-    if str(commande["numero"]) != remplace:
-        await tenter_l_annulation(source, p, str(commande["numero"]))  # la neuve est une ligne ``retenue`` de cet appel : une panne est retentée (T38)
+    neuve = str(commande["numero"]) if str(commande["numero"]) != remplace else None
     await vider_commande(source, p, regles)
     ETAPE.transition(p, ETAPE.ANNULEE_APRES_ENREGISTREMENT, numero_court=commande.get("numero_court"), numero=None,
-                     demandee={"numero": remplace, "ou_en_est": commande.get("ou_en_est")})
+                     demandee={"numero": remplace, "ou_en_est": commande.get("ou_en_est"), **({"neuve": neuve} if neuve else {})})
     CONV.poser_question(p, None)
     return avec_le_panier(_r("OK", {"annulation_notee": True, "commande_annulee": commande.get("numero_court")}, ""), p)
 
