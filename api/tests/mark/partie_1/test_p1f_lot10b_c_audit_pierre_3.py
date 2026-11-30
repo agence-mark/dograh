@@ -505,3 +505,25 @@ async def test_heure_annoncee_gardee_a_un_changement(essai_de):
     await e2.tour("et une regina normale en plus", ajouter=[REGINA])
     neuve = (await lignes_de_l_appel(e2))[0]
     assert (await ligne(e2, str(neuve["numero"])))["heure_annoncee"] == annoncee, (await ligne(e2, str(neuve["numero"])))["heure_annoncee"]
+
+
+# --------------------------------------------------------------------------- petits lus : marque posée, commande remise avant la fin de l'appel
+
+
+async def test_annulation_demandee_sur_une_commande_remise_avant_la_fin_alerte(essai_de, monkeypatch):
+    """« Annulez-la », « oui » (la marque est posée), puis la commande est remise au comptoir avant la fin de l'appel / avant : la fin de l'appel ne règle rien d'une commande
+    finale, personne n'est prévenu que le client l'a annulée / après : le restaurant est alerté une fois (la commande est déjà partie)."""
+    from api.services.restauration.caisse import envoi_a_la_fin as FIN
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_fable import _oui
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import CASE_ANNULER
+
+    alertes = _alertes(monkeypatch)
+    e1, ancienne, court = await premiere_commande(essai_de)
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    await e2.tour("j'annule ma commande", **{CASE_ANNULER: True})
+    await _oui(e2)
+    assert (await ligne(e2, ancienne))["annulation_demandee_par"] is not None
+    await e2.monde.c.execute("UPDATE mark.resto_commande SET statut = 'terminee' WHERE numero = $1", uuid.UUID(ancienne))
+    await e2.finir_l_appel()
+    assert len([t for _, t in alertes if court in t and FIN.RAISON_PRETE_ANNULEE in t]) == 1, alertes
