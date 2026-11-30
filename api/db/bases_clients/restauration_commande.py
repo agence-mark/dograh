@@ -866,15 +866,18 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
     # n'ont pas de taux propre : ils suivent celui de la plus grande part du panier.
     taux_du_panier = taux_majoritaire(calculees)
     numero = uuid.uuid4()
+    remplace = _numero_remplace(brouillon)
     async with connexion.transaction():
         await poser_session(connexion, cree_par if cree_par in SOURCES else "agent", f"commande:{cree_par}")
         # Le verrou anti-doublon : deux appels simultanés du même panier s'attendent ; le second rend le numéro du premier.
         await connexion.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"resto_commande:{etablissement_id}:{cle}")
         # Clôture, lot B4 (M2) : une commande ANNULÉE n'est jamais « déjà faite » : changée après l'enregistrement (l'heure, même panier), l'ancienne est
         # annulée puis la nouvelle enregistrée ; avant, l'anti-doublon rendait l'ancienne annulée comme enregistrée et la commande était perdue
+        # 10B-c : la neuve qui remplace une commande n'est jamais « déjà faite » par celle qu'elle remplace
         existante = await connexion.fetchrow(
-            "SELECT numero, numero_court, heure_annoncee, total FROM mark.resto_commande WHERE site_id = $1 AND cle_doublon = $2 AND statut <> 'annulee'",
-            etablissement_id, cle)
+            "SELECT numero, numero_court, heure_annoncee, total FROM mark.resto_commande WHERE site_id = $1 AND cle_doublon = $2 AND statut <> 'annulee' "
+            "AND ($3::uuid IS NULL OR numero <> $3)",
+            etablissement_id, cle, remplace)
         if existante is not None:
             deja = {"numero": str(existante["numero"]), "numero_court": existante["numero_court"], "heure_annoncee": existante["heure_annoncee"], "total": existante["total"],
                     "quand_dit": heure_dite(existante["heure_annoncee"], fuseau) if existante["heure_annoncee"] else None}
@@ -883,13 +886,20 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
             module["numero_mode"], module["prefixe_mixte"], mode, moyens, reste,
             reglages["prefixe_numero_court"],
         )
-        compteur = await prendre_le_numero_du_jour(connexion, etablissement_id, a.maintenant)
-        numero_court = f"{prefixe}{compteur}"
+        if remplace is not None:
+            # 10B-c (C1) : la neuve garde le numéro court que le client a entendu ; l'ancienne est lue dans CET établissement, sinon rien n'est écrit
+            numero_court = await connexion.fetchval(
+                "SELECT numero_court FROM mark.resto_commande WHERE site_id = $1 AND numero = $2 FOR UPDATE", etablissement_id, remplace)
+            if numero_court is None:
+                return Resultat("INTROUVABLE", {"numero": str(remplace)}), numero, ""
+        else:
+            compteur = await prendre_le_numero_du_jour(connexion, etablissement_id, a.maintenant)
+            numero_court = f"{prefixe}{compteur}"
         await connexion.execute(
             "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, heure_voulue, heure_annoncee, telephone, prenom, "
             "second_numero, adresse, zone_id, remises, sous_total, frais, total, paiement, note, statut, cree_par, appel_id, "
-            "cle_doublon, cree_le, maj_le, taux_tva_frais, consigne_livreur) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, $15, "
-            "$16::jsonb, $17, $24, $18, $19, $20, $21, $21, $22, $23)",
+            "cle_doublon, cree_le, maj_le, taux_tva_frais, consigne_livreur, remplace) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, $15, "
+            "$16::jsonb, $17, $24, $18, $19, $20, $21, $21, $22, $23, $25)",
             numero, numero_court, etablissement_id, mode, heure_voulue, heure_annoncee, client["telephone"], client.get("prenom"),
             json.dumps(client["second_numero"]) if client.get("second_numero") else None,
             json.dumps(brouillon["adresse"]) if brouillon.get("adresse") else None,
@@ -899,22 +909,29 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
             json.dumps({"moyens": moyens, "rendu_sur": paiement.get("rendu_sur"), "reste_par_moyen": reste}),
             brouillon.get("note"), cree_par, brouillon.get("appel_id"), cle, maintenant_, taux_du_panier if frais else None,
             (brouillon.get("consigne_livreur") or None),  # lot 16 : la consigne pour le livreur, envoyée à la caisse dans ``customer.delivery_notes``
-            a.statut,
+            a.statut, remplace,
         )
         await _ecrire_les_lignes(connexion, numero, etablissement_id, calculees)
-        # La fiche du client : créée ou mise à jour (consignes et adresses gardées).
+        # La fiche du client : créée ou mise à jour (consignes et adresses gardées). 10B-c (X20) : la neuve qui en remplace une n'est pas une commande de plus.
         await connexion.execute(
             "INSERT INTO mark.resto_client (site_id, telephone, prenom, derniere_commande_id, derniere_commande_le, nb_commandes, cree_le, maj_le) "
-            "VALUES ($1, $2, $3, $4, $5, 1, $5, $5) ON CONFLICT (site_id, telephone) DO UPDATE SET "
+            "VALUES ($1, $2, $3, $4, $5, $6, $5, $5) ON CONFLICT (site_id, telephone) DO UPDATE SET "
             "prenom = coalesce(EXCLUDED.prenom, mark.resto_client.prenom), derniere_commande_id = EXCLUDED.derniere_commande_id, "
-            "derniere_commande_le = EXCLUDED.derniere_commande_le, nb_commandes = mark.resto_client.nb_commandes + 1, maj_le = EXCLUDED.maj_le",
-            etablissement_id, client["telephone"], client.get("prenom"), numero, maintenant_,
+            "derniere_commande_le = EXCLUDED.derniere_commande_le, nb_commandes = mark.resto_client.nb_commandes + $6, maj_le = EXCLUDED.maj_le",
+            etablissement_id, client["telephone"], client.get("prenom"), numero, maintenant_, 0 if remplace is not None else 1,
         )
         # Lot 5 : la fiche du client et son nombre de commandes viennent de changer : relues à leur prochaine lecture dans cet appel
         oublier(connexion, cle_du_client(etablissement_id, client["telephone"]))
         oublier(connexion, ("nb_commandes_du_client", etablissement_id, client["telephone"]))
         await _noter_les_offres_acceptees(connexion, a, numero)
     return None, numero, numero_court
+
+
+def _numero_remplace(brouillon: dict) -> uuid.UUID | None:
+    """10B-c : le numéro long de la commande que la neuve remplace (``brouillon["remplace"]``), ``None`` sans remplacement. Un numéro mal formé lève (``ValueError``) :
+    c'est le code qui le pose, jamais une saisie."""
+    remplace = brouillon.get("remplace")
+    return uuid.UUID(str(remplace)) if remplace else None
 
 
 async def _ecrire_les_lignes(connexion: asyncpg.Connection, numero: uuid.UUID, etablissement_id: int, calculees: list[dict]) -> None:
@@ -1013,7 +1030,7 @@ def _numero_court_reecrit(a: _ACommande, ancienne: asyncpg.Record) -> str:
 
 # Les lignes qu'une réécriture peut prendre : la ``retenue`` de l'appel ; avec ``rouvrir``, aussi celle que cet appel a annulée sans qu'elle soit jamais partie (§ 17 l.407)
 _LIRE_LA_LIGNE_A_REECRIRE = (
-    "SELECT numero_court, mode, paiement, statut FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 AND "
+    "SELECT numero_court, mode, paiement, statut, remplace FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 AND "
     "(statut = 'retenue' OR ($3::boolean AND statut = 'annulee' AND envoyee_le IS NULL AND appel_id IS NOT DISTINCT FROM $4)) FOR UPDATE"
 )
 
@@ -1049,7 +1066,8 @@ async def _reecrire_la_ligne(connexion: asyncpg.Connection, a: _ACommande, numer
         await _ecrire_les_lignes(connexion, numero, a.etablissement_id, a.calculees)
         await connexion.execute(
             "UPDATE mark.resto_client SET prenom = coalesce($3, prenom), nb_commandes = nb_commandes + $5, maj_le = $4 WHERE site_id = $1 AND telephone = $2",
-            a.etablissement_id, client["telephone"], client.get("prenom"), a.maintenant, 1 if ancienne["statut"] == "annulee" else 0,  # rouverte : l'annulation l'avait retirée du compte
+            # rouverte : l'annulation l'avait retirée du compte ; une neuve qui en remplace une (10B-c) n'y est jamais entrée
+            a.etablissement_id, client["telephone"], client.get("prenom"), a.maintenant, 1 if ancienne["statut"] == "annulee" and ancienne["remplace"] is None else 0,
         )
         oublier(connexion, ("nb_commandes_du_client", a.etablissement_id, client["telephone"]))
         oublier(connexion, cle_du_client(a.etablissement_id, client["telephone"]))
@@ -1116,6 +1134,15 @@ async def _retirer_du_compte_du_client(connexion: asyncpg.Connection, etablissem
     oublier(connexion, ("nb_commandes_du_client", etablissement_id, telephone))
 
 
+# 10B-c (X20) : une commande remplacée et sa neuve comptent pour UNE. La neuve n'entre pas au compte à son écriture : elle n'en sort pas tant que l'ancienne est tenue ;
+# l'ancienne n'en sort pas quand une neuve tenue la remplace. Lu par la requête du changement de statut, dans sa transaction.
+_HORS_DU_COMPTE = (
+    "((mark.resto_commande.remplace IS NOT NULL AND NOT EXISTS (SELECT 1 FROM mark.resto_commande a WHERE a.site_id = $2 AND a.numero = mark.resto_commande.remplace "
+    "AND a.statut IN ('annulee', 'refusee'))) "
+    "OR EXISTS (SELECT 1 FROM mark.resto_commande n WHERE n.site_id = $2 AND n.remplace = $1 AND n.statut NOT IN ('annulee', 'refusee'))) AS hors_du_compte"
+)
+
+
 async def changer_statut(
     connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, de: str, vers: str, source: str
 ) -> Resultat:
@@ -1142,10 +1169,10 @@ async def changer_statut(
             "UPDATE mark.resto_commande SET statut = $4, maj_le = $5, tentatives = tentatives + CASE WHEN $4 = 'envoyee' THEN 1 ELSE 0 END, "
             # Lot 16 : l'heure de l'envoi (la montre du suivi « restée nouvelle ») et celle de l'acceptation, posées par la couche d'accès, de l'heure de la source d'heure (D6)
             "envoyee_le = CASE WHEN $4 = 'envoyee' THEN $5 ELSE envoyee_le END, acceptee_le = CASE WHEN $4 = 'acceptee' AND acceptee_le IS NULL THEN $5 ELSE acceptee_le END "
-            "WHERE numero = $1 AND site_id = $2 AND statut = $3 RETURNING telephone",
+            "WHERE numero = $1 AND site_id = $2 AND statut = $3 RETURNING telephone, " + _HORS_DU_COMPTE,
             numero, etablissement_id, de, vers, maintenant_,
         )
-        if passee is not None and vers in SORTIES_DU_COMPTE:
+        if passee is not None and vers in SORTIES_DU_COMPTE and not passee["hors_du_compte"]:
             await _retirer_du_compte_du_client(connexion, etablissement_id, passee["telephone"], maintenant_)
     if passee is not None:
         return Resultat("OK", {"numero": str(numero), "de": de, "vers": vers})
@@ -1191,7 +1218,27 @@ async def commande_complete(connexion: asyncpg.Connection, etablissement_id: int
              "choix": json_(l["choix"]) or [], "retires": list(l["retires"] or []), "formule_id": l["formule_ref"], "poids_g": l["poids_g"]}
             for l in lignes
         ],
+        "remplace": str(r["remplace"]) if r["remplace"] else None, "modification": await _modification(connexion, etablissement_id, r["remplace"]),
     }
+
+
+async def _modification(connexion: asyncpg.Connection, etablissement_id: int, remplace: uuid.UUID | None) -> dict | None:
+    """10B-c (X9) : ce que la caisse doit savoir d'une neuve qui remplace une commande DÉJÀ partie (``envoyee_le`` ou ``ref_fournisseur``) : la marque du réglage, le numéro
+    court remplacé, les lignes et la note d'avant (la différence s'écrit à la traduction). ``None`` sans remplacement, ou quand l'ancienne n'est jamais partie (une seule version
+    existe chez la caisse : la neuve, sans marque). L'ancienne et ses lignes en UNE requête, dans CET établissement."""
+    if remplace is None:
+        return None
+    r = await connexion.fetchrow(
+        "SELECT c.numero_court, c.note, c.envoyee_le, c.ref_fournisseur, "
+        "COALESCE(json_agg(json_build_object('code_caisse', l.code_caisse, 'nom', l.nom, 'quantite', l.quantite) ORDER BY l.rang) "
+        "FILTER (WHERE l.numero IS NOT NULL), '[]'::json) AS lignes "
+        "FROM mark.resto_commande c LEFT JOIN mark.resto_commande_ligne l ON l.numero = c.numero AND l.site_id = c.site_id "
+        "WHERE c.site_id = $1 AND c.numero = $2 GROUP BY c.numero", etablissement_id, remplace)
+    if r is None or (r["envoyee_le"] is None and not r["ref_fournisseur"]):
+        return None
+    lignes = json.loads(r["lignes"]) if isinstance(r["lignes"], str) else r["lignes"]
+    marque = (await reglages_du_module(connexion, etablissement_id))["marque_modification"]
+    return {"marque": marque, "remplace": r["numero_court"], "lignes_avant": lignes, "note_avant": r["note"]}
 
 
 async def statut_commande(
@@ -1238,6 +1285,8 @@ async def commandes_du_jour_de_service(
         "COALESCE(json_agg(json_build_object('nom', l.nom, 'quantite', l.quantite) ORDER BY l.rang) FILTER (WHERE l.numero IS NOT NULL), '[]'::json) AS lignes "
         "FROM mark.resto_commande c LEFT JOIN mark.resto_commande_ligne l ON l.numero = c.numero AND l.site_id = c.site_id "
         "WHERE c.site_id = $1 AND c.cree_le >= $2 AND c.cree_le < $3 AND ($4::text IS NULL OR c.appel_id IS DISTINCT FROM $4) "
+        # 10B-c (garde 1) : une commande qu'une neuve tenue remplace n'est plus une commande à retrouver : la neuve la porte, sous le même numéro court
+        "AND NOT EXISTS (SELECT 1 FROM mark.resto_commande r WHERE r.remplace = c.numero AND r.site_id = c.site_id AND r.statut <> 'annulee') "
         "GROUP BY c.numero ORDER BY c.cree_le DESC LIMIT $5",
         etablissement_id, debut, fin, exclure_appel, LIMITE_DES_COMMANDES_DU_JOUR,
     )
