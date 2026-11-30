@@ -187,28 +187,37 @@ async def test_sms_au_telephone_de_la_commande(essai_de, envoyes):
     from api.services.commande import contrat as K
     from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA
 
-    await e2.tour("c'est pour ma commande", **{K.CASE_RETROUVER: {"numero_de_commande": court, "prenom": prenom}})
+    await e2.tour(f"c'est {prenom}, pour la commande {court}", **{K.CASE_RETROUVER: {"numero_de_commande": court, "prenom": prenom}})
     await e2.tour("et une regina en plus", ajouter=[REGINA])
     await c.execute("UPDATE mark.resto_commande SET telephone = $2 WHERE appel_id = $1", str(e2.ctx.run_id), redit)  # le numéro redit pendant l'appel sur la neuve
     await e2.finir_l_appel()
     (modifiee,) = _de(envoyes, MODIFIEE)
     assert modifiee["a"] == proprietaire and redit not in str(envoyes) and autre not in str(envoyes), envoyes
 
-    # l'annulation, demandée depuis un autre téléphone encore, part au téléphone de la commande annulée
+    # un numéro qui n'est pas un mobile français : refusé, rien ne part (le vrai contrôle du numéro, hors de l'enregistreur)
+    e1.monkeypatch.undo()
+    assert await envois.envoyer_et_dire_pourquoi(c, 990001, e1.monde.a, MODIFIEE, "+33140000000", {"prenom": "X", "numero_court": "L1", "total": "1,00 €", "heure": "12:00"}, "x") is Envoi.REFUSEE
+
+
+async def test_sms_de_l_annulation_au_telephone_de_la_commande(essai_de, envoyes):
+    """C5 : l'annulation, demandée depuis un autre téléphone, part au téléphone de la commande annulée et avec son prénom."""
+    from api.services.commande import contrat as K
+
+    e1, ancienne, court = await premiere_commande(essai_de)
+    await _allumer_la_confirmation(e1)
+    await _poser(e1.monde.c, e1.monde.a, ANNULEE, "Annulée {{numero_court}} ({{prenom}})", actif=False)
+    envoyes.clear()
+    proprietaire, prenom, autre = (await ligne(e1, ancienne))["telephone"], (await ligne(e1, ancienne))["prenom"], "+33611111111"
     e3 = Essai(e1.monde, e1.monkeypatch, appelant=autre)
     e3.source.prise = e1.source.prise
-    await e3.tour("c'est pour ma commande", **{K.CASE_RETROUVER: {"numero_de_commande": court, "prenom": prenom}})
+    await e3.tour(f"c'est {prenom}, pour la commande {court}", **{K.CASE_RETROUVER: {"numero_de_commande": court, "prenom": prenom}})
     await e3.tour("j'annule", **{CASE_ANNULER: True})
     q = CONV.question_de(e3.p)
     await e3.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
     await e3.finir_l_appel()
     (annulee,) = _de(envoyes, ANNULEE)
     assert annulee["a"] == proprietaire and annulee["fiche"]["prenom"] == prenom and annulee["cle"].endswith(":annulee"), envoyes
-    assert autre not in str(envoyes), envoyes
-
-    # un numéro qui n'est pas un mobile français : refusé, rien ne part (le vrai contrôle du numéro, hors de l'enregistreur)
-    e1.monkeypatch.undo()
-    assert await envois.envoyer_et_dire_pourquoi(c, 990001, e1.monde.a, MODIFIEE, "+33140000000", {"prenom": "X", "numero_court": "L1", "total": "1,00 €", "heure": "12:00"}, "x") is Envoi.REFUSEE
+    assert annulee["modele"] == "Annulée {{numero_court}} ({{prenom}})" and autre not in str(envoyes), envoyes  # le texte du restaurant, quand il en a écrit un
 
 
 async def test_sms_de_l_annulation_d_un_autre_appel(essai_de, envoyes, monkeypatch):
@@ -308,4 +317,4 @@ async def test_sms_cloisonne(monde, envoyes):
     assert await envois.envoyer_apres(c, 990001, a, MODIFIEE, "+33600000000", {"numero_court": "L1"}, "k1") is False and envoyes == []
     await _poser(c, a, ENREGISTREE, "Confirmation de A")
     assert await envois.envoyer_apres(c, 990001, a, MODIFIEE, "+33600000000", {"numero_court": "L1"}, "k2") is True
-    assert envoyes[-1]["modele"] == DEFAUT_MODIFIEE and "B" not in envoyes[-1]["modele"], envoyes  # le texte de A est celui du catalogue, jamais celui de B
+    assert envoyes[-1]["modele"] == DEFAUT_MODIFIEE and "Texte de B" not in envoyes[-1]["modele"], envoyes  # le texte de A est celui du catalogue, jamais celui de B
