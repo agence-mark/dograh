@@ -689,7 +689,7 @@ async def creneau_refuse(
     d'heure (le premier libre est proposé). Lecture seule : sert à l'enregistrement et à l'agent, avant la relecture. 10B-c (audit de Pierre, point 11) : ``remplacee``
     (``commande_remplacee``) : l'heure gardée de la commande qu'on remplace n'est jamais contrôlée (le restaurant l'a déjà acceptée) ; une heure changée l'est comme pour
     une commande neuve, sans que la commande remplacée (ni ses versions) ne prenne sa place dans le quart d'heure."""
-    if heure_gardee(remplacee, heure_voulue):
+    if heure_gardee(remplacee, heure_voulue, mode):
         return None
     plus_tard = heure_voulue is not None and heure_voulue > maintenant_ + timedelta(minutes=1)
     reglage = await connexion.fetchrow("SELECT * FROM mark.resto_reglage_type WHERE site_id = $1 AND type = $2", etablissement_id, mode)
@@ -725,17 +725,18 @@ async def creneau_refuse(
 
 
 async def commande_remplacee(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID | None) -> asyncpg.Record | None:
-    """10B-c (audit de Pierre, point 11) : la commande ``numero`` de CET établissement qu'une neuve remplace, ``{heure_voulue, racine}`` (``racine`` : celle qui est en caisse,
+    """10B-c (audit de Pierre, point 11) : la commande ``numero`` de CET établissement qu'une neuve remplace, ``{heure_voulue, mode, racine}`` (``racine`` : celle qui est en caisse,
     la première de la chaîne) ; ``None`` sans remplacement ou pour une commande inconnue ici. Une requête."""
     if not numero:
         return None
     return await connexion.fetchrow(
-        "SELECT heure_voulue, COALESCE(remplace, numero) AS racine FROM mark.resto_commande WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
+        "SELECT heure_voulue, mode, COALESCE(remplace, numero) AS racine FROM mark.resto_commande WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
 
 
-def heure_gardee(remplacee: asyncpg.Record | None, heure_voulue: datetime | None) -> bool:
-    """L'heure voulue est celle de la commande remplacée (planifiée) : le client ne l'a pas changée (audit de Pierre, point 11)."""
-    return remplacee is not None and heure_voulue is not None and heure_voulue == remplacee["heure_voulue"]
+def heure_gardee(remplacee: asyncpg.Record | None, heure_voulue: datetime | None, mode: str | None) -> bool:
+    """L'heure voulue ET le mode sont ceux de la commande remplacée : le client n'a changé ni l'un ni l'autre (audit de Pierre, point 11 ; second audit, point 6 : l'heure
+    acceptée pour « à emporter » ne vaut pas pour la livraison, qui a ses horaires et ses règles)."""
+    return remplacee is not None and heure_voulue is not None and heure_voulue == remplacee["heure_voulue"] and mode == remplacee["mode"]
 
 
 def _manques_de_la_demande(brouillon: dict, jeton_relecture: str | None, maintenant_: datetime, *, gardee: bool = False) -> Resultat | None:
@@ -1128,7 +1129,7 @@ async def _controler_la_commande(
     mode = brouillon.get("mode")
     heure_voulue = brouillon.get("heure_voulue")
     remplacee = await commande_remplacee(connexion, etablissement_id, brouillon.get("remplace"))  # point 11 : l'heure gardée n'est jamais contrôlée
-    refus = (_manques_de_la_demande(brouillon, jeton_relecture, maintenant_, gardee=heure_gardee(remplacee, heure_voulue))
+    refus = (_manques_de_la_demande(brouillon, jeton_relecture, maintenant_, gardee=heure_gardee(remplacee, heure_voulue, mode))
              or await creneau_refuse(connexion, etablissement_id, mode, heure_voulue, maintenant_, fuseau, remplacee=remplacee))
     if refus is not None:
         return refus, None, None
