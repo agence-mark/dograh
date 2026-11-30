@@ -521,6 +521,16 @@ async def annulations_demandees(connexion: asyncpg.Connection, etablissement_id:
     return [str(r["numero"]) for r in lignes]
 
 
+async def annulations_demandees_sur_une_commande_remise(connexion: asyncpg.Connection, etablissement_id: int, appels: list[str]) -> list[str]:
+    """Second audit de Pierre (petits lus) : les commandes de CET établissement dont l'annulation a été demandée par l'un de ces appels et qui ont été REMISES (``terminee``) entre-temps :
+    il n'y a plus rien à retirer, mais le restaurant doit savoir que le client l'a annulée (numéros longs, les plus anciennes d'abord)."""
+    lignes = await connexion.fetch(
+        "SELECT numero FROM mark.resto_commande WHERE site_id = $1 AND annulation_demandee_par = ANY($2::text[]) AND statut = 'terminee' ORDER BY maj_le, numero",
+        etablissement_id, list(appels),
+    )
+    return [str(r["numero"]) for r in lignes]
+
+
 async def annulations_demandees_a_reprendre(
     connexion: asyncpg.Connection, etablissement_id: int, *, apres: tuple[datetime, str] | None = None, limite: int = 50
 ) -> list[tuple[str, str, datetime]]:

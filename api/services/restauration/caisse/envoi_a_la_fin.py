@@ -205,6 +205,11 @@ async def regler_les_annulations_demandees(
     """10B-c (E6, C3) : LA fonction qui règle les annulations demandées par ces appels (finis) sur des commandes de CET établissement, à la fin de l'appel et au filet.
     Chacune passe par ``annuler_en_caisse`` (un seul geste, la caisse informée avec ses essais) ; relue prête ou finie chez la caisse, l'annulation part quand même
     (contrat § 3) et le restaurant est alerté (``RAISON_PRETE_ANNULEE``). Rejouée : rien de double."""
+    for numero in await liaison_db.annulations_demandees_sur_une_commande_remise(c, etablissement_id, appels):
+        # remise avant la fin de l'appel : rien à retirer, mais le restaurant est prévenu UNE fois que le client l'a annulée (``filet_alerte_le`` marque l'alerte)
+        async with c.transaction():
+            if await liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, numero):
+                await alerter(c, organization_id, etablissement_id, numero, secours or secours_par_defaut, RAISON_PRETE_ANNULEE)
     numeros = await liaison_db.annulations_demandees(c, etablissement_id, appels)
     if not numeros:
         return
