@@ -476,7 +476,10 @@ async def demander_l_annulation(connexion: asyncpg.Connection, etablissement_id:
     la fin de l'appel (ou le filet) la règle. ``True`` si la commande de CET établissement porte la marque de cet appel (posée ici, ou déjà) ; une marque d'un autre appel est
     gardée (la première demande règle). ``maj_le`` suit : le filet compte depuis la demande, comme depuis le dernier « oui » d'une retenue.
     Audit de Pierre (point 4) : la commande visée est une neuve jamais partie (aucune tentative, aucune référence) qui en remplace une autre : la marque se pose AUSSI sur
-    sa racine, celle qui est en caisse ; ``True`` dès qu'une des deux porte la marque de cet appel."""
+    sa racine, celle qui est en caisse ; ``True`` dès qu'une des deux porte la marque de cet appel. Second audit de Pierre : sans identifiant d'appel (``""``), aucune marque n'est posée
+    (une marque vide ne serait réglée par aucune fin d'appel ni aucun filet) : ``False``."""
+    if not appel_id:
+        return False
     poses = await connexion.fetch(
         "WITH visee AS (SELECT numero, remplace, statut, tentatives, ref_fournisseur FROM mark.resto_commande WHERE numero = $1 AND site_id = $2), "
         "cibles AS (SELECT numero FROM visee UNION SELECT remplace FROM visee WHERE remplace IS NOT NULL AND coalesce(tentatives, 0) = 0 AND ref_fournisseur IS NULL "
