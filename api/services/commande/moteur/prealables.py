@@ -77,7 +77,7 @@ async def chiffrer_le_panier(source: Source, p: dict[str, Any], regles: Reglages
     telephone = (p.get("client") or {}).get("telephone") or (p.get("client") or {}).get("telephone_affiche")
     # Audit de Pierre (point 6) : une commande qui en remplace une déjà comptée (``remplace``) garde son rang de client, jamais un de plus
     client = {"telephone": telephone, "remplace": commande_remplacee(p)} if telephone else None
-    return await source.chiffrer(p["mode"], lignes, _zone_id(p), {"client": client, "servi_le": _servi_le(p), "codes": list(p.get("codes_dits") or [])})
+    return await source.chiffrer(p["mode"], lignes, _zone_id(p), {"client": client, "servi_le": _servi_le(p), "codes": list(p.get("codes_dits") or []), "remplace": commande_remplacee(p)})
 
 
 def commande_remplacee(p: dict[str, Any]) -> str | None:

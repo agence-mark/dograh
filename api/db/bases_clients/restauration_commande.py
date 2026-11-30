@@ -377,7 +377,21 @@ def _ligne_calculee(l: dict, code: str, n: int, nom: str, unitaire: int, note: s
     }
 
 
-def _lignes(panier: _Panier, brouillon_lignes: list[dict]) -> tuple[list[dict], int, Resultat | None]:
+async def deja_commandees(connexion: asyncpg.Connection, etablissement_id: int, remplace: str | uuid.UUID | None) -> dict[str, int]:
+    """Second audit de Pierre (point 9) : ``{code_caisse: quantité}`` de ce que la commande remplacée de CET établissement porte déjà (hors article offert) ; vide sans
+    remplacement. Une requête."""
+    if not remplace:
+        return {}
+    lignes = await connexion.fetch(
+        "SELECT code_caisse, SUM(quantite)::int AS quantite FROM mark.resto_commande_ligne WHERE site_id = $1 AND numero = $2 AND note IS DISTINCT FROM $3 GROUP BY code_caisse",
+        etablissement_id, uuid.UUID(str(remplace)), NOTE_DE_L_ARTICLE_OFFERT)
+    return {l["code_caisse"]: l["quantite"] for l in lignes}
+
+
+def _lignes(panier: _Panier, brouillon_lignes: list[dict], deja: dict[str, int] | None = None) -> tuple[list[dict], int, Resultat | None]:
+    """``deja`` (second audit de Pierre, point 9) : ce que la commande remplacée porte déjà par code ; la rupture et les conditions de vente ne contrôlent que ce qu'on y ajoute
+    (une ligne qui ne dépasse pas sa quantité d'avant est gardée telle quelle)."""
+    deja = deja or {}
     calculees: list[dict] = []
     sous_total = 0
     pris_du_produit: dict[str, int] = {}
@@ -413,12 +427,13 @@ def _lignes(panier: _Panier, brouillon_lignes: list[dict]) -> tuple[list[dict], 
             rendu_f, supplement_f, alcool, taux, erreur_f = _formule(panier, formule, code, l.get("choix") or [])
         else:
             return [], 0, _refus("HORS_CARTE", code=code)
-        if code in panier.ruptures:
+        ajoutee = n > deja.get(code, 0)  # la commande remplacée est déjà chez le restaurant : seul ce qu'on y ajoute se contrôle
+        if code in panier.ruptures and ajoutee:
             return [], 0, _refus("RUPTURE", code=code, nom=nom)
         # Lot 12 (PRX1, PRX3, PRX8, PRX9) : la plage, le mode, le maximum par commande et le délai minimal ; les quantités du même produit s'additionnent d'une ligne à l'autre
         objet = produit if code in panier.decl else formule
         refus = conditions_de_vente.refus_de_la_ligne(objet, d if code in panier.decl else None, panier.mode, n, pris_du_produit.get(objet["id"], 0), panier.maintenant, panier.servi_le)
-        if refus is not None:
+        if refus is not None and ajoutee:
             return [], 0, _refus("INTERDIT", **refus)
         pris_du_produit[objet["id"]] = pris_du_produit.get(objet["id"], 0) + n
         if l.get("prix_unitaire") is not None and l["prix_unitaire"] != base:
@@ -500,7 +515,7 @@ async def _remises_du_panier(
 
 async def chiffrer_panier(
     connexion: asyncpg.Connection, etablissement_id: int, mode: str, lignes: list[dict], zone_id: int | None = None,
-    moment: datetime | None = None, client: dict | None = None, servi_le: datetime | None = None, codes: Iterable[str] = (),
+    moment: datetime | None = None, client: dict | None = None, servi_le: datetime | None = None, codes: Iterable[str] = (), remplace: str | None = None,
 ) -> Resultat:
     """[.mark] Lot 5 : le panier chiffré DEPUIS LA CARTE, comme le fera ``enregistrer_commande`` (mêmes fonctions), sans rien écrire.
     ``OK`` (``lignes`` avec leur prix de carte et leurs suppléments, ``sous_total``, ``frais``, ``total``, ``delai_zone``) ou le refus
@@ -512,7 +527,7 @@ async def chiffrer_panier(
     carte = await carte_du_restaurant(connexion, etablissement_id, servi_le or moment)  # lot 12 (PRX1) : la carte à l'heure voulue d'une précommande
     ruptures = {r["code_caisse"] for r in await ruptures_du_restaurant(connexion, etablissement_id, moment)}
     panier = _Panier(carte, mode, ruptures, (await reglages_du_module(connexion, etablissement_id))["moities_prix"], moment.astimezone(ZoneInfo(await fuseau_de(connexion, etablissement_id))), servi_le)  # RET6 : la règle de l'établissement
-    calculees, sous_total, erreur = _lignes(panier, lignes)
+    calculees, sous_total, erreur = _lignes(panier, lignes, await deja_commandees(connexion, etablissement_id, remplace))
     if erreur:
         return erreur
     frais, delai_zone, offerte = 0, 0, False
@@ -1143,7 +1158,7 @@ async def _controler_la_commande(
     ruptures = {r["code_caisse"] for r in await ruptures_du_restaurant(connexion, etablissement_id, moment, relire=True)}
     reglages = await reglages_de_l_enregistrement(connexion, etablissement_id, relire=True)  # UNE lecture, relue à la base : moyens, plafond, module, préfixe du numéro
     panier = _Panier(carte, mode, ruptures, reglages["module"]["moities_prix"], maintenant_.astimezone(fuseau), heure_voulue)  # RET6 : la règle de l'établissement
-    calculees, sous_total, erreur = _lignes(panier, brouillon["lignes"])
+    calculees, sous_total, erreur = _lignes(panier, brouillon["lignes"], await deja_commandees(connexion, etablissement_id, brouillon.get("remplace")))
     if erreur:
         return erreur, None, None
     zone, frais, erreur = await _zone_et_frais(connexion, etablissement_id, mode, brouillon.get("zone_id"), sous_total)  # livraison : la zone de CET établissement

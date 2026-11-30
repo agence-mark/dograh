@@ -538,7 +538,7 @@ class SourceClasseur:
     async def chiffrer(self, mode: str, lignes: list[dict[str, Any]], zone_id: int | None, regles: dict[str, Any]) -> Resultat:
         return await chiffrer_panier(
             self.c, self.lieu.etablissement_id, mode, _vers_le_classeur(lignes), zone_id,
-            client=regles.get("client"), servi_le=regles.get("servi_le"), codes=regles.get("codes") or (),
+            client=regles.get("client"), servi_le=regles.get("servi_le"), codes=regles.get("codes") or (), remplace=regles.get("remplace"),
         )
 
     async def codes_de_remise(self) -> list[dict[str, Any]]:
