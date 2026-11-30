@@ -109,7 +109,8 @@ class Source(Protocol):
         """Tranche 10B-c (E3) : la commande ``numero`` de CE lieu, retrouvée d'un autre appel, telle que le panier la reprend pour la changer ou l'annuler :
         ``{numero, numero_court, heure_annoncee (ISO), total, mode, zone ({id, nom} ou ``None``), adresse, heure_voulue (ISO ou ``None``), client, paiement (le règlement tel que
         dit : ``moyen``, ``part``, ``moyen_reste``, ``rendu_sur``), note, consigne_livreur, lignes}``, chaque ligne au format du panier sans son numéro (``ref``, ``code``, ``nom``,
-        ``quantite``, ``choix``, ``retires``, ``note``, ``poids_g``). ``None`` : ce n'est pas une commande de ce lieu. Une panne de base lève."""
+        ``quantite``, ``choix``, ``retires``, ``note``, ``poids_g``), avec ce que l'ajout y pose quand la carte le dit (``lot_de_vente``, ``prix_du_poids``, ``genre``,
+        ``commun``, ou ``formule_id``). ``None`` : ce n'est pas une commande de ce lieu. Une panne de base lève."""
 
     async def envoyer(self, quoi: str, telephone: str | None, cle_unique: str, organisation: int | None) -> Resultat:
         """Un message demandé par l'appelant (lot 7) : ``OK``, ``DEJA_FAIT`` ou ``INDISPONIBLE`` (éteint, sans mobile, sans compte)."""

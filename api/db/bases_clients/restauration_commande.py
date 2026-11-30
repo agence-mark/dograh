@@ -1224,15 +1224,24 @@ async def commande_complete(connexion: asyncpg.Connection, etablissement_id: int
     }
 
 
-async def produits_des_codes(connexion: asyncpg.Connection, etablissement_id: int, codes: list[str]) -> dict[str, str]:
-    """10B-c (E3) : le produit de la carte de CET établissement (sa référence) pour chaque code de caisse d'une déclinaison, en UNE requête ; la déclinaison propre à
-    l'établissement passe avant celle de la carte commune. Un code inconnu n'est pas rendu."""
+async def produits_des_codes(connexion: asyncpg.Connection, etablissement_id: int, codes: list[str]) -> dict[str, dict]:
+    """10B-c (E3 ; audit B2) : pour chaque code de caisse d'une déclinaison, ce qu'une ligne reprise doit porter comme à l'ajout, lu à la carte de CET établissement en UNE
+    requête : la référence du produit (``ref``), son lot de vente, sa vente au poids (``unite``, ``prix_par_unite``, ``arrondi``) et son accord écrit en surcouche
+    (``genre``, ``nom_commun``). La ligne propre à l'établissement passe avant celle de la carte commune, table par table. Un code inconnu n'est pas rendu."""
     if not codes:
         return {}
     lignes = await connexion.fetch(
-        "SELECT code_caisse, produit_ref FROM mark.resto_declinaison WHERE (site_id IS NULL OR site_id = $1) AND code_caisse = ANY($2::text[]) "
-        "ORDER BY site_id NULLS FIRST", etablissement_id, list(codes))
-    return {r["code_caisse"]: str(r["produit_ref"]) for r in lignes}
+        "SELECT d.code_caisse, d.produit_ref, p.lot_de_vente, p.unite, p.prix_par_unite, p.arrondi, s.genre, s.nom_commun "
+        "FROM mark.resto_declinaison d "
+        "LEFT JOIN mark.resto_produit p ON p.ref = d.produit_ref AND (p.site_id IS NULL OR p.site_id = $1) "
+        "LEFT JOIN mark.resto_surcouche s ON s.objet = 'produit' AND s.ref = d.produit_ref AND (s.site_id IS NULL OR s.site_id = $1) "
+        "WHERE (d.site_id IS NULL OR d.site_id = $1) AND d.code_caisse = ANY($2::text[]) "
+        "ORDER BY d.site_id NULLS FIRST, p.site_id NULLS FIRST, s.site_id NULLS FIRST", etablissement_id, list(codes))
+    return {
+        r["code_caisse"]: {"ref": str(r["produit_ref"]), "lot_de_vente": r["lot_de_vente"], "unite": r["unite"], "prix_par_unite": r["prix_par_unite"], "arrondi": r["arrondi"],
+                           "genre": r["genre"], "nom_commun": r["nom_commun"]}
+        for r in lignes
+    }
 
 
 async def _modification(connexion: asyncpg.Connection, etablissement_id: int, remplace: uuid.UUID | None) -> dict | None:

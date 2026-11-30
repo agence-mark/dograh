@@ -61,6 +61,7 @@ from api.db.bases_clients.recherche_liste_moteur import chercher_dans_l_index, i
 from api.services.actions_communes.forme import lire_un_nombre, norm
 from api.services.commande.briques.consigne_et_emballage import LISTE_DES_FRAIS
 from api.services.commande.briques.formule import declinaisons_de_la_formule
+from api.services.commande.briques.produit_au_poids import est_vendu_au_poids, prix_de_la_portion
 from api.services.commande.lecture import en_chiffres, une_quantite
 from api.services.commande.parole import heure_en_lettres
 from api.services.commande.resultat import Resultat
@@ -290,6 +291,22 @@ def _choix_pour_le_panier(choix: list[dict[str, Any]]) -> list[dict[str, Any]]:
          **({"retires": list(c["retires"])} if "retires" in c else {}), **({"etape": c["etape"]} if c.get("etape") else {})}
         for c in choix if not c.get("retire") and c.get("groupe") != LISTE_DES_FRAIS
     ]
+
+
+def _ligne_pour_le_panier(ligne: dict[str, Any], produit: dict[str, Any] | None) -> dict[str, Any]:
+    """10B-c (E3 ; audit B2) : une ligne enregistrée remise au panier avec ce que l'ajout y pose (``articles``) : le lot de vente (la ligne compte des lots, elle se dit et
+    se corrige en pièces), le prix d'UNE portion au poids (l'état dit le prix de la ligne), l'accord de ce que l'agent dit. ``produit`` : ce que la carte dit du code
+    (``produits_des_codes``) ; ``None`` pour une formule ou un code que la carte n'a plus (la ligne garde ce qu'elle a)."""
+    produit = produit or {}
+    poids = ligne["poids_g"]
+    genre, commun = accord_du_produit(produit)
+    return {
+        "ref": ligne["formule_id"] or produit.get("ref"), "code": ligne["code_caisse"], "nom": ligne["nom"], "quantite": ligne["quantite"],
+        "choix": _choix_pour_le_panier(ligne["choix"]), "retires": list(ligne["retires"]), "note": ligne["note"], "poids_g": poids,
+        **({"formule_id": ligne["formule_id"]} if ligne["formule_id"] else {"genre": genre, "commun": commun}),
+        **({"prix_du_poids": prix_de_la_portion(produit, poids)} if poids and est_vendu_au_poids(produit) else {}),
+        **({"lot_de_vente": int(produit["lot_de_vente"])} if produit.get("lot_de_vente") else {}),
+    }
 
 
 def _reglement_dit(paiement: dict[str, Any]) -> dict[str, Any] | None:
@@ -565,19 +582,15 @@ class SourceClasseur:
 
     async def commande_pour_le_panier(self, numero: str) -> dict[str, Any] | None:
         """10B-c (E3) : la commande de CET établissement, lue entière (``commande_complete``), au format du panier (contrat ``Source.commande_pour_le_panier``). Le produit de
-        chaque ligne est relu à la carte d'après son code (une requête), la zone parmi celles de l'établissement. Une panne de base lève."""
+        chaque ligne est relu à la carte d'après son code (une requête : sa référence, son lot, son poids, son accord), la zone parmi celles de l'établissement. Une panne de
+        base lève."""
         etablissement = self.lieu.etablissement_id
         commande = await commande_complete(self.c, etablissement, numero)
         if commande is None:
             return None
         produits = await produits_des_codes(self.c, etablissement, [l["code_caisse"] for l in commande["lignes"] if not l["formule_id"]])
         zone = await zone_de_l_etablissement(self.c, etablissement, commande["zone_id"])
-        lignes = [
-            {"ref": l["formule_id"] or produits.get(l["code_caisse"]), "code": l["code_caisse"], "nom": l["nom"], "quantite": l["quantite"],
-             "choix": _choix_pour_le_panier(l["choix"]), "retires": list(l["retires"]), "note": l["note"], "poids_g": l["poids_g"],
-             **({"formule_id": l["formule_id"]} if l["formule_id"] else {})}
-            for l in commande["lignes"]
-        ]
+        lignes = [_ligne_pour_le_panier(l, produits.get(l["code_caisse"])) for l in commande["lignes"]]
         client = commande["client"]
         return {
             "numero": commande["numero"], "numero_court": commande["numero_court"], "heure_annoncee": _iso(commande["heure_annoncee"]), "total": commande["total"],
