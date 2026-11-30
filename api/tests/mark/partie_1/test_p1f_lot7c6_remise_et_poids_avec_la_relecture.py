@@ -100,7 +100,7 @@ async def test_voisin_prix_au_poids_et_relecture_dans_le_meme_retour_le_total_su
     await e.tour("une pita", ajouter=[{"article": "pita", "quantite": 1}])
     r = await _jusqu_a_la_relecture(e, "et trois cents grammes de houmous, c'est tout", ajouter=[{"article": "houmous", "quantite": 1, "poids": "trois cents grammes"}])
     assert r["faits"].get("prix_au_poids"), r["faits"]
-    phrase = "Trois cents grammes de houmous, ça fait cinq euros quarante. Alors une pita et le houmous à emporter."
+    phrase = "Trois cents grammes de houmous, ça vous va ? Alors une pita et le houmous à emporter."  # décision d'Evan, 30/11 00 h 55 : le poids sans le prix, le total vient à la relecture
     dit = await _voix(e, r, "C'est noté.", phrase)
     _total_suit(e, phrase, dit)
     await _oui_entendu(e)

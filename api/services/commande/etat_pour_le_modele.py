@@ -311,6 +311,9 @@ def _libelle_de_la_ligne(l: dict[str, Any]) -> str:
     retires = [str(r) for r in l.get("retires") or []]
     if retires:
         parts.append(f"sans {', '.join(retires)}")
+    if l.get("poids_g") and l.get("prix_du_poids") is not None:  # un panier posé avant ce champ garde son libellé d'avant
+        prix = montant_en_lettres(int(l["prix_du_poids"]) * int(l.get("quantite") or 1))
+        parts.append(f"{l['poids_g']} grammes la portion, prix de la ligne : {prix}, à dire seulement si elle le demande")  # décision d'Evan 30/11 : le fait est dans l'état
     return nom + (f" ({' ; '.join(parts)})" if parts else "")
 
 

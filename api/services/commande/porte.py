@@ -110,7 +110,8 @@ MANQUES_REFUSES_DE_QUESTION = {"heure_voulue": "heure_proposee"}  # lot 7b, lign
 STATUT_MINIMUM = "MINIMUM_NON_ATTEINT"
 A_FAIRE_DU_MINIMUM = "dis-lui avec tes mots le minimum de la livraison et ce qui manque (faits.minimum_de_la_commande), puis demande-lui ce qu'elle veut faire"
 A_FAIRE_DE_L_HEURE = "demande-lui avec tes mots ce qui manque de l'heure voulue (faits.heure_a_dire : le jour et l'heure, ou l'heure de la réouverture)"
-A_FAIRE_DU_PRIX_AU_POIDS = "dis-lui avec tes mots le poids et le prix de la ligne au poids (faits.prix_au_poids), et l'arrondi s'il y en a un"  # C6 n° 11 (QTE1)
+A_FAIRE_DU_PRIX_AU_POIDS = ("dis-lui avec tes mots le poids de la ligne au poids (faits.prix_au_poids), sans son prix : tu le dis seulement si elle le demande ; "
+                           "s'il y a un arrondi (arrondi_a), dis-le et demande-lui si ça lui va")  # C6 n° 11 (QTE1), décision d'Evan 30/11 : le prix sur demande
 A_FAIRE_DE_LA_REMISE = "dis-lui avec tes mots la remise que son code lui donne, avec son montant (faits.remises_a_dire)"  # C6 n° 11 (OFF3)
 A_FAIRE_DE_LA_REGLE = "dis-lui avec tes mots la règle de la ligne ou de l'article (faits.regle_de_la_ligne, faits.regles_a_dire)"
 A_FAIRE_DES_REFUS_A_DIRE = "dis-lui avec tes mots les refus de la fiche, avec leurs chiffres et leurs lieux (faits.refus_de_la_fiche)"
@@ -647,7 +648,7 @@ def poser_la_ligne_retiree(retour: dict[str, Any]) -> DU.Du | None:
 
 def poser_le_prix_du_poids(resultats: list[dict[str, Any]], retour: dict[str, Any]) -> DU.Du | None:
     """QTE1 (D33) : le prix d'un article au poids, le total de la ligne. C6 n° 11 (décision d'Evan 25/11 9 h 30, § 8 bis) : c'est un FAIT du retour (``prix_au_poids`` : article,
-    grammes, arrondi, portions, prix en centimes) que le modèle dit avec ses mots, vérifié par la barrière des chiffres ; rend l'élément de ``Du`` (sa consigne). ⛔ Ne lève jamais."""
+    grammes, arrondi, portions, prix en centimes) dont le modèle dit le poids et l'arrondi, et le prix seulement si elle le demande (décision d'Evan 30/11), vérifié par la barrière des chiffres ; rend l'élément de ``Du`` (sa consigne). ⛔ Ne lève jamais."""
     try:
         if not isinstance(retour.get("faits"), dict):
             return None

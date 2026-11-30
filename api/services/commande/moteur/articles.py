@@ -668,7 +668,7 @@ async def _un_article(
         "attente": None, "declinaison_dite": ((trouve.faits.get("options") or {}).get("variante")),
         "genre": article.get("genre"), "commun": bool(article.get("commun")),  # M26 : de quoi accorder ce qu'on dit de la ligne
         **({"formule_id": article["id"]} if article.get("formule") else {}),  # lot 11 : la vue de l'état sait qu'une ligne est une formule (contrat)
-        **({"poids_g": au_poids["grammes"]} if au_poids else {}),  # lot 13 (QTE1) : le poids d'UNE portion, en grammes
+        **({"poids_g": au_poids["grammes"], "prix_du_poids": au_poids["prix"]} if au_poids else {}),  # lot 13 (QTE1) : le poids et le prix (centimes) d'UNE portion ; l'état dit le prix de la ligne
         **({"lot_de_vente": int(article["lot_de_vente"])} if article.get("lot_de_vente") else {}),  # C4 : la ligne compte des lots, elle se dit en pièces
     }
     if declinaison is not None:

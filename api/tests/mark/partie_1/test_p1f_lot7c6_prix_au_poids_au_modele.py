@@ -1,8 +1,9 @@
 """[.mark] Lot 7b-C6, commit 11d (décision d'Evan 25/11 9 h 30, § 8 bis : les prix D33 passent au modèle, vérifiés par la barrière des chiffres).
 
 Prix au poids (QTE1). Avant : modèle « C'est noté. » + code « trois cents grammes de houmous : cinq euros quarante. ».
-Après : modèle « Trois cents grammes de houmous, ça fait cinq euros quarante. » : le prix de la ligne est un fait du retour (``prix_au_poids``), que le modèle dit et que la barrière
-laisse passer ; un autre prix est retenu. Sur la vraie source et la vraie porte, sans modèle.
+Après : le prix de la ligne est un fait du retour (``prix_au_poids``), que la barrière laisse passer ; un autre prix est retenu. Sur la vraie source et la vraie porte, sans modèle.
+Décision d'Evan, 30/11 00 h 55 : le modèle dit le poids et l'arrondi à l'ajout, et le prix seulement si elle le demande (``test_p1f_prix_au_poids_sur_demande``) ; ces tests
+gardent le fait et la barrière, qui ne changent pas : la phrase qui dit le prix ci-dessous est celle de la réponse à « c'est combien ? ».
 """
 
 from __future__ import annotations
