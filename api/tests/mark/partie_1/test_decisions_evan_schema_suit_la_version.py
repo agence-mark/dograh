@@ -44,6 +44,7 @@ async def test_installation_ecrit_la_version(monkeypatch):
         return "outil-uuid"
 
     monkeypatch.setattr(I, "_outil_d_action", outil_pose)  # aucun outil créé en base : seule la définition compte ici
+    monkeypatch.setattr(I, "_outil_de_transfert", outil_pose)  # idem pour l'outil de transfert de la version 7 (10B-d0)
     valeurs = T.valeurs_des_trous(g.trous, F.completer(FORMULAIRE_COMPLET), ST.textes())
     for etape in g.definition["etapes"]:
         definition = await I.definition_de_l_etape(g, etape, valeurs, 1, 1, [])
