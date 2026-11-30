@@ -1990,10 +1990,11 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
         logger.error(f"[.mark] commande {action.nom} en échec : {erreur!r}")
         if action.nom == "fiche" and ETAPE.enregistree(p):
             # A2 : l'erreur est tombée APRÈS l'écriture : la commande de cet appel est enregistrée (constat sur l'état), jamais redite « pas enregistrée » ni jointe en double au message de l'équipe ;
-            # une commande d'un autre appel seulement reprise (point 14) est déjà chez la caisse : ni issue, ni message
-            if ETAPE.ecrite_par_cet_appel(p.get("enregistree")):
+            # une commande d'un autre appel seulement reprise (point 14) est déjà chez la caisse ; un panier que la base n'a pas reçu (point 5) n'est pas « enregistré » : la panne est dite
+            if ETAPE.ecrite_par_cet_appel(p.get("enregistree")) and not P.commande_changee(p):
                 poser_l_issue(ctx, "commande_enregistree")  # son issue est posée (jamais une seconde fois écrasée) : sortie avant ``_poser_l_issue_de_la_fiche``
-            return Enveloppe("FAIT", faits={"commande_enregistree": True, "numero": (p.get("enregistree") or {}).get("numero")}).vers_json()
+                return Enveloppe("FAIT", faits={"commande_enregistree": True, "numero": (p.get("enregistree") or {}).get("numero")}).vers_json()
+            # second audit de Pierre (point 5) : le panier n'est pas celui qui a été écrit (une commande reprise, ou un changement que la base n'a pas reçu) : jamais « enregistrée »
         transmise = _joindre_la_commande_au_message_de_l_equipe(p, ctx)
         if transmise:
             poser_l_issue(ctx, "message_a_transmettre")
