@@ -85,11 +85,16 @@ async def nombre_de_commandes_du_client(connexion: asyncpg.Connection, etablisse
 
 
 async def rang_de_la_commande_remplacee(connexion: asyncpg.Connection, etablissement_id: int, telephone: str, remplace: Any) -> int:
-    """Second audit de Pierre (petits rejoués) : le rang de fidélité d'une commande REMPLACÉE, qui n'est pas forcément la dernière du client : son nombre de commandes moins celles
-    passées APRÈS elle (commandes d'origine, jamais annulées, du même numéro). Lu à la base, dans CET établissement."""
+    """Second audit de Pierre (petits rejoués ; reprise 5) : le rang de fidélité d'une commande REMPLACÉE, qui n'est pas forcément la dernière du client : son nombre de commandes
+    moins celles passées APRÈS l'origine de sa chaîne ``remplace`` (la commande d'origine, jamais la version changée : une autre commande passée entre deux versions compte
+    après l'origine). Seules comptent les commandes d'origine du même numéro, jamais annulées. Lu à la base, dans CET établissement."""
     apres = await connexion.fetchval(
-        "SELECT count(*) FROM mark.resto_commande c, mark.resto_commande r WHERE r.site_id = $1 AND r.numero = $3 AND c.site_id = $1 AND c.telephone = $2 "
-        "AND c.remplace IS NULL AND c.statut <> 'annulee' AND c.cree_le > r.cree_le", etablissement_id, telephone, uuid.UUID(str(remplace)))
+        "WITH RECURSIVE chaine AS ("
+        "SELECT numero, remplace, cree_le FROM mark.resto_commande WHERE site_id = $1 AND numero = $3 "
+        "UNION ALL SELECT p.numero, p.remplace, p.cree_le FROM mark.resto_commande p JOIN chaine c ON p.numero = c.remplace WHERE p.site_id = $1), "
+        "origine AS (SELECT cree_le FROM chaine WHERE remplace IS NULL LIMIT 1) "
+        "SELECT count(*) FROM mark.resto_commande c, origine o WHERE c.site_id = $1 AND c.telephone = $2 AND c.remplace IS NULL AND c.statut <> 'annulee' AND c.cree_le > o.cree_le",
+        etablissement_id, telephone, uuid.UUID(str(remplace)))
     return await nombre_de_commandes_du_client(connexion, etablissement_id, telephone) - int(apres or 0)
 
 
