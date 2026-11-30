@@ -344,7 +344,7 @@ def test_erreur_des_cases_jamais_avalee(monkeypatch, caplog):
 
     from api.services.integrations.connectors import catalogue
 
-    def casse(fiche):
+    def casse(fiche, gabarit_version=None):  # T49 (fiche decisions-evan-schema-suit-la-version, M5) : le crochet reçoit la version en second argument
         raise RuntimeError("état illisible")
 
     faux = remplacer(COMMANDE, cases_visibles=casse)

@@ -3685,8 +3685,10 @@ class PipecatEngine:
             choisie = runtime.workflow.nodes.get(cible)
             if choisie is not None and not choisie.is_end:
                 node = choisie
-        await self._prepare_node(runtime, node)
+        # [.mark] T49 : le nœud est posé sur le collègue AVANT le chargement de ses outils, qui lisent la version du gabarit sur le nœud courant de
+        # CET agent. Son agent est privé : rien de partagé ne change avant le commit de la passation.
         runtime.current_node = node
+        await self._prepare_node(runtime, node)
 
     def _etape_cible_demandee(self) -> Optional[str]:
         """L'étape que la passation en cours impose à l'agent appelé (sortie « aller à une étape » du garde-fou

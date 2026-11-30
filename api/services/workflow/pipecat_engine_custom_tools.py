@@ -26,6 +26,7 @@ from api.services.apres_appel.demande_de_rappel import (
     creer_gestionnaire as creer_gestionnaire_de_rappel,
 )
 from api.services.apres_appel.demande_de_rappel import est_un_outil_de_rappel
+from api.services.integrations.connectors.catalogue import version_du_gabarit
 from api.services.apres_appel.rappels import CLE_RAPPEL, ORIGINE_TRANSFERT
 from api.services.groupe.prechauffage import precharge_de
 from api.services.groupe.reglages_passation import (
@@ -267,9 +268,7 @@ class CustomToolManager:
                         continue
                     nom = tool_to_function_schema(tool)["function"]["name"]
                     # l-agent-collegue (C7): a closed list built at pick-up is read here.
-                    fs = integration.schema(
-                        tool, nom, getattr(self._engine, "_call_context_vars", None)
-                    )
+                    fs = integration.schema(tool, nom, getattr(self._engine, "_call_context_vars", None), version_du_gabarit(self._agent))  # T49 : le nœud de CET agent
                     if fs is not None:
                         schemas.append(fs)
                     continue

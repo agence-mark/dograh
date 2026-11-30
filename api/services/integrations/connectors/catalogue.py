@@ -20,6 +20,32 @@ from api.services.integrations.connectors.nango import Requete
 
 TYPES_DE_PARAMETRE = ("string", "number", "boolean", "integer", "array", "object")
 
+# [.mark] T49 : la version du gabarit se lit sur le NŒUD COURANT de l'agent concerné (``version_du_gabarit``), jamais dans le contexte partagé de
+# l'appel : préparer un collègue (avant le commit d'une passation) ne change rien pour l'agent qui parle. Seule la COPIE du contexte remise à UN appel
+# d'outil la porte, sous cette clé, pour l'action et sa barrière de format (``version_de_l_appel``). Absente ou vide : la version courante.
+CLE_VERSION_DU_GABARIT = "version_du_gabarit"
+
+
+def _version_valide(valeur: Any) -> int | None:
+    return valeur if isinstance(valeur, int) and not isinstance(valeur, bool) else None
+
+
+def version_du_gabarit(agent: Any) -> int | None:
+    """La version du gabarit du nœud courant de ``agent`` (``gabarit_version`` du nœud), ``None`` si aucune (la version courante s'applique)."""
+    return _version_valide(getattr(getattr(getattr(agent, "current_node", None), "data", None), "gabarit_version", None))
+
+
+def version_de_l_appel(appel: Any) -> int | None:
+    """La version du gabarit que la copie du contexte d'UN appel d'outil porte (posée à partir de ``version_du_gabarit``), ``None`` si aucune."""
+    return _version_valide(appel.get(CLE_VERSION_DU_GABARIT)) if isinstance(appel, dict) else None
+
+
+def parametres_de_l_action(action: "Action", gabarit_version: int | None = None) -> tuple["Parametre", ...]:
+    """Les cases de ``action`` dans la version ``gabarit_version`` du gabarit (``None`` ou action sans crochet : ses cases déclarées)."""
+    if gabarit_version is None or action.selon_la_version is None:
+        return action.parametres
+    return action.selon_la_version(gabarit_version)[1]
+
 
 @dataclass(frozen=True)
 class Parametre:
@@ -106,6 +132,10 @@ class Action:
     # chez aucun tiers. ``None`` : la règle d'avant (une action qui écrit doit aboutir). Lu par ``action_non_aboutie.outil_doit_aboutir`` ; la case
     # de l'outil à l'écran (``doit_aboutir_avant_la_fin``) passe toujours devant.
     doit_aboutir: bool | None = None
+    # [.mark] T49 : la description et les cases de l'action selon la version du gabarit du nœud qui la porte (``None`` : la version courante). Sans ce
+    # crochet, ``description`` et ``parametres`` valent pour toutes les versions ; avec, ils ne sont que ceux de la version courante (le reste du code les lit) et
+    # le modèle reçoit ceux du crochet, jamais la description rangée en base. Le mécanisme ne connaît aucune version : c'est l'action qui dit.
+    selon_la_version: Callable[[int | None], tuple[str, tuple[Parametre, ...]]] | None = None
 
 
 @dataclass(frozen=True)
@@ -155,8 +185,9 @@ class Connecteur:
     # [.mark] Partie 1, lot 2 (E26) : les cases que l'état de l'appel et la carte ouvrent maintenant, en chemins (``reponse``, ``reponse.sens``,
     # ``ajouter[].composition``), d'après la fiche de l'appel ; et la forme qui change avec l'état (``{"requises": {chemin: [...]}, "descriptions":
     # {chemin: texte}}``). Lus avant chaque requête (``workflow/cases_selon_l_etat.py``). Même principe qu'``action_ouverte`` : le connecteur dit,
-    # le mécanisme ne sait aucun métier. ``None`` : toutes les cases, toujours (les connecteurs d'avant).
-    cases_visibles: Callable[[dict], frozenset[str]] | None = None
+    # le mécanisme ne sait aucun métier. ``None`` : toutes les cases, toujours (les connecteurs d'avant). T49 : les deux crochets reçoivent en second
+    # argument la version du gabarit du nœud (``None`` : la courante), qu'un connecteur sans textes versionnés ignore.
+    cases_visibles: Callable[[dict, int | None], frozenset[str]] | None = None
     # Chantier Partie 1, lot 6 : les ACTIONS dont les cases suivent l'état (``cases_visibles``, ``forme_selon_l_etat``) ; ``None`` : toutes. Les
     # cases de la fiche ne sont pas celles de la lecture : appliquées à ``lire``, elles lui retiraient toutes ses cases (appel 23 du chantier :
     # « lire » sans « sujet » ni « article », la question des anchois jamais lue).
@@ -165,7 +196,7 @@ class Connecteur:
     # d'essai). Reçoit le contexte de l'appel (organisation, run, contexte, configurations), rend un booléen. Lu au seul essai au clavier : vrai,
     # l'action y est jouée pour de vrai ; faux ou absent, elle reste simulée (B42). Le mécanisme ne connaît aucun mot de métier.
     sans_tiers: Callable[[Any], Awaitable[bool]] | None = None
-    forme_selon_l_etat: Callable[[dict], dict] | None = None
+    forme_selon_l_etat: Callable[[dict, int | None], dict] | None = None
     # Chantier Partie 1, lot 19 (D28, note de Pierre du 20/11, point 6) : ce que ce connecteur a MENÉ à la fin de l'appel, en valeurs comparables
     # (``{"enregistree": bool, "articles": {nom: quantité}, ...}``), lu dans la fiche finale ; le critère ``etat_final`` d'un test joué le compare à
     # l'état attendu du scénario. Le mécanisme ne connaît aucun mot de métier : c'est le connecteur qui dit ce qu'il a mené.
@@ -197,10 +228,10 @@ class ConnecteurAFiche(Protocol):
     dossier_de_la_parole: Callable[[dict], dict] | None
     objet_en_cours: Callable[[dict], bool] | None
     valeur_du_manque: Callable[[dict, dict], str | None] | None
-    cases_visibles: Callable[[dict], frozenset[str]] | None
+    cases_visibles: Callable[[dict, int | None], frozenset[str]] | None
     actions_a_cases: frozenset[str] | None
     sans_tiers: Callable[[Any], Awaitable[bool]] | None
-    forme_selon_l_etat: Callable[[dict], dict] | None
+    forme_selon_l_etat: Callable[[dict, int | None], dict] | None
     etat_final: Callable[[dict], dict] | None
     porte_la_fiche: str | None
     porte_la_lecture: str | None

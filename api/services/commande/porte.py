@@ -295,9 +295,12 @@ def ordre_des_cases(fiche: dict[str, Any]) -> list[str]:
 
 def _schema_de_la_fiche(ctx: Any) -> dict[str, Any]:
     from api.services.integrations.connectors.actions.commande import COMMANDE
+    from api.services.integrations.connectors.catalogue import version_de_l_appel
     from api.services.integrations.connectors.outil import _propriete
 
-    return {p.nom: _propriete(p, getattr(ctx, "appel", None) or {}) for p in COMMANDE.action("fiche").parametres}
+    appel = getattr(ctx, "appel", None) or {}
+    _, parametres = COMMANDE.action("fiche").selon_la_version(version_de_l_appel(appel))  # T49 : les cases de la version du nœud, celles que le modèle a reçues
+    return {p.nom: _propriete(p, appel) for p in parametres}
 
 
 def _cases_montrees(ctx: Any) -> list[str] | None:

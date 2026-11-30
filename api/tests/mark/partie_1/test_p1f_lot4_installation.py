@@ -135,7 +135,10 @@ async def test_le_script_monte_les_bases_anciennes_sans_toucher_celles_qui_le_so
     assert (await db_client.application_de(cas.org, application["workflow_id"]))["retouches"]["base"][etape] == ancienne
     assert await M.monter_les_applications(ecrire=True, organisation=cas.org) == {"applications": 1, "montees": 1}
     apres = await db_client.application_de(cas.org, application["workflow_id"])
-    assert apres["retouches"]["base"][etape] == montee and apres["empreinte_retouches"] == I.empreinte(apres["retouches"]["base"])
+    # T49 (fiche decisions-evan-schema-suit-la-version, M3 : clé facultative, aucune base à monter) : une base d'avant la forme n'a jamais porté de
+    # marque de version ; montée, elle reste sans marque (la diffusion suivante la pose)
+    sans_marque = {k: v for k, v in montee.items() if k != "gabarit_version"}
+    assert apres["retouches"]["base"][etape] == sans_marque and apres["empreinte_retouches"] == I.empreinte(apres["retouches"]["base"])
     assert await M.monter_les_applications(ecrire=True, organisation=cas.org) == {"applications": 1, "montees": 0}  # idempotent
     # la sauvegarde : l'ancienne base et son ancienne empreinte, gardées, jamais écrasées par un second passage
     sauvegarde = apres["retouches"][M.CLE_DE_LA_SAUVEGARDE]

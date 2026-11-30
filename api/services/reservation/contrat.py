@@ -124,10 +124,12 @@ def forme_de_la_vue(vue: VueDeLaReservation) -> dict[str, Any]:
     return {"requises": {"": ["reponse", "a_dire"]}, "descriptions": {"reponse": variantes()["reponse.obligatoire"]}}
 
 
-def cases_visibles(fiche: dict) -> frozenset[str]:
-    """Pour le connecteur (``Connecteur.cases_visibles``) : les chemins des cases qui ont un objet maintenant."""
+def cases_visibles(fiche: dict, gabarit_version: int | None = None) -> frozenset[str]:
+    """Pour le connecteur (``Connecteur.cases_visibles``) : les chemins des cases qui ont un objet maintenant. ``gabarit_version`` (T49) : ignorée,
+    la réservation n'a pas de cases qui changent entre deux versions du gabarit."""
     return cases_visibles_de_la_vue(vue_de_l_appel(fiche))
 
 
-def forme_selon_l_etat(fiche: dict) -> dict[str, Any]:
+def forme_selon_l_etat(fiche: dict, gabarit_version: int | None = None) -> dict[str, Any]:
+    """``gabarit_version`` (T49) : ignorée, comme pour ``cases_visibles``."""
     return forme_de_la_vue(vue_de_l_appel(fiche))

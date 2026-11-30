@@ -307,7 +307,6 @@ async def test_deux_diffusions_successives_sans_faux_conflit(installe, monkeypat
 
     org, user = installe.org, installe.user
     wid = installe.agents["commande"]
-    agent = await db_client.get_workflow(wid, organization_id=org)
     await _porte_verte(installe)
     v1 = G.charger().version
     texte1 = G.charger().textes["commande"]
@@ -317,23 +316,31 @@ async def test_deux_diffusions_successives_sans_faux_conflit(installe, monkeypat
     assert r["etat"] == "branche_prete", r
     en_attente = await db_client.application_de(org, wid)
     assert en_attente["gabarit_version"] == v1 and "ZZV2" not in json.dumps(en_attente["retouches"]["base"]["commande"])  # pas en ligne : rien ne bouge
-    branche_ouverte.ouvrir(r["branche_id"], user.id)
-    try:
-        await _tests_marques(installe, wid, "ok")
-    finally:
-        branche_ouverte.ouvrir(None, None)
-    await service.publier(org, agent, r["branche_id"], user.id, user=user, forcer=True, raison="modèles de l'organisation de test")
-    await db_client.publish_workflow_draft(wid)
-    apercu = await fusion.apercu_de_la_fusion(org, agent, r["branche_id"])
-    choix = {c["cle"]: "source" for c in apercu["champs"] if c["statut"] == "conflit"}  # la branche de diffusion l'emporte
-    await fusion.fusionner(org, agent, r["branche_id"], choix=choix, relue=True, version_branche=apercu["branche"]["id_version"],
-                           version_cible=apercu["cible"]["id_version"], user=user, forcer=True, raison="modèles de l'organisation de test")
+    # T49 (fiche decisions-evan-schema-suit-la-version, M3) : la marque de version voyage dans la fusion, chaque agent du groupe a donc sa branche ;
+    # la version de l'application suit quand TOUTES sont en ligne (avant : seule la branche de « commande » existait)
+    branches = {e: x["branche_id"] for e, x in ligne["resultat"]["agents"][str(installe.application["workflow_id"])].items() if x.get("etat") == "branche_prete"}
+    assert "commande" in branches and r["branche_id"] == branches["commande"]
+    for etape, branche_id in branches.items():
+        wid_e = installe.agents[etape]
+        agent_e = await db_client.get_workflow(wid_e, organization_id=org)
+        branche_ouverte.ouvrir(branche_id, user.id)
+        try:
+            await _tests_marques(installe, wid_e, "ok")
+        finally:
+            branche_ouverte.ouvrir(None, None)
+        await service.publier(org, agent_e, branche_id, user.id, user=user, forcer=True, raison="modèles de l'organisation de test")
+        await db_client.publish_workflow_draft(wid_e)
+        apercu = await fusion.apercu_de_la_fusion(org, agent_e, branche_id)
+        choix = {c["cle"]: "source" for c in apercu["champs"] if c["statut"] == "conflit"}  # la branche de diffusion l'emporte
+        await fusion.fusionner(org, agent_e, branche_id, choix=choix, relue=True, version_branche=apercu["branche"]["id_version"],
+                               version_cible=apercu["cible"]["id_version"], user=user, forcer=True, raison="modèles de l'organisation de test")
     apres = await db_client.application_de(org, wid)
     assert apres["gabarit_version"] == v2.version and "ZZV2" in json.dumps(apres["retouches"]["base"]["commande"])
     assert {t["genere"]["gabarit"] for t in await stockage.lister(org, wid) if t.get("genere")} == {f"restauration@{v2.version}"}
     # la principale est en ligne : un brouillon repart de la version en ligne, la porte est verte, puis v3 change le même texte
-    en_ligne = (await db_client.get_workflow_versions(wid, limit=1, status="published"))[0]
-    await db_client.save_workflow_draft(wid, workflow_definition=en_ligne.workflow_json)
+    for etape in branches:  # T49 : chaque agent mis en ligne (voir plus haut)
+        en_ligne = (await db_client.get_workflow_versions(installe.agents[etape], limit=1, status="published"))[0]
+        await db_client.save_workflow_draft(installe.agents[etape], workflow_definition=en_ligne.workflow_json)
     await _porte_verte(installe)
     v3 = _gabarit_suivant(monkeypatch, version=v2.version + 1, textes={**v2.textes, "commande": v2.textes["commande"].replace("ZZV2", "ZZV3")})
     suite = await D.diffuser(user, nom="restauration", version=v3.version, portee="organisation", organization_id=org)

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from api.services.actions_communes import conversation as CONV
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import Any
 
 from api.services.actions_communes.schema_des_cases import parametre_de_la_case, schema_complet
@@ -108,20 +109,23 @@ def vue_de_l_appel(fiche: dict) -> VueDeLaCommande:
 # --------------------------------------------------------------------------- le schéma complet, lu dans les textes versés
 
 
-def schema_complet_de_la_fiche(version: str | None = None) -> dict[str, Any]:
+def schema_complet_de_la_fiche(version: str | None = None, gabarit_version: int | None = None) -> dict[str, Any]:
     """Toutes les cases de la fiche de la commande avec leur texte de base : l'union des rendus de la version finale sur toutes les cartes et
     tous les états (une case n'y paraît que dans les états où elle a un objet). Les textes qui changent avec l'état sont dans ``variantes``.
-    Lecture commune à la réservation (lot 7) : ``actions_communes/schema_des_cases.py``."""
-    return schema_complet("commande", version)
+    Lecture commune à la réservation (lot 7) : ``actions_communes/schema_des_cases.py``. T49 : ``gabarit_version`` est la version du gabarit du
+    nœud (``None`` : la courante)."""
+    return schema_complet("commande", version, gabarit_version)
 
 
 def _parametre(nom: str, s: dict[str, Any], chemin: str) -> Parametre:
     return parametre_de_la_case(nom, s, chemin, LISTES)
 
 
-def parametres_de_la_fiche(version: str | None = None) -> tuple[Parametre, ...]:
-    """Les cases de la fiche, déclarées comme ``Parametre`` : toutes facultatives sauf ``a_dire`` (``reponse`` le devient selon l'état)."""
-    complet = schema_complet_de_la_fiche(version)
+@lru_cache(maxsize=16)
+def parametres_de_la_fiche(version: str | None = None, gabarit_version: int | None = None) -> tuple[Parametre, ...]:
+    """Les cases de la fiche, déclarées comme ``Parametre`` : toutes facultatives sauf ``a_dire`` (``reponse`` le devient selon l'état). Calculées
+    une fois par version (T49 : aucun coût par tour)."""
+    complet = schema_complet_de_la_fiche(version, gabarit_version)
     sortie = []
     for nom, s in complet.items():
         p = _parametre(nom, s, nom)
@@ -131,16 +135,17 @@ def parametres_de_la_fiche(version: str | None = None) -> tuple[Parametre, ...]:
     return tuple(sortie)
 
 
-def _base_de_l_outil(nom_outil: str) -> dict[str, Any]:
-    return outil("commande", nom_outil)
+def _base_de_l_outil(nom_outil: str, gabarit_version: int | None = None) -> dict[str, Any]:
+    return outil("commande", nom_outil, gabarit_version=gabarit_version)
 
 
-def description_de(nom_outil: str) -> str:
-    return _base_de_l_outil(nom_outil)["description"]
+def description_de(nom_outil: str, gabarit_version: int | None = None) -> str:
+    return _base_de_l_outil(nom_outil, gabarit_version)["description"]
 
 
-def parametres_de_la_lecture() -> tuple[Parametre, ...]:
-    s = _base_de_l_outil("lire")["parameters"]
+@lru_cache(maxsize=16)
+def parametres_de_la_lecture(gabarit_version: int | None = None) -> tuple[Parametre, ...]:
+    s = _base_de_l_outil("lire", gabarit_version)["parameters"]
     requis = set(s.get("required") or ())
     return tuple(replace(_parametre(k, v, "lire." + k), obligatoire=k in requis) for k, v in s["properties"].items())
 
@@ -148,10 +153,21 @@ def parametres_de_la_lecture() -> tuple[Parametre, ...]:
 # --------------------------------------------------------------------------- les règles des cases, chacune nommée
 
 
-def tous_les_chemins() -> frozenset[str]:
+@lru_cache(maxsize=16)
+def tous_les_chemins(gabarit_version: int | None = None) -> frozenset[str]:
     from api.services.workflow.cases_selon_l_etat import chemins_du_schema
 
-    return frozenset(chemins_du_schema(schema_complet_de_la_fiche()))
+    return frozenset(chemins_du_schema(schema_complet_de_la_fiche(gabarit_version=gabarit_version)))
+
+
+def fiche_selon_la_version(gabarit_version: int | None) -> tuple[str, tuple[Parametre, ...]]:
+    """Pour l'action (``Action.selon_la_version``, T49) : la description et les cases de la fiche de cette version du gabarit."""
+    return description_de("fiche", gabarit_version), parametres_de_la_fiche(gabarit_version=gabarit_version)
+
+
+def lecture_selon_la_version(gabarit_version: int | None) -> tuple[str, tuple[Parametre, ...]]:
+    """Pour l'action ``lire`` : sa description et ses cases dans cette version du gabarit."""
+    return description_de("lire", gabarit_version), parametres_de_la_lecture(gabarit_version)
 
 
 def recapitulatif_en_attente(vue: VueDeLaCommande) -> bool:
@@ -204,14 +220,15 @@ def cases_cachees(vue: VueDeLaCommande) -> set[str]:
     return cachees
 
 
-def cases_visibles_de_la_vue(vue: VueDeLaCommande) -> frozenset[str]:
+def cases_visibles_de_la_vue(vue: VueDeLaCommande, gabarit_version: int | None = None) -> frozenset[str]:
     cachees = cases_cachees(vue)
-    return frozenset(c for c in tous_les_chemins() if not any(c == h or c.startswith((h + ".", h + "[]")) for h in cachees))
+    return frozenset(c for c in tous_les_chemins(gabarit_version) if not any(c == h or c.startswith((h + ".", h + "[]")) for h in cachees))
 
 
-def forme_de_la_vue(vue: VueDeLaCommande) -> dict[str, Any]:
-    """Ce qui change avec l'état : les requis du premier niveau et de ``reponse``, les textes d'état (lus dans les variantes versées)."""
-    v = variantes()
+def forme_de_la_vue(vue: VueDeLaCommande, gabarit_version: int | None = None) -> dict[str, Any]:
+    """Ce qui change avec l'état : les requis du premier niveau et de ``reponse``, les textes d'état (lus dans les variantes versées de la version
+    ``gabarit_version`` du gabarit, ``None`` : la courante)."""
+    v = variantes(gabarit_version=gabarit_version)
     descriptions: dict[str, str] = {}
     requises: dict[str, list[str]] = {}
     if reponse_selon_la_question(vue) == "obligatoire":
@@ -227,13 +244,13 @@ def forme_de_la_vue(vue: VueDeLaCommande) -> dict[str, Any]:
     return {"requises": requises, "descriptions": descriptions}
 
 
-def cases_visibles(fiche: dict) -> frozenset[str]:
-    """Pour le connecteur (``Connecteur.cases_visibles``) : les chemins des cases qui ont un objet maintenant."""
-    return cases_visibles_de_la_vue(vue_de_l_appel(fiche))
+def cases_visibles(fiche: dict, gabarit_version: int | None = None) -> frozenset[str]:
+    """Pour le connecteur (``Connecteur.cases_visibles``) : les chemins des cases qui ont un objet maintenant, dans la version du gabarit du nœud."""
+    return cases_visibles_de_la_vue(vue_de_l_appel(fiche), gabarit_version)
 
 
-def forme_selon_l_etat(fiche: dict) -> dict[str, Any]:
-    return forme_de_la_vue(vue_de_l_appel(fiche))
+def forme_selon_l_etat(fiche: dict, gabarit_version: int | None = None) -> dict[str, Any]:
+    return forme_de_la_vue(vue_de_l_appel(fiche), gabarit_version)
 
 
 # --------------------------------------------------------------------------- les listes fermées, construites au décroché

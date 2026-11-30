@@ -86,8 +86,19 @@ REGLAGES_DU_NOEUD = (
 )
 
 
+CLE_DE_LA_VERSION = "gabarit_version"  # T49 : la marque d'un nœud (``workflow/dto.py``) et la clé de la forme qui la porte
+
+
+def version_des_noeuds(definition: dict | None) -> int | None:
+    """La version du gabarit que portent les nœuds de l'agent (T49) : la plus haute posée, ``None`` si aucun n'en porte. Un nœud sans marque
+    (ajouté à la main) ne compte pas : il ne fait pas de la marque une retouche."""
+    marques = [v for n in (definition or {}).get("nodes") or [] if isinstance(v := (n.get("data") or {}).get(CLE_DE_LA_VERSION), int)]
+    return max(marques) if marques else None
+
+
 def forme_de_l_agent(definition: dict | None) -> dict[str, Any]:
-    """Ce qui fait l'agent au sens du gabarit (textes, outils, sorties), sans positions ni identifiants d'écran : la base des retouches."""
+    """Ce qui fait l'agent au sens du gabarit (textes, outils, sorties, version du gabarit de ses nœuds), sans positions ni identifiants d'écran :
+    la base des retouches. La version n'y est que si un nœud la porte : la forme d'un agent d'avant la marque est celle d'avant."""
     d = definition or {}
     noeuds = {
         str(n.get("id")): {
@@ -105,7 +116,11 @@ def forme_de_l_agent(definition: dict | None) -> dict[str, Any]:
          bool((a.get("data") or {}).get("garde_l_action_ouverte")))
         for a in d.get("edges") or []
     )
-    return {"forme": FORME_ACTUELLE, "noeuds": noeuds, "sorties": [dict(zip(CHAMPS_D_UNE_SORTIE, s, strict=True)) for s in sorties]}
+    forme = {"forme": FORME_ACTUELLE, "noeuds": noeuds, "sorties": [dict(zip(CHAMPS_D_UNE_SORTIE, s, strict=True)) for s in sorties]}
+    version = version_des_noeuds(d)
+    if version is not None:
+        forme[CLE_DE_LA_VERSION] = version
+    return forme
 
 
 async def _base_du_client(organization_id: int):
@@ -235,7 +250,8 @@ def _sortie(a: str, b: str, nom: str, condition: str, *, fermee_si_action_ouvert
 async def definition_de_l_etape(
     g: G.Gabarit, etape: str, valeurs: dict[str, str], organization_id: int, user_id: int, passages: list[tuple[str, str]]
 ) -> dict[str, Any]:
-    """La définition d'un agent du groupe, construite depuis le gabarit seul (et les outils de passage déjà posés sur l'accueil)."""
+    """La définition d'un agent du groupe, construite depuis le gabarit seul (et les outils de passage déjà posés sur l'accueil) ; chaque nœud porte la
+    version ``g.version`` (T49)."""
     e = g.definition["etapes"][etape]
     fixes = g.definition["noeuds_fixes"]
     sorties_du_contrat = _sorties_du_contrat(g, etape)
@@ -273,6 +289,8 @@ async def definition_de_l_etape(
         cible = "fin" if s["sortie"] == "fin" else "retour"
         edges.append(_sortie(s["de"], cible, s["sortie"], sorties_du_contrat[s["sortie"]], fermee_si_action_ouverte=bool(s.get("fermee_si_action_ouverte")),
                              garde_l_action_ouverte=bool(s.get("garde_l_action_ouverte"))))
+    for n in nodes:
+        n["data"][CLE_DE_LA_VERSION] = g.version  # T49 : chaque nœud porte la version qui l'a écrit (son schéma, ses textes d'état, sa barrière)
     return {"nodes": nodes, "edges": edges, "viewport": {"x": 0, "y": 0, "zoom": 0.75}}
 
 

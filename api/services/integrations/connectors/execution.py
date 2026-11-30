@@ -27,6 +27,8 @@ from api.services.integrations.connectors.catalogue import (
     Action,
     Connecteur,
     ContexteAction,
+    parametres_de_l_action,
+    version_de_l_appel,
     Parametre,
     trouver,
 )
@@ -72,10 +74,11 @@ def _reparer(parametre: Parametre, valeur: Any) -> Any:
 
 
 def arguments_permis(
-    action: Action, arguments: dict[str, Any] | None
+    action: Action, arguments: dict[str, Any] | None, gabarit_version: int | None = None
 ) -> dict[str, Any]:
-    """Only the declared parameters, never anything else the model sends (D6), with the frequent shape mistakes repaired (``_reparer``)."""
-    declares = {p.nom: p for p in action.parametres}
+    """Only the declared parameters, never anything else the model sends (D6), with the frequent shape mistakes repaired (``_reparer``).
+    [.mark] T49 : les cases déclarées sont celles de la version ``gabarit_version`` du gabarit de l'agent (``None`` : la courante)."""
+    declares = {p.nom: p for p in parametres_de_l_action(action, gabarit_version)}
     reparees = {k: _reparer(declares[k], v) for k, v in (arguments or {}).items() if k in declares}
     permis = {k: v for k, v in reparees.items() if v not in (None, "", [])}
     if isinstance(arguments, dict) and arguments.get(MARQUE_ARGUMENTS_ILLISIBLES) is True:
@@ -195,7 +198,7 @@ async def executer(
             f"Unknown action « {config.get('connecteur')}.{config.get('action')} »."
         )
     connecteur, action = trouve
-    args = arguments_permis(action, arguments)
+    args = arguments_permis(action, arguments, version_de_l_appel(appel))
     # Lot 24 : les arguments validés par schéma (éteint par défaut) : jamais une erreur brute, l'outil demande à reformuler.
     if garde.allumee(configurations, garde.CLE_ARGUMENTS):
         invalides = garde.arguments_invalides(action, args)
