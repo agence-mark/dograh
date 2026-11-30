@@ -210,7 +210,11 @@ async def reecrire(
     de l'enregistrement, l'étape reste « enregistrée » avec la nouvelle empreinte. Rien ne part en caisse : la fin de l'appel enverra cette version. ``garder`` : comme ``enregistrer``."""
     await _garder_l_habitude(source, p)
     jeton = (p.get("relecture") or {}).get("jeton") or uuid.uuid4().hex
-    r = await source.reecrire_la_commande(numero, _brouillon_de_la_commande(p, chiffre, paiement, appelant, regles), jeton)
+    brouillon = _brouillon_de_la_commande(p, chiffre, paiement, appelant, regles)
+    remplace = (p.get("enregistree") or {}).get("remplace")
+    if remplace:
+        brouillon["remplace"] = remplace  # audit de Pierre (point 6) : la remise de fidélité garde le rang de la commande remplacée
+    r = await source.reecrire_la_commande(numero, brouillon, jeton)
     return _apres_l_ecriture(source, p, r, chiffre, paiement, garder)
 
 
@@ -230,7 +234,9 @@ def _apres_l_ecriture(source: Source, p: dict[str, Any], r: Resultat, chiffre: R
         rendu = rendu_de_monnaie(paiement)
         if rendu:
             faits["rendu"] = rendu
-        ETAPE.transition(p, ETAPE.ENREGISTREE_EN_BASE, faits=P.serialisable(faits), empreinte=P.empreinte(p), commande=P.commande_recue(p))
+        # audit de Pierre (point 6) : les remises écrites (``{ref, nom}``) restent à l'étape : un changement qui en fait tomber une le dit
+        remises = [{"ref": x["ref"], "nom": x["nom"]} for x in chiffre.faits.get("remises") or []]
+        ETAPE.transition(p, ETAPE.ENREGISTREE_EN_BASE, faits=P.serialisable({**faits, "remises": remises}), empreinte=P.empreinte(p), commande=P.commande_recue(p))
         statut = source.statut_de_l_enregistrement() if r.statut == "ENREGISTREE" else "DEJA_FAIT"
         return avec_le_panier(Resultat(statut, faits), p)  # aucune phrase : le modèle dit le fait accompli d'après ses faits, le journal en garde les faits
     if r.statut == "INCOMPLETE" and r.manque == "relecture":

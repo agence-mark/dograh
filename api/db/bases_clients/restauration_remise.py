@@ -90,7 +90,8 @@ async def remises_applicables(
 
     ``panier`` : ``{"mode", "sous_total": centimes, "lignes"?: [{code_caisse, prix_unitaire, quantite, produit_id?, categorie_id?}],
     "prix_par_code"?: {code: centimes}}``. Sans ``lignes``, seules les remises sur le sous-total (pourcentage, montant, seuil, créneau, fidélité
-    sur le total) sont évaluées. ``client`` : ``{"telephone"}`` du client (fidélité : sa Nième commande). Chaque ligne :
+    sur le total) sont évaluées. ``client`` : ``{"telephone", "remplace"?}`` du client (fidélité : sa Nième commande ; ``remplace`` (10B-c, audit de Pierre, point 6) :
+    la commande remplace une commande déjà comptée, elle en garde le rang, jamais un de plus). Chaque ligne :
     ``{ref, id, nom, mecanisme, montant, chiffree, cumul, phrase, ref_caisse, ajout, unites}``. ``montant`` vaut ``None`` quand la remise
     ne s'applique pas à ce panier (hors seuil, hors créneau, hors mode, rien à réduire). ``codes`` (lot 14, OFF3) : les codes que l'appelant a dits ; une remise
     À CODE ne s'évalue que pour un code dit (sinon elle n'existe pas pour ce panier)."""
@@ -106,7 +107,7 @@ async def remises_applicables(
     rang_du_client = None
     telephone = (client or {}).get("telephone")
     if telephone:
-        rang_du_client = 1 + await nombre_de_commandes_du_client(connexion, etablissement_id, telephone)
+        rang_du_client = (0 if (client or {}).get("remplace") else 1) + await nombre_de_commandes_du_client(connexion, etablissement_id, telephone)
     dits = {str(c).upper() for c in codes or ()}
     contexte = moteur.Contexte(panier.get("mode"), sous_total, rang_du_client, dict(panier.get("prix_par_code") or {}), moment)
     lignes = await remises_actives_a(connexion, etablissement_id, moment)

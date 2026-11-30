@@ -11,6 +11,7 @@ from typing import Any
 
 from api.db.bases_clients import dates_futures
 from api.services.commande import lecture, panier as P
+from api.services.commande import etape as ETAPE
 from api.services.mots_dits import montant_en_lettres
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
@@ -74,7 +75,16 @@ async def chiffrer_le_panier(source: Source, p: dict[str, Any], regles: Reglages
         return _r("OK", {"lignes": [], "sous_total": 0, "frais": 0, "total": 0})
     # Le client (son numéro, jamais son nom) : la source peut en avoir besoin pour une remise qui le reconnaît (fidélité, lot 7).
     telephone = (p.get("client") or {}).get("telephone") or (p.get("client") or {}).get("telephone_affiche")
-    return await source.chiffrer(p["mode"], lignes, _zone_id(p), {"client": {"telephone": telephone} if telephone else None, "servi_le": _servi_le(p), "codes": list(p.get("codes_dits") or [])})
+    # Audit de Pierre (point 6) : une commande qui en remplace une déjà comptée (``remplace``) garde son rang de client, jamais un de plus
+    client = {"telephone": telephone, "remplace": commande_remplacee(p)} if telephone else None
+    return await source.chiffrer(p["mode"], lignes, _zone_id(p), {"client": client, "servi_le": _servi_le(p), "codes": list(p.get("codes_dits") or [])})
+
+
+def commande_remplacee(p: dict[str, Any]) -> str | None:
+    """10B-c (audit de Pierre, points 6 et 11) : le numéro long de la commande d'un autre appel que celle de cet appel remplace (reprise, ou gardée après une allergie),
+    ``None`` sinon."""
+    remplace = (p.get("enregistree") or p.get(ETAPE.CLE_DE_LA_REPRISE) or {}).get("remplace")
+    return str(remplace) if remplace else None
 
 
 def _servi_le(p: dict[str, Any]) -> datetime | None:

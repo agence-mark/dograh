@@ -143,7 +143,7 @@ async def garder_la_commande(source: Source, p: dict[str, Any], appel_id: str | 
 
 
 OU_EN_EST_A_REPRENDRE = ("pas_encore_partie", "en_caisse")  # 10B-c (E3) : une commande retrouvée qui se change ou s'annule encore (prête : 10B-d ; finie : jamais)
-_REPRISES_DE_LA_COMMANDE = ("mode", "zone", "adresse", "heure_voulue", "client", "paiement", "note", "consigne_livreur")
+_REPRISES_DE_LA_COMMANDE = ("mode", "zone", "adresse", "heure_voulue", "client", "paiement", "note", "consigne_livreur", "codes_dits", "remises_du_code")
 
 
 async def reprendre_la_commande_visee(source: Source, p: dict[str, Any], numero: str, ou_en_est: str, *, trouvee_par: str | None = None) -> bool:
@@ -152,7 +152,8 @@ async def reprendre_la_commande_visee(source: Source, p: dict[str, Any], numero:
     ``enregistree.numero == enregistree.remplace``, rien n'est changé (aucune neuve écrite). Rien n'est repris quand la commande n'est plus modifiable, ou quand cet appel a
     déjà sa commande (des lignes, une commande enregistrée) : jamais deux commandes mêlées. ``True`` : reprise.
     Audit de Pierre (point 13) : retrouvée par deux données (``trouvee_par``, un autre téléphone), ses données personnelles rechargées sont notées
-    (``ETAPE.CLE_DONNEES_GARDEES_AU_CODE``) : elles restent au code, l'état donné au modèle ne les écrit pas."""
+    (``ETAPE.CLE_DONNEES_GARDEES_AU_CODE``) : elles restent au code, l'état donné au modèle ne les écrit pas. Point 6 : ses codes dits et ses remises (``remises`` de
+    l'étape, ``{ref, nom}``) sont repris : la neuve garde la remise du code, et une remise qui tombe au changement est un fait."""
     if ou_en_est not in OU_EN_EST_A_REPRENDRE or p.get("lignes") or p.get("dits_en_attente") or p.get("enregistree"):
         return False
     lue = await source.commande_pour_le_panier(numero)
@@ -166,7 +167,7 @@ async def reprendre_la_commande_visee(source: Source, p: dict[str, Any], numero:
                                                 "consigne_livreur": lue["consigne_livreur"], "note": lue["note"]}
     P.toucher(p)  # les lignes reçoivent leur numéro à la suite (``prochaine_ligne``), la version avance
     enregistree = {"numero": lue["numero"], "numero_court": lue["numero_court"], "heure_annoncee": lue["heure_annoncee"], "total": lue["total"],
-                   "remplace": lue["numero"], "ou_en_est": ou_en_est}
+                   "remplace": lue["numero"], "ou_en_est": ou_en_est, "remises": lue["remises"]}
     ETAPE.transition(p, ETAPE.ENREGISTREE_EN_BASE, faits=enregistree, empreinte=P.empreinte(p), commande=P.commande_recue(p))
     return True
 
@@ -248,6 +249,10 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
                                  r.suggestion, r.manque))
     faits = {**r.faits, "remplace": commande.get("numero_court")}
     faits.pop("ou_en_est", None)
+    gardees = {x["ref"] for x in chiffre.faits.get("remises") or []}
+    tombees = [x["nom"] for x in commande.get("remises") or [] if x.get("ref") not in gardees]
+    if tombees:
+        faits["remise_ne_s_applique_plus"] = tombees  # audit de Pierre (point 6) : le modèle sait qu'elle tombe et le dit avec ses mots
     if visee:
         faits.update(_ce_qui_est_note(avant, p, visee["ou_en_est"]))
     if p.get("adresse") and p.get("adresse") != avant.get("adresse"):

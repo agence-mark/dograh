@@ -809,7 +809,8 @@ async def _remises_et_total(
     offertes: list[dict] = []
     if brouillon.get("remises"):
         retenues, offertes, motif = await _remises_du_panier(
-            connexion, etablissement_id, panier, brouillon["mode"], calculees, sous_total, moment, brouillon.get("client") or {}, brouillon["remises"], brouillon.get("codes") or ()
+            connexion, etablissement_id, panier, brouillon["mode"], calculees, sous_total, moment,
+            {**(brouillon.get("client") or {}), "remplace": brouillon.get("remplace")}, brouillon["remises"], brouillon.get("codes") or (),  # point 6 : le rang de la remplacée
         )
         if motif:
             return _refus("REFUSEE", raison=motif), [], calculees, sous_total, 0
@@ -963,7 +964,8 @@ async def _ecrire_les_lignes(connexion: asyncpg.Connection, numero: uuid.UUID, e
 
 
 def _remises_en_json(retenues: list[dict], taux_du_panier: Any) -> str:
-    return json.dumps([{"nom": r["nom"], "montant": r["montant"], "ref_caisse": r["ref_caisse"], "taux_tva": taux_du_panier} for r in retenues])
+    """Les remises écrites avec la commande ; ``ref`` (10B-c, audit de Pierre, point 6) : une commande reprise retrouve ses remises (et le code dit) par leur référence."""
+    return json.dumps([{"ref": r["ref"], "nom": r["nom"], "montant": r["montant"], "ref_caisse": r["ref_caisse"], "taux_tva": taux_du_panier} for r in retenues])
 
 
 async def _noter_les_offres_acceptees(connexion: asyncpg.Connection, a: _ACommande, numero: uuid.UUID) -> None:

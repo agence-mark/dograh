@@ -594,11 +594,15 @@ class SourceClasseur:
         zone = await zone_de_l_etablissement(self.c, etablissement, commande["zone_id"])
         lignes = [_ligne_pour_le_panier(l, produits.get(l["code_caisse"])) for l in commande["lignes"]]
         client = commande["client"]
+        # Audit de Pierre (point 6) : ses remises (par référence) et le code dit qui en a ouvert une, s'il vaut encore (une remise à code active de CET établissement)
+        refs = [r["ref"] for r in commande["remises"] if r.get("ref")]
+        a_code = {r["ref"]: r["code"] for r in await remises_a_code(self.c, etablissement, await maintenant(self.c)) if r["ref"] in refs} if refs else {}
         return {
             "numero": commande["numero"], "numero_court": commande["numero_court"], "heure_annoncee": _iso(commande["heure_annoncee"]), "total": commande["total"],
             "mode": commande["mode"], "zone": {"id": zone["id"], "nom": zone["nom"]} if zone else None, "adresse": commande["adresse"],
             "heure_voulue": _iso(commande["heure_voulue"]), "paiement": _reglement_dit(commande["paiement"]), "note": commande["note"],
             "consigne_livreur": commande["consigne_livreur"], "lignes": lignes,
+            "remises": [{"ref": r.get("ref"), "nom": r["nom"]} for r in commande["remises"]], "codes_dits": list(dict.fromkeys(a_code.values())), "remises_du_code": list(a_code),
             "client": {k: v for k, v in (("telephone", client["telephone"]), ("prenom", client["prenom"]), ("second_numero", client["second_numero"])) if v},
         }
 
