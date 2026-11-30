@@ -4,7 +4,7 @@ Quand la caisse confirme une autre heure que celle de notre commande, le classeu
 et Commandes l'affichent sans recharger), et l'appelant est PRÉVENU PAR SMS si l'envoi « heure changée » de l'établissement est allumé (table des envois du classeur, type ``sms``,
 déclencheur ``heure_changee`` : ÉTEINT par défaut, E-18). Rejouable : la même heure relue ne change rien, n'émet rien et ne renvoie rien.
 
-Le SMS passe par l'envoi de SMS existant du fork (``sms_restauration``, compte Twilio de « Téléphonie » de l'organisation) : le texte de l'envoi, ses trous (``{{heure}}``,
+Le SMS passe par la porte des SMS au client (``envois``, puis ``sms_restauration`` : compte Twilio de « Téléphonie » de l'organisation) : le texte de l'envoi, ses trous (``{{heure}}``,
 ``{{numero_court}}``) remplis par le code, jamais par le modèle ; au numéro de la commande si c'est un mobile français. Un SMS qui ne peut pas partir se dit au journal.
 """
 
@@ -20,7 +20,7 @@ from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import commande_complete
 from api.db.bases_clients.restauration_commun import Connexion, fuseau_de
 from api.services.restauration.appel_et_memoire import flux
-from api.services.restauration.envois_et_sms import sms_restauration as sms_resto
+from api.services.restauration.envois_et_sms import envois
 
 DECLENCHEUR = "heure_changee"
 
@@ -35,10 +35,10 @@ async def prevenir_l_appelant(connexion: Connexion, organization_id: int | None,
         if commande is None:
             return False
         local = heure.astimezone(ZoneInfo(await fuseau_de(connexion, etablissement_id)))
-        fiche = {"heure": local.strftime("%H:%M"), "numero_court": commande.get("numero_court") or ""}
-        return bool(await sms_resto.envoyer_un_sms(
-            organization_id, (commande.get("client") or {}).get("telephone") or "", envoi["texte"], fiche, f"heure:{etablissement_id}:{numero}:{heure.isoformat()}"
-        ))
+        client = commande.get("client") or {}
+        fiche = {"prenom": client.get("prenom") or "", "heure": local.strftime("%H:%M"), "numero_court": commande.get("numero_court") or ""}
+        # 10B-e (C7) : la porte unique des SMS au client (``envois``) ; l'interrupteur est lu d'abord ci-dessus (éteint : la commande n'est jamais lue)
+        return await envois.envoyer_apres(connexion, organization_id, etablissement_id, DECLENCHEUR, client.get("telephone") or "", fiche, f"{numero}:{heure.isoformat()}")
     except Exception as erreur:  # noqa: BLE001 -- ne casse jamais la reprise de l'heure
         logger.error(f"[.mark] Order {numero}: the 'time changed' SMS failed: {type(erreur).__name__}")
         return False
