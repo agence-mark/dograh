@@ -19,6 +19,7 @@ from loguru import logger
 
 from api.db.bases_clients.recherche_liste_moteur import norme_de_recherche
 from api.db.bases_clients.horloge import horloge
+from api.db.bases_clients.restauration_commun import PANNES_DE_BASE
 from api.schemas.apres_appel import numero_e164
 from api.schemas.workflow_configurations import DEFAULT_COMMANDE_FOIS_AVANT_LA_SORTIE
 from api.services.actions_communes import issues as ISSUES
@@ -1340,6 +1341,9 @@ async def _case_annuler_enregistree(f: LaFiche) -> tuple[Resultat, str]:
 ESSAIS_DE_RETROUVER = 2  # recherches sans résultat permises dans un appel : la première demande une donnée de plus, la seconde dit qu'il manque tout et ouvre le transfert
 
 
+CASES_DU_PANIER_REFUSEES_SANS_COMMANDE = frozenset({"ajouter", "retirer_article", "changer_quantite"})
+
+
 async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
     """``retrouver_une_commande_enregistree`` (version 7) : la commande du jour d'un appel d'avant, par le numéro qui appelle ou par deux données. Retrouvée : elle est « visée »
     dans la fiche de l'appel (la case se cache) ; introuvable : la recherche est comptée ; base indisponible : rien n'est compté, rien n'est dit de faux.
@@ -1354,7 +1358,14 @@ async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
         numero = str(r.faits[CLE_NUMERO_RETROUVE])
         # Audit de Pierre (point 7) : la commande n'est « visée » (la recherche se cache) qu'APRÈS son rechargement ; une panne au rechargement lève avant la clé, la
         # recherche reste offerte et un ajout au tour suivant n'ouvre jamais une commande neuve à côté
-        reprise = await reprendre_la_commande_visee(f.source, f.p, numero, str(r.faits["ou_en_est"]), trouvee_par=r.faits.get("trouvee_par"))
+        try:
+            reprise = await reprendre_la_commande_visee(f.source, f.p, numero, str(r.faits["ou_en_est"]), trouvee_par=r.faits.get("trouvee_par"))
+        except PANNES_DE_BASE:
+            # second audit de Pierre (petits rejoués) : retrouvée mais pas rechargée : le panier est vide, les cases du panier sont refusées jusqu'à une recherche qui réussit
+            logger.error("[.mark] la commande retrouvée ne se recharge pas : base indisponible")
+            fiche_de_l_appel[contrat.CLE_RETROUVEE_NON_RECHARGEE] = numero
+            return Resultat("INDISPONIBLE", {"lecture_impossible": True, "commande_pas_rechargee": True}, ""), contrat.CASE_RETROUVER
+        fiche_de_l_appel.pop(contrat.CLE_RETROUVEE_NON_RECHARGEE, None)
         fiche_de_l_appel[contrat.CLE_COMMANDE_VISEE] = {"numero_court": r.faits["commande"]["numero_court"], "numero": numero}
         if reprise:
             f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)
@@ -1375,6 +1386,11 @@ async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | Non
         r = await moteur.vider_commande(f.source, f.p, f.regles)
         RQ.tout_fermer(f.p)  # B1 : on recommence : les questions de la commande d'avant tombent avec elle (la proposition comprise)
         return r, case
+    if case in CASES_DU_PANIER_REFUSEES_SANS_COMMANDE and f.ctx.fiche.get(contrat.CLE_RETROUVEE_NON_RECHARGEE) and moteur.commande_de_l_appel(f.p) is None:
+        f.refus.append(B.refus("commande_pas_modifiable", [case], a_faire=(
+            "la commande qu'elle cherche est retrouvée mais ne se recharge pas (base indisponible) : rien n'est ajouté ni changé ; dis-lui avec tes mots que tu la rouvres, "
+            "et refais la recherche")))
+        return None
     if case == "annuler_la_commande":
         f.fiche_qui_vide = f.fiche_qui_vide or bool(f.p.get("lignes") or f.p.get("dits_en_attente") or f.p.get("enregistree"))
         r = await annuler(f.source, f.p, f.regles)
