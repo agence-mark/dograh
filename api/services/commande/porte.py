@@ -435,13 +435,7 @@ async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: mote
     article_dit = question.get(CLE_ARTICLE_DIT) if question["type"] == "ambiguite" else None
     if isinstance(article_dit, dict):
         return await _repondre_a_l_hesitation(source, p, regles, question, article_dit, sens, texte)
-    choix = texte
-    if not texte and sens == "accepte":
-        proposes = question.get("choix") or []
-        if len(proposes) > 1:
-            return _choix_manquant(question)  # T41 : un « oui » ne choisit pas entre deux choix ; rien n'est ajouté, la question reste posée
-        choix = proposes[0] if proposes else None
-    return await moteur.repondre_a_un_choix(source, p, regles, choix=choix, sans=None, note=None, moities=None)
+    return await _repondre_a_un_choix(source, p, regles, question, sens, texte)
 
 
 def _article_avec_l_option_choisie(article_dit: dict[str, Any], option_dite: str, choisie: str) -> dict[str, Any]:
@@ -505,6 +499,18 @@ async def _repondre_a_l_heure_proposee(source: Source, p: dict[str, Any], regles
         # Evan, 21/11 : proposée dès le début (fermé), l'heure posée, la commande se prend comme d'habitude ; la relecture ne vient qu'après « c'est tout »
         return Resultat("OK", {"heure_voulue": p.get("heure_voulue")}, "")
     return Resultat("OK", {"heure_voulue": p.get("heure_voulue")}, "")  # la commande va à sa relecture à la fin de la fiche (``_mener_a_la_fin_de_la_fiche``)
+
+
+async def _repondre_a_un_choix(source: Source, p: dict[str, Any], regles: moteur.Reglages, question: dict, sens: str | None, texte: str | None) -> Resultat:
+    """T41 : la réponse à une question qui propose des choix (taille, doute à candidats). Un choix nommé est pris ; un « oui » sans mot ne vaut le choix que
+    s'il n'y en a qu'un ; entre plusieurs, rien n'est ajouté et le fait ``choix_manquant`` est rendu : la question reste posée, le modèle la repose."""
+    choix = texte
+    if not texte and sens == "accepte":
+        proposes = question.get("choix") or []
+        if len(proposes) > 1:
+            return _choix_manquant(question)
+        choix = proposes[0] if proposes else None
+    return await moteur.repondre_a_un_choix(source, p, regles, choix=choix, sans=None, note=None, moities=None)
 
 
 def _choix_manquant(question: dict) -> Resultat:
