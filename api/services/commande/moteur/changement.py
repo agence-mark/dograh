@@ -36,16 +36,18 @@ CLE_ANNULATION_DEMANDEE_A_REFAIRE = "annulation_demandee_a_refaire"
 
 async def tenter_la_demande_d_annulation(source: Source, p: dict[str, Any], numero: str, appel_id: str) -> bool | None:
     """10B-c (C3) : la marque « annulation demandée par cet appel » sur la commande ``numero`` d'un autre appel ; rien n'est dit à la caisse (la fin de l'appel ou le filet
-    la règle). ``True`` : la marque de cet appel est posée ; ``False`` : la base la refuse (commande déjà remise, annulée, ou demandée par un autre appel). Une panne de base
-    rend ``None`` et garde le numéro dans ``CLE_ANNULATION_DEMANDEE_A_REFAIRE`` : la retente de chaque tour la rejoue, sinon la fin de l'appel la pose d'après la fiche
-    finale ; journalisée avec sa trace, jamais le numéro."""
+    la règle). ``True`` : la marque de cet appel est posée, le numéro sort de ``CLE_ANNULATION_DEMANDEE_A_REFAIRE`` ; ``False`` : la base la refuse (commande déjà remise,
+    annulée, ou demandée par un autre appel), la clé n'est pas touchée (une demande restée à poser reste lue par la fin de l'appel, qui alerte si la commande est remise).
+    Une panne de base rend ``None`` et garde le numéro dans la clé : la retente de chaque tour la rejoue, sinon la fin de l'appel la pose d'après la fiche finale ;
+    journalisée avec sa trace, jamais le numéro."""
     try:
         posee = await source.demander_l_annulation(numero, appel_id)
     except PANNES_DE_BASE:
         logger.exception("[.mark] la base est en panne à la demande d'annulation d'une commande d'un autre appel : elle est retentée aux tours suivants, sinon à la fin de l'appel")
         p[CLE_ANNULATION_DEMANDEE_A_REFAIRE] = numero
         return None
-    p.pop(CLE_ANNULATION_DEMANDEE_A_REFAIRE, None)
+    if posee:
+        p.pop(CLE_ANNULATION_DEMANDEE_A_REFAIRE, None)
     return bool(posee)
 
 
@@ -67,7 +69,7 @@ async def refaire_l_annulation(source: Source, p: dict[str, Any], appel_id: str 
     ligne encore ``retenue`` (``seulement_si_retenue`` : jamais la caisse) ; réussie, refusée, ou l'accord redonné (la ligne est rouverte, il ne faut plus l'annuler), elle n'est
     plus retentée. Une annulation du panier (``porte.annuler``) ne touche pas la ligne en base : elle ne l'arrête pas. Rien n'est dit au client.
     10B-c (C3) : d'abord la demande d'annulation d'une commande d'un autre appel restée à marquer (``appel_id`` : l'appel qui l'a demandée), quelle que soit l'étape : le
-    « oui » est dit, il vaut jusqu'à la fin de l'appel."""
+    « oui » est dit, il vaut jusqu'à la fin de l'appel ; refusée (commande remise entre-temps), elle reste pour la fin de l'appel, qui alerte le restaurant."""
     demandee = p.get(CLE_ANNULATION_DEMANDEE_A_REFAIRE)
     if demandee and appel_id:
         await tenter_la_demande_d_annulation(source, p, str(demandee), appel_id)
@@ -154,6 +156,8 @@ async def _annuler_la_commande_visee(source: Source, p: dict[str, Any], regles: 
     ``annulation_impossible`` est rendu, le panier et la nouvelle version restent tels quels."""
     remplace = str(commande["remplace"])
     if await tenter_la_demande_d_annulation(source, p, remplace, str(appel_id or "")) is False:
+        if p.get(CLE_ANNULATION_DEMANDEE_A_REFAIRE) == remplace:
+            p.pop(CLE_ANNULATION_DEMANDEE_A_REFAIRE)  # le client entend le refus : rien ne reste à poser ni à alerter
         logger.warning(f"[.mark] commande {commande.get('numero_court')} : la demande d'annulation est refusée par la base (déjà remise, annulée ou demandée par un autre appel)")
         return avec_le_panier(_r("INTERDIT", {"raison": "annulation_impossible", "numero_court": commande.get("numero_court")}, ""), p)
     if str(commande["numero"]) != remplace:
