@@ -1,7 +1,7 @@
 {
  "lot": "10b-c",
  "mode": "rapide",
- "commit_teste": "aa76af595ea6413a098e568f4f61fef03428e39f",
+ "commit_teste": "8a061837d95424474c93256c878b3eb58ee5103d",
  "base_de_comparaison": "4cad629b58bac177a0fb2080c6ad1af33a7def3d",
  "poste": "sa12",
  "vert": true,
@@ -9,7 +9,7 @@
   "ruff": {
    "vert": true,
    "ecarts": [],
-   "fichiers_de_la_zone": 38
+   "fichiers_de_la_zone": 39
   },
   "linter": {
    "vert": true,
@@ -26,7 +26,7 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.45s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 17.95s ========================"
   },
   "noqa": {
    "vert": true,
@@ -45,7 +45,7 @@
     "tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py",
     "tests/mark/partie_1/test_l02_contrat.py"
    ],
-   "sortie": "PASSED tests/mark/partie_1/test_l02_contrat.py::test_textes_gabarit_egaux_au_banc\nPASSED tests/mark/partie_1/test_l02_contrat.py::test_passer_a_cible_fermee\nPASSED tests/mark/partie_1/test_l02_contrat.py::test_accueil_sans_voir_produit\nPASSED tests/mark/partie_1/test_l02_contrat.py::test_service_fiche_schema\nPASSED tests/mark/partie_1/test_l02_contrat.py::test_retrouver_par_telephone_dicte_exige_le_numero\n======================= 85 passed, 1 warning in 25.64s ========================"
+   "sortie": "PASSED tests/mark/partie_1/test_l02_contrat.py::test_textes_gabarit_egaux_au_banc\nPASSED tests/mark/partie_1/test_l02_contrat.py::test_passer_a_cible_fermee\nPASSED tests/mark/partie_1/test_l02_contrat.py::test_accueil_sans_voir_produit\nPASSED tests/mark/partie_1/test_l02_contrat.py::test_service_fiche_schema\nPASSED tests/mark/partie_1/test_l02_contrat.py::test_retrouver_par_telephone_dicte_exige_le_numero\n======================= 85 passed, 1 warning in 34.57s ========================"
   }
  }
 }
