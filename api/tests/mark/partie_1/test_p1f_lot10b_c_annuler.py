@@ -25,6 +25,7 @@ import pytest
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.services.actions_communes import conversation as CONV
 from api.services.commande import contrat as K
+from api.services.commande import registre as RQ
 from api.services.commande.moteur import changement as CH
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
 from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import (
@@ -43,7 +44,7 @@ from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import (
 
 async def _oui(e, **plus):
     q = CONV.question_de(e.p)
-    assert q is not None and q.get("type") == "annulation", e.retours[-1]
+    assert q is not None and q.get("type") == RQ.TYPE_ANNULATION, e.retours[-1]
     return await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"}, **plus)
 
 
