@@ -156,6 +156,7 @@ def _annulee_apres_enregistrement(p: dict[str, Any], d: dict[str, Any]) -> None:
     p[CLE_DE_LA_LIGNE_ANNULEE] = d.get("numero")  # la ligne de la base, rouverte si le client recommande dans cet appel (8b-2) ; la copie de ce que la base avait reçu n'a plus d'objet
     p["empreinte_enregistree"] = p["commande_enregistree"] = None
     p.pop(CLE_ALLERGIE_DE_LA_REPRISE, None)  # une commande dite ensuite est une commande neuve : l'allergie de l'autre ne la suit pas (« gardez-la » la recharge)
+    p.pop(CLE_DE_LA_REPRISE, None)  # second audit de Pierre (point 11) : ni son lien : la neuve ne part jamais « remplace L12 » (allergie, puis annulation)
     if d.get("demandee"):
         p[CLE_ANNULATION_DEMANDEE] = d["demandee"]  # l'annulation d'une commande d'un autre appel : elle se retire tant que l'appel dure (point 12)
 
