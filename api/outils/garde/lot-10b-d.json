@@ -1,7 +1,7 @@
 {
  "lot": "10b-d",
  "mode": "rapide",
- "commit_teste": "637a210d39c7e39a124ab776083c1e0f04ae092d",
+ "commit_teste": "78eb6b2a6f35b938f04d6fd2056db471853eba47",
  "base_de_comparaison": "694e95e83cacaf0799b555419710894b11cdba7e",
  "poste": "sa10",
  "vert": true,
@@ -26,7 +26,7 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.62s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 11.95s ========================"
   },
   "noqa": {
    "vert": true,
@@ -37,6 +37,7 @@
    "tests": [
     "tests/mark/partie_1/test_p1f_lot10b_d_prete.py",
     "tests/mark/partie_1/test_p1f_lot10b_d_alerte.py",
+    "tests/mark/partie_1/test_p1f_lot10b_d_audit.py",
     "tests/mark/partie_1/test_p1f_lot10a_alerte_caisse.py",
     "tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py",
     "tests/mark/partie_1/test_p1f_lot8_crochets_fin.py",
@@ -45,7 +46,7 @@
     "tests/mark/partie_1/test_p1f_lot8_secours_dans_la_transaction.py",
     "tests/mark/partie_1/test_l19bis_caisse.py"
    ],
-   "sortie": "PASSED tests/mark/partie_1/test_l19bis_caisse.py::test_reinstallation_garde_les_reglages_du_portail\nPASSED tests/mark/partie_1/test_l19bis_caisse.py::test_fin_du_service_apres_minuit\nPASSED tests/mark/partie_1/test_l19bis_caisse.py::test_fin_par_jour_apres_minuit_est_celle_du_jour_de_service\nPASSED tests/mark/partie_1/test_l19bis_caisse.py::test_migration_050_montee_descente\nPASSED tests/mark/partie_1/test_l19bis_caisse.py::test_gardes_de_la_caisse_deja_en_place\n================ 179 passed, 21 warnings in 154.05s (0:02:34) ================="
+   "sortie": "PASSED tests/mark/partie_1/test_l19bis_caisse.py::test_reinstallation_garde_les_reglages_du_portail\nPASSED tests/mark/partie_1/test_l19bis_caisse.py::test_fin_du_service_apres_minuit\nPASSED tests/mark/partie_1/test_l19bis_caisse.py::test_fin_par_jour_apres_minuit_est_celle_du_jour_de_service\nPASSED tests/mark/partie_1/test_l19bis_caisse.py::test_migration_050_montee_descente\nPASSED tests/mark/partie_1/test_l19bis_caisse.py::test_gardes_de_la_caisse_deja_en_place\n================ 205 passed, 22 warnings in 191.74s (0:03:11) ================="
   }
  }
 }
