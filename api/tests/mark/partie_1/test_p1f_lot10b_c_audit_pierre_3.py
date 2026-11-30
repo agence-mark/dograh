@@ -771,3 +771,28 @@ async def test_note_libre_offert_n_est_pas_une_ligne_offerte(essai_de):
     e2 = await second_appel(e1)
     await retrouver(e2)
     assert (e2.p.get("enregistree") or {}).get("numero") == ancienne and len(e2.p["lignes"]) == 1, e2.retours[-1]
+
+
+async def test_migration_060_monte_et_descend(base_prete):
+    """La colonne ``offerte`` d'une ligne : montée, les lignes à note « offert » marquées, descente rejouée, remontée ; aucune ligne perdue."""
+    from api.db.bases_clients import connexion as schema
+    from api.tests.mark.partie_1.aides_briques import descendre_jusqu_a
+
+    colonne = "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'mark' AND table_name = 'resto_commande_ligne' AND column_name = 'offerte'"
+    c = await schema.connecter_proprietaire(base_prete)
+    try:
+        assert await c.fetchval("SELECT 1 FROM mark.schema_version WHERE version = 60") == 1 and await c.fetchval(colonne) == 1
+        await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('E')")
+        site = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom) SELECT id, 'a', 'A' FROM mark.entreprise LIMIT 1 RETURNING id")
+        numero = uuid.uuid4()
+        await c.execute("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut) VALUES ($1, 'C1', $2, 'emporter', 1500, 'envoyee')", numero, site)
+        await c.execute("INSERT INTO mark.resto_commande_ligne (numero, site_id, rang, code_caisse, nom, prix_unitaire, quantite) VALUES ($1, $2, 1, 'X', 'X', 100, 1)", numero, site)
+        assert await c.fetchval("SELECT offerte FROM mark.resto_commande_ligne WHERE numero = $1", numero) is False
+        for _ in range(2):
+            await descendre_jusqu_a(c, 60)
+            assert await c.fetchval(colonne) == 0
+        assert await c.fetchval("SELECT count(*) FROM mark.resto_commande_ligne WHERE numero = $1", numero) == 1
+        await c.execute("UPDATE mark.resto_commande_ligne SET note = 'offert' WHERE numero = $1", numero)
+        assert 60 in await schema.appliquer_migrations(c) and await c.fetchval("SELECT offerte FROM mark.resto_commande_ligne WHERE numero = $1", numero) is True
+    finally:
+        await c.close()

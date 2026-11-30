@@ -383,8 +383,8 @@ async def deja_commandees(connexion: asyncpg.Connection, etablissement_id: int, 
     if not remplace:
         return {}
     lignes = await connexion.fetch(
-        "SELECT code_caisse, SUM(quantite)::int AS quantite FROM mark.resto_commande_ligne WHERE site_id = $1 AND numero = $2 AND note IS DISTINCT FROM $3 GROUP BY code_caisse",
-        etablissement_id, uuid.UUID(str(remplace)), NOTE_DE_L_ARTICLE_OFFERT)
+        "SELECT code_caisse, SUM(quantite)::int AS quantite FROM mark.resto_commande_ligne WHERE site_id = $1 AND numero = $2 AND NOT offerte GROUP BY code_caisse",
+        etablissement_id, uuid.UUID(str(remplace)))
     return {l["code_caisse"]: l["quantite"] for l in lignes}
 
 
@@ -509,7 +509,7 @@ async def _remises_du_panier(
         retenues, motif = retenir(demandees, candidates, plafond)
     if motif:
         return [], [], motif
-    lignes_offertes = [l for r in retenues for l in offertes.get(r["ref"], [])]
+    lignes_offertes = [{**l, "offerte": True} for r in retenues for l in offertes.get(r["ref"], [])]  # reprise 5 : la donnée de la ligne, la note n'est que l'affichage
     return retenues, lignes_offertes, None
 
 
@@ -1001,10 +1001,10 @@ def _numero_remplace(brouillon: dict) -> uuid.UUID | None:
 async def _ecrire_les_lignes(connexion: asyncpg.Connection, numero: uuid.UUID, etablissement_id: int, calculees: list[dict]) -> None:
     for rang, l in enumerate(calculees, start=1):
         await connexion.execute(
-            "INSERT INTO mark.resto_commande_ligne (numero, site_id, rang, code_caisse, nom, prix_unitaire, quantite, note, choix, retires, formule_ref, taux_tva, poids_g) "
-            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13)",
+            "INSERT INTO mark.resto_commande_ligne (numero, site_id, rang, code_caisse, nom, prix_unitaire, quantite, note, choix, retires, formule_ref, taux_tva, poids_g, offerte) "
+            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14)",
             numero, etablissement_id, rang, l["code_caisse"], l["nom"], l["prix_unitaire"], l["quantite"], l["note"],
-            json.dumps(l["choix"]), l["retires"], l["formule_id"], l["taux_tva"], l.get("poids_g"),
+            json.dumps(l["choix"]), l["retires"], l["formule_id"], l["taux_tva"], l.get("poids_g"), bool(l.get("offerte")),
         )
 
 
@@ -1317,7 +1317,7 @@ async def commande_complete(connexion: asyncpg.Connection, etablissement_id: int
         "consigne_livreur": r["consigne_livreur"], "cause_echec": r["cause_echec"], "envoyee_le": r["envoyee_le"], "acceptee_le": r["acceptee_le"],
         "lignes": [
             {"code_caisse": l["code_caisse"], "nom": l["nom"], "prix_unitaire": l["prix_unitaire"], "quantite": l["quantite"], "note": l["note"],
-             "choix": json_(l["choix"]) or [], "retires": list(l["retires"] or []), "formule_id": l["formule_ref"], "poids_g": l["poids_g"]}
+             "choix": json_(l["choix"]) or [], "retires": list(l["retires"] or []), "formule_id": l["formule_ref"], "poids_g": l["poids_g"], "offerte": l["offerte"]}
             for l in lignes
         ],
         "remplace": str(r["remplace"]) if r["remplace"] else None, "modification": await _modification(connexion, etablissement_id, r["remplace"]),
