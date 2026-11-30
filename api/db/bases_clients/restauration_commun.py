@@ -54,21 +54,21 @@ MODES = frozenset({"emporter", "livraison", "sur_place"})
 # 10B-c (audit de Pierre, point 8) : UNE seule condition « commande morte » (annulée, refusée, en échec), lue par la recherche d'une commande, l'état d'une commande, la
 # reprise des envois et les charges du quart d'heure. Une commande morte ne tient plus : ni sa place, ni le remplacement d'une autre.
 STATUTS_MORTS = ("annulee", "refusee", "echec")
-_MORTS_EN_SQL = "(" + ", ".join(f"'{s}'" for s in STATUTS_MORTS) + ")"
+MORTS_EN_SQL = "(" + ", ".join(f"'{s}'" for s in STATUTS_MORTS) + ")"
 
 
 def remplacee_par_une_neuve_vivante(alias: str) -> str:
     """La condition SQL : une neuve VIVANTE remplace la commande ``alias`` (même établissement). Une neuve morte ne tient plus : la commande qu'elle remplace redevient
     la commande (elle se retrouve, elle peut repartir ; jamais perdue). ``alias`` est un nom de table écrit par le code, jamais une saisie."""
     return (f"EXISTS (SELECT 1 FROM mark.resto_commande neuve WHERE neuve.site_id = {alias}.site_id AND neuve.remplace = {alias}.numero "
-            f"AND neuve.statut NOT IN {_MORTS_EN_SQL})")
+            f"AND neuve.statut NOT IN {MORTS_EN_SQL})")
 
 
 def neuve_morte_d_une_vivante(alias: str) -> str:
     """La condition SQL : ``alias`` est une neuve MORTE dont la commande remplacée vit encore ; c'est la remplacée qui se retrouve, jamais deux candidates pour un seul
     numéro court."""
-    return (f"({alias}.statut IN {_MORTS_EN_SQL} AND {alias}.remplace IS NOT NULL AND EXISTS (SELECT 1 FROM mark.resto_commande remplacee "
-            f"WHERE remplacee.site_id = {alias}.site_id AND remplacee.numero = {alias}.remplace AND remplacee.statut NOT IN {_MORTS_EN_SQL}))")
+    return (f"({alias}.statut IN {MORTS_EN_SQL} AND {alias}.remplace IS NOT NULL AND EXISTS (SELECT 1 FROM mark.resto_commande remplacee "
+            f"WHERE remplacee.site_id = {alias}.site_id AND remplacee.numero = {alias}.remplace AND remplacee.statut NOT IN {MORTS_EN_SQL}))")
 
 
 class EtablissementInconnu(LookupError):

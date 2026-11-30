@@ -18,6 +18,7 @@ import asyncpg
 
 from api.db.bases_clients import horaires_caisse
 from api.db.bases_clients.restauration_commun import (
+    MORTS_EN_SQL,
     Resultat,
     maintenant,
     poser_session,
@@ -302,6 +303,12 @@ async def enregistrer_commande_de_la_caisse(
 # Définie ICI (couche basse) : le calendrier des reprises et l'envoi lisent la même marge.
 MARGE_AVANT_L_HEURE = timedelta(minutes=10)
 
+
+# 10B-c (audit de Pierre, point 9) : le ticket d'une commande morte (annulée, refusée, en échec) ne s'imprime pas et ne donne pas d'alerte « non imprimé ».
+_COMMANDE_DU_TICKET_VIVANTE = (
+    "NOT EXISTS (SELECT 1 FROM mark.resto_commande c WHERE c.numero = resto_ticket.numero AND c.site_id = resto_ticket.site_id "
+    f"AND c.statut IN {MORTS_EN_SQL})"
+)
 
 # 10B-c (audit, risque « l'ancienne repart avant la neuve après une panne ») : une commande qu'une neuve encore valable remplace ne repart jamais ; une neuve annulée,
 # refusée ou en échec ne tient plus, l'ancienne redevient envoyable (jamais perdue). La condition commune (point 8), lue par la reprise et par l'état d'une commande.
@@ -630,10 +637,12 @@ async def creer_le_ticket(
 
 
 async def ticket_a_imprimer(connexion: asyncpg.Connection, etablissement_id: int) -> str | None:
-    """Le plus ancien ticket LIBÉRÉ de CET établissement qui attend (``en_file``) ou dont la remise est restée sans nouvelle (``recupere``)."""
+    """Le plus ancien ticket LIBÉRÉ de CET établissement qui attend (``en_file``), sa commande encore vivante (audit de Pierre, point 9 : jamais le ticket d'une
+    commande annulée)."""
     maintenant_ = await maintenant(connexion)
     numero = await connexion.fetchval(
-        "SELECT numero FROM mark.resto_ticket WHERE site_id = $1 AND statut = 'en_file' AND (liberer_le IS NULL OR liberer_le <= $2) ORDER BY cree_le LIMIT 1",
+        "SELECT numero FROM mark.resto_ticket WHERE site_id = $1 AND statut = 'en_file' AND (liberer_le IS NULL OR liberer_le <= $2) "
+        f"AND {_COMMANDE_DU_TICKET_VIVANTE} ORDER BY cree_le LIMIT 1",
         etablissement_id, maintenant_,
     )
     return None if numero is None else str(numero)
@@ -674,11 +683,12 @@ async def remettre_en_file(connexion: asyncpg.Connection, etablissement_id: int,
 
 
 async def tickets_non_imprimes(connexion: asyncpg.Connection, etablissement_id: int, depuis_minutes: int) -> list[dict]:
-    """Les tickets libérés depuis plus de ``depuis_minutes`` qui ne sont pas imprimés et dont l'alerte n'a pas encore été dite. Marque l'alerte (une seule fois)."""
+    """Les tickets libérés depuis plus de ``depuis_minutes`` qui ne sont pas imprimés et dont l'alerte n'a pas encore été dite, leur commande vivante (le ticket
+    d'une commande annulée n'a rien à imprimer). Marque l'alerte (une seule fois)."""
     maintenant_ = await maintenant(connexion)
     lignes = await connexion.fetch(
         "UPDATE mark.resto_ticket SET alerte_le = $2 WHERE site_id = $1 AND statut <> 'imprime' AND alerte_le IS NULL "
-        "AND COALESCE(liberer_le, cree_le) <= $3 RETURNING numero, code",
+        f"AND COALESCE(liberer_le, cree_le) <= $3 AND {_COMMANDE_DU_TICKET_VIVANTE} RETURNING numero, code",
         etablissement_id, maintenant_, maintenant_ - timedelta(minutes=depuis_minutes),
     )
     return [{"numero": str(r["numero"]), "code": r["code"] or "non_imprime"} for r in lignes]

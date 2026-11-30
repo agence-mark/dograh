@@ -21,7 +21,7 @@ from typing import Any
 from api.db.bases_clients import restauration
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import commande_complete
-from api.db.bases_clients.restauration_commun import Connexion, fuseau_de
+from api.db.bases_clients.restauration_commun import STATUTS_MORTS, Connexion, fuseau_de
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.prises import ticket
 from api.services.restauration.caisse.synchro_caisse import dire_la_liaison
@@ -76,7 +76,7 @@ async def interroger(connexion: Connexion, organization_id: int, imprimante: dic
 
 
 async def donner_le_ticket(connexion: Connexion, organization_id: int, imprimante: dict, media: str | None, numero: str | None) -> tuple[bytes, str] | None:
-    """Le ticket (``GET``), ou ``None`` (inconnu pour CET établissement, ou média non servi). Il passe à ``recupere`` ; la commande à ``recue`` (le ticket est entre les mains de la cuisine)."""
+    """Le ticket (``GET``), ou ``None`` (inconnu pour CET établissement, commande morte, ou média non servi). Il passe à ``recupere`` ; la commande à ``recue`` (le ticket est entre les mains de la cuisine)."""
     etablissement_id = imprimante["site_id"]
     if media not in ticket.MEDIAS or not numero:
         return None
@@ -84,7 +84,7 @@ async def donner_le_ticket(connexion: Connexion, organization_id: int, imprimant
     if ligne is None or ligne["statut"] == "imprime":
         return None
     commande = await commande_complete(connexion, etablissement_id, numero)
-    if commande is None:
+    if commande is None or commande["statut"] in STATUTS_MORTS:  # audit de Pierre, point 9 : le ticket d'une commande annulée ne s'imprime pas
         return None
     corps = ticket.rendre(commande, media, fuseau=await fuseau_de(connexion, etablissement_id), programmee=ligne["programmee"])
     await liaison_db.marquer_le_ticket(connexion, etablissement_id, numero, "recupere")

@@ -34,6 +34,7 @@ import pytest
 from api.services.commande import contrat as K
 from api.services.commande import panier as P
 from api.services.restauration.caisse.prises import hubrise_traduction as HT
+from api.services.restauration.caisse.prises import modification as MODIF
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
 from api.tests.mark.partie_1.aides_briques import brique, objets_charges
 from api.tests.mark.partie_1.porte_essai import Essai
@@ -349,7 +350,7 @@ async def test_formule_et_ses_etapes_gardees_a_la_reprise(essai_de):
     await e2.finir_l_appel()
     neuve = e2.source.prise.recues[-1]
     assert etapes(neuve["lignes"]) == partie, neuve["lignes"]  # la formule repart identique, ses étapes comprises
-    assert HT.difference_des_lignes(neuve["modification"]["lignes_avant"], neuve["lignes"], neuve["modification"]).lower() == "+ 1 soupe pho", neuve["modification"]
+    assert MODIF.difference_des_lignes(neuve["modification"]["lignes_avant"], neuve["lignes"], neuve["modification"]).lower() == "+ 1 soupe pho", neuve["modification"]
 
 
 async def test_retrait_d_ingredient_dans_ce_qui_change_et_sur_le_ticket(essai_de):
@@ -381,4 +382,4 @@ async def test_textes_du_ticket_reglables(essai_de):
     assert note.startswith(f"MODIFICATION COMMANDE EN COURS : remplace {court} : MEMES ARTICLES"), note
     neuve = e2.source.prise.recues[-1]
     sans = [{**l, "retires": ["basilic"]} for l in neuve["lignes"]]
-    assert " : SANS basilic" in HT.difference_des_lignes(neuve["modification"]["lignes_avant"], sans, neuve["modification"]), neuve["modification"]
+    assert " : SANS basilic" in MODIF.difference_des_lignes(neuve["modification"]["lignes_avant"], sans, neuve["modification"]), neuve["modification"]

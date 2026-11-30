@@ -2,9 +2,9 @@
 --  058 (chantier Partie 1, tranche 10B-c ; décisions C1 à C3 du coordinateur, 30/11) : changer ou annuler une commande retrouvée d'un autre appel.
 --  ``remplace`` : la commande neuve (une ``retenue`` de l'appel qui change) porte le numéro de celle qu'elle remplace ; l'ancienne n'est annulée qu'après
 --  l'envoi réussi de la neuve, à la fin de l'appel ou au filet. ``annulation_demandee_par`` : l'appel qui a reçu le « oui » d'une annulation d'une commande
---  d'un autre appel ; la marque est réglée à la fin de cet appel ou au filet, jamais pendant. Quatre réglages du module : les textes du ticket d'une commande
---  modifiée (la marque en tête de la note, le texte quand aucun article ne change, le mot d'un ingrédient retiré ; audit 10B-c, M4), et l'interrupteur du
---  changement d'un appel à l'autre. Additive, réversible, idempotente. Politiques du portail (057) intouchées.
+--  d'un autre appel ; la marque est réglée à la fin de cet appel ou au filet, jamais pendant. Cinq réglages du module : les textes du ticket d'une commande
+--  modifiée (la marque en tête de la note, le mot du remplacement devant le numéro remplacé (audit de Pierre, R4), le texte quand aucun article ne change, le mot
+--  d'un ingrédient retiré ; audit 10B-c, M4), et l'interrupteur du changement d'un appel à l'autre. Additive, réversible, idempotente. Politiques du portail (057) intouchées.
 -- =====================================================================
 SET search_path = mark;
 
@@ -19,6 +19,7 @@ ALTER TABLE resto_reglage ADD COLUMN IF NOT EXISTS marque_modification text NOT 
 ALTER TABLE resto_reglage ADD COLUMN IF NOT EXISTS changer_d_un_appel_a_l_autre boolean NOT NULL DEFAULT true;
 ALTER TABLE resto_reglage ADD COLUMN IF NOT EXISTS aucun_article_change text NOT NULL DEFAULT 'aucun article changé';
 ALTER TABLE resto_reglage ADD COLUMN IF NOT EXISTS mot_du_retrait text NOT NULL DEFAULT 'sans';
+ALTER TABLE resto_reglage ADD COLUMN IF NOT EXISTS mot_du_remplacement text NOT NULL DEFAULT 'remplace';
 
 INSERT INTO schema_version (version, description) VALUES
     (58, 'Module Restauration : une commande neuve remplace une commande retrouvée, annulation demandée par un autre appel, marque de la modification')

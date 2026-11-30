@@ -1285,7 +1285,7 @@ async def produits_des_codes(connexion: asyncpg.Connection, etablissement_id: in
 
 async def _modification(connexion: asyncpg.Connection, etablissement_id: int, remplace: uuid.UUID | None) -> dict | None:
     """10B-c (X9) : ce que la caisse doit savoir d'une neuve qui remplace une commande DÉJÀ partie (``envoyee_le`` ou ``ref_fournisseur``) : les textes du ticket
-    réglés (la marque, ``aucun_article_change``, ``mot_du_retrait`` ; audit M4), le numéro court remplacé et les lignes d'avant, leurs choix et retraits compris (la
+    réglés (la marque, ``mot_du_remplacement``, ``aucun_article_change``, ``mot_du_retrait`` ; audit M4, audit de Pierre R4), le numéro court remplacé et les lignes d'avant, leurs choix et retraits compris (la
     différence s'écrit à la traduction). ``None`` sans remplacement, ou quand l'ancienne n'est jamais partie (une seule version
     existe chez la caisse : la neuve, sans marque). L'ancienne et ses lignes en UNE requête, dans CET établissement."""
     if remplace is None:
@@ -1300,8 +1300,8 @@ async def _modification(connexion: asyncpg.Connection, etablissement_id: int, re
         return None
     lignes = json.loads(r["lignes"]) if isinstance(r["lignes"], str) else r["lignes"]
     reglages = await reglages_du_module(connexion, etablissement_id)
-    return {"marque": reglages["marque_modification"], "aucun_article_change": reglages["aucun_article_change"], "mot_du_retrait": reglages["mot_du_retrait"],
-            "remplace": r["numero_court"], "lignes_avant": lignes}
+    return {"marque": reglages["marque_modification"], "mot_du_remplacement": reglages["mot_du_remplacement"], "aucun_article_change": reglages["aucun_article_change"],
+            "mot_du_retrait": reglages["mot_du_retrait"], "remplace": r["numero_court"], "lignes_avant": lignes}
 
 
 async def statut_commande(

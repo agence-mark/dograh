@@ -117,7 +117,7 @@ INVENTAIRE: dict[str, dict[str, tuple[str, str]]] = {
         "filet_retenue_min": (C, "reglages_du_module"),
         # Tranche 10B-c (migration 058) : les textes du ticket d'une commande modifiée, le changement d'un appel à l'autre
         "marque_modification": (C, "reglages_du_module"), "aucun_article_change": (C, "reglages_du_module"), "mot_du_retrait": (C, "reglages_du_module"),
-        "changer_d_un_appel_a_l_autre": (C, "reglages_du_module"),
+        "changer_d_un_appel_a_l_autre": (C, "reglages_du_module"), "mot_du_remplacement": (C, "reglages_du_module"),
     },
     "resto_reglage_type": {
         "site_id": ID, "maj_le": DATE, "type": (A, "services"), "ouvert": (A, "services"), "delai_minimal": (B, "temps_de_preparation"),
