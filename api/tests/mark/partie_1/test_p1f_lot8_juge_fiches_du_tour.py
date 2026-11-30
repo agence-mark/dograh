@@ -54,8 +54,8 @@ async def test_vider_et_annuler_dans_la_fiche_puis_redire_un_article_garde_n_est
 
 
 async def test_le_vidage_qui_garde_un_article_d_avant_est_une_faute_rc2(faire_monde, monkeypatch):
-    """R1 de l'audit 8b-2 : « on recommence, une regina » : la fiche vide le panier ET ajoute une regina. Si le vidage laisse l'ancien article gardé de côté (mutation : ``vider_commande``
-    garde l'attente), l'ancien reste en plus du nouveau : le juge ne doit pas excuser cela comme « gardé de côté », même quand le compte gardé ne baisse pas."""
+    """R1 de l'audit 8b-2, rejoué selon T32 : « annulez tout » (la fiche annule seule) vide aussi les articles gardés d'avant. Si l'annulation laisse l'ancien article gardé de côté (mutation : ``vider_commande``
+    garde l'attente), il survit : le juge ne doit pas l'excuser comme « gardé de côté »."""
     from api.services.commande import moteur
 
     vrai_vidage = moteur.vider_commande
@@ -70,6 +70,6 @@ async def test_le_vidage_qui_garde_un_article_d_avant_est_une_faute_rc2(faire_mo
     partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
     assert await partie.recette("E2")
     await partie.geste("G1")
-    o = await partie.fusion(("G14", "G1"))
-    assert o is not None and C.en_attente(o.apres) == 2, C.en_attente(o.apres)  # l'ancien reste et le nouveau s'ajoute
+    o = await partie.geste("G13")  # T32 (Evan, 29/11 20 h 53) : annuler + article est refusé (``annulation_ou_suite``), et vider seul (G12) n'a rien à vider (panier sans ligne, ``sans objet``) : le vidage des gardés se joue par l'annulation seule (G13)
+    assert o is not None and C.en_attente(o.apres) == 1, C.en_attente(o.apres)  # l'ancien article survit à l'annulation
     assert any(code == "RC2" for code, _ in C.rc2(o)), "le juge excuse un article d'avant gardé après le vidage"
