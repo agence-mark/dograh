@@ -147,3 +147,76 @@ def dire_du_modele(e, r, phrase: str, relance: str | None = None) -> str | None:
         return retenue.a_dire
     suite = verif.controler_la_relance(relance if relance is not None else phrase)
     return suite.a_dire if suite is not None else (relance if relance is not None else phrase)
+
+
+class ConnexionDeLEssai:
+    """T38 : la connexion qu'ouvre l'appel de l'essai, celle du monde. La mémoire de l'appel peut la fermer ou l'abandonner (``close``, ``terminate``) : elle est
+    seulement notée fermée, la connexion du monde sert encore au test. Le reste passe à la connexion du monde."""
+
+    def __init__(self, connexion):
+        self._connexion = connexion
+        self._fermee = False
+
+    def __getattr__(self, nom):
+        return getattr(self._connexion, nom)
+
+    def is_closed(self) -> bool:
+        return self._fermee or self._connexion.is_closed()
+
+    async def close(self) -> None:
+        self._fermee = True
+
+    def terminate(self) -> None:
+        self._fermee = True
+
+
+def appel_de_l_essai(e):
+    """T38 : l'appel ouvert de l'essai. L'essai n'en a pas (``porte_essai`` remplace ``registre_des_sources.ouvrir`` : aucun geste n'en crée) ; en vrai il existe dès le décroché
+    ou le premier geste. Inscrit une fois par essai par ``monkeypatch.setitem`` (retiré à la fin du test), sans connexion : la première est ouverte au premier besoin et comptée
+    (``ouvertures``)."""
+    from api.services.restauration.appel_et_memoire import memoire_de_l_appel as MEMOIRE
+    from api.services.restauration.appel_et_memoire.appel import Lieu
+
+    appel = MEMOIRE.appel_ouvert(e.ctx.run_id)
+    if appel is None:
+        async def connecter(_nom_base):
+            return ConnexionDeLEssai(e.monde.c)
+
+        appel = MEMOIRE.AppelOuvert(e.monde.base, lieu=Lieu(e.monde.base, e.monde.a, 1), connecter=connecter)
+        e.monkeypatch.setitem(MEMOIRE._APPELS, str(e.ctx.run_id), appel)
+    return appel
+
+
+async def tour_de_parole(e, parole: str = "vous fermez à quelle heure ?", *, llm=None, attendre: bool = True) -> None:
+    """T38 : une parole nouvelle de la personne, sans fiche, comme la voix et le clavier la passent au cerveau : la requête traverse ``preparer_la_requete`` (le seul endroit
+    où le crochet ``a_chaque_tour`` est joué) sur un moteur qui porte l'appel et la fiche de l'essai. Un essai n'a ni étape ni cerveau : les passages d'étape et la forme de
+    la requête sont neutralisés le temps du tour. ``llm`` : le cerveau de l'agent qui parle (un autre : le collègue après une passation). ``attendre`` : la retente
+    lancée est attendue (au plus 5 s)."""
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    import pytest
+
+    from pipecat.frames.frames import LLMContextFrame
+    from pipecat.processors.aggregators.llm_context import LLMContext
+
+    from api.services.pipecat import avant_la_requete as AV
+    from api.services.workflow import decideur_de_fin_de_tour as DECIDEUR
+    from api.services.workflow import passage_sur_la_fiche as PASSAGE
+
+    appel = appel_de_l_essai(e)
+    moteur = SimpleNamespace(_workflow_run_id=e.ctx.run_id, _gathered_context=e.fiche_de_l_appel)
+    trame = LLMContextFrame(context=LLMContext(messages=[{"role": "user", "content": parole}]))
+
+    async def forme(_moteur, _llm, t):
+        return t
+
+    with pytest.MonkeyPatch.context() as mp:
+        for cible, nom in ((PASSAGE, "avant_la_requete"), (PASSAGE, "fiche_deja_vraie_avant_la_requete"), (PASSAGE, "sinon_avant_la_requete"),
+                           (DECIDEUR, "arbitre_avant_la_requete")):
+            mp.setattr(cible, nom, AsyncMock(return_value=False))
+        mp.setattr(AV, "preparer_la_forme", forme)
+        await AV.preparer_la_requete(moteur, llm if llm is not None else object(), trame)
+    tache = getattr(appel, "retente", None)  # aucune retente lancée : rien à attendre
+    if attendre and tache is not None:
+        await asyncio.wait({tache}, timeout=5.0)
