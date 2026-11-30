@@ -14,6 +14,7 @@ import pathlib
 import pytest
 
 from api.services.commande import contrat as K
+from api.tests.mark.partie_1 import aides_de_la_commande as AC
 from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, faits, ligne, lignes_de_l_appel, raisons, retrouver
 from api.tests.mark.partie_1.test_p1f_lot10b_d_prete import NUMERO_DU_RESTAURANT, _enregistreurs, _prete
 
@@ -89,3 +90,39 @@ async def test_d2_annuler_une_prete_retrouvee_au_tour_d_avant_alerte(essai_de, m
     await e.finir_l_appel()
     assert await ligne(e, numero) == avant and (await ligne(e, numero))["statut"] == "prete"
     assert (len(courriels), len(textos)) == (1, 1) and court in courriels[0][1] and "annuler" in courriels[0][1], (courriels, textos)
+
+
+# --------------------------------------------------------------------------- D3 : une commande à part, et « laissez, c'est bon »
+
+async def test_d3a_commande_a_part_apres_une_prete_retrouvee(essai_de, monkeypatch):
+    """Prête retrouvée, ajout refusé ; le client accepte « une commande à part » : ``garder_la_commande`` laisse la prête telle quelle (la visée est relâchée), l'ajout ouvre une
+    commande neuve par le chemin ordinaire. 2 commandes, la neuve en caisse à la fin, aucune alerte de changement."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, numero, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    avant = await ligne(e, numero)
+    await retrouver(e)
+    assert K.CASE_GARDER not in K.cases_cachees(K.vue_de_l_appel(e.fiche_de_l_appel))  # le geste est offert tant que la prête est visée
+    refuse = await e.tour("une regina", ajouter=[REGINA])
+    assert "commande_pas_modifiable" in raisons(refuse) and await lignes_de_l_appel(e) == [], refuse
+    r = await e.tour("oui, une nouvelle commande à part, une regina normale", **{K.CASE_GARDER: True, "ajouter": [REGINA]})
+    assert "commande_pas_modifiable" not in raisons(r) and len(e.p["lignes"]) == 1, r
+    assert K.CLE_COMMANDE_VISEE not in e.fiche_de_l_appel and K.CLE_DEMANDE_NON_REGLEE not in e.fiche_de_l_appel, e.fiche_de_l_appel
+    await AC.a_emporter(e)
+    await AC.refuser_la_proposition(e)
+    await AC.jusqu_a_l_enregistrement(e)
+    await e.finir_l_appel()
+    assert len(e.source.prise.recues) == 2, e.source.prise.recues  # la première (envoyée par son appel) et la neuve
+    assert await ligne(e, numero) == avant and len(await lignes_de_l_appel(e)) == 1
+    assert (courriels, textos) == ([], [])
+
+
+async def test_d3b_laissez_c_est_bon_efface_la_demande(essai_de, monkeypatch):
+    """Une demande notée sur la prête, puis « laissez, c'est bon » : la demande tombe, zéro alerte."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
+    assert e.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]["raison"] == "prete_changement_demande"
+    await e.tour("laissez, c'est bon", **{K.CASE_GARDER: True})
+    assert K.CLE_DEMANDE_NON_REGLEE not in e.fiche_de_l_appel, e.fiche_de_l_appel
+    await e.finir_l_appel()
+    assert (courriels, textos) == ([], [])
