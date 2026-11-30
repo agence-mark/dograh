@@ -96,14 +96,14 @@ def annulee(p: dict[str, Any]) -> bool:
     return courante(p) == ANNULEE
 
 
-def finie(p: dict[str, Any]) -> bool:
-    return courante(p) in FINIES
-
 def ecrite_par_cet_appel(enregistree: dict[str, Any] | None) -> bool:
     """10B-c (audit de Pierre, point 14) : cet appel a écrit une commande. Une commande d'un autre appel seulement reprise (``numero == remplace``) n'est pas écrite :
     tant que rien ne change, la commande est celle de l'autre appel."""
     return bool(enregistree) and enregistree.get("numero") != enregistree.get("remplace")
 
+
+def finie(p: dict[str, Any]) -> bool:
+    return courante(p) in FINIES
 
 
 def _relecture_posee(p: dict[str, Any]) -> bool:
