@@ -1,7 +1,7 @@
 {
  "lot": "t38",
  "mode": "rapide",
- "commit_teste": "dd98585be2862e143d57f180afbf8343d16f98ec",
+ "commit_teste": "a86c2aa3f61b68c72f20168389fc5af1ffc28d0d",
  "base_de_comparaison": "b455f1c9d26c334a9b086bbc77d0ea66c95528a1",
  "poste": "sa12",
  "vert": true,
@@ -9,7 +9,7 @@
   "ruff": {
    "vert": true,
    "ecarts": [],
-   "fichiers_de_la_zone": 9
+   "fichiers_de_la_zone": 11
   },
   "linter": {
    "vert": true,
@@ -26,7 +26,7 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.18s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.32s ========================"
   },
   "noqa": {
    "vert": true,
@@ -45,7 +45,7 @@
     "tests/mark/partie_1/test_l05_latence.py",
     "tests/mark/partie_1/test_p1f_lot4_appel.py"
    ],
-   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot4_appel.py::test_un_appel_a_la_voix_inactif_est_ferme_et_un_appel_vivant_reste\nPASSED tests/mark/partie_1/test_p1f_lot4_appel.py::test_un_appel_a_la_voix_encore_vivant_n_est_jamais_ferme_meme_sans_aucun_geste_d_outil\nPASSED tests/mark/partie_1/test_p1f_lot4_appel.py::test_un_appel_dont_un_geste_tient_le_verrou_n_est_pas_ferme\nPASSED tests/mark/partie_1/test_p1f_lot4_appel.py::test_le_balayage_lance_au_demarrage_ferme_seul_l_appel_inactif\nPASSED tests/mark/partie_1/test_p1f_lot4_appel.py::test_la_reouverture_se_dit_a_l_heure_du_restaurant_et_selon_l_horloge_donnee\n================ 187 passed, 10 warnings in 102.27s (0:01:42) ================="
+   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot4_appel.py::test_un_appel_a_la_voix_inactif_est_ferme_et_un_appel_vivant_reste\nPASSED tests/mark/partie_1/test_p1f_lot4_appel.py::test_un_appel_a_la_voix_encore_vivant_n_est_jamais_ferme_meme_sans_aucun_geste_d_outil\nPASSED tests/mark/partie_1/test_p1f_lot4_appel.py::test_un_appel_dont_un_geste_tient_le_verrou_n_est_pas_ferme\nPASSED tests/mark/partie_1/test_p1f_lot4_appel.py::test_le_balayage_lance_au_demarrage_ferme_seul_l_appel_inactif\nPASSED tests/mark/partie_1/test_p1f_lot4_appel.py::test_la_reouverture_se_dit_a_l_heure_du_restaurant_et_selon_l_horloge_donnee\n================ 187 passed, 10 warnings in 103.28s (0:01:43) ================="
   }
  }
 }
