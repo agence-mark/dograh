@@ -75,6 +75,29 @@ def _avec_les_cases_decrites(valeur, decrites: list[dict]):
     return _sur_chaque_liste_de_cases(valeur, decrire)
 
 
+def _avec_les_etats_ajoutes(valeur: dict, ajouts: list[dict]) -> dict:
+    """10B-c (audit de Pierre, point 12) : les états que la version 7 ajoute (``etats_ajoutes`` d'``ecarts_v7.json``), pour une case qui n'existe que dans un état que le banc
+    n'a pas joué : sur chaque carte, une copie de l'état ``de`` de l'étape, nommée ``etat``, sa vue complétée de ``vue``, la case ``case`` placée après ``apres`` dans sa fiche ;
+    elle vient juste avant l'état ``de`` (l'ordre des cases du contrat reste celui des rendus)."""
+    cartes: dict[str, list] = {}
+    for carte, etats in valeur["cartes"].items():
+        sortie: list[dict] = []
+        for e in etats:
+            for a in ajouts:
+                if e["etape"] == a["etape"] and e["etat"] == a["de"]:
+                    copie = json.loads(json.dumps(e))
+                    copie["etat"], copie["vue"] = a["etat"], {**copie["vue"], **a["vue"]}
+                    for o in copie["outils"]:
+                        parametres = o["function"]["parameters"]
+                        if o["function"]["name"] == "fiche" and a["apres"] in parametres["properties"]:
+                            parametres["properties"] = {nom: s for cle, v in parametres["properties"].items()
+                                                        for nom, s in ((cle, v), *(((a["case"], a["schema"]),) if cle == a["apres"] else ()))}
+                    sortie.append(copie)
+            sortie.append(e)
+        cartes[carte] = sortie
+    return {**valeur, "cartes": cartes}
+
+
 @lru_cache(maxsize=8)
 def rendus_du_banc(version: str = TEMOIN) -> dict:
     """``banc/rendus.json`` tel que le banc l'a produit : gelé (son empreinte est celle de la version 6, commit ``609437c5``)."""
@@ -84,10 +107,10 @@ def rendus_du_banc(version: str = TEMOIN) -> dict:
 @lru_cache(maxsize=8)
 def rendus(version: str = TEMOIN) -> dict:
     """Les rendus du banc de la version 7 : ceux du banc, plus les écarts déclarés (``ecarts_v7.json``), les cases que la v7 ajoute (``cases_ajoutees``, ex. ``second_numero``) et
-    celles qu'elle décrit (``cases_decrites``, ex. ``a_eviter``)."""
+    celles qu'elle décrit (``cases_decrites``, ex. ``a_eviter``), puis les états qu'elle ajoute (``etats_ajoutes``, ex. l'annulation demandée et sa case ``garder_la_commande``)."""
     ecarts = json.loads((DOSSIER / TEMOIN / "banc" / "ecarts_v7.json").read_text(encoding="utf-8"))
     ajoutees = _avec_les_cases_ajoutees(_ecarts_de_la_v7(rendus_du_banc(version)), ecarts.get("cases_ajoutees") or [])
-    return _avec_les_cases_decrites(ajoutees, ecarts.get("cases_decrites") or [])
+    return _avec_les_etats_ajoutes(_avec_les_cases_decrites(ajoutees, ecarts.get("cases_decrites") or []), ecarts.get("etats_ajoutes") or [])
 
 
 def rendu(etape: str, etat: str, carte: str = CARTE_TEMOIN, version: str = TEMOIN) -> list[dict]:
