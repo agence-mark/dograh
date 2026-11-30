@@ -190,10 +190,17 @@ def _commande_retrouvee(c: dict[str, Any], trouvee_par: str) -> dict[str, Any]:
 
 
 def _designees_du_numero_qui_appelle(du_numero: list[dict[str, Any]], demande: dict[str, Any]) -> list[dict[str, Any]]:
-    """Parmi les commandes du numéro qui appelle, celles que la personne désigne : rien de dit (hors son propre téléphone, qui ne départage personne) = toutes ; sinon celles qui
-    concordent avec au moins un champ dit, et AUCUNE si elle en désigne une autre (« la L14 » quand le téléphone n'a que la L12 : la L12 n'est pas rendue)."""
+    """Parmi les commandes du numéro qui appelle, celles que la personne désigne. Un numéro de commande dit décide seul : la commande qui le porte, ou AUCUNE (« la L14 » quand le
+    téléphone n'a que la L12 : la L12 n'est pas rendue, la concordance ordinaire prend la suite). Sinon, les commandes qui concordent avec le PLUS de champs dits ; rien de dit
+    = toutes. Un téléphone dit ne départage personne (le sien porte toutes ses commandes, un autre n'en désigne aucune de celles-ci)."""
     dits = {c for c, v in demande.items() if c != "telephone" and v not in (None, "", [])}
-    return [c for c in du_numero if set(c["concordants"]) & dits] if dits else du_numero
+    if "numero_de_commande" in dits:
+        return [c for c in du_numero if "numero_de_commande" in c["concordants"]]
+    if not dits:
+        return du_numero
+    comptes = [(len(set(c["concordants"]) & dits), c) for c in du_numero]
+    plus = max((n for n, _ in comptes), default=0)
+    return [c for n, c in comptes if n == plus] if plus else []
 
 
 async def _retrouver_d_un_appel_a_l_autre(source: Source, p: dict[str, Any], appelant: "Appelant", demande: dict[str, Any], essais: int, transfert_regle: bool) -> Resultat:
