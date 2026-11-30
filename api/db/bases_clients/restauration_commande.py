@@ -1237,12 +1237,12 @@ async def produits_des_codes(connexion: asyncpg.Connection, etablissement_id: in
 
 async def _modification(connexion: asyncpg.Connection, etablissement_id: int, remplace: uuid.UUID | None) -> dict | None:
     """10B-c (X9) : ce que la caisse doit savoir d'une neuve qui remplace une commande DÉJÀ partie (``envoyee_le`` ou ``ref_fournisseur``) : la marque du réglage, le numéro
-    court remplacé, les lignes et la note d'avant (la différence s'écrit à la traduction). ``None`` sans remplacement, ou quand l'ancienne n'est jamais partie (une seule version
+    court remplacé et les lignes d'avant (la différence s'écrit à la traduction). ``None`` sans remplacement, ou quand l'ancienne n'est jamais partie (une seule version
     existe chez la caisse : la neuve, sans marque). L'ancienne et ses lignes en UNE requête, dans CET établissement."""
     if remplace is None:
         return None
     r = await connexion.fetchrow(
-        "SELECT c.numero_court, c.note, c.envoyee_le, c.ref_fournisseur, "
+        "SELECT c.numero_court, c.envoyee_le, c.ref_fournisseur, "
         "COALESCE(json_agg(json_build_object('code_caisse', l.code_caisse, 'nom', l.nom, 'quantite', l.quantite) ORDER BY l.rang) "
         "FILTER (WHERE l.numero IS NOT NULL), '[]'::json) AS lignes "
         "FROM mark.resto_commande c LEFT JOIN mark.resto_commande_ligne l ON l.numero = c.numero AND l.site_id = c.site_id "
@@ -1251,7 +1251,7 @@ async def _modification(connexion: asyncpg.Connection, etablissement_id: int, re
         return None
     lignes = json.loads(r["lignes"]) if isinstance(r["lignes"], str) else r["lignes"]
     marque = (await reglages_du_module(connexion, etablissement_id))["marque_modification"]
-    return {"marque": marque, "remplace": r["numero_court"], "lignes_avant": lignes, "note_avant": r["note"]}
+    return {"marque": marque, "remplace": r["numero_court"], "lignes_avant": lignes}
 
 
 async def statut_commande(

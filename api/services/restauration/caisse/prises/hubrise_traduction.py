@@ -531,15 +531,13 @@ def difference_des_lignes(avant: list[dict], apres: list[dict]) -> str:
     return ", ".join(morceaux) or "aucun article changé"
 
 
-def _notes_du_remplacement(commande: dict, note: str | None, consigne: str | None, corps: dict[str, Any]) -> str | None:
-    """10B-c (X9) : la neuve remplace une commande déjà partie. Rend la note du client : la marque du réglage, le numéro court remplacé et la différence, en tête ; une note
-    ajoutée après coup (absente de l'ancienne) est écrite pour la cuisine à part (``seller_notes`` du ``corps``, 312)."""
+def _notes_du_remplacement(commande: dict, note: str | None) -> str:
+    """10B-c (X9) : la neuve remplace une commande déjà partie. Rend la note du client : la marque du réglage, le numéro court remplacé et la différence, en tête, puis la
+    note entière de la neuve. La neuve est une commande CRÉÉE : sa note, qui ouvre par l'allergie (E22), reste dans la note imprimée ; jamais en ``seller_notes``, dont ce
+    qu'une caisse fait n'est pas vu (audit 10B-c, B1)."""
     modification = commande["modification"]
-    ajoutee = note if note and note != _note_sans_la_consigne(modification.get("note_avant"), consigne) else None
-    if ajoutee:
-        corps["seller_notes"] = ajoutee
     tete = f"{modification['marque']} : remplace {modification['remplace']} : {difference_des_lignes(modification.get('lignes_avant') or [], commande.get('lignes') or [])}"
-    return " ; ".join(m for m in (tete, None if ajoutee else note) if m)
+    return " ; ".join(m for m in (tete, note) if m)
 
 
 def ou_en_est_de_statut(statut: Any) -> str | None:
@@ -573,7 +571,7 @@ def commande_vers_hubrise(commande: dict, *, formules: dict[str, dict] | None = 
         corps["customer"]["delivery_notes"] = livraison
     note = _note_sans_la_consigne(commande.get("note"), consigne)
     if commande.get("modification"):
-        note = _notes_du_remplacement(commande, note, consigne, corps)
+        note = _notes_du_remplacement(commande, note)
     if note:
         corps["customer_notes"] = note
     heure = commande.get("heure_voulue")
