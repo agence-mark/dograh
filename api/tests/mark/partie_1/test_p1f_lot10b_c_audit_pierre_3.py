@@ -242,3 +242,33 @@ async def test_annulation_d_une_commande_trouvee_par_deux_donnees_remet_tout_a_z
     assert not p.get("numero_dicte_accepte") and not p.get(ETAPE.CLE_DONNEES_GARDEES_AU_CODE), p
     r = await e2.tour("non, finalement gardez-la", **{K.CASE_GARDER: True})
     assert e2.p["client"].get("telephone") and e2.p.get("note") == "sans oignon", (r, e2.p)
+
+
+# --------------------------------------------------------------------------- point 13
+
+
+async def test_ancienne_annulee_chez_nous_et_dite_a_la_caisse_en_une_transaction(essai_de, monkeypatch):
+    """Client change sa commande ; à la fin de l'appel la neuve part, puis la base coupe entre « annulée chez nous » et « annulation à dire » / avant : L12 annulée chez nous,
+    jamais dite à la caisse, le filet ne la voit plus (``anciennes_a_retirer`` écarte les annulées) : L12 et la neuve préparées / après : les deux écritures tiennent ou
+    tombent ensemble ; le filet retire L12 en caisse."""
+    from api.db.bases_clients import restauration_liaison as liaison_db
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_pierre import _le_filet, _recues
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import changer
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    e2 = await second_appel(e1)
+    await changer(e2)
+    vrai = liaison_db.garder_l_annulation_a_dire
+
+    async def coupure(*_a, **_k):
+        raise ConnectionError("base coupée")
+
+    monkeypatch.setattr(liaison_db, "garder_l_annulation_a_dire", coupure)
+    await e2.finir_l_appel()
+    monkeypatch.setattr(liaison_db, "garder_l_annulation_a_dire", vrai)
+    neuve = str((await lignes_de_l_appel(e2))[0]["numero"])
+    assert len(_recues(e2, neuve)) == 1
+    assert (await ligne(e2, ancienne))["statut"] != "annulee" or (await ligne(e2, ancienne))["annulation_a_dire_le"] is not None  # jamais annulée chez nous sans être à dire
+    for _ in range(2):
+        await _le_filet(e2)
+    assert (await ligne(e2, ancienne))["statut"] == "annulee" and e2.source.prise.annulees == [ancienne]
