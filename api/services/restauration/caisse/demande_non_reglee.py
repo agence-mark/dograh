@@ -170,10 +170,8 @@ async def _alerter(organization_id: int | None, run_id: Any, fiche: dict | None)
     try:
         if prete is not None:
             cle_allergie = _CleDeFin({"raison": "allergie_non_transmise", "etablissement_id": prete.get("etablissement_id")}, run_id)
-            try:
-                await _alerter_l_allergie_de_la_prete(c, organization_id, run_id, prete, allergie, str(prete.get("telephone") or ""), cle_allergie)
-            except Exception:  # noqa: BLE001 -- l'alerte de la demande part quand même ; au journal, avec sa pile
-                logger.exception(f"[.mark] Call {run_id}: alerting its allergy failed")
+            # l'alerte de la demande part quand même si celle de l'allergie lève (au journal)
+            await sans_lever(_alerter_l_allergie_de_la_prete(c, organization_id, run_id, prete, allergie, str(prete.get("telephone") or ""), cle_allergie), f"Call {run_id}: alerting its allergy")
         if demande is not None:
             await _alerter_la_demande(c, organization_id, run_id, demande, allergie)
     finally:
