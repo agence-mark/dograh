@@ -1356,6 +1356,7 @@ def _transfert_de_l_appel(ctx: Any) -> str:
 
 CASES_QUI_CHANGENT_LA_COMMANDE = frozenset({"ajouter", "retirer_article", "changer_quantite"})
 CASES_QUI_ANNULENT_LA_COMMANDE = frozenset({"annuler_une_commande_enregistree"})
+RAISONS_D_UNE_COMMANDE_PRETE = frozenset({"prete_changement_demande", "prete_annulation_demandee"})
 
 
 def _la_visee_est_prete(fiche_de_l_appel: dict[str, Any]) -> bool:
@@ -1375,7 +1376,7 @@ def _noter_la_demande_non_reglee(f: LaFiche, raison: str, cases: Iterable[str] =
         "raison": raison,
         **({"etablissement_id": lieu.etablissement_id} if lieu is not None else {}),
         **({"telephone": telephone} if (telephone := contexte_appelant_affiche(f.ctx)) else {}),  # le téléphone du client : l'alerte d'une commande introuvable ne connaît que lui
-        **({"numero": visee["numero"]} if isinstance(visee, dict) and raison.startswith("prete_") else {}),
+        **({"numero": visee["numero"]} if isinstance(visee, dict) and raison in RAISONS_D_UNE_COMMANDE_PRETE else {}),
         **({"demande": demande} if demande else {}),
     }
 
@@ -1454,8 +1455,6 @@ async def _case_du_panier(f: LaFiche, case: str) -> tuple[Resultat, str | None] 
 
 async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | None] | None:
     """Une case, par son opération nommée. ``None`` : rien n'est exécuté. Sinon ``(résultat, opération)`` ; sans opération, la case a déjà rangé ses résultats."""
-    if _refuse_faute_de_commande_modifiable(f, case):
-        return None
     if case in INFORMATIONS:
         if f.informations_faites:
             return None
@@ -1495,12 +1494,17 @@ def heures_a_dire(f: LaFiche) -> list[Resultat]:
     return [r for r in f.bruts if r.manque == "heure_voulue" and not statut_qui_refuse(r.statut) and r.statut not in ("RETENU", "OK")][:1]
 
 
+def _case_passee(f: LaFiche, case: str) -> bool:
+    """Une case qui ne s'exécute pas : écartée, déjà faite, ou refusée par la porte de la commande modifiable (le refus est rangé dans la fiche)."""
+    return case in f.ecartees or "*" in f.ecartees or case in f.deja_faites or _refuse_faute_de_commande_modifiable(f, case)
+
+
 async def _appliquer(f: LaFiche) -> None:
     """Les cases dans l'ordre du code, chacune par son opération nommée."""
     if "ajouter" in f.deja_faites:
         _ranger_la_fiche_refaite(f)
     for case in ordre_des_cases(f.fiche):
-        if case in f.ecartees or "*" in f.ecartees or case in f.deja_faites:
+        if _case_passee(f, case):
             continue
         sortie = await _appliquer_la_case(f, case)
         if sortie is None:

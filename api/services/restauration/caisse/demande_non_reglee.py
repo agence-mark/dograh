@@ -14,8 +14,10 @@ from __future__ import annotations
 from typing import Any
 
 from loguru import logger
+from redis.exceptions import RedisError
 
 from api.db.bases_clients import connexion as base_client
+from api.db.bases_clients.connexion import BaseClientIndisponible, NomDeBaseInvalide
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import commande_complete
 from api.db.bases_clients.restauration_reglage import reglages_du_module
@@ -24,7 +26,7 @@ from api.services.commande import contrat
 from api.services.commande import panier as P
 from api.services.commande.moteur.socle import allergie_de_la_commande
 from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
-from api.services.restauration.caisse.envoi_caisse import RAISONS_SANS_COMMANDE, alerter, alerter_sans_commande, secours_par_defaut
+from api.services.restauration.caisse.envoi_caisse import RAISONS_SANS_COMMANDE, alerter, alerter_sans_commande, sans_lever, secours_par_defaut
 from api.services.restauration.caisse.prises.modification import difference_des_lignes
 from api.services.restauration.envois_et_sms.une_fois import une_seule_fois
 
@@ -70,7 +72,7 @@ async def _premiere_fois(demande: dict, run_id: Any) -> bool:
     """Une fin rejouée n'alerte pas deux fois. La clé tombée (Redis) ne tait jamais une alerte : elle part, au pire deux fois (R1)."""
     try:
         return await une_seule_fois(f"alerte:{demande.get('etablissement_id')}:{run_id}:{demande['raison']}")
-    except Exception as erreur:  # noqa: BLE001 -- R1
+    except (RedisError, OSError, TimeoutError) as erreur:
         logger.error(f"[.mark] Call {run_id}: the once-only key is unavailable, the alert goes out anyway: {type(erreur).__name__}")
         return True
 
@@ -80,7 +82,7 @@ async def _se_connecter(organization_id: int, run_id: Any) -> Any:
     try:
         nom_base = await rattachement.nom_de_la_base(organization_id)
         return await base_client.connecter(nom_base) if nom_base else None
-    except Exception:  # noqa: BLE001 -- R1
+    except (BaseClientIndisponible, NomDeBaseInvalide):
         logger.exception(f"[.mark] Call {run_id}: no connection to alert its unsettled request")
         return None
 
@@ -124,7 +126,4 @@ async def _alerter(organization_id: int | None, run_id: Any, fiche: dict | None)
 
 async def alerter_la_demande_non_reglee(organization_id: int | None, run_id: Any, fiche: dict | None) -> None:
     """Voir le module. Ne lève jamais (R1) : la fin de l'appel continue."""
-    try:
-        await _alerter(organization_id, run_id, fiche)
-    except Exception:  # noqa: BLE001 -- R1 : au journal, avec sa pile
-        logger.exception(f"[.mark] Call {run_id}: alerting its unsettled request failed")
+    await sans_lever(_alerter(organization_id, run_id, fiche), f"Call {run_id}: alerting its unsettled request")

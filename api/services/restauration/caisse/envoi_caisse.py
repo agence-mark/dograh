@@ -422,10 +422,15 @@ async def alerter_sans_commande(
             modele_sms=TEXTES_D_ALERTE[raison].sms, ticket=False, cle=cle,
         )
         logger.info(f"[.mark] Rescue ladder without an order ({raison}): {bilan}")
+    await sans_lever(secours(organization_id, sujet, texte), f"The rescue message ({raison})")
+
+
+async def sans_lever(appel: Awaitable[None], quoi: str) -> None:
+    """Attend ``appel`` sans jamais lever : dire une panne ne doit pas en faire une seconde ; l'échec est au journal."""
     try:
-        await secours(organization_id, sujet, texte)
+        await appel
     except Exception as erreur:  # noqa: BLE001 -- dire une panne ne doit pas en faire une seconde
-        logger.error(f"[.mark] The rescue message ({raison}) failed: {type(erreur).__name__}")
+        logger.error(f"[.mark] {quoi} failed: {type(erreur).__name__}")
 
 
 async def alerter(
@@ -451,7 +456,4 @@ async def alerter(
         detail=(detail_du_changement_perdu(commande) if raison == "prete_changee" and not detail else detail),
     )
     logger.info(f"[.mark] Order {numero}: rescue ladder {bilan}")
-    try:
-        await secours(organization_id, sujet, texte)
-    except Exception as erreur:  # noqa: BLE001 -- dire une panne ne doit pas en faire une seconde
-        logger.error(f"[.mark] Order {numero}: the rescue message failed: {type(erreur).__name__}")
+    await sans_lever(secours(organization_id, sujet, texte), f"Order {numero}: the rescue message")

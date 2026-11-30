@@ -267,3 +267,22 @@ def test_allergie_dite_n_est_lue_que_par_une_porte():
                 if lit:
                     lecteurs.append(f"{chemin.name}:{fonction.name}")
     assert set(lecteurs) <= {"envoi_a_la_fin.py:allergie_non_transmise"}, lecteurs
+
+
+async def test_alerte_part_meme_si_la_cle_a_usage_unique_est_tombee(essai_de, monkeypatch):
+    """Redis tombé : l'alerte part quand même (au pire deux fois), elle n'est jamais tue."""
+    from redis.exceptions import ConnectionError as RedisTombe
+
+    from api.services.restauration.caisse import demande_non_reglee as DNR
+
+    courriels, textos = _enregistreurs(monkeypatch)
+
+    async def redis_tombe(_cle):
+        raise RedisTombe("redis tombé")
+
+    monkeypatch.setattr(DNR, "une_seule_fois", redis_tombe)
+    e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
+    e.fiche_de_l_appel[CLE_TRANSFERTS] = [{"issue": "sans_reponse"}]
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)

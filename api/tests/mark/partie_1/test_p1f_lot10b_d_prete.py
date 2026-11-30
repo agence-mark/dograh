@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from api.db.bases_clients.connexion import BaseClientIndisponible
 from api.services.annonce.constantes import FERME, OUVERT, SUR_RENDEZ_VOUS
 from api.services.commande import contrat as K
 from api.services.commande import moteur
@@ -162,7 +163,7 @@ async def test_introuvable_et_panne_alertent(essai_de, monkeypatch):
     e.ctx.run_id = f"{e.ctx.run_id}-panne"
 
     async def base_coupee(_nom):
-        raise ConnectionError("base coupée")
+        raise BaseClientIndisponible("base coupée")
 
     e.monkeypatch.setattr(base_client, "connecter", base_coupee)
     await e.finir_l_appel()
