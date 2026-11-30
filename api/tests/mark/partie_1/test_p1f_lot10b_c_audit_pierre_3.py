@@ -308,3 +308,49 @@ async def test_gardez_la_dit_au_modele_que_la_commande_est_gardee(essai_de):
     await e2.tour("oui", reponse={"question_id": CONV.question_de(e2.p)["id"], "sens": "accepte"})
     r = await e2.tour("non, finalement gardez-la", **{K.CASE_GARDER: True})
     assert un_fait(r, "annulation_retiree") is True and "gardée" in str(r.get("a_faire")), r
+
+
+# --------------------------------------------------------------------------- point 15
+
+
+async def test_tete_du_ticket_dit_l_allergie_seule(essai_de):
+    """Rappel, « ma fille est allergique aux noix », « oui » / avant : la tête du ticket « aucun article changé » (l'allergie est plus bas) / après : la tête dit l'allergie."""
+    from api.db.bases_clients.restauration_commande import commande_complete
+    from api.services.restauration.caisse.prises.modification import tete_de_la_modification
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    _allergie_dite_au_rappel(e2)
+    await e2.tour("ma fille est allergique aux noix")
+    await AC.jusqu_a_l_enregistrement(e2)
+    neuve = await commande_complete(e2.monde.c, e2.monde.a, str((await lignes_de_l_appel(e2))[0]["numero"]))
+    tete = tete_de_la_modification(neuve)
+    assert tete and "noix" in tete and "aucun article" not in tete, tete
+
+
+def test_tete_du_ticket_dit_mode_heure_adresse_et_note_de_ligne():
+    """Chaque donnée changée d'une version à l'autre est dite dans la tête : le mode, l'heure, l'adresse, la note d'une ligne (jamais « aucun article changé » seul)."""
+    from datetime import datetime, timezone
+
+    from api.services.restauration.caisse.prises.modification import tete_de_la_modification
+
+    ligne_avant = {"code_caisse": "PIZ", "nom": "Regina", "quantite": 1, "choix": [], "retires": [], "note": None}
+    modification = {
+        "marque": "MODIF", "mot_du_remplacement": "remplace", "aucun_article_change": "aucun article changé", "mot_du_retrait": "sans", "remplace": "E12", "fuseau": "Europe/Paris",
+        "lignes_avant": [ligne_avant], "avant": {"note": None, "mode": "emporter", "heure": "19:00", "adresse": None},
+    }
+    base = {"modification": modification, "lignes": [dict(ligne_avant)], "note": None, "mode": "emporter", "heure_voulue": datetime(2026, 11, 30, 18, 0, tzinfo=timezone.utc),
+            "adresse": None}
+    assert "aucun article changé" in tete_de_la_modification(base)  # rien d'autre n'a changé
+    changements = {
+        "mode": {"mode": "livraison", "adresse": {"voie": "3 rue des Lilas", "commune": "Creil"}},
+        "heure": {"heure_voulue": datetime(2026, 11, 30, 19, 30, tzinfo=timezone.utc)},
+        "ligne": {"lignes": [{**ligne_avant, "note": "bien cuite"}]},
+    }
+    for nom, changement in changements.items():
+        tete = tete_de_la_modification({**base, **changement})
+        assert "aucun article" not in tete, (nom, tete)
+    assert "livraison" in tete_de_la_modification({**base, **changements["mode"]}) and "Lilas" in tete_de_la_modification({**base, **changements["mode"]})
+    assert "20:30" in tete_de_la_modification({**base, **changements["heure"]}) or "19:30" in tete_de_la_modification({**base, **changements["heure"]})
+    assert "bien cuite" in tete_de_la_modification({**base, **changements["ligne"]})
