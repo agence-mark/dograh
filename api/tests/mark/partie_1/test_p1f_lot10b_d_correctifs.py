@@ -95,3 +95,36 @@ async def test_a1_commande_a_part_l_allergie_part_avec_la_neuve_pas_sur_la_prete
     e.fiche_de_l_appel["allergie"] = "noix"
     await e.finir_l_appel()
     assert (courriels, textos) == ([], [])
+
+
+# --------------------------------------------------------------------------- A2 : le téléphone et la consigne d'allergie en tête du SMS, le détail en dernier (coupé à 160)
+
+DETAIL_LONG = "\n".join(f"+ {n} tiramisu maison au café, sans cacao ni amande" for n in range(1, 6))
+
+
+def _sms_rendu(modele: str, **fiche: Any) -> str:
+    from api.services.apres_appel import sms as sms_modele
+
+    return sms_modele.remplir(modele, {"numero_court": "L12", "telephone": "+33611111111", "resume": "1 Margherita", "raison": "x", "detail": DETAIL_LONG, **fiche})[0]
+
+
+def test_a2_chaque_sms_de_la_table_garde_le_telephone_avec_un_detail_de_5_lignes():
+    """Le SMS coupé à 160 caractères : le restaurant peut toujours rappeler (le téléphone est avant le détail), pour chaque raison de la table."""
+    from api.services.restauration.caisse import envoi_caisse as EC
+
+    for raison, entree in EC.TEXTES_D_ALERTE.items():
+        texte = _sms_rendu(entree.sms)
+        assert len(texte) <= 160 and "+33611111111" in texte, (raison, texte)
+
+
+def test_a2_l_allergie_et_la_consigne_restent_dans_le_sms_coupe():
+    """Une allergie dite : « prévenez la cuisine » et l'allergie sont dans le SMS coupé, pour l'alerte d'allergie seule et pour chaque alerte d'une prête qui la porte."""
+    from api.services.restauration.caisse import envoi_caisse as EC
+    from api.services.restauration.envois_et_sms import secours
+
+    texte = _sms_rendu(EC.TEXTES_D_ALERTE["allergie_non_transmise"].sms, detail="noix, arachide")
+    assert "+33611111111" in texte and "noix, arachide" in texte and "prévenez la cuisine" in texte, texte
+    for raison in ("prete_changement_demande", "prete_annulation_demandee", "prete_changee", "prete_annulee"):
+        modele = f"{secours.LIGNE_ALLERGIE_DU_SMS} {EC.TEXTES_D_ALERTE[raison].sms}"
+        texte = _sms_rendu(modele, allergie_dite="noix")
+        assert "+33611111111" in texte and "noix" in texte and "prévenez la cuisine" in texte, (raison, texte)
