@@ -1,7 +1,7 @@
 {
  "lot": "annulation",
  "mode": "rapide",
- "commit_teste": "96046ffbb8b7e13c973cbebf2121cd3160cc6fb9",
+ "commit_teste": "d0ed98ba42b12731f33ac0bc56283b3ae4db8eeb",
  "base_de_comparaison": "b455f1c9d26c334a9b086bbc77d0ea66c95528a1",
  "poste": "sa10",
  "vert": true,
@@ -26,7 +26,7 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.63s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.43s ========================"
   },
   "noqa": {
    "vert": true,
@@ -35,17 +35,17 @@
   "donnes": {
    "vert": true,
    "tests": [
-    "tests/mark/partie_1/test_cloture_b4_gardes.py",
-    "tests/mark/partie_1/test_p1f_lot8_annulation_sans_caisse.py",
-    "tests/mark/partie_1/test_p1f_lot7b_dc4.py",
-    "tests/mark/partie_1/test_p1f_t37_annulation_base_en_panne.py",
-    "tests/mark/partie_1/test_p1f_lot5_gabarit.py",
-    "tests/mark/partie_1/test_p1f_lot8_juge_rc_base_renforce.py",
-    "tests/mark/partie_1/test_p1f_lot8_t16_retour_apres_refus.py",
-    "tests/mark/partie_1/test_p1f_lot7c7_suivi_de_commande.py",
-    "tests/mark/partie_1/test_p1f_lot8_changement_reecrit.py"
+    "tests/mark/partie_1/test_p1f_lot8_juge_fiches_du_tour.py",
+    "tests/mark/partie_1/test_p1f_lot8_annulation_voulue_gardee.py",
+    "tests/mark/partie_1/test_p1f_lot8_t45_juge_apres_le_vidage.py",
+    "tests/mark/partie_1/test_p1f_lot8_t43_annulation_puis_manque.py",
+    "tests/mark/partie_1/test_p1f_lot8_t47_annulation_redite_apres_reouverture.py",
+    "tests/mark/partie_1/test_p1f_lot8_annuler_puis_article_ambigu.py",
+    "tests/mark/partie_1/test_p1f_lot8_annuler_puis_recommander.py",
+    "tests/mark/partie_1/test_decisions_evan_annulation_ambigue.py",
+    "tests/mark/partie_1/test_l03_porte.py"
    ],
-   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot7c7_suivi_de_commande.py::test_f4_voisin_une_seule_commande_est_lue_telle_quelle\nPASSED tests/mark/partie_1/test_p1f_lot7c7_suivi_de_commande.py::test_e36_le_modele_ne_recoit_jamais_une_etape_de_la_preparation\nPASSED tests/mark/partie_1/test_p1f_lot7c7_suivi_de_commande.py::test_e36_voisins_annulee_et_pas_passee_sont_dites_par_la_valeur_fermee\nPASSED tests/mark/partie_1/test_p1f_lot7c7_suivi_de_commande.py::test_r1_tranche_le_message_laisse_apres_le_suivi_est_urgent_selon_le_statut_brut\nPASSED tests/mark/partie_1/test_p1f_lot8_changement_reecrit.py::test_un_changement_apres_le_oui_reecrit_la_meme_ligne_et_la_caisse_recoit_la_derniere_version_a_la_fin\n================== 54 passed, 2 warnings in 78.30s (0:01:18) =================="
+   "sortie": "PASSED tests/mark/partie_1/test_l03_porte.py::test_banc_a_passe_par_la_fiche\nPASSED tests/mark/partie_1/test_l03_porte.py::test_egalite_banc_et_fork[conv1-livraison-refus]\nPASSED tests/mark/partie_1/test_l03_porte.py::test_egalite_banc_et_fork[conv6-recommencer-annuler]\nPASSED tests/mark/partie_1/test_l03_porte.py::test_egalite_banc_et_fork[conv7-heure]\nPASSED tests/mark/partie_1/test_l03_porte.py::test_egalite_banc_et_fork[conv8-apres-enregistrement]\n============ 78 passed, 4 xfailed, 1 warning in 114.50s (0:01:54) ============="
   }
  }
 }
