@@ -248,6 +248,14 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
         # la commande d'avant reste celle de l'appel, telle quelle (étape, empreinte et accord d'avant, sans nouvelle relecture) ; le modèle reçoit le fait et le dit
         return remettre(Resultat(r.statut, {**(r.faits or {}), "raison": "changement_refuse", "commande_d_avant_gardee": True, "numero_court": commande.get("numero_court")},
                                  r.suggestion, r.manque))
+    return Resultat(r.statut, _faits_de_la_nouvelle_version(p, avant, r, chiffre, commande, visee), r.suggestion, r.manque)
+
+
+def _faits_de_la_nouvelle_version(
+    p: dict[str, Any], avant: dict[str, Any], r: Resultat, chiffre: Resultat, commande: dict[str, Any], visee: dict[str, Any],
+) -> dict[str, Any]:
+    """Les faits de la nouvelle version écrite : ceux de l'écriture, le numéro court remplacé, la remise qui tombe (point 6), ce qui est noté de la commande d'un autre appel,
+    la nouvelle adresse."""
     faits = {**r.faits, "remplace": commande.get("numero_court")}
     faits.pop("ou_en_est", None)
     tombees = remises_tombees(commande.get("remises"), chiffre)
@@ -257,7 +265,7 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
         faits.update(_ce_qui_est_note(avant, p, visee["ou_en_est"]))
     if p.get("adresse") and p.get("adresse") != avant.get("adresse"):
         faits["adresse"] = P.voie_de_l_adresse(p["adresse"])  # E-2 : le modèle dit la nouvelle adresse (exigée de sa phrase)
-    return Resultat(r.statut, faits, r.suggestion, r.manque)
+    return faits
 
 
 async def _ecrire_la_nouvelle_version(source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, chiffre: Resultat, paiement: dict[str, Any],
