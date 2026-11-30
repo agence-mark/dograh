@@ -1267,10 +1267,15 @@ async def accorder_la_retenue(
     """La retenue accordée part (``retenue → nouvelle``). 10B-c (audit de Pierre, point 3) : ``ancienne`` = ``(numéro, statut)`` d'une commande jamais envoyée qu'elle
     remplace ; elle passe ``annulee`` dans la MÊME transaction : une coupure entre les deux ne laisse ni l'ancienne annulée sans la neuve, ni l'inverse. Un refus pour
     l'ancienne (l'envoi vient de la prendre) n'empêche rien : elle est retirée après l'envoi de la neuve. Rend le résultat du pas de la neuve ; tout autre que ``OK``
-    défait l'ensemble."""
+    défait l'ensemble.
+    Reprise 5 (relecteur 2, G2) : une commande ne peut être remplacée qu'UNE fois. La commande remplacée est verrouillée (``FOR UPDATE``) : deux accords concurrents passent l'un après
+    l'autre, et le second voit la neuve déjà partie ; il n'accorde rien et rend ``REFUSEE`` (``raison: deja_remplacee``), c'est à l'appelant d'annuler la neuve et d'alerter."""
     transaction = connexion.transaction()
     await transaction.start()
     try:
+        if await _deja_remplacee_par_une_autre(connexion, etablissement_id, uuid.UUID(str(numero))):
+            await transaction.rollback()
+            return Resultat("REFUSEE", {"raison": "deja_remplacee"}, "")
         if ancienne is not None:
             await changer_statut(connexion, etablissement_id, ancienne[0], ancienne[1], "annulee", source)
         resultat = await changer_statut(connexion, etablissement_id, numero, "retenue", "nouvelle", source)
@@ -1282,6 +1287,17 @@ async def accorder_la_retenue(
     else:
         await transaction.rollback()
     return resultat
+
+
+async def _deja_remplacee_par_une_autre(connexion: asyncpg.Connection, etablissement_id: int, numero: uuid.UUID) -> bool:
+    """La commande que ``numero`` remplace l'est-elle déjà par une AUTRE neuve partie (ni retenue ni morte) ? La remplacée est verrouillée avant la lecture."""
+    remplace = await connexion.fetchval("SELECT remplace FROM mark.resto_commande WHERE site_id = $1 AND numero = $2", etablissement_id, numero)
+    if remplace is None:
+        return False
+    await connexion.execute("SELECT 1 FROM mark.resto_commande WHERE site_id = $1 AND numero = $2 FOR UPDATE", etablissement_id, remplace)
+    return bool(await connexion.fetchval(
+        f"SELECT EXISTS (SELECT 1 FROM mark.resto_commande WHERE site_id = $1 AND remplace = $2 AND numero <> $3 AND statut <> 'retenue' AND statut NOT IN {MORTS_EN_SQL})",
+        etablissement_id, remplace, numero))
 
 
 def _commande(r: asyncpg.Record) -> dict:

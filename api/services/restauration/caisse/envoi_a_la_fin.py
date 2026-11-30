@@ -52,6 +52,7 @@ RAISON_PRETE_CHANGEE = "prete_changee"
 RAISON_PRETE_ANNULEE = "prete_annulee"
 # 10B-c (audit de Fable, m2) : un appel a dit « oui » à l'annulation d'une commande qu'un autre appel change avant : le changement part, l'annulation ne disparaît pas sans trace
 RAISON_ANNULEE_ET_CHANGEE = "annulee_et_changee"
+RAISON_CHANGEE_PAR_UN_AUTRE = "changee_par_un_autre_appel"  # reprise 5 (G2) ; le texte par raison s'écrit en 10B-d
 
 
 def numero_accorde(fiche: dict | None) -> str | None:
@@ -171,7 +172,13 @@ async def envoyer_la_commande_retenue(
         permis, ancienne = await _remplacement_permis(c, organization_id, nom_base, etablissement_id, numero, etat["remplace"], secours or secours_par_defaut)
         if not permis:
             return
-    if (await accorder_la_retenue(c, etablissement_id, numero, "agent", ancienne=ancienne)).statut != "OK":
+    accord = await accorder_la_retenue(c, etablissement_id, numero, "agent", ancienne=ancienne)
+    if accord.faits.get("raison") == "deja_remplacee":
+        # G2 : un autre appel a déjà remplacé cette commande : cette neuve n'est ni envoyée ni gardée, le restaurant est alerté
+        if (await restauration.changer_statut(c, etablissement_id, numero, "retenue", "annulee", "agent")).statut == "OK":
+            await alerter(c, organization_id, etablissement_id, numero, secours or secours_par_defaut, RAISON_CHANGEE_PAR_UN_AUTRE)
+        return
+    if accord.statut != "OK":
         return  # une autre fin l'a déjà fait passer : un seul geste (l'ancienne n'est pas touchée)
     commande = await commande_complete(c, etablissement_id, numero)
     if commande is not None and organization_id is not None and not etat["annulation_demandee_par"]:
