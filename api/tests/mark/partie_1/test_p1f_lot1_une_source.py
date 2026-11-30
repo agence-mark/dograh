@@ -148,14 +148,17 @@ def test_la_periode_couvre_le_debut_et_exclut_la_fin():
 # --------------------------------------------------------------------------- L4 : l'ordre des cases lu dans le contrat
 
 def test_l_ordre_des_cases_de_fin_est_celui_du_contrat():
-    """Lot 8 PE-1 : ``second_numero`` (Q7-3 : « rendre la case », ``bilan-point-d-etape-7b-c.md:283``) suit ``telephone`` dans les listes écrites ici."""
+    """Lot 8 PE-1 : ``second_numero`` (Q7-3 : « rendre la case », ``bilan-point-d-etape-7b-c.md:283``) suit ``telephone`` dans les listes écrites ici. Tranche 10B-b :
+    ``retrouver_une_commande_enregistree`` vient avant l'annulation d'une commande enregistrée (« retrouvez ma commande et annulez-la », dans une seule fiche) ; tranche 10B-c
+    (audit de Pierre, point 12) : ``garder_la_commande`` vient juste après elle (« annulez-la… non, gardez-la »)."""
     from api.services.commande import contrat, porte
 
     ordre = list(porte.ORDRE_DES_CASES)
     debut = ordre.index(contrat.CASES_DE_FIN[0])
     assert ordre[debut:debut + len(contrat.CASES_DE_FIN)] == list(contrat.CASES_DE_FIN)
     assert ordre == [
-        "vider_le_panier", "annuler_la_commande", "annuler_une_commande_enregistree", "reponse", "retirer_article", "changer_quantite", "ajouter",
+        "vider_le_panier", "annuler_la_commande", "retrouver_une_commande_enregistree", "annuler_une_commande_enregistree", "garder_la_commande", "reponse",
+        "retirer_article", "changer_quantite", "ajouter",
         "mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", "moyen_de_paiement", "rendu_sur", "part", "moyen_reste", "telephone", "second_numero", "prenom",
         "note_generale", "code_de_remise", "reduction_annoncee", "c_est_tout"]
     assert porte.INFORMATIONS == ("mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", "moyen_de_paiement", "rendu_sur", "part",
