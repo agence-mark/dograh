@@ -655,3 +655,22 @@ async def test_migration_059_monte_et_descend(base_prete):
         assert 59 in await schema.appliquer_migrations(c) and await c.fetchval(colonne) == 1
     finally:
         await c.close()
+
+
+# --------------------------------------------------------------------------- reprise 5 : le changement de mode réparti sur deux fiches
+
+
+async def test_livraison_dite_puis_adresse_dans_la_fiche_suivante_change_le_mode(essai_de):
+    """« Finalement en livraison. » (le modèle remplit le mode), la livraison manque d'adresse : ``changement_incomplet`` ; puis « au 12 rue de la République à Senlis » dans la fiche
+    suivante, SANS rappeler le mode / avant : le mode d'avant (à emporter) est revenu, la neuve reste à emporter et la personne n'est jamais livrée / après : la neuve est en
+    livraison à cette adresse et remplace L12 ; la commande d'avant n'a rien perdu entre les deux fiches."""
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    mode_d_avant = (await ligne(e1, ancienne))["mode"]
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    r1 = await e2.tour("finalement en livraison", mode_de_retrait="livraison")
+    assert un_fait(r1, "raison") == "changement_incomplet" and un_fait(r1, "manque") == "adresse", r1
+    assert await lignes_de_l_appel(e2) == [] and (await ligne(e2, ancienne))["mode"] == mode_d_avant
+    await e2.tour("au 12 rue de la République à Senlis", adresse="12 rue de la République", commune="Senlis")
+    neuve = (await lignes_de_l_appel(e2))[0]
+    assert neuve["mode"] == "livraison" and neuve["remplace"] is not None, neuve
