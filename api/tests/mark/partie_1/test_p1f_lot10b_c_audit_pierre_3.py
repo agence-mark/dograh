@@ -541,3 +541,23 @@ async def test_marque_d_annulation_jamais_vide(essai_de):
     c, site = e1.monde.c, e1.monde.a
     assert await liaison_db.demander_l_annulation(c, site, ancienne, "") is False
     assert (await ligne(e1, ancienne))["annulation_demandee_par"] is None
+
+
+# --------------------------------------------------------------------------- petits lus : la neuve partie, l'appel coupé, puis l'annulation
+
+
+async def test_annulation_de_la_neuve_partie_marque_aussi_l_origine_pas_encore_retiree(essai_de):
+    """La neuve est partie en caisse, l'appel a été coupé avant que L12 soit retirée, puis le client annule dans un autre appel / avant : la marque ne se pose que sur la neuve,
+    le filet voit la neuve annulée et L12 reste en cuisine / après : la marque se pose aussi sur L12, les deux sont réglées."""
+    from api.db.bases_clients import restauration_liaison as liaison_db
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    c, site = e1.monde.c, e1.monde.a
+    await c.execute("CREATE TEMP TABLE neuve_partie AS SELECT * FROM mark.resto_commande WHERE numero = $1", uuid.UUID(ancienne))
+    await c.execute("UPDATE neuve_partie SET numero = gen_random_uuid(), cle_doublon = NULL, remplace = $1, statut = 'acceptee', appel_id = 'appel-coupe', tentatives = 1, "
+                    "ref_fournisseur = 'REF-NEUVE', cree_le = cree_le + interval '1 minute'", uuid.UUID(ancienne))
+    await c.execute("INSERT INTO mark.resto_commande SELECT * FROM neuve_partie")
+    neuve = str(await c.fetchval("SELECT numero FROM mark.resto_commande WHERE site_id = $1 AND remplace = $2", site, uuid.UUID(ancienne)))
+    assert await liaison_db.demander_l_annulation(c, site, neuve, "appel-suivant") is True
+    assert (await ligne(e1, neuve))["annulation_demandee_par"] == "appel-suivant"
+    assert (await ligne(e1, ancienne))["annulation_demandee_par"] == "appel-suivant"
