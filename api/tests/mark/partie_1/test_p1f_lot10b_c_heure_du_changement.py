@@ -90,3 +90,44 @@ async def test_capacite_l_ancienne_ne_compte_pas(commerce):
     await commerce.c.execute("DELETE FROM mark.resto_commande WHERE numero = $1", uuid.UUID(r.faits["numero"]))
     r = await _enregistrer(commerce, _changement(ancienne, DIX_NEUF + timedelta(minutes=5), appel="appel-3"))
     assert r.statut == "ENREGISTREE" and r.faits["heure_annoncee"] == DIX_NEUF + timedelta(minutes=5), r  # même quart d'heure : la place de l'ancienne
+
+
+# --------------------------------------------------------------------------- reprise 5 : une commande SANS heure voulue (relecteur 3)
+
+
+async def _partie_sans_heure(commerce) -> tuple[str, datetime]:
+    """La commande de l'appel 1, sans heure voulue, enregistrée à midi puis partie en caisse ; rend son numéro et l'heure annoncée (la promesse)."""
+    r = await CLASSEUR.enregistrer(commerce, CLASSEUR.brouillon())
+    assert r.statut == "ENREGISTREE", r
+    await commerce.c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle', envoyee_le = $2 WHERE numero = $1", uuid.UUID(r.faits["numero"]), JEUDI_MIDI)
+    return r.faits["numero"], r.faits["heure_annoncee"]
+
+
+def _meme_commande(ancienne: str, **plus) -> dict:
+    return CLASSEUR.brouillon(remplace=ancienne, appel_id="appel-2", **plus)
+
+
+async def test_promesse_passee_sans_heure_voulue_est_un_fait(commerce):
+    """Sans heure voulue, la commande est promise à midi 20 ; un autre appel la change APRÈS cette heure / avant : la promesse repartait de maintenant + délai sans rien dire (le
+    client et le ticket recevaient une autre heure) / après : même règle qu'avec une heure voulue, le fait ``heure_annoncee_passee`` est posé ; avant la promesse, elle est gardée."""
+    ancienne, promesse = await _partie_sans_heure(commerce)
+    with horloge.remplacer(commerce.base, promesse - timedelta(minutes=5)):
+        r = await _enregistrer(commerce, _meme_commande(ancienne, lignes=[{"code_caisse": "PIZ-MARGHERITA-NORMALE", "quantite": 3}, {"code_caisse": "BOI-COCA-COLA-33-CL"}]))
+        assert r.statut == "ENREGISTREE" and r.faits["heure_annoncee"] == promesse and not r.faits.get("heure_annoncee_passee"), r  # à venir : gardée
+    await commerce.c.execute("DELETE FROM mark.resto_commande_ligne WHERE numero = $1", uuid.UUID(r.faits["numero"]))
+    await commerce.c.execute("DELETE FROM mark.resto_commande WHERE numero = $1", uuid.UUID(r.faits["numero"]))
+    with horloge.remplacer(commerce.base, promesse + timedelta(minutes=10)):
+        r = await _enregistrer(commerce, _meme_commande(ancienne, lignes=[{"code_caisse": "PIZ-MARGHERITA-NORMALE", "quantite": 3}, {"code_caisse": "BOI-COCA-COLA-33-CL"}]))
+        assert r.statut == "ENREGISTREE" and r.faits.get("heure_annoncee_passee") is True, r
+
+
+async def test_changement_sans_ajout_jamais_refuse_pour_l_heure(commerce):
+    """Une commande sans heure voulue, promise à midi 20 ; à 23 h (fermé) un changement qui n'ajoute rien à préparer (une note d'allergie) est accepté ; témoin : l'ajout d'une pizza
+    à la même heure est refusé (fermé)."""
+    ancienne, _ = await _partie_sans_heure(commerce)
+    memes = [{"code_caisse": "PIZ-MARGHERITA-NORMALE", "quantite": 2}, {"code_caisse": "BOI-COCA-COLA-33-CL"}]
+    with horloge.remplacer(commerce.base, JEUDI_MIDI.replace(hour=23, minute=5)):
+        ajout = await _enregistrer(commerce, _meme_commande(ancienne, lignes=[{"code_caisse": "PIZ-MARGHERITA-NORMALE", "quantite": 3}, memes[1]]))
+        assert ajout.statut in ("FERME", "PAUSE_TYPE", "FERME_PLANIFIABLE"), ajout  # témoin : l'ajouté passe le contrôle de l'heure
+        r = await _enregistrer(commerce, _meme_commande(ancienne, lignes=memes, note="allergie aux arachides"))
+        assert r.statut == "ENREGISTREE", r
