@@ -29,6 +29,7 @@ import pytest
 from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes.euros import en_euros
 from api.services.restauration.appel_et_memoire import flux
+from api.services.restauration.caisse import envoi_a_la_fin as FIN
 from api.services.restauration.caisse.prises.capacites import Relecture
 from api.services.restauration.envois_et_sms import envois
 from api.services.restauration.envois_et_sms import sms_restauration as sms_resto
@@ -318,3 +319,97 @@ async def test_sms_cloisonne(monde, envoyes):
     await _poser(c, a, ENREGISTREE, "Confirmation de A")
     assert await envois.envoyer_apres(c, 990001, a, MODIFIEE, "+33600000000", {"numero_court": "L1"}, "k2") is True
     assert envoyes[-1]["modele"] == DEFAUT_MODIFIEE and "Texte de B" not in envoyes[-1]["modele"], envoyes  # le texte de A est celui du catalogue, jamais celui de B
+
+
+# --------------------------------------------------------------------------- audit de la tranche (défauts 1, 3, 4)
+
+
+async def test_sms_en_panne_de_base_ne_bloque_jamais_la_commande(essai_de, envoyes, monkeypatch):
+    """Défaut 1 : la base tombe à la lecture du SMS « modifiée » : la neuve part en caisse quand même. Ex. Client « Ajoutez un Coca. » / Agent « C'est noté. » : la cuisine la reçoit."""
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    await _allumer_la_confirmation(e1)
+    reel = FIN.commande_complete
+
+    async def panne_sur_l_ancienne(c, etablissement_id, numero):
+        if str(numero) == ancienne:  # la lecture du téléphone de la commande remplacée, propre au SMS
+            raise ConnectionError("base tombée")
+        return await reel(c, etablissement_id, numero)
+
+    monkeypatch.setattr(FIN, "commande_complete", panne_sur_l_ancienne)
+    e2 = await second_appel(e1)
+    await changer(e2)
+    await e2.finir_l_appel()
+    assert len(e2.source.prise.recues) == 2, e2.source.prise.recues  # la première, puis la neuve : le SMS en panne ne coupe pas l'envoi
+    assert _de(envoyes, MODIFIEE) == [], envoyes
+
+
+async def _copie_de_la_commande(c, numero: str, court: str) -> str:
+    """Une seconde commande vivante, copie de ``numero`` (autre numéro, autre numéro court), sans lien de remplacement."""
+    neuf = str(uuid.uuid4())
+    await c.execute("CREATE TEMP TABLE copie_essai AS SELECT * FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero))
+    await c.execute("UPDATE copie_essai SET numero = $1, numero_court = $2, remplace = NULL, cle_doublon = NULL, ref_fournisseur = ref_fournisseur || '-bis', annulation_demandee_par = NULL", uuid.UUID(neuf), court)
+    await c.execute("INSERT INTO mark.resto_commande SELECT * FROM copie_essai")
+    await c.execute("DROP TABLE copie_essai")
+    return neuf
+
+
+async def test_sms_en_panne_de_base_ne_bloque_pas_les_annulations_suivantes(essai_de, envoyes, monkeypatch):
+    """Défaut 1 : la base tombe à la lecture du SMS « annulée » de la première : la boucle continue, la seconde est annulée en caisse et son SMS part."""
+    _alertes(monkeypatch)
+    e1, premiere, _ = await premiere_commande(essai_de)
+    await _allumer_la_confirmation(e1)
+    c, site = e1.monde.c, e1.monde.a
+    seconde = await _copie_de_la_commande(c, premiere, "L98")
+    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '2 minutes' WHERE numero = $1", uuid.UUID(premiere))
+    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '1 minute' WHERE numero = $1", uuid.UUID(seconde))
+    envoyes.clear()
+    reel = FIN.commande_complete
+
+    async def panne_sur_la_premiere(c_, etablissement_id, numero):
+        if str(numero) == premiere:
+            raise ConnectionError("base tombée")
+        return await reel(c_, etablissement_id, numero)
+
+    monkeypatch.setattr(FIN, "commande_complete", panne_sur_la_premiere)
+    await FIN.regler_les_annulations_demandees(c, 990001, e1.monde.base, site, ["appel-x"])
+    assert (await ligne(e1, premiere))["statut"] == "annulee" and (await ligne(e1, seconde))["statut"] == "annulee"
+    assert [e["cle"] for e in _de(envoyes, ANNULEE)] == [f"{ANNULEE}:{site}:{seconde}:annulee"], envoyes
+
+
+async def test_sms_annulee_un_seul_par_geste_au_telephone_de_la_commande_visee(essai_de, envoyes, monkeypatch):
+    """Défaut 3 : la neuve de cet appel est partie, l'ancienne n'est pas encore retirée, les deux portent la marque : un seul « annulée », au téléphone de l'ancienne (jamais celui de la neuve, redit pendant l'appel)."""
+    _alertes(monkeypatch)
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    await _allumer_la_confirmation(e1)
+    c, site = e1.monde.c, e1.monde.a
+    proprietaire, redit = (await ligne(e1, ancienne))["telephone"], "+33622222222"
+    e2 = await second_appel(e1)
+    await changer(e2)
+    await e2.finir_l_appel()
+    neuve = str((await lignes_de_l_appel(e2))[0]["numero"])
+    await c.execute("UPDATE mark.resto_commande SET telephone = $2 WHERE numero = $1", uuid.UUID(neuve), redit)
+    await c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle' WHERE numero = $1", uuid.UUID(ancienne))  # l'ancienne n'est pas encore retirée
+    appel = str(e2.ctx.run_id)
+    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = $2, maj_le = now() WHERE numero = ANY($1::uuid[])", [uuid.UUID(neuve), uuid.UUID(ancienne)], appel)
+    envoyes.clear()
+    await FIN.regler_les_annulations_demandees(c, 990001, e1.monde.base, site, [appel])
+    (sms,) = _de(envoyes, ANNULEE)
+    assert sms["a"] == proprietaire and redit not in str(envoyes), envoyes
+
+
+async def test_sms_modifiee_ancienne_introuvable_aucun_sms(essai_de, envoyes, monkeypatch):
+    """Défaut 4 : l'ancienne est introuvable : aucun SMS (jamais vers le téléphone de la neuve, qui peut être un numéro redit pendant l'appel)."""
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    await _allumer_la_confirmation(e1)
+    reel = FIN.commande_complete
+
+    async def ancienne_introuvable(c, etablissement_id, numero):
+        return None if str(numero) == ancienne else await reel(c, etablissement_id, numero)
+
+    monkeypatch.setattr(FIN, "commande_complete", ancienne_introuvable)
+    envoyes.clear()
+    e2 = await second_appel(e1)
+    await changer(e2)
+    await e1.monde.c.execute("UPDATE mark.resto_commande SET telephone = '+33622222222' WHERE appel_id = $1", str(e2.ctx.run_id))  # numéro redit sur la neuve
+    await e2.finir_l_appel()
+    assert len(e2.source.prise.recues) == 2 and envoyes == [], envoyes  # la neuve part en caisse, aucun SMS
