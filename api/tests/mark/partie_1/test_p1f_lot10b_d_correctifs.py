@@ -84,3 +84,14 @@ async def test_a1_fin_rejouee_une_seule_alerte(essai_de, monkeypatch, avec_deman
     await e.finir_l_appel()
     await e.finir_l_appel()
     assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)
+
+
+async def test_a1_commande_a_part_l_allergie_part_avec_la_neuve_pas_sur_la_prete(essai_de, monkeypatch):
+    """« Une commande à part » (``garder_la_commande`` puis des articles) : l'allergie est celle de la commande neuve, elle part avec sa note ; la prête n'est pas alertée à tort."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, _ = await _prete_et_demande(essai_de)
+    await e.tour("laissez, une commande à part", **{K.CASE_GARDER: True})
+    e.p["lignes"] = [{"nom": "Regina", "quantite": 1}]
+    e.fiche_de_l_appel["allergie"] = "noix"
+    await e.finir_l_appel()
+    assert (courriels, textos) == ([], [])
