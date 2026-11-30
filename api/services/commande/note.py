@@ -37,9 +37,10 @@ def separer_l_allergie(note: str | None) -> tuple[str | None, str | None]:
     """10B-c (second audit de Pierre, points 3 et 8) : la note d'une commande déjà écrite, séparée en ``(l'allergie, le reste)`` : l'allergie ouvre la note (``ENTETES``) et va
     jusqu'au premier « ; ». Rien d'une allergie : ``(None, la note)``."""
     texte = str(note or "").strip()
-    if not texte.startswith(ENTETES["allergie"]):
+    avant, entete, suite = texte.partition(ENTETES["allergie"])
+    if avant or not entete:  # l'en-tête écrit par le code ouvre la note, ou il n'y a pas d'allergie
         return None, texte or None
-    allergie, _, reste = texte[len(ENTETES["allergie"]):].partition(" ; ")
+    allergie, _, reste = suite.partition(" ; ")
     return allergie.strip() or None, reste.strip() or None
 
 

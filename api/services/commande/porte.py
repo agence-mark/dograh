@@ -1374,6 +1374,25 @@ async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
     return r, contrat.CASE_RETROUVER
 
 
+def _refuse_faute_de_commande_rechargee(f: LaFiche, case: str) -> bool:
+    """Second audit de Pierre (petits) : la commande cherchée est retrouvée mais ne s'est pas rechargée (base en panne) : une case du panier qui la changerait est refusée
+    (``commande_pas_modifiable``), jamais faite sur un panier vide qui deviendrait une commande neuve. ``True`` : refusée."""
+    if case not in CASES_DU_PANIER_REFUSEES_SANS_COMMANDE or not f.ctx.fiche.get(contrat.CLE_RETROUVEE_NON_RECHARGEE) or moteur.commande_de_l_appel(f.p) is not None:
+        return False
+    f.refus.append(B.refus("commande_pas_modifiable", [case], a_faire=(
+        "la commande qu'elle cherche est retrouvée mais ne se recharge pas (base indisponible) : rien n'est ajouté ni changé ; dis-lui avec tes mots que tu la rouvres, "
+        "et refais la recherche")))
+    return True
+
+
+async def _case_du_panier(f: LaFiche, case: str) -> tuple[Resultat, str | None] | None:
+    """Les cases qui changent les lignes du panier (``None`` : la case n'en est pas une, ou elle est refusée faute de commande rechargée)."""
+    if _refuse_faute_de_commande_rechargee(f, case):
+        return None
+    cases = {"retirer_article": _case_retirer, "changer_quantite": _case_changer_quantite, "ajouter": _case_ajouter, "c_est_tout": _case_c_est_tout}
+    return await cases[case](f) if case in cases else None
+
+
 async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | None] | None:
     """Une case, par son opération nommée. ``None`` : rien n'est exécuté. Sinon ``(résultat, opération)`` ; sans opération, la case a déjà rangé ses résultats."""
     if case in INFORMATIONS:
@@ -1386,11 +1405,6 @@ async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | Non
         r = await moteur.vider_commande(f.source, f.p, f.regles)
         RQ.tout_fermer(f.p)  # B1 : on recommence : les questions de la commande d'avant tombent avec elle (la proposition comprise)
         return r, case
-    if case in CASES_DU_PANIER_REFUSEES_SANS_COMMANDE and f.ctx.fiche.get(contrat.CLE_RETROUVEE_NON_RECHARGEE) and moteur.commande_de_l_appel(f.p) is None:
-        f.refus.append(B.refus("commande_pas_modifiable", [case], a_faire=(
-            "la commande qu'elle cherche est retrouvée mais ne se recharge pas (base indisponible) : rien n'est ajouté ni changé ; dis-lui avec tes mots que tu la rouvres, "
-            "et refais la recherche")))
-        return None
     if case == "annuler_la_commande":
         f.fiche_qui_vide = f.fiche_qui_vide or bool(f.p.get("lignes") or f.p.get("dits_en_attente") or f.p.get("enregistree"))
         r = await annuler(f.source, f.p, f.regles)
@@ -1407,8 +1421,7 @@ async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | Non
         return r, case
     if case == "reponse":
         return None if f.reponse_sans_objet else await _case_reponse(f)
-    cases = {"retirer_article": _case_retirer, "changer_quantite": _case_changer_quantite, "ajouter": _case_ajouter, "c_est_tout": _case_c_est_tout}
-    return await cases[case](f) if case in cases else None
+    return await _case_du_panier(f, case)
 
 
 def heures_a_dire(f: LaFiche) -> list[Resultat]:
