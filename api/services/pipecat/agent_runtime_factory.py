@@ -438,17 +438,19 @@ class AgentRuntimeFactory:
             llm_text_frame_callback=callbacks.llm_text_frame,
         )
         # [.mark] passages-fiables : l'option 2 et la notice d'un tour, par les trames autour du cerveau (tout service).
-        from api.services.pipecat.avant_la_requete import autour_du_cerveau
+        from api.services.pipecat.avant_la_requete import (
+            autour_du_cerveau_avec_ses_outils,
+        )
 
+        # [.mark] T38 : ses outils lus une fois à l'attache (le préchauffage les sert) : ils disent les modules qu'il porte
+        autour = await autour_du_cerveau_avec_ses_outils(self._moteur_de_l_appel() if self._moteur_de_l_appel else None, runtime)
         pipeline = build_agent_generation_pipeline(
             runtime.llm,
             generation_callbacks,
             recording_router=runtime.recording_router,
             filtre_nom_civilite=runtime.filtre_nom_civilite,  # [.mark]
             post_scriptum=runtime.post_scriptum,  # [.mark]
-            autour_du_cerveau=autour_du_cerveau(  # [.mark]
-                self._moteur_de_l_appel() if self._moteur_de_l_appel else None, runtime
-            ),
+            autour_du_cerveau=autour,  # [.mark]
         )
         call_tracing_context = getattr(self._call_worker, "_tracing_context", None)
         if call_tracing_context is None:

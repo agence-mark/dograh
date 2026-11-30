@@ -140,7 +140,8 @@ async def test_t35_retente_la_base_tombe_au_tour_de_l_allergie_revient_au_suivan
         monkeypatch.setattr(restauration, "changer_statut", original_statut)
         monkeypatch.setattr(liaison_db, "marquer_l_accord_retire", original_marque)
     assert await _lignes(e) == [(numero, "retenue")], await _lignes(e)  # la coupure : rien n'a pu être fait
-    await e.tour("hum, je réfléchis")  # le tour suivant, la base est revenue
+    AC.appel_de_l_essai(e)
+    await AC.tour_de_parole(e, "hum, je réfléchis")  # T38 : la parole suivante, la base est revenue ; la retente de chaque tour (plus la fiche) annule la ligne
     assert await _lignes(e) == [(numero, "annulee")], await _lignes(e)
     alertes: list = []
     await _le_filet(e, alertes)
@@ -167,6 +168,8 @@ async def test_t35_r1_la_retente_survit_a_une_annulation_du_panier_et_le_filet_n
         monkeypatch.setattr(restauration, "changer_statut", original_statut)
         monkeypatch.setattr(liaison_db, "marquer_l_accord_retire", original_marque)
     assert await _lignes(e) == [(numero, "retenue")], await _lignes(e)
+    AC.appel_de_l_essai(e)
+    await AC.tour_de_parole(e, "bon, laissez tomber, j'annule")  # T38 : la retente part à la parole, avant la fiche du tour
     await e.tour("bon, laissez tomber, j'annule", annuler_la_commande=True)
     alertes: list = []
     await _le_filet(e, alertes)

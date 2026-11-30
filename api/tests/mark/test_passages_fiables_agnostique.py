@@ -227,8 +227,8 @@ def test_parite_les_processeurs_sont_poses_au_telephone_et_au_clavier_et_aucun_c
     racine = Path(passage.__file__).resolve().parents[1]
     usine = (racine / "pipecat" / "agent_runtime_factory.py").read_text(encoding="utf-8")
     clavier = (racine / "workflow" / "text_chat_runner.py").read_text(encoding="utf-8")
-    assert "autour_du_cerveau=autour_du_cerveau(" in usine
-    assert "autour_du_cerveau(engine, engine.active_agent)" in clavier
+    assert "await autour_du_cerveau_avec_ses_outils(" in usine and "autour_du_cerveau=autour," in usine  # T38 : la même fonction qu'au clavier
+    assert "autour_du_cerveau_avec_ses_outils(engine, engine.active_agent)" in clavier  # T38 : avec les outils de l'agent, lus avant
     assert "(avant_le_cerveau or agent.llm).queue_frame(LLMContextFrame(context))" in clavier
     source = Path(passage.__file__).read_text(encoding="utf-8")
     assert "build_chat_completion_params" not in source and "get_chat_completions" not in source
