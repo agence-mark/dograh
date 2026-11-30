@@ -193,3 +193,28 @@ async def test_rupture_ne_bloque_que_ce_qui_est_ajoute(essai_de):
     assert len(neuve) == 1, neuve
     lignes = await e2.monde.c.fetch("SELECT code_caisse, quantite FROM mark.resto_commande_ligne WHERE numero = $1 ORDER BY rang", neuve[0]["numero"])
     assert [(l["code_caisse"], l["quantite"]) for l in lignes] == [(code, reprise["quantite"]), ("BOI-COCA-COLA-33-CL", 1)], lignes
+
+
+# --------------------------------------------------------------------------- point 11
+
+
+async def test_allergie_puis_annulation_puis_commande_neuve_sans_lien(essai_de):
+    """Client (rappel) « Ma fille est allergique aux noix. » / « Annulez-la. » / « Oui. » / puis une commande neuve / avant : le lien avec L12 survit à l'annulation, la neuve part
+    « remplace L12 » / après : la neuve n'a pas de ``remplace`` ; L12 est annulée à la fin comme demandé."""
+    from api.services.actions_communes import conversation as CONV
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import CASE_ANNULER
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    _allergie_dite_au_rappel(e2)
+    await e2.tour("ma fille est allergique aux noix")
+    await e2.tour("annulez-la", **{CASE_ANNULER: True})
+    q = CONV.question_de(e2.p)
+    await e2.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
+    assert not e2.p.get("enregistree"), e2.p
+    await AC.a_emporter(e2)
+    await AC.premier_article(e2)
+    await AC.jusqu_a_l_enregistrement(e2)
+    neuve = await lignes_de_l_appel(e2)
+    assert len(neuve) == 1 and neuve[0]["remplace"] is None, neuve
