@@ -14,6 +14,7 @@
 #   ./banc.sh base "<SQL>"    une requête sur la base du fork
 #   ./banc.sh forme           met en forme et contrôle le code Python du banc
 #   ./banc.sh tester <arguments de pytest>   les tests Python du fork, depuis api/
+#   ./banc.sh tester-banc [arguments de pytest]   les tests des outils de mesure du banc
 #   ./banc.sh passage <nom> <commit> [base Redis]   la suite tests/mark sur un commit exporté
 #   ./banc.sh comparer        les échecs de la branche comparés à ceux de la base
 #   ./banc.sh mutation <fichier> <tests>   test de mutation d'un fichier, dans une copie jetable
@@ -26,8 +27,8 @@
 #   ./banc.sh sonder <extension> <répétitions>
 #   ./banc.sh analyser        tableau des mesures de la sonde
 #   ./banc.sh analyse-run <mesure> [run]   l'analyse d'un run du fork (chronomètre, M2)
-#   ./banc.sh latence <mesure>   latence côté appelant, tour par tour
-#   ./banc.sh coupures <mesure>  coupures de parole : son après la coupure, file d'Asterisk
+#   ./banc.sh latence <mesure> [vraie]   latence côté appelant, tour par tour
+#   ./banc.sh coupures <mesure> [vraie]  coupures de parole : son après la coupure, file d'Asterisk
 #   ./banc.sh construire-sans <commit> <nom>   image de l'API sans un commit, depuis une copie exportée
 #   ./banc.sh api-image <nom>    fait tourner l'API du banc sur une image (local, ou une variante)
 #   ./banc.sh asterisk <commande>   une commande dans la console d'Asterisk
@@ -100,6 +101,23 @@ attendre_le_fork() {
 }
 
 hasard() { LC_ALL=C tr -dc 'a-zA-Z0-9' < /dev/urandom | head -c "${1:-32}" || true; }
+
+# Lance un outil de mesure de la sonde (latence.py, coupures.py) sur une mesure.
+# « vraie » en troisième argument : réglages de lecture d'une vraie parole
+# (--vraie-parole, creux de phrase non coupés, coupures exclues). Rien : réglages
+# de la synthèse, ceux des mesures en mode faux. Pas de tableau d'options :
+# bash 3.2 casse sur un tableau vide sous « set -u ».
+lancer_un_outil_de_mesure() {
+  local outil="$1" mesure="$2" lecture="${3:-}"
+  case "$lecture" in
+    "") docker compose exec -T sonde python "$outil" "$mesure" ;;
+    vraie) docker compose exec -T sonde python "$outil" "$mesure" --vraie-parole ;;
+    *)
+      echo "$outil : troisième argument « vraie » ou rien, pas « $lecture »." >&2
+      exit 1
+      ;;
+  esac
+}
 
 # Pose dans le plan d'appels d'Asterisk le nom de l'application Stasis que Dograh
 # a généré. Le réglage vit en mémoire : il est à refaire après un redémarrage
@@ -329,6 +347,14 @@ except urllib.error.HTTPError as refus:
     shift
     "${compose[@]}" run --rm -T essais pytest -p no:cacheprovider "$@"
     ;;
+  tester-banc)
+    # Les tests des outils de mesure du banc (sonde/tests), dans le conteneur des
+    # tests : l'image de la sonde reste sans dépendance.
+    #   ./banc.sh tester-banc -q
+    shift
+    "${compose[@]}" run --rm -T -w /app/banc/telephonie/sonde essais \
+      pytest tests -p no:cacheprovider "$@"
+    ;;
   passage)
     # Joue la suite tests/mark sur un arbre FIGÉ (un commit exporté), comme la CI
     # comparée, et laisse ses trois fichiers dans resultats/rapports/<nom>/.
@@ -489,8 +515,8 @@ except urllib.error.HTTPError as refus:
     ;;
   coupures)
     # Les coupures de parole d'un appel : son après la coupure, file d'Asterisk.
-    #   ./banc.sh coupures <mesure>
-    docker compose exec -T sonde python coupures.py "${2:?nom de la mesure}"
+    #   ./banc.sh coupures <mesure> [vraie]
+    lancer_un_outil_de_mesure coupures.py "${2:?nom de la mesure}" "${3:-}"
     ;;
   construire-sans)
     # Construit une image de l'API SANS un commit donné, depuis une copie exportée
@@ -524,8 +550,8 @@ except urllib.error.HTTPError as refus:
     ;;
   latence)
     # Latence côté appelant d'un appel, tour par tour, sur la capture de SIPp.
-    #   ./banc.sh latence <mesure>
-    docker compose exec -T sonde python latence.py "${2:?nom de la mesure}"
+    #   ./banc.sh latence <mesure> [vraie]
+    lancer_un_outil_de_mesure latence.py "${2:?nom de la mesure}" "${3:-}"
     ;;
   asterisk)
     shift
