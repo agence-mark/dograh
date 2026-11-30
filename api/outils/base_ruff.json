@@ -901,10 +901,6 @@
    "PLR0912": 1,
    "PLR0915": 1
   },
-  "services/restauration/carte_et_allergenes/voir_un_article.py": {
-   "C901": 1,
-   "PLR0912": 1
-  },
   "services/service_client/action.py": {
    "S110": 1,
    "C901": 1,

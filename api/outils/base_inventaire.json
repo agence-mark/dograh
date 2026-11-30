@@ -2541,7 +2541,7 @@
    "noms_prives": 0,
    "lecture_de_mots": 0,
    "fonctions_longues": {
-    "CustomToolManager.get_tool_schemas": 112,
+    "CustomToolManager.get_tool_schemas": 110,
     "CustomToolManager.register_handlers": 194,
     "CustomToolManager._create_transfer_agent_handler": 122,
     "CustomToolManager._create_transfer_agent_handler.transfer_agent_handler": 110,
