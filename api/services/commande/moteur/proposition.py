@@ -27,8 +27,8 @@ def _peut_parler_d_offre(p: dict[str, Any], regles: Reglages, ref: str | None = 
 async def proposer_un_article_en_plus(source: Source, p: dict[str, Any], regles: Reglages, chiffre: Resultat | None = None) -> Resultat | None:
     """Lot 4 (A18, M47, D23, D33) : UN article précis proposé en plus (une offre atteinte, sinon ce qui manque au panier, la meilleure vente d'abord),
     UNE fois par commande, jamais après un refus. Le code décide quoi et quand ; le modèle pose la question avec ses mots (``texte`` : « proposer X ») ;
-    C6 n° 11 (décision d'Evan 25/11 9 h 30) : son prix (``prix``, en centimes, gardé dans la question) est un fait que le modèle dit dans sa question, exigé
-    par la barrière ; une proposition offerte n'a pas de prix. ``repli`` : la proposition de B8, dite par le code seulement quand le modèle n'a aucune phrase (lot 6, E-b).
+    son prix (``prix``, en centimes, gardé dans la question) est un fait que le modèle ne dit que si la personne le demande (décision d'Evan 30/11) ;
+    une proposition offerte n'a pas de prix. Le code ne compose aucune phrase (C6 n° 12).
     ``None`` : rien à proposer, la commande continue."""
     if not regles.vente_en_plus or p.get("vente_en_plus_faite") or p.get("proposition_refusee") or not P.lignes_pretes(p) or P.a_completer(p):
         return None
@@ -53,7 +53,7 @@ async def proposer_un_article_en_plus(source: Source, p: dict[str, Any], regles:
         prix = None
     else:
         prix = proposition["prix"]
-    # C6 n° 12 (décision d'Evan 25/11 9 h 30) : aucune phrase composée (l'ancien repli de B8, jamais dit depuis C5) ; le modèle pose la proposition avec son prix, un fait
+    # C6 n° 12 (décision d'Evan 25/11 9 h 30) : aucune phrase composée (l'ancien repli de B8, jamais dit depuis C5) ; le modèle pose la proposition, son prix est un fait qu'il dit sur demande
     p["proposition_en_plus"] = {
         "ref": proposition.get("ref"), "nom": proposition["nom"], "choix": [c for c in (proposition.get("choix") or []) if isinstance(c, str)],
         "offerte": offerte, "prix": prix,

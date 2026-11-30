@@ -55,7 +55,8 @@ def test_le_motif_du_numero_affiche_garde_ne_parle_que_de_la_reservation():
 
 async def test_c7_e_le_prix_de_la_proposition_est_donne_au_modele_en_lettres(essai_de):
     """C7 (e), audit de C6 (réservation et prix) : l'état donnait « son prix : 200 centimes, que tu dis » alors que la valeur exigée de sa question est le prix en lettres
-    (``chiffres_exiges``, comme le total et le minimum de l'état). Client « Une margherita. » / avant : le modèle lisait des centimes / après : « deux euros », la forme exigée."""
+    (``chiffres_exiges``, comme le total et le minimum de l'état). Client « Une margherita. » / avant : le modèle lisait des centimes / après : « deux euros », en lettres. Décision d'Evan,
+    30/11 00 h 55 : le prix n'est plus exigé de sa question, l'état dit « à dire seulement si elle le demande » ; la forme en lettres reste (C7 e)."""
     from api.services.commande.etat_pour_le_modele import texte
     from api.services.mots_dits import montant_en_lettres
 
