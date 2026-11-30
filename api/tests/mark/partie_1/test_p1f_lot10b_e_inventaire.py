@@ -210,3 +210,37 @@ async def test_inventaire_envois_eteints_par_defaut(base_prete, monde, envoyes):
     for d in ("commande_modifiee", "commande_annulee"):
         with pytest.raises(ValueError, match="declencheur"):
             await ECRAN.ecrire_les_envois(monde.c, monde.a, [{"declencheur": d, "actif": True}], "essai")
+
+
+# --------------------------------------------------------------------------- P3 (audit, reprise) : composer ET envoyer un SMS ne lève jamais
+
+
+def _sans_les_fonctions_imbriquees(f: ast.AST):
+    """Les nœuds du corps de ``f``, sans entrer dans les fonctions qu'elle définit (le compositeur d'un SMS y vit, dans la porte)."""
+    pile = list(ast.iter_child_nodes(f))
+    while pile:
+        n = pile.pop()
+        yield n
+        if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            pile.extend(ast.iter_child_nodes(n))
+
+
+def test_inventaire_un_sms_se_compose_dans_la_porte_qui_ne_leve_jamais():
+    """Un SMS ne coupe jamais une commande : l'appelant n'a ni ``try`` ni lecture à lui, il donne à la porte un ``composer`` ; la porte attrape tout (composition comprise)."""
+    envoyeurs = {"envoyer_apres", "envoyer_et_dire_pourquoi"}
+    lectures = {"commande_complete", "envoi_actif", "en_euros"}
+    arbre = _arbre(RACINE / "services/restauration/caisse/envoi_a_la_fin.py")
+    vues = set()
+    for f in ast.walk(arbre):
+        if isinstance(f, ast.AsyncFunctionDef) and f.name in {"_dire_la_commande_modifiee", "_dire_la_commande_annulee"}:
+            vues.add(f.name)
+            corps = list(_sans_les_fonctions_imbriquees(f))
+            assert not [n for n in corps if isinstance(n, ast.Try)], f"{f.name} garde un try : la porte attrape tout"
+            assert not [n for n in corps if isinstance(n, ast.Call) and _nom_appele(n) in lectures], f"{f.name} lit hors du compositeur : une erreur couperait la commande"
+            envois_ = [n for n in corps if isinstance(n, ast.Call) and _nom_appele(n) in envoyeurs]
+            assert envois_ and all(any(k.arg == "composer" for k in n.keywords) for n in envois_), f"{f.name} doit passer un composer à la porte"
+    assert vues == {"_dire_la_commande_modifiee", "_dire_la_commande_annulee"}, vues
+    # la porte : ``composer`` est appelé DANS le ``try ... except Exception`` de ``envoyer_et_dire_pourquoi``
+    porte = next(f for f in ast.walk(_arbre(RACINE / "services/restauration/envois_et_sms/envois.py")) if isinstance(f, ast.AsyncFunctionDef) and f.name == "envoyer_et_dire_pourquoi")
+    gardes = [t for t in ast.walk(porte) if isinstance(t, ast.Try) and any(isinstance(h.type, ast.Name) and h.type.id == "Exception" for h in t.handlers)]
+    assert gardes and any(isinstance(n, ast.Call) and _nom_appele(n) == "composer" for t in gardes for b in t.body for n in ast.walk(b)), "la porte doit appeler le composer dans son try"
