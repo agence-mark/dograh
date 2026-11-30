@@ -31,6 +31,7 @@ def _resume(commande: dict[str, Any]) -> str:
 MODELE_SMS_ENVOI_RATE = "Commande {{numero_court}} NON transmise a la caisse ({{raison}}) : {{resume}}. Client {{telephone}}"
 MODELE_SMS_RESTEE_NOUVELLE = "Commande {{numero_court}} sans reponse de la caisse ({{raison}}) : {{resume}}. Client {{telephone}}"
 RAISON_ALLERGIE_NON_TRANSMISE = "allergie_non_transmise"  # son texte porte déjà l'allergie : pas de ligne en plus
+NUMERO_MASQUE = "numéro masqué"  # 10B-d (A3) : ce que le restaurant lit quand l'appel n'avait pas de numéro (jamais « Client - » ni un blanc)
 LIGNE_ALLERGIE_DU_SMS = "ALLERGIE {{allergie_dite}}, prévenez la cuisine."  # 10B-d (A1) : en tête de tout SMS d'alerte d'une commande où une allergie a été dite
 LIGNE_REMPLACE = "Modification de {court}, l'ancienne est encore en caisse : corrigez-la, ne la refaites pas."  # 10B-d : une commande neuve qui en remplace une déjà partie
 
@@ -53,7 +54,7 @@ async def secours_de_la_commande(
         logger.error(f"[.mark] Rescue ticket for order {numero} failed: {type(erreur).__name__}")
     if organization_id is not None:
         try:
-            fiche = {"numero_court": commande.get("numero_court") or numero[:8], "resume": _resume(commande), "telephone": (commande.get("client") or {}).get("telephone") or "",
+            fiche = {"numero_court": commande.get("numero_court") or numero[:8], "resume": _resume(commande), "telephone": (commande.get("client") or {}).get("telephone") or NUMERO_MASQUE,
                      "raison": raison, **({"detail": detail} if detail else {})}
             modele = modele_sms or (MODELE_SMS_RESTEE_NOUVELLE if nouvelle else MODELE_SMS_ENVOI_RATE)
             if allergie and modele_sms is not None and raison != RAISON_ALLERGIE_NON_TRANSMISE:  # 10B-d (A1) : l'allergie dite, EN TÊTE : le SMS coupé à 160 ne la perd jamais

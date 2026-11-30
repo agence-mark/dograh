@@ -23,7 +23,7 @@ from api.services.restauration.caisse.envoi_caisse import (
     secours_par_defaut,
 )
 from api.services.restauration.caisse.prises.prise import GesteNonPermis, Prise
-from api.services.restauration.envois_et_sms.secours import secours_de_la_commande
+from api.services.restauration.envois_et_sms.secours import NUMERO_MASQUE, secours_de_la_commande
 from loguru import logger
 
 
@@ -36,7 +36,7 @@ def texte_de_l_annulation_perdue(commande: dict, essais: int) -> tuple[str, str]
     corps = (
         f"La commande {court} a été annulée mais la caisse ne l'a pas su après {essais} essais. Annulez-la dans la caisse si elle y apparaît, sinon elle sera préparée.\n"
         f"Order {court} was cancelled but the till did not get the news after {essais} tries. Cancel it in the till if it shows there, or it will be prepared.\n\n"
-        f"Téléphone : {(commande.get('client') or {}).get('telephone') or '-'}\n"
+        f"Téléphone : {(commande.get('client') or {}).get('telephone') or NUMERO_MASQUE}\n"
     )
     return f"Commande {court} annulée mais pas en caisse / cancelled but still in the till", corps
 

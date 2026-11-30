@@ -39,7 +39,7 @@ from api.services.restauration.caisse.prises.prise import (
     prise_de_l_etablissement,
 )
 from api.services.restauration.caisse.prises.modification import difference_des_lignes
-from api.services.restauration.envois_et_sms.secours import LIGNE_REMPLACE, RAISON_ALLERGIE_NON_TRANSMISE, secours_de_la_commande
+from api.services.restauration.envois_et_sms.secours import LIGNE_REMPLACE, NUMERO_MASQUE, RAISON_ALLERGIE_NON_TRANSMISE, secours_de_la_commande
 
 TENTATIVES_MAX = 5
 # 10B-c : la raison de l'alerte quand l'ancienne version d'une commande remplacée ne peut pas être retirée par la caisse (elle ne sait pas annuler : l'imprimante)
@@ -57,7 +57,7 @@ async def organisation_de_la_base(nom_base: str) -> int | None:
 
 def identite_de_la_commande(commande: dict) -> tuple[str, str]:
     """Le numéro court (ou les huit premiers signes du numéro) et le téléphone (``-`` sans) que tout message de secours cite : une seule écriture."""
-    return commande.get("numero_court") or str(commande["numero"])[:8], (commande.get("client") or {}).get("telephone") or "-"
+    return commande.get("numero_court") or str(commande["numero"])[:8], (commande.get("client") or {}).get("telephone") or NUMERO_MASQUE
 
 
 RAISON_ACCORD_RETIRE = "accord_retire"  # 10B-d : le client a retiré son accord (allergie ou annulation) après son oui ; le filet (``rattrapage``) la pose
@@ -150,7 +150,7 @@ def _fiche_de_la_commande(commande: dict) -> str:
     heure = commande.get("heure_annoncee")
     corps = (
         f"Mode : {commande['mode']}\nHeure annoncée : {heure.strftime('%d/%m %H:%M') if heure else 'dès que possible'}\n"
-        f"Téléphone : {(commande.get('client') or {}).get('telephone') or '-'}\nTotal : {en_euros(commande['total'])}\n\n{lignes}\n"
+        f"Téléphone : {(commande.get('client') or {}).get('telephone') or NUMERO_MASQUE}\nTotal : {en_euros(commande['total'])}\n\n{lignes}\n"
     )
     if commande.get("note"):
         corps += f"\nNote : {commande['note']}\n"
@@ -177,7 +177,7 @@ def texte_du_secours(commande: dict | None, raison: str, detail: str = "", telep
         if commande.get("modification"):  # 10B-c : une neuve qui en remplace une déjà partie ; le restaurant corrige l'ancienne
             corps = f"{LIGNE_REMPLACE.format(court=commande['modification']['remplace'])}\n{corps}"
         return f"Commande {court} non transmise à la caisse / not sent to the till", corps
-    court, tel = identite_de_la_commande(commande) if commande else (court, telephone or "-")
+    court, tel = identite_de_la_commande(commande) if commande else (court, telephone or NUMERO_MASQUE)
     if raison == "prete_changee" and commande and commande.get("modification"):
         court = commande["modification"]["remplace"]  # l'ANCIENNE : c'est elle que le restaurant connaît
         detail = detail or detail_du_changement_perdu(commande)
@@ -367,7 +367,7 @@ def texte_de_l_ecart_de_total(commande: dict, notre_total: int, total_caisse: in
     corps = (
         f"La commande {court} est bien arrivée à la caisse, mais la caisse a compté {en_euros(total_caisse)} au lieu des {en_euros(notre_total)} annoncés au client. Vérifiez le montant.\n"
         f"Order {court} reached the till, but the till counted {en_euros(total_caisse)} instead of the {en_euros(notre_total)} told to the customer. Please check the amount.\n\n"
-        f"Téléphone : {(commande.get('client') or {}).get('telephone') or '-'}\n"
+        f"Téléphone : {(commande.get('client') or {}).get('telephone') or NUMERO_MASQUE}\n"
     )
     return f"Commande {court} : total différent en caisse / till total differs", corps
 
