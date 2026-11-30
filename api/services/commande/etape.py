@@ -25,6 +25,9 @@ CLE_DE_LA_REPRISE = "commande_reprise"
 # 10B-c (audit de Pierre, point 12) : le numéro long de la commande d'un autre appel dont cet appel a demandé l'annulation au « oui » ; tant qu'il est là, « finalement,
 # gardez-la » peut retirer la demande (case ``garder_la_commande``). Une donnée, jamais un drapeau
 CLE_ANNULATION_DEMANDEE = "annulation_demandee"
+# 10B-c (audit de Pierre, point 13) : une commande retrouvée d'un AUTRE téléphone par deux données : ce qu'elle portait de personnel (téléphone, rue, consigne, note),
+# tel que rechargé. Ces valeurs restent au code (la commande changée les garde) et ne sont jamais écrites dans l'état donné au modèle. Une donnée, jamais un drapeau
+CLE_DONNEES_GARDEES_AU_CODE = "donnees_gardees_au_code"
 ANNULEE_EN_COURS = "annulee"
 ANNULEE_APRES_ENREGISTREMENT = "annulee_apres_enregistrement"
 EVENEMENTS = (C_EST_TOUT_DIT, PANIER_TOUCHE, RELECTURE_POSEE, ACCORD_DONNE, ACCORD_RETIRE, ALLERGIE_A_DONNER, ENREGISTREE_EN_BASE, ENREGISTREMENT_DEFAIT, ANNULEE_EN_COURS,

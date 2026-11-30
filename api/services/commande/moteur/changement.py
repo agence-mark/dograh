@@ -126,11 +126,13 @@ OU_EN_EST_A_REPRENDRE = ("pas_encore_partie", "en_caisse")  # 10B-c (E3) : une c
 _REPRISES_DE_LA_COMMANDE = ("mode", "zone", "adresse", "heure_voulue", "client", "paiement", "note", "consigne_livreur")
 
 
-async def reprendre_la_commande_visee(source: Source, p: dict[str, Any], numero: str, ou_en_est: str) -> bool:
+async def reprendre_la_commande_visee(source: Source, p: dict[str, Any], numero: str, ou_en_est: str, *, trouvee_par: str | None = None) -> bool:
     """Tranche 10B-c (E3, C1) : la commande retrouvée d'un autre appel devient la commande de CET appel, dans le panier : ses lignes (numérotées à la suite), son mode, sa zone,
     son adresse, son heure, son client, son règlement, sa note ; l'étape devient « enregistrée » avec ``remplace`` = son numéro. Une donnée, aucun drapeau : tant que
     ``enregistree.numero == enregistree.remplace``, rien n'est changé (aucune neuve écrite). Rien n'est repris quand la commande n'est plus modifiable, ou quand cet appel a
-    déjà sa commande (des lignes, une commande enregistrée) : jamais deux commandes mêlées. ``True`` : reprise."""
+    déjà sa commande (des lignes, une commande enregistrée) : jamais deux commandes mêlées. ``True`` : reprise.
+    Audit de Pierre (point 13) : retrouvée par deux données (``trouvee_par``, un autre téléphone), ses données personnelles rechargées sont notées
+    (``ETAPE.CLE_DONNEES_GARDEES_AU_CODE``) : elles restent au code, l'état donné au modèle ne les écrit pas."""
     if ou_en_est not in OU_EN_EST_A_REPRENDRE or p.get("lignes") or p.get("dits_en_attente") or p.get("enregistree"):
         return False
     lue = await source.commande_pour_le_panier(numero)
@@ -139,6 +141,9 @@ async def reprendre_la_commande_visee(source: Source, p: dict[str, Any], numero:
     for cle in _REPRISES_DE_LA_COMMANDE:
         p[cle] = copy.deepcopy(lue[cle])
     p["lignes"] = [{**copy.deepcopy(l), "n": 0, "attente": None} for l in lue["lignes"]]
+    if trouvee_par == "deux_donnees":
+        p[ETAPE.CLE_DONNEES_GARDEES_AU_CODE] = {"telephone": (lue["client"] or {}).get("telephone"), "voie": P.voie_de_l_adresse(lue["adresse"]),
+                                                "consigne_livreur": lue["consigne_livreur"], "note": lue["note"]}
     P.toucher(p)  # les lignes reçoivent leur numéro à la suite (``prochaine_ligne``), la version avance
     enregistree = {"numero": lue["numero"], "numero_court": lue["numero_court"], "heure_annoncee": lue["heure_annoncee"], "total": lue["total"],
                    "remplace": lue["numero"], "ou_en_est": ou_en_est}

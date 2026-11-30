@@ -1345,7 +1345,7 @@ async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
         numero = str(r.faits[CLE_NUMERO_RETROUVE])
         # Audit de Pierre (point 7) : la commande n'est « visée » (la recherche se cache) qu'APRÈS son rechargement ; une panne au rechargement lève avant la clé, la
         # recherche reste offerte et un ajout au tour suivant n'ouvre jamais une commande neuve à côté
-        reprise = await reprendre_la_commande_visee(f.source, f.p, numero, str(r.faits["ou_en_est"]))
+        reprise = await reprendre_la_commande_visee(f.source, f.p, numero, str(r.faits["ou_en_est"]), trouvee_par=r.faits.get("trouvee_par"))
         fiche_de_l_appel[contrat.CLE_COMMANDE_VISEE] = {"numero_court": r.faits["commande"]["numero_court"], "numero": numero}
         if reprise:
             f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)

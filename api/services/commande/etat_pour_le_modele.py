@@ -317,6 +317,15 @@ def _libelle_de_la_ligne(l: dict[str, Any]) -> str:
     return nom + (f" ({' ; '.join(parts)})" if parts else "")
 
 
+GARDEE_AU_CODE = "(gardée par le code)"
+
+
+def _au_code(valeur: Any, gardee: Any) -> Any:
+    """Audit de Pierre (point 13) : une donnée personnelle d'une commande retrouvée par deux données, inchangée depuis son rechargement, n'est pas écrite pour le modèle :
+    il sait seulement qu'elle est posée (``GARDEE_AU_CODE``). Une valeur que la personne a dite ensuite (différente) est écrite comme toute donnée de cet appel."""
+    return GARDEE_AU_CODE if valeur and gardee and valeur == gardee else valeur
+
+
 def _voie(adresse: Any) -> str | None:
     return P.voie_de_l_adresse(adresse)
 
@@ -455,21 +464,23 @@ def texte(fiche: dict | None, appel: dict | None = None) -> str | None:
         libelle = (connu.get("modes") or {}).get(mode) or LIBELLES_DES_MODES.get(mode) or mode
         pour = f", pour {p['heure_voulue_dite']}" if p.get("heure_voulue_dite") else ""
         lignes_de_l_etat.append("- Mode de retrait : " + (libelle or "pas encore dit") + pour + ".")
+        gardees = p.get(ETAPE.CLE_DONNEES_GARDEES_AU_CODE) or {}
         if mode and mode in (connu.get("modes_a_adresse") or ["livraison"]):
             lignes_de_l_etat.append(
-                f"- Adresse : {_voie(p.get('adresse')) or '(rue pas encore dite)'} ; commune : {_commune(p) or '(pas encore dite)'} ; consigne pour le livreur : "
-                f"{p.get('consigne_livreur') or 'pas encore dite'}."
+                f"- Adresse : {_au_code(_voie(p.get('adresse')), gardees.get('voie')) or '(rue pas encore dite)'} ; commune : {_commune(p) or '(pas encore dite)'} ; "
+                f"consigne pour le livreur : {_au_code(p.get('consigne_livreur'), gardees.get('consigne_livreur')) or 'pas encore dite'}."
             )
         lignes_de_l_etat.extend(_lignes_et_total(p))
         client = p.get("client") or {}
         moyen = _moyen_pose(p)
-        infos = [f"moyen de paiement {moyen}" if moyen else None, f"numéro de téléphone {client['telephone']}" if client.get("telephone") else None,
+        telephone = _au_code(client.get("telephone"), gardees.get("telephone"))
+        infos = [f"moyen de paiement {moyen}" if moyen else None, f"numéro de téléphone {telephone}" if telephone else None,
                  f"prénom {client['prenom']}" if client.get("prenom") else None]
         infos = [i for i in infos if i]
         if infos:
             lignes_de_l_etat.append("- Déjà posé : " + ", ".join(infos) + ".")
-        if p.get("note"):
-            lignes_de_l_etat.append(f"- Notes de la commande : « {p['note']} ».")
+        if note := _au_code(p.get("note"), gardees.get("note")):
+            lignes_de_l_etat.append(f"- Notes de la commande : {note if note == GARDEE_AU_CODE else f'« {note} »'}.")
         q = CONV.question_de(p)
         lignes_de_l_etat.append(_question(q) if q else "- Question en attente : aucune.")
         manque = ce_qui_manque_ensuite(p, connu)
