@@ -198,8 +198,10 @@ async def annuler_en_caisse(connexion, organization_id: int | None, etablissemen
     etat = await liaison_db.etat_de_la_commande(connexion, etablissement_id, numero)
     if etat is None:
         return False
-    if (await restauration.changer_statut(connexion, etablissement_id, numero, etat["statut"], "annulee", "agent")).statut != "OK":
-        return False
+    async with connexion.transaction():  # second audit de Pierre (point 13) : « annulée chez nous » et « à dire à la caisse » tiennent ou tombent ensemble (jamais annulée sans être à dire)
+        if (await restauration.changer_statut(connexion, etablissement_id, numero, etat["statut"], "annulee", "agent")).statut != "OK":
+            return False
+        await liaison_db.garder_l_annulation_a_dire(connexion, etablissement_id, numero)  # rejouable : ``dire_l_annulation`` la reprend telle qu'elle est
     if etat["statut"] != "retenue":  # audit de Pierre (point 4) : une retenue n'a jamais été dite au portail (``commande.creee`` part avec l'envoi) : aucun événement
         await _dire(connexion, organization_id, etablissement_id, numero, etat["statut"], "annulee")
     if jamais_envoyee(etat):
