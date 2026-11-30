@@ -489,13 +489,16 @@ async def demander_l_annulation(connexion: asyncpg.Connection, etablissement_id:
     gardée (la première demande règle). ``maj_le`` suit : le filet compte depuis la demande, comme depuis le dernier « oui » d'une retenue.
     Audit de Pierre (point 4) : la commande visée est une neuve qui en remplace une autre : la marque se pose AUSSI sur sa racine (jamais sur une commande déjà finale, la requête
     les écarte) ; second audit : même quand la neuve est partie, tant que l'appel qui l'a écrite n'a pas retiré son origine (coupure avant la fin) ; ``True`` dès qu'une des deux porte
-    la marque de cet appel. Second audit de Pierre : sans identifiant d'appel (``""``), aucune marque n'est posée
+    la marque de cet appel. Reprise 5 (relecteur 2, G1) : dans la MÊME requête, la neuve encore ``retenue`` que cet appel a écrite (``remplace`` = la commande visée ou sa racine) perd son accord
+    (``accord_retire_le``) : un serveur mort avant la fiche finale ne la laisse plus partir en cuisine, le filet n'a qu'une porte de décision. Second audit de Pierre : sans identifiant d'appel (``""``), aucune marque n'est posée
     (une marque vide ne serait réglée par aucune fin d'appel ni aucun filet) : ``False``."""
     if not appel_id:
         return False
     poses = await connexion.fetch(
         "WITH visee AS (SELECT numero, remplace, statut, tentatives, ref_fournisseur FROM mark.resto_commande WHERE numero = $1 AND site_id = $2), "
-        "cibles AS (SELECT numero FROM visee UNION SELECT remplace FROM visee WHERE remplace IS NOT NULL) "
+        "cibles AS (SELECT numero FROM visee UNION SELECT remplace FROM visee WHERE remplace IS NOT NULL), "
+        "neuves AS (UPDATE mark.resto_commande SET accord_retire_le = coalesce(accord_retire_le, $4) WHERE site_id = $2 AND statut = 'retenue' AND appel_id = $3 "
+        "AND remplace IN (SELECT numero FROM cibles) RETURNING numero) "
         "UPDATE mark.resto_commande SET annulation_demandee_par = coalesce(annulation_demandee_par, $3), maj_le = $4 WHERE site_id = $2 "
         "AND numero IN (SELECT numero FROM cibles) AND statut <> ALL($5::text[]) RETURNING annulation_demandee_par",
         uuid.UUID(str(numero)), etablissement_id, appel_id, await maintenant(connexion), list(_FINAUX_DE_L_ANNULATION),
@@ -508,6 +511,9 @@ async def retirer_la_demande_d_annulation(connexion: asyncpg.Connection, etablis
     et de sa racine (``remplace``, marquée avec elle par ``demander_l_annulation``), en UNE requête ; une marque d'un autre appel n'est jamais touchée. ``True`` si une
     marque est retirée."""
     retirees = await connexion.fetch(
+        "WITH neuves AS (UPDATE mark.resto_commande SET accord_retire_le = NULL WHERE site_id = $2 AND statut = 'retenue' AND appel_id = $3 "
+        "AND accord_retire_le IS NOT NULL AND remplace IN (SELECT numero FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 "
+        "UNION SELECT remplace FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 AND remplace IS NOT NULL) RETURNING numero) "
         "UPDATE mark.resto_commande SET annulation_demandee_par = NULL, maj_le = $4 WHERE site_id = $2 AND annulation_demandee_par = $3 "
         "AND numero IN (SELECT numero FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 "
         "UNION SELECT remplace FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 AND remplace IS NOT NULL) RETURNING numero",
