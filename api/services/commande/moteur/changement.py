@@ -35,6 +35,7 @@ from api.services.commande.source import Source
 CLE_ANNULATION_A_REFAIRE = "annulation_a_refaire"  # le numéro de la ligne dont la marque « accord retiré » ou l'annulation n'a pas abouti (une donnée, jamais un drapeau)
 # 10B-c (C3) : le numéro long de la commande d'un AUTRE appel dont l'annulation, demandée au « oui », n'a pas pu être marquée en base (une donnée, jamais un drapeau)
 CLE_ANNULATION_DEMANDEE_A_REFAIRE = "annulation_demandee_a_refaire"
+CLE_MODE_EN_ATTENTE = "mode_en_attente"  # le mode voulu d'un changement refusé faute d'adresse, pour la fiche suivante seulement (reprise 5)
 
 
 async def tenter_la_demande_d_annulation(source: Source, p: dict[str, Any], numero: str, appel_id: str) -> bool | None:
@@ -259,6 +260,7 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
     nouvelle version (tout ou rien, Pierre A2), rien n'est changé et la raison est rendue : le panier redevient celui d'avant, ou la commande enregistrée quand la fiche
     refusée complétait une ligne en attente (T16, option C ; ``lignes_en_attente_retirees``)."""
     commande = commande_de_l_appel(avant) or {}
+    _reprendre_le_mode_en_attente(p, avant, commande)
     if _revenu_a_l_origine(p, commande):
         return await _revenir_a_la_commande_d_origine(source, p, commande)
 
@@ -272,7 +274,11 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
     if manque is not None:
         # Clôture, lot B4 (M2) : ce qui manque à la nouvelle version (passer en livraison sans adresse, retirer la seule ligne) se constate avant toute écriture
         faits = {"raison": "changement_incomplet", "manque": manque, "numero_court": commande.get("numero_court")}
-        return remettre(_r("INCOMPLETE", faits, "", manque))  # C7 B5 : le modèle dit ce qui manque (les articles : c'est une annulation ; l'adresse) d'après le manque
+        voulu = p.get("mode")
+        r = remettre(_r("INCOMPLETE", faits, "", manque))
+        if manque == "adresse" and voulu != avant.get("mode"):
+            p[CLE_MODE_EN_ATTENTE] = {"mode": voulu, "numero": commande.get("numero")}  # la fiche suivante qui donne l'adresse sans redire le mode le reprend
+        return r  # C7 B5 : le modèle dit ce qui manque (les articles : c'est une annulation ; l'adresse) d'après le manque
     if P.a_completer(p):
         return avec_le_panier(await etat_apres_ajout(source, p, regles, {}), p)  # la ligne changée attend encore sa réponse : rien n'est réécrit
     chiffre = await chiffrer_le_panier(source, p, regles)
@@ -289,6 +295,15 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
         return remettre(Resultat(r.statut, {**(r.faits or {}), "raison": "changement_refuse", "commande_d_avant_gardee": True, "numero_court": commande.get("numero_court")},
                                  r.suggestion, r.manque))
     return Resultat(r.statut, _faits_de_la_nouvelle_version(p, avant, r, chiffre, commande, visee), r.suggestion, r.manque)
+
+
+def _reprendre_le_mode_en_attente(p: dict[str, Any], avant: dict[str, Any], commande: dict[str, Any]) -> None:
+    """Reprise 5 (le changement de mode réparti sur deux fiches) : « finalement en livraison » refusé faute d'adresse a gardé le mode voulu (``CLE_MODE_EN_ATTENTE``) ; la fiche
+    SUIVANTE qui donne l'adresse sans redire le mode le reprend, pour la même commande. Une fiche qui dit un mode, ou qui ne donne pas d'adresse, l'efface : il ne sert qu'une fois."""
+    en_attente = p.pop(CLE_MODE_EN_ATTENTE, None)
+    adresse_donnee = bool(p.get("adresse")) and p.get("adresse") != avant.get("adresse")
+    if en_attente and en_attente.get("numero") == commande.get("numero") and p.get("mode") == avant.get("mode") and adresse_donnee:
+        p["mode"] = en_attente["mode"]
 
 
 def _revenu_a_l_origine(p: dict[str, Any], commande: dict[str, Any]) -> bool:
