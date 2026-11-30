@@ -78,15 +78,12 @@ async def _le_filet(e, *appels: Any, a_poser: list[MEMOIRE.AnnulationAPoser] | N
     async def annulations_a_poser(organization_id: int, depuis) -> list[MEMOIRE.AnnulationAPoser]:
         return list(a_poser or [])
 
-    async def secours(_organisation, sujet, texte):
-        pass
-
     lectures: dict[str, Any] = {"etats_des_appels": etats_des_appels}
     if a_poser is not None:
         lectures["annulations_a_poser"] = annulations_a_poser
     poser_prise_de_test(e.source.prise)
     try:
-        await rattrapage.rattrapage_des_envois(bases=[(7, e.monde.base)], secours=secours, **lectures)
+        await rattrapage.rattrapage_des_envois(bases=[(7, e.monde.base)], **lectures)  # le secours par défaut : les alertes passent par ``notifier`` (``_alertes``)
     finally:
         poser_prise_de_test(None)
 

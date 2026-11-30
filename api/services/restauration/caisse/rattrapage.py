@@ -36,7 +36,7 @@ from api.constants import TEXT_CHAT_INACTIVITY_SWEEP_LOOKBACK_SECONDS
 from api.schemas.workflow_configurations import MAX_CALL_DURATION_SECONDS
 from api.services.restauration.appel_et_memoire.memoire_de_l_appel import EtatDeLAppel, etats_des_appels_en_base
 from api.services.restauration.caisse.envoi_a_la_fin import envoyer_la_commande_retenue, numero_accorde, regler_les_annulations_demandees
-from api.services.restauration.caisse.envoi_caisse import Secours, alerter, secours_par_defaut, envoyer_la_commande
+from api.services.restauration.caisse.envoi_caisse import Secours, alerter, envoyer_la_commande, retirer_l_ancienne, secours_par_defaut
 from api.services.restauration.caisse.prises.prise import ContexteDePrise, capacites_de, prise_de_l_etablissement
 from api.services.restauration.caisse.synchro_caisse import importer_la_caisse
 
@@ -82,6 +82,7 @@ async def rattrapage_des_envois(
             for numero in await liaison_db.commandes_a_reprendre(connexion, etablissement_id):
                 await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, transport=transport, secours=secours, connexion=connexion)
                 envoyees += 1
+            await _retirer_les_anciennes(connexion, organization_id, nom_base, etablissement_id, transport, secours or secours_par_defaut)
             await _reprendre_les_annulations(connexion, organization_id, nom_base, etablissement_id, transport, secours)
         return envoyees
 
@@ -170,6 +171,17 @@ async def _ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id: in
     except PANNES_DE_BASE:  # R1 : jamais envoyée ; la marque et l'alerte la gardent hors d'envoi
         logger.exception(f"[.mark] Order {numero}: the catch-up could not cancel a line whose agreement was withdrawn")
     return 0
+
+
+async def _retirer_les_anciennes(connexion, organization_id: int, nom_base: str, etablissement_id: int, transport: Any, secours: Secours) -> None:
+    """10B-c (audit de Pierre, point 2) : une ancienne encore vivante dont la neuve est partie (coupure entre l'envoi et le retrait) est retirée par la règle de la fin d'appel
+    (``retirer_l_ancienne`` : un seul geste passe, une ancienne plus annulable alerte une fois). La prise n'est construite que s'il y a une ancienne à retirer."""
+    numeros = await liaison_db.anciennes_a_retirer(connexion, etablissement_id)
+    if not numeros:
+        return
+    prise = await prise_de_l_etablissement(ContexteDePrise(connexion, organization_id, etablissement_id, nom_base, transport))
+    for numero in numeros:
+        await retirer_l_ancienne(connexion, organization_id, etablissement_id, prise, numero, secours)
 
 
 async def _reprendre_les_annulations(connexion, organization_id: int, nom_base: str, etablissement_id: int, transport: Any, secours: Secours | None) -> None:

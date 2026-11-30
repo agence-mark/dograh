@@ -425,6 +425,37 @@ async def marquer_l_alerte_du_filet(connexion: asyncpg.Connection, etablissement
     return bool(pose)
 
 
+# 10B-c (audit de Pierre, point 2) : une neuve PARTIE (chez la caisse : relue, référencée ou imprimée), jamais une neuve tenue seulement en base
+_NEUVE_PARTIE = (
+    "n.statut NOT IN ('retenue', 'nouvelle', 'annulee', 'refusee', 'echec') "
+    "AND (n.statut <> 'envoyee' OR n.ref_fournisseur IS NOT NULL OR EXISTS (SELECT 1 FROM mark.resto_ticket t WHERE t.numero = n.numero))"
+)
+
+
+async def anciennes_a_retirer(connexion: asyncpg.Connection, etablissement_id: int, *, limite: int = 50) -> list[str]:
+    """10B-c (audit de Pierre, point 2) : les commandes de CET établissement encore vivantes (ni annulées, ni refusées, ni en échec, ni ``retenue``) dont une neuve qui les
+    remplace est déjà partie : la fin de l'appel n'a pas pu les retirer (coupure entre l'envoi de la neuve et le retrait). Pas encore alertées (``filet_alerte_le``) : une
+    ancienne que le filet n'a pas pu retirer n'est plus relue. Numéros longs, les plus anciennes d'abord."""
+    lignes = await connexion.fetch(
+        # lue depuis les neuves (index ``resto_commande_remplace_idx``), jamais en balayant toutes les commandes vivantes du site
+        "SELECT DISTINCT a.numero, a.maj_le FROM mark.resto_commande n JOIN mark.resto_commande a ON a.site_id = n.site_id AND a.numero = n.remplace "
+        f"WHERE n.site_id = $1 AND n.remplace IS NOT NULL AND {_NEUVE_PARTIE} AND a.statut NOT IN ('annulee', 'refusee', 'echec', 'retenue') AND a.filet_alerte_le IS NULL "
+        "ORDER BY a.maj_le, a.numero LIMIT $2",
+        etablissement_id, limite,
+    )
+    return [str(r["numero"]) for r in lignes]
+
+
+async def marquer_l_alerte_de_l_ancienne(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
+    """10B-c (audit de Pierre, point 2) : pose l'heure de l'alerte sur une ancienne que la caisse ne retire plus (déjà remise) ; ``True`` pour le SEUL appel qui la pose
+    (une alerte par commande). Jamais sur une ``retenue`` : elle a sa propre marque du filet (``marquer_l_alerte_du_filet``)."""
+    pose = await connexion.fetchval(
+        "UPDATE mark.resto_commande SET filet_alerte_le = $3 WHERE site_id = $1 AND numero = $2 AND statut <> 'retenue' AND filet_alerte_le IS NULL RETURNING 1",
+        etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion),
+    )
+    return bool(pose)
+
+
 # 10B-c (C3) : les statuts où une annulation demandée n'a plus rien à régler (déjà finie, ou jamais passée)
 _FINAUX_DE_L_ANNULATION = ("annulee", "refusee", "terminee", "echec")
 

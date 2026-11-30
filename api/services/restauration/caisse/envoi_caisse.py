@@ -161,9 +161,10 @@ async def envoyer_la_commande(
 async def _suites_de_l_envoi(connexion, organization_id: int | None, etablissement_id: int, prise: Prise, numero: str, avant: dict, issue: EnvoiApplique,
                              secours: Secours) -> None:
     """Ce qui suit l'envoi, quelle qu'en soit l'issue : 10B-c (X8) la neuve est en caisse, ALORS l'ancienne qu'elle remplace est retirée (créer puis annuler ; un envoi raté
-    la laisse intacte) ; puis le restaurant est prévenu d'un écart de total ou d'un total que la caisse n'a pas relu."""
+    la laisse intacte ; une coupure entre les deux : le filet la retire, ``retirer_l_ancienne``) ; puis le restaurant est prévenu d'un écart de total ou d'un total que
+    la caisse n'a pas relu."""
     if issue.issue == "envoyee" and avant["remplace"]:
-        await annuler_en_caisse(connexion, organization_id, etablissement_id, prise, avant["remplace"], secours)
+        await retirer_l_ancienne(connexion, organization_id, etablissement_id, prise, str(avant["remplace"]), secours)
     if issue.ecart_de_total is not None:
         await _prevenir_d_un_ecart_de_total(connexion, organization_id, etablissement_id, numero, secours, *issue.ecart_de_total)
     if issue.total_non_relu:
@@ -204,6 +205,21 @@ async def annuler_en_caisse(connexion, organization_id: int | None, etablissemen
     else:
         await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET)
     return True
+
+
+async def retirer_l_ancienne(connexion, organization_id: int | None, etablissement_id: int, prise: Prise | None, numero: str, secours: Secours) -> None:
+    """10B-c (audit de Pierre, point 2) : retire l'ancienne version d'une commande dont la neuve est partie, à la fin de l'appel comme au filet (une seule règle). Le retour
+    d'``annuler_en_caisse`` est lu : refusée parce qu'un autre geste l'a déjà retirée (annulée, refusée, en échec), rien ; refusée parce qu'elle n'est plus annulable
+    (déjà remise), la cuisine a deux versions : le restaurant est alerté UNE fois (la marque et l'alerte dans UNE transaction ; une alerte qui lève défait la marque)."""
+    if await annuler_en_caisse(connexion, organization_id, etablissement_id, prise, numero, secours):
+        return
+    etat = await liaison_db.etat_de_la_commande(connexion, etablissement_id, numero)
+    if etat is None or etat["statut"] in ("annulee", "refusee", "echec"):
+        return
+    async with connexion.transaction():
+        if await liaison_db.marquer_l_alerte_de_l_ancienne(connexion, etablissement_id, numero):
+            logger.error(f"[.mark] Order {numero}: replaced by a sent order, the till cannot withdraw it any more, the restaurant is alerted")
+            await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET)
 
 
 def texte_de_la_commande_restee_nouvelle(commande: dict, minutes: int, delai_min: int | None = None) -> tuple[str, str]:
