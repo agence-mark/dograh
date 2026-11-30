@@ -1341,6 +1341,18 @@ async def _case_annuler_enregistree(f: LaFiche) -> tuple[Resultat, str]:
 ESSAIS_DE_RETROUVER = 2  # recherches sans résultat permises dans un appel : la première demande une donnée de plus, la seconde dit qu'il manque tout et ouvre le transfert
 
 
+def _transfert_de_l_appel(ctx: Any) -> str:
+    """10B-d : le fait ``transfert`` (``possible`` / ``impossible``) que le modèle reçoit. ``possible`` SEULEMENT si l'outil de transfert du gabarit est vraiment montré dans cet appel :
+    la MÊME porte que la liste des outils (``CustomToolManager._transfert_expose`` : numéro réglé, ouverture, un seul renvoi), jamais une seconde règle ici. Sans quoi l'agent
+    dirait « je vous passe le restaurant » devant un outil que le modèle ne voit pas (refus n° 16). Le réglage « un seul renvoi » se lit sur les réglages de l'agent de l'étape."""
+    from api.services.workflow.pipecat_engine_custom_tools import POSE_PAR_LE_GABARIT, CustomToolManager
+
+    moteur = SimpleNamespace(_call_context_vars=ctx.appel or {}, _gathered_context=ctx.fiche, reglages_appel=getattr(ctx, "configurations", None))
+    outil = SimpleNamespace(category="transfer_call", definition={"type": "transfer_call", "config": {
+        "destination_source": "static", "destination": "{{" + CLE_NUMERO_TRANSFERT + "}}", "pose_par": POSE_PAR_LE_GABARIT}})
+    return "possible" if CustomToolManager(moteur, agent=SimpleNamespace())._transfert_expose(outil) else "impossible"
+
+
 CASES_DU_PANIER_REFUSEES_SANS_COMMANDE = frozenset({"ajouter", "retirer_article", "changer_quantite"})
 
 
@@ -1352,7 +1364,7 @@ async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
     fiche_de_l_appel = f.ctx.fiche
     demande = {k: v for k, v in f.fiche[contrat.CASE_RETROUVER].items() if v not in (None, "", [])}
     essais = int(fiche_de_l_appel.get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0)
-    transfert_regle = bool((f.ctx.appel or {}).get(CLE_NUMERO_TRANSFERT))
+    transfert_regle = _transfert_de_l_appel(f.ctx) == "possible"
     r = await moteur.retrouver_commande(f.source, f.p, f.regles, f.appelant, demande=demande, essais=essais, transfert_regle=transfert_regle)
     if r.statut == "OK":
         numero = str(r.faits[CLE_NUMERO_RETROUVE])
@@ -2027,7 +2039,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
                 avant = p["version"]
                 etat_d_avant = {k: p.get(k) for k in ("enregistree", "annulee", "numero_de_la_commande_annulee")}
                 contexte = SimpleNamespace(source=source, panier=p, regles=regles, fiche=ctx.fiche, appel=ctx.appel, run_id=getattr(ctx, "run_id", None),
-                                           enregistrement=None)
+                                           enregistrement=None, configurations=getattr(ctx, "configurations", None))
                 retour = await executer_la_fiche(dict(arguments or {}), contexte)
                 etat_pour_le_modele.retenir(p, source)
                 DU.assembler(retour, poser_le_minimum(ctx, p, retour), await moteur.faits_du_metier_a_donner(ctx, source, p, regles, retour),
