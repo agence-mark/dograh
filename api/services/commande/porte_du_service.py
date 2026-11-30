@@ -57,6 +57,27 @@ def _laisser_un_message(message: Any, fiche: dict[str, Any], ctx: Any, resultats
         mesures_des_connecteurs.ecrire(ctx.fiche, "service.message_laisse", "service.fiche", urgence)
 
 
+async def _retrouver_par_le_moteur_unique(ctx: Any, fiche: dict[str, Any], demande: dict[str, Any], affiche: str | None, resultats: list[dict], refus: list[dict]) -> str:
+    """Version 7 : le service retrouve avec le même moteur que la fiche de la commande (le numéro qui appelle, ou deux données ; jamais D60). Deux recherches sans résultat :
+    ``deja_demande``. Rend ``A_FAIRE_DE_LA_COMMANDE_PERDUE`` quand la commande retrouvée est perdue et qu'aucun message n'est laissé, sinon ``""``."""
+    essais = int(fiche.get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0)
+    if essais >= 2:
+        refus.append(B.refus("deja_demande", ["retrouver_une_commande_enregistree"], reste="deux recherches n'ont rien retrouvé : la case ne se rejoue plus dans cet appel"))
+        return ""
+    appelant = moteur.Appelant(affiche, str(ctx.run_id) if getattr(ctx, "run_id", None) else None)
+    async with ouvrir_la_source(ctx) as source:
+        r = await moteur.retrouver_commande(source, P.du_dossier(ctx.fiche), regles_de_la_commande(ctx), appelant, demande={c: v for c, v in demande.items() if v not in (None, "", [])},
+                                            essais=essais, transfert_regle=bool((ctx.appel or {}).get(CLE_NUMERO_TRANSFERT)))
+    resultats.append({"operation": "retrouver_une_commande_enregistree", "statut_du_module": r.statut, "faits": faits_publics_de_la_commande(r)})
+    if r.statut == "INTROUVABLE":
+        fiche[contrat.CLE_ESSAIS_DE_RETROUVER] = essais + 1
+    if r.statut == "OK" and r.faits.get(CLE_STATUT_LU):
+        fiche[CLE_COMMANDE_RETROUVEE] = r.faits[CLE_STATUT_LU]
+        if r.faits[CLE_STATUT_LU] in STATUTS_PERDUS and not fiche.get(CLE_MESSAGE_LAISSE):
+            return A_FAIRE_DE_LA_COMMANDE_PERDUE
+    return ""
+
+
 async def executer_la_fiche_du_service(fiche_du_modele: dict[str, Any], ctx: Any) -> dict[str, Any]:
     """La fiche du service (lot 3, étape 9) : retrouver une commande d'un appel précédent (par le numéro qui appelle, ou par un numéro dit ;
     un téléphone dicté seulement avec le numéro de la commande, D60 ; jamais un numéro qu'elle n'a pas dit, B7 point 8) et laisser un message à
@@ -85,22 +106,7 @@ async def executer_la_fiche_du_service(fiche_du_modele: dict[str, Any], ctx: Any
             refus.append(B.refus("valeur_pas_dans_ses_mots", ["retrouver_une_commande_enregistree"], valeurs={c: "" for c in inventes},
                                  reste="un numéro se prend seulement s'il est dit"))
         elif (version_de_l_appel(ctx.appel) or 0) >= VERSION_DU_MOTEUR_UNIQUE:
-            essais = int(fiche.get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0)
-            if essais >= 2:
-                refus.append(B.refus("deja_demande", ["retrouver_une_commande_enregistree"], reste="deux recherches n'ont rien retrouvé : la case ne se rejoue plus dans cet appel"))
-            else:
-                regles = regles_de_la_commande(ctx)
-                appelant = moteur.Appelant(affiche, str(ctx.run_id) if getattr(ctx, "run_id", None) else None)
-                async with ouvrir_la_source(ctx) as source:
-                    r = await moteur.retrouver_commande(source, P.du_dossier(ctx.fiche), regles, appelant, demande={c: v for c, v in demande.items() if v not in (None, "", [])},
-                                                        essais=essais, transfert_regle=bool((ctx.appel or {}).get(CLE_NUMERO_TRANSFERT)))
-                resultats.append({"operation": "retrouver_une_commande_enregistree", "statut_du_module": r.statut, "faits": faits_publics_de_la_commande(r)})
-                if r.statut == "OK" and r.faits.get(CLE_STATUT_LU):
-                    fiche[CLE_COMMANDE_RETROUVEE] = r.faits[CLE_STATUT_LU]
-                    if r.faits[CLE_STATUT_LU] in STATUTS_PERDUS and not fiche.get(CLE_MESSAGE_LAISSE):
-                        perdue = A_FAIRE_DE_LA_COMMANDE_PERDUE
-                elif r.statut == "INTROUVABLE":
-                    fiche[contrat.CLE_ESSAIS_DE_RETROUVER] = essais + 1
+            perdue = await _retrouver_par_le_moteur_unique(ctx, fiche, demande, affiche, resultats, refus)
         else:
             exige = retrouver_par_telephone_dicte_exige_le_numero(fiche_du_modele, affiche, f"Q-{int(fiche.get('service_prochain_q') or 1)}")
             if exige is not None:

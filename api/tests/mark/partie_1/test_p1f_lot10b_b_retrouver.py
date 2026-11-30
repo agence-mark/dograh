@@ -36,8 +36,8 @@ from api.services.commande.moteur import Appelant, Reglages
 from api.services.restauration import source_commande as SC
 from api.services.restauration.appel_et_memoire.appel import Lieu
 from api.services.restauration.source_commande import SourceClasseur
-from api.tests.mark.test_base_client import base_essai, base_prete  # noqa: F401
-from api.tests.mark.test_restauration_classeur_commande import commerce  # noqa: F401
+from api.tests.mark import test_base_client as _base
+from api.tests.mark import test_restauration_classeur_commande as _classeur
 
 PARIS = ZoneInfo("Europe/Paris")
 JEUDI_MIDI = datetime(2026, 11, 12, 12, 0, tzinfo=PARIS)
@@ -45,10 +45,11 @@ TEL = "+33612345678"
 AUTRE_TEL = "+33699999999"
 VOIE = "12 rue de la République"
 RACINE_API = Path(__file__).resolve().parents[3]
+base_essai, base_prete, commerce = _base.base_essai, _base.base_prete, _classeur.commerce  # les fixtures de la base du commerce, reprises telles quelles
 
 
 @pytest.fixture
-async def monde(commerce):  # noqa: F811
+async def monde(commerce):
     """La base du commerce, l'horloge figée au jeudi 12 h (le jour de service court de jeudi 6 h à vendredi 6 h)."""
     with horloge.remplacer(commerce.base, JEUDI_MIDI):
         yield commerce

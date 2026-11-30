@@ -12,16 +12,10 @@ from __future__ import annotations
 from datetime import timedelta
 
 from api.db.bases_clients import restauration_commande as RC
-from api.tests.mark.partie_1.test_p1f_lot10b_b_retrouver import (  # noqa: F401
-    AUTRE_TEL,
-    TEL,
-    monde,
-    poser,
-    retrouver,
-    source_de,
-)
-from api.tests.mark.test_base_client import base_essai, base_prete  # noqa: F401
-from api.tests.mark.test_restauration_classeur_commande import commerce  # noqa: F401
+from api.tests.mark.partie_1 import test_p1f_lot10b_b_retrouver as _retrouver
+from api.tests.mark.partie_1.test_p1f_lot10b_b_retrouver import AUTRE_TEL, TEL, poser, retrouver, source_de
+
+base_essai, base_prete, commerce, monde = _retrouver.base_essai, _retrouver.base_prete, _retrouver.commerce, _retrouver.monde  # les fixtures du monde de la tranche, reprises telles quelles
 
 
 async def test_jamais_la_commande_d_un_autre_etablissement(monde):

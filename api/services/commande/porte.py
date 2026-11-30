@@ -954,12 +954,7 @@ async def _refus_des_cases(f: LaFiche, refus: list[dict]) -> None:
         # B4 (M7, table « phase → cases ») : enregistrée, le règlement, le numéro et le prénom ne changent plus rien ; avant, notés en silence et
         # « C'est noté » dit (RC4, E16 → G19)
         refus.append(B.refus("deja_fait", fin_redite, reste="la commande de cet appel est déjà enregistrée"))
-    libres = B.valeur_pas_dans_ses_mots(fiche, paroles, dit)
-    if libres is not None:
-        refus.append(libres)
-    refus_de_la_recherche = _refus_de_la_recherche(fiche, ctx, paroles, dit)
-    if refus_de_la_recherche is not None:
-        refus.append(refus_de_la_recherche)
+    refus.extend(r for r in (B.valeur_pas_dans_ses_mots(fiche, paroles, dit), _refus_de_la_recherche(fiche, ctx, paroles, dit)) if r is not None)
     accepte_ici = bool(f.reponse and f.reponse.get("sens") == "accepte" and (CONV.question_de(p) or {}).get("type") == "relecture")
     fin = B.recapitulatif_pas_accepte(fiche, contrat.CASES_DE_FIN, ETAPE.accord(p), accepte_ici)
     if fin is not None:
