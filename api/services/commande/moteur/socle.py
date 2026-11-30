@@ -84,6 +84,12 @@ def remise_dite(remise: dict[str, Any]) -> dict[str, Any]:
     return {"nom": remise["nom"], "montant": remise["montant"], "montant_dit": montant_en_lettres(remise["montant"]), **texte_de_l_offre(remise)}
 
 
+def remises_tombees(avant: list[dict[str, Any]] | None, chiffre: Resultat) -> list[str]:
+    """10B-c (audit de Pierre, point 6) : les noms des remises de la commande d'avant (``{ref, nom}``) que le panier chiffré n'a plus ; le modèle le dit avec ses mots."""
+    gardees = {x["ref"] for x in chiffre.faits.get("remises") or []}
+    return [x["nom"] for x in avant or [] if x.get("ref") not in gardees]
+
+
 def _le(nom: str, genre: str | None) -> str:
     """« Le filtre », « La vis », « L'écrou » : l'article défini du nom proposé, d'après son genre (sans mot de métier)."""
     if _sans_accent(nom[:1]) in "aeiouyh":

@@ -25,6 +25,7 @@ from api.services.commande.moteur.socle import (
     _r,
     avec_le_panier,
     commande_de_l_appel,
+    remises_tombees,
 )
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
@@ -249,8 +250,7 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
                                  r.suggestion, r.manque))
     faits = {**r.faits, "remplace": commande.get("numero_court")}
     faits.pop("ou_en_est", None)
-    gardees = {x["ref"] for x in chiffre.faits.get("remises") or []}
-    tombees = [x["nom"] for x in commande.get("remises") or [] if x.get("ref") not in gardees]
+    tombees = remises_tombees(commande.get("remises"), chiffre)
     if tombees:
         faits["remise_ne_s_applique_plus"] = tombees  # audit de Pierre (point 6) : le modèle sait qu'elle tombe et le dit avec ses mots
     if visee:

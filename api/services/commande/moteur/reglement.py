@@ -15,7 +15,7 @@ from api.services.commande import etape as ETAPE
 from api.services.commande import lecture, panier as P
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
-from api.services.commande.moteur.socle import avec_le_panier, _r
+from api.services.commande.moteur.socle import avec_le_panier, _r, remises_tombees
 from api.services.mots_dits import montant_en_lettres
 from api.services.phrases.catalogue import TOTAL_APRES_CORRECTION, TOTAL_RELECTURE
 
@@ -192,10 +192,15 @@ def poser_la_relecture(source: Source, p: dict[str, Any], chiffre: Resultat) -> 
     """Lot 4 (M38) : LA relecture, la seule (le récapitulatif et le total, avant le règlement, le numéro et le prénom ; appel 2631, Evan, 18/11).
     Tout la première fois, seulement ce qui a changé après une correction. Un jeton en prouve la lecture.
     C6 (décision d'Evan 25/11 9 h 30) : le CODE ne compose plus la phrase. Il rend les faits (lignes, mode, heure, offerts, ou ce qui a changé) ; le modèle relit avec ses mots ;
-    le code dit ensuite la phrase réglée du total (``motif_du_total`` : « total_relecture » ou « total_apres_correction »), avec la question."""
+    le code dit ensuite la phrase réglée du total (``motif_du_total`` : « total_relecture » ou « total_apres_correction »), avec la question.
+    10B-c (audit de Pierre, point 6) : la commande d'un autre appel reprise puis gardée après une allergie (``ETAPE.CLE_DE_LA_REPRISE``) : une remise qu'elle avait et que le
+    panier n'a plus est un fait (``remise_ne_s_applique_plus``), comme au changement d'une commande enregistrée."""
     avant, maintenant = p.get("derniere_lecture"), _instantane(p)
     total = chiffre.faits["total"]
     faits: dict[str, Any] = {"total": total, "a_confirmer": True}
+    tombees = remises_tombees((p.get(ETAPE.CLE_DE_LA_REPRISE) or {}).get("remises"), chiffre)
+    if tombees:
+        faits["remise_ne_s_applique_plus"] = tombees
     if avant and p.get("derniere_lecture_mode") == p["mode"]:
         changes = _ce_qui_a_change(avant, maintenant)
         if p.get("heure_voulue_dite") and p.get("heure_voulue_dite") != p.get("derniere_lecture_heure"):
