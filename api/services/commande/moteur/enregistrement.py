@@ -183,10 +183,11 @@ async def enregistrer(
     porte des faits (l'heure dite ``quand_dit``, le mode, le rendu de monnaie ``rendu``) ; le modèle dit la confirmation, la porte dit ensuite le rendu (motif réglé) et la question M108.
     10B-c (E4, C1) : ``remplace`` (le numéro long d'une commande d'un autre appel) : la nouvelle commande de cet appel la remplace (même numéro court) ; ``garder`` : les faits de la
     commande de l'appel qui restent après l'écriture (``remplace``, ``ou_en_est``). Audit de Pierre (point 1) : sans ``remplace``, le lien gardé par une allergie
-    (``ETAPE.CLE_DE_LA_REPRISE``) en tient lieu : le nouveau « oui » écrit la commande changée à la place de celle de l'autre appel, jamais une commande à part."""
+    (``ETAPE.CLE_DE_LA_REPRISE``) en tient lieu : le nouveau « oui » écrit la commande changée à la place de celle de l'autre appel, jamais une commande à part ; seuls son
+    lien et son état sont gardés (le numéro court et le total sont ceux que l'écriture rend, jamais ceux de la commande d'avant)."""
     reprise = p.get(ETAPE.CLE_DE_LA_REPRISE) if not remplace else None
     if reprise:
-        remplace, garder = str(reprise["remplace"]), garder or dict(reprise)
+        remplace, garder = str(reprise["remplace"]), garder or {k: reprise[k] for k in ("remplace", "ou_en_est") if reprise.get(k)}
     await _garder_l_habitude(source, p)
     jeton = (p.get("relecture") or {}).get("jeton") or uuid.uuid4().hex
     brouillon = _brouillon_de_la_commande(p, chiffre, paiement, appelant, regles)
