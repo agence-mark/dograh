@@ -328,6 +328,16 @@ def _objet_du_choix(r: Resultat) -> dict[str, str]:
     return objet
 
 
+def _choix_proposes(r: Resultat, type_: str) -> list[str] | None:
+    """Les choix que pose la question : les candidats d'un doute, ou (T41) les tailles d'une question ``variante`` (``options`` de la question du moteur), que le « oui » sans
+    mot ne choisit pas entre elles (``_repondre_a_un_choix``) ; ``None`` quand la question n'en propose pas."""
+    faits = r.faits or {}
+    if isinstance(faits.get("candidats"), list):
+        return [str(c) for c in faits["candidats"]][:4]
+    options = (faits.get("question") or {}).get("options")
+    return [str(o) for o in options] if type_ == "variante" and isinstance(options, list) else None
+
+
 def _question_de(r: Resultat, numero: int, tour: int, p_de_la_question: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """La question que pose un retour du moteur, numérotée par le code (E5) ; ``None`` quand le retour ne pose rien."""
     type_ = TYPES_DE_QUESTION.get(r.statut) or MANQUES_DE_QUESTION.get(r.manque or "") or (MANQUES_REFUSES_DE_QUESTION.get(r.manque or "") if statut_qui_refuse(r.statut) else None)
@@ -345,11 +355,9 @@ def _question_de(r: Resultat, numero: int, tour: int, p_de_la_question: dict[str
             q["prix"] = cachee.get("prix")  # le prix : un fait donné au modèle, dit seulement si on le lui demande (décision d'Evan 30/11)
     if type_ == "relecture" and isinstance(p_de_la_question, dict):
         q["jeton"] = (p_de_la_question.get("relecture") or {}).get("jeton")  # C6 : l'identité de la relecture, dont le texte n'est plus au registre (le modèle la dit)
-    if isinstance((r.faits or {}).get("candidats"), list):
-        q["choix"] = [str(c) for c in r.faits["candidats"]][:4]
-    options = ((r.faits or {}).get("question") or {}).get("options")
-    if type_ == "variante" and isinstance(options, list):
-        q["choix"] = [str(o) for o in options]  # T41 : les tailles proposées, que le « oui » sans mot ne choisit pas entre elles (``repondre_a_la_question``)
+    choix = _choix_proposes(r, type_)
+    if choix is not None:
+        q["choix"] = choix
     if type_ in ("variante", formule_a_etapes.TYPE_DE_LA_QUESTION):
         q.update(_objet_du_choix(r))
     if type_ == "heure_proposee" and (r.faits or {}).get("heure_proposee"):
