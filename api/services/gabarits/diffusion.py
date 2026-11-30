@@ -7,7 +7,7 @@ forçage de la porte réservé à l'équipe .mark (D32).
   clé d'API) ; sans elle, refus 403, journalisé ; la portée « une organisation » reste soumise au cloisonnement habituel (l'organisation de la
   session) ;
 * refusée tant que la porte d'acceptation (les tests obligatoires) d'un seul client visé n'est pas verte ;
-* sans écraser les retouches propres d'un agent : par texte (prompt, accueil), outils et sorties, une fusion à trois (ce que l'ancienne version
+* sans écraser les retouches propres d'un agent : par texte (prompt, accueil), outils, sorties et version du gabarit des nœuds (T49), une fusion à trois (ce que l'ancienne version
   avait installé, ce que l'agent porte, ce que la nouvelle installe) ; une retouche sur un morceau que la nouvelle version change aussi est un
   CONFLIT, qui refuse la diffusion pour cet agent, avec la raison ;
 * elle écrit la nouvelle version dans une branche de brouillon par agent (la principale reste protégée) ; la publication passe ensuite par la
@@ -34,6 +34,7 @@ from api.services.gabarits import trous as T
 PERMISSION_TOUTES = "gabarits.diffuser_toutes_organisations"
 PORTEES = ("organisation", "toutes")
 NOM_DE_BRANCHE = "Gabarit {nom} v{version}"
+MORCEAU_VERSION = "version"
 
 
 class RefusDiffusion(Exception):
@@ -48,9 +49,11 @@ class RefusDiffusion(Exception):
 
 
 def _morceaux(forme: dict[str, Any]) -> dict[str, Any]:
-    """Les morceaux comparés : chaque nœud (texte, accueil, outils) et l'ensemble des sorties."""
+    """Les morceaux comparés : chaque nœud (texte, accueil, outils), l'ensemble des sorties et la version du gabarit des nœuds (T49 : personne ne la
+    retouche, elle est donc toujours prise quand la version change, jamais en conflit ; ``None`` pour une base d'avant la marque)."""
     morceaux = {f"noeud:{i}": n for i, n in (forme.get("noeuds") or {}).items()}
     morceaux["sorties"] = forme.get("sorties") or []
+    morceaux[MORCEAU_VERSION] = forme.get(I.CLE_DE_LA_VERSION)
     return morceaux
 
 
@@ -78,18 +81,25 @@ def fusion_a_trois(base: dict[str, Any], actuelle: dict[str, Any], nouvelle: dic
 
 
 def appliquer_la_fusion(definition_actuelle: dict, definition_nouvelle: dict, prendre: list[str]) -> dict:
-    """La définition de l'agent, où seuls les morceaux à prendre viennent de la nouvelle version (les retouches restent)."""
+    """La définition de l'agent, où seuls les morceaux à prendre viennent de la nouvelle version (les retouches restent). La version prise (T49) est
+    posée sur TOUS les nœuds, ceux que la nouvelle version ne change pas et ceux ajoutés à la main compris : elle voyage avec les textes."""
     sortie = copy.deepcopy(definition_actuelle)
     nouveaux = {str(n["id"]): n for n in definition_nouvelle.get("nodes") or []}
     for k in prendre:
         if k == "sorties":
             sortie["edges"] = copy.deepcopy(definition_nouvelle.get("edges") or [])
             continue
+        if k == MORCEAU_VERSION:
+            continue  # posée une fois les nœuds pris (ci-dessous)
         ident = k.split(":", 1)[1]
         actuels = [n for n in sortie.get("nodes") or [] if str(n["id"]) != ident]
         if ident in nouveaux:
             actuels.append(copy.deepcopy(nouveaux[ident]))
         sortie["nodes"] = actuels
+    if MORCEAU_VERSION in prendre:
+        version = I.version_des_noeuds(definition_nouvelle)
+        for n in sortie.get("nodes") or []:
+            n.setdefault("data", {})[I.CLE_DE_LA_VERSION] = version
     return sortie
 
 

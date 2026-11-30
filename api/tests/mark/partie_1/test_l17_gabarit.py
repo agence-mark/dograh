@@ -675,7 +675,8 @@ async def test_diffusion_garde_les_retouches(installe, monkeypatch):
     v2 = await _version_suivante(monkeypatch, lambda t: t.update(commande=t["commande"].replace("# Ce que tu ne fais pas ici", "# Ce que tu ne fais jamais ici")))
     ligne = await D.diffuser(installe.user, nom="restauration", version=v2.version, portee="organisation", organization_id=installe.org)
     r = ligne["resultat"]["agents"][str(installe.agents["accueil"])]["commande"]
-    assert r["etat"] == "branche_prete" and r["pris"] == ["noeud:commande"] and r["retouches_gardees"] == ["noeud:fin"]
+    # T49 (fiche decisions-evan-schema-suit-la-version, M3) : la marque de version est un morceau pris avec les textes
+    assert r["etat"] == "branche_prete" and r["pris"] == ["noeud:commande", "version"] and r["retouches_gardees"] == ["noeud:fin"]
     branche_ouverte.ouvrir(r["branche_id"], installe.user.id)
     try:
         sur_la_branche = (await db_client.get_draft_version(wid)).workflow_json

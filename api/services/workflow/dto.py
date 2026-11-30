@@ -180,6 +180,18 @@ class _EtapeDeRetourNodeDataMixin(BaseModel):
     )
 
 
+class _VersionDuGabaritNodeDataMixin(BaseModel):
+    # [.mark] T49 : la version du gabarit qui a écrit ce nœud, posée par l'installation et portée par la diffusion. Lue au
+    # chargement des outils du nœud (schéma, textes d'état, barrière). Hors du formulaire généré. Vide = la version courante.
+    gabarit_version: Optional[int] = spec_field(
+        default=None,
+        spec_exclude=True,
+        description=(
+            "The version of the template that wrote this step. Empty: the current version."
+        ),
+    )
+
+
 class _TravailDeFondNodeDataMixin(BaseModel):
     # [.mark] Chantier modules-et-cerveaux (lot 5, M3) : le cerveau de fond s'allume par étape.
     # L'outil « confier » n'est offert qu'aux étapes cochées d'un agent dont le travail en
@@ -764,6 +776,7 @@ class StartCallNodeData(
     _DeclenchementNodeDataMixin,
     _ConditionsDeChampsNodeDataMixin,
     _PassageNodeDataMixin,
+    _VersionDuGabaritNodeDataMixin,
 ):
     is_start: bool = spec_field(default=True, spec_exclude=True)
     greeting: Optional[str] = spec_field(default=None, ui_type=PropertyType.string)
@@ -919,6 +932,7 @@ class AgentNodeData(
     _DeclenchementNodeDataMixin,
     _ConditionsDeChampsNodeDataMixin,
     _PassageNodeDataMixin,
+    _VersionDuGabaritNodeDataMixin,
 ):
     pass
 
@@ -1003,6 +1017,7 @@ class EndCallNodeData(
     _PremiereRepliqueNodeDataMixin,
     _ExtractionNodeDataMixin,
     _FinsFigeesNodeDataMixin,
+    _VersionDuGabaritNodeDataMixin,
 ):
     is_end: bool = spec_field(default=True, spec_exclude=True)
 
@@ -1068,7 +1083,7 @@ class EndCallNodeData(
         "add_global_prompt": {"spec_exclude": True},
     },
 )
-class GlobalNodeData(BaseNodeData, _PromptedNodeDataMixin):
+class GlobalNodeData(BaseNodeData, _PromptedNodeDataMixin, _VersionDuGabaritNodeDataMixin):
     pass
 
 
