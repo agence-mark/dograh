@@ -281,8 +281,8 @@ def textes_du_code(p: dict[str, Any], dernier: Resultat | None, nee: dict[str, A
         # n° 12 (ordre de « C6 révisée ») : la question réglée du numéro dicté (DC10) suit la phrase du modèle, seule question, à la fin (comme à la réservation)
         return {"suffixe": str(nee["texte"]), "chiffres_exiges": {}, "a_faire": A_FAIRE_AVANT_LE_NUMERO_DICTE}
     if nee is not None and nee.get("type") == "proposition" and nee.get("prix") and not nee.get("offerte") and not refus:
-        # C6 n° 11 (décision d'Evan 25/11 9 h 30) : le modèle pose la proposition avec son prix, exigé de sa phrase ; absent ou faux, il est relancé (même ligne que DC4)
-        return {"suffixe": "", "chiffres_exiges": {"prix": montant_en_lettres(int(nee["prix"]))}}
+        # décision d'Evan 30/11 : le modèle pose la proposition sans son prix (un fait, dit si on le lui demande) ; la clé reste, vide, pour que sa phrase pose la question (R2, même ligne que DC4)
+        return {"suffixe": "", "chiffres_exiges": {}}
     elif nee is not None and nee.get("type") == "relecture" and phrase_du_total:
         textes["suffixe"] = " ".join(x for x in (phrase_du_numero, phrase_du_total) if x)
     return textes
@@ -342,7 +342,7 @@ def _question_de(r: Resultat, numero: int, tour: int, p_de_la_question: dict[str
         q.update({"article_propose": proposition.get("nom"), "offerte": bool(proposition.get("offre")), "offre": proposition.get("offre")})
         cachee = p_de_la_question.get("proposition_en_plus") if isinstance(p_de_la_question, dict) else None
         if isinstance(cachee, dict):
-            q["prix"] = cachee.get("prix")  # le prix : un fait que le modèle dit, exigé de sa question (C6 n° 11)
+            q["prix"] = cachee.get("prix")  # le prix : un fait donné au modèle, dit seulement si on le lui demande (décision d'Evan 30/11)
     if type_ == "relecture" and isinstance(p_de_la_question, dict):
         q["jeton"] = (p_de_la_question.get("relecture") or {}).get("jeton")  # C6 : l'identité de la relecture, dont le texte n'est plus au registre (le modèle la dit)
     if isinstance((r.faits or {}).get("candidats"), list):
@@ -1511,12 +1511,12 @@ def refusants_de_la_fiche(f: LaFiche) -> list[Resultat]:
 
 
 def _a_faire_de_la_proposition(q: dict[str, Any]) -> str:
-    """D33 (B9 § 2 point 4 ; B10 § 1 point 4) : la proposition née dans ce tour est posée par le modèle, avec ses mots. C6 n° 11 (décision d'Evan 25/11 9 h 30) : il dit son prix,
-    un fait du retour (``faits.proposition_a_poser``) exigé de sa phrase. Une proposition offerte n'a pas de prix."""
+    """D33 (B9 § 2 point 4 ; B10 § 1 point 4) : la proposition née dans ce tour est posée par le modèle, avec ses mots. Décision d'Evan 30/11 : il ne dit pas son prix, un fait
+    du retour (``faits.proposition_a_poser``) qu'il donne seulement si la personne le demande. Une proposition offerte n'a pas de prix."""
     article = q.get("article_propose") or ""
     if q.get("offerte"):
         return f"propose-lui {article} offert en une question, avec tes mots"
-    return f"propose-lui {article} en une question, avec tes mots, en disant son prix (faits.proposition_a_poser)"
+    return f"propose-lui {article} en une question, avec tes mots, sans son prix : tu le dis seulement si elle le demande (faits.proposition_a_poser)"
 
 
 def _faits_de_la_fiche(p, bloquant, dernier, refusants, heures, nee) -> dict[str, Any]:
@@ -1536,7 +1536,7 @@ def _faits_de_la_fiche(p, bloquant, dernier, refusants, heures, nee) -> dict[str
     if nee is not None and nee.get("type") == RQ.TYPE_ANNULATION and (p.get("enregistree") or {}).get("total") is not None:
         faits["annulation_a_confirmer"] = {"montant": p["enregistree"]["total"]}  # DC4 (Q2 = A) : le modèle pose la question, le montant est un fait que la barrière des chiffres laisse passer
     if nee is not None and nee.get("type") == "proposition" and nee.get("prix") and not nee.get("offerte"):
-        faits["proposition_a_poser"] = {"article": nee.get("article_propose"), "prix": nee["prix"]}  # C6 n° 11 : le prix que le modèle dit dans sa question (en centimes)
+        faits["proposition_a_poser"] = {"article": nee.get("article_propose"), "prix": nee["prix"]}  # le prix, en centimes : un fait que le modèle dit seulement si on le lui demande (décision d'Evan 30/11)
     return faits
 
 

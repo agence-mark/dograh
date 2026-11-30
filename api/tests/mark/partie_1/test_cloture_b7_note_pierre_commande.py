@@ -268,9 +268,9 @@ def test_11_le_nom_n_abime_pas_une_phrase():
     assert noms_de_la_personne({"prenom": "Léa", "nom": "Martin"}) == ["Léa", "Martin"]  # la réservation : à la racine
 
 
-async def test_11_proposition_par_fiche_vide_dite_avec_son_prix(essai_de):
-    """Pierre 11 : la proposition née dans ce tour a déjà été donnée au modèle ; il la pose par une fiche vide : sa phrase est dite avec son prix, jamais sans prix.
-    C6 n° 11 (décision d'Evan 25/11 9 h 30) : le prix est exigé de la phrase du MODÈLE (plus un prix que le code colle après elle) ; sans lui, elle est relancée."""
+async def test_11_proposition_par_fiche_vide_posee_par_le_modele(essai_de):
+    """Pierre 11 : la proposition née dans ce tour a déjà été donnée au modèle ; il la pose par une fiche vide : sa phrase est dite telle quelle, le code n'y colle rien.
+    Décision d'Evan, 30/11 00 h 55 : le prix n'est plus exigé de la phrase du modèle (il le dit si on le lui demande) ; sa phrase doit toujours poser la question, sinon elle est relancée."""
     from types import SimpleNamespace
 
     from api.services.actions_communes import parole as PAROLE
@@ -284,20 +284,19 @@ async def test_11_proposition_par_fiche_vide_dite_avec_son_prix(essai_de):
         assert (CONV.question_de(e.p) or {}).get("type") == "proposition", CONV.question_de(e.p)
         d1 = PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": "Très bien.", **cases})
         assert d1.mode == PAROLE.SECOND_PASSAGE, d1
-        prix = ((e.fiche_de_l_appel.get(PAROLE.CLE_ETAT_DU_TOUR) or {}).get("exiges") or {}).get("prix")
-        assert prix, e.fiche_de_l_appel.get(PAROLE.CLE_ETAT_DU_TOUR)  # le prix est exigé de la phrase du modèle
+        assert (e.fiche_de_l_appel.get(PAROLE.CLE_ETAT_DU_TOUR) or {}).get("exiges") == {}, e.fiche_de_l_appel.get(PAROLE.CLE_ETAT_DU_TOUR)  # aucun prix exigé
         r2 = await e.fiche()
-        texte = phrase.format(prix=prix)
+        texte = phrase
         d2 = PF.decider_apres_la_fiche(e.fiche_de_l_appel, r2, {"a_dire": texte})
         if d2.mode == PAROLE.A_DIRE_SEUL:
             return texte, d2.a_dire
         retenue = PF.VerificateurDeLaFiche(SimpleNamespace(_gathered_context=e.fiche_de_l_appel)).controler(texte)
         return texte, (texte if retenue is None else retenue)
 
-    texte, dit = await _apres_la_fiche_vide("Avec cela, je vous propose un Coca-Cola à {prix}, je vous l'ajoute ?")
-    assert dit == texte, dit
-    _, retenue = await _apres_la_fiche_vide("Avec cela, je vous propose un Coca-Cola, je vous l'ajoute ?")
-    assert getattr(retenue, "raison", None) == PAROLE.CHIFFRES_EXIGES, retenue  # sans le prix : relancée, jamais dite sans lui
+    texte, dit = await _apres_la_fiche_vide("Avec cela, je vous propose un Coca-Cola, je vous l'ajoute ?")
+    assert dit == texte, dit  # sans le prix : dite telle quelle
+    _, retenue = await _apres_la_fiche_vide("Avec cela, je vous ajoute un Coca-Cola.")
+    assert getattr(retenue, "raison", None) == PAROLE.CHIFFRES_EXIGES, retenue  # sans question : relancée, jamais dite
 
 
 # --------------------------------------------------------------------------- 12 : les plus petits
