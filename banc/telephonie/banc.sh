@@ -7,6 +7,7 @@
 #   ./banc.sh preparer-fork   compte, configuration Asterisk, agent, extensions
 #   ./banc.sh mode [vrai|faux]   faux fournisseurs (défaut) ou vrais, par la passerelle
 #   ./banc.sh cles-absentes   compte les clés des vrais fournisseurs hors de .env
+#   ./banc.sh phrases [voix]  fabrique les phrases de l'appelant (macOS, commande say)
 #   ./banc.sh regler-plan     à refaire après un redémarrage d'Asterisk
 #   ./banc.sh regler-faux ['<json>' | zero]   délais et textes des faux fournisseurs
 #   ./banc.sh appeler-sortant [numéro]   appel sortant du fork vers SIPp en réception
@@ -281,6 +282,23 @@ except urllib.error.HTTPError as refus:
     done
     echo "Clés des vrais fournisseurs : $en_base ligne(s) en base, $dans_les_resultats fichier(s) de resultats/, $dans_les_journaux ligne(s) de journaux de conteneurs."
     [[ "$en_base" == 0 && "$dans_les_resultats" == 0 && "$dans_les_journaux" == 0 ]]
+    ;;
+  phrases)
+    # Fabrique les phrases de l'appelant avec une voix du poste (macOS, commande
+    # « say ») : un son par ligne de sipp/phrases/appelant.txt, en 8 kHz, dans
+    # resultats/voix/phrases/. Elles se jouent ensuite par l'étape « p » d'un
+    # plan : ./banc.sh voix essai p01,s8000,p02,s8000
+    voix_du_poste="${2:-Thomas}"
+    command -v say > /dev/null || { echo "Commande say absente : ce poste ne fabrique pas les phrases." >&2; exit 1; }
+    mkdir -p resultats/voix/phrases
+    cp sipp/phrases/appelant.txt resultats/voix/phrases/appelant.txt
+    numero=0
+    while IFS= read -r phrase; do
+      numero=$(( numero + 1 ))
+      say -v "$voix_du_poste" --data-format=LEI16@8000 \
+        -o "resultats/voix/phrases/$(printf '%02d' "$numero").wav" "$phrase"
+    done < sipp/phrases/appelant.txt
+    echo "$numero phrases fabriquées avec la voix $voix_du_poste, dans resultats/voix/phrases/."
     ;;
   appeler-sortant)
     # Appel sortant du fork vers SIPp en réception.

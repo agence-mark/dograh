@@ -1,21 +1,29 @@
 """Fabrique la voix de l'appelant du banc : une capture réseau que SIPp rejoue.
 
-L'appelant ne dit pas de mots : il alterne des silences et un son, à des heures
-connues. Le faux fournisseur de transcription ne regarde que le niveau du son,
-et la mesure de latence lit ces mêmes paquets sur le réseau. Tout se refabrique
-à l'identique sur n'importe quel poste.
+L'appelant alterne des silences et un son, à des heures connues. Le faux
+fournisseur de transcription ne regarde que le niveau du son, et la mesure de
+latence lit ces mêmes paquets sur le réseau. Tout se refabrique à l'identique
+sur n'importe quel poste.
 
     fabriquer_voix.py <sortie.pcap> <plan>
 
-Le plan est une suite de durées en millisecondes : « s » pour un silence, « v »
-pour une voix de synthèse, « t » pour un ton pur. Exemple :
-s4000,v1000,s3000,v1000,s3000.
+Le plan est une suite d'étapes. Trois portent une durée en millisecondes : « s »
+pour un silence, « v » pour une voix de synthèse, « t » pour un ton pur.
+Exemple : s4000,v1000,s3000,v1000,s3000. La quatrième, « p », porte le numéro
+d'une phrase : p03 joue la troisième phrase de sipp/phrases/appelant.txt, dite
+par une voix du poste (« ./banc.sh phrases »). Un vrai fournisseur de
+transcription a besoin de vrais mots. Exemple : s4000,p01,s8000,p02,s8000.
+
+À côté de la capture, <sortie>.plan.json donne l'heure de début et de fin de
+chaque étape, et le texte des phrases.
 
 - La voix de synthèse est une voyelle qui bouge (hauteur et timbre glissent
   d'une voyelle à l'autre). Le détecteur de voix du fork (Silero) la prend pour
   de la parole, ce que le chronomètre par tour du fork exige pour mesurer un tour.
 - Le ton pur n'est pas de la parole pour ce détecteur : seul le fournisseur de
   transcription ouvre alors le tour.
+- Une phrase est rognée de ses silences de début et de fin, au paquet près : la
+  fin de parole lue sur le réseau est celle de la phrase.
 
 SIPp envoie un paquet de 20 ms toutes les 20 ms, silences compris : sans paquet,
 Asterisk ne transmet rien au fork et aucun silence ne serait vu.
@@ -25,9 +33,13 @@ Sans dépendance : le format pcap, l'en-tête RTP et la loi mu sont écrits ici.
 
 from __future__ import annotations
 
+import functools
+import json
 import math
+import os
 import struct
 import sys
+import wave
 from pathlib import Path
 
 FREQUENCE_ECHANTILLONNAGE = 8000
@@ -35,6 +47,12 @@ ECHANTILLONS_PAR_PAQUET = 160  # 20 ms
 FREQUENCE_DU_TON_HZ = 440.0
 AMPLITUDE_DU_TON = 8000
 SILENCE_ULAW = 0xFF
+# Les phrases de l'appelant : un son par phrase (<numéro sur deux chiffres>.wav,
+# mono, 16 bits, 8 kHz) et leurs textes, posés là par « ./banc.sh phrases ».
+DOSSIER_DES_PHRASES = Path(os.environ.get("BANC_PHRASES", "/resultats/voix/phrases"))
+# En dessous de ce niveau moyen, un paquet d'une phrase est du silence : le même
+# seuil que la mesure (sonde/analyser.py).
+SEUIL_DE_SON = 200.0
 
 
 def coder_ulaw(echantillon: int) -> int:
@@ -62,13 +80,50 @@ def lire_plan(plan: str) -> list[tuple[str, int]]:
     """« s4000,v1000 » vers [("s", 4000), ("v", 1000)] : (genre, durée en ms)."""
     etapes = []
     for etape in plan.split(","):
-        genre, duree = etape[:1], etape[1:]
-        if genre not in ("s", "t", "v") or not duree.isdigit() or int(duree) % 20:
+        genre, valeur = etape[:1], etape[1:]
+        if genre == "p" and valeur.isdigit():
+            etapes.append((genre, int(valeur)))
+            continue
+        if genre not in ("s", "t", "v") or not valeur.isdigit() or int(valeur) % 20:
             raise ValueError(
-                f"étape illisible (s, t ou v, durée multiple de 20 ms) : {etape}"
+                "étape illisible (s, t ou v et une durée multiple de 20 ms, "
+                f"ou p et un numéro de phrase) : {etape}"
             )
-        etapes.append((genre, int(duree)))
+        etapes.append((genre, int(valeur)))
     return etapes
+
+
+@functools.cache
+def phrase(numero: int) -> tuple[int, ...]:
+    """Les échantillons d'une phrase de l'appelant, rognée de ses silences de
+    début et de fin et complétée par du silence jusqu'au paquet entier."""
+    fichier = DOSSIER_DES_PHRASES / f"{numero:02d}.wav"
+    with wave.open(str(fichier), "rb") as son:
+        forme = (son.getnchannels(), son.getsampwidth(), son.getframerate())
+        if forme != (1, 2, FREQUENCE_ECHANTILLONNAGE):
+            raise ValueError(
+                f"{fichier} : attendu mono, 16 bits, 8 kHz ; lu {forme}"
+            )
+        nombre = son.getnframes()
+        echantillons = struct.unpack(f"<{nombre}h", son.readframes(nombre))
+    blocs = [
+        echantillons[debut : debut + ECHANTILLONS_PAR_PAQUET]
+        for debut in range(0, len(echantillons), ECHANTILLONS_PAR_PAQUET)
+    ]
+    sonores = [
+        rang
+        for rang, bloc in enumerate(blocs)
+        if sum(abs(echantillon) for echantillon in bloc) / len(bloc) >= SEUIL_DE_SON
+    ]
+    if not sonores:
+        raise ValueError(f"{fichier} : aucun son au-dessus du seuil")
+    gardes = [
+        echantillon
+        for bloc in blocs[sonores[0] : sonores[-1] + 1]
+        for echantillon in bloc
+    ]
+    gardes += [0] * (-len(gardes) % ECHANTILLONS_PAR_PAQUET)
+    return tuple(gardes)
 
 
 def ton(nombre: int) -> list[int]:
@@ -122,12 +177,15 @@ def charges(plan: list[tuple[str, int]]) -> list[bytes]:
     """Le son de chaque paquet de 20 ms. Chaque prise de parole repart de zéro :
     deux prises de parole de même durée portent les mêmes octets."""
     paquets = []
-    for genre, duree_ms in plan:
-        nombre = duree_ms // 20
+    for genre, valeur in plan:
+        nombre = valeur // 20
         if genre == "s":
             paquets.extend([bytes([SILENCE_ULAW]) * ECHANTILLONS_PAR_PAQUET] * nombre)
             continue
-        son = (ton if genre == "t" else voix)(nombre * ECHANTILLONS_PAR_PAQUET)
+        if genre == "p":
+            son = phrase(valeur)
+        else:
+            son = (ton if genre == "t" else voix)(nombre * ECHANTILLONS_PAR_PAQUET)
         paquets.extend(
             bytes(
                 coder_ulaw(echantillon)
@@ -136,6 +194,32 @@ def charges(plan: list[tuple[str, int]]) -> list[bytes]:
             for debut in range(0, len(son), ECHANTILLONS_PAR_PAQUET)
         )
     return paquets
+
+
+def horaire(plan: list[tuple[str, int]]) -> list[dict[str, object]]:
+    """L'heure de début et de fin de chaque étape, en millisecondes depuis le
+    premier paquet, et le texte des phrases quand il est connu."""
+    textes = DOSSIER_DES_PHRASES / "appelant.txt"
+    phrases = textes.read_text(encoding="utf-8").splitlines() if textes.exists() else []
+    etapes: list[dict[str, object]] = []
+    instant_ms = 0
+    for genre, valeur in plan:
+        if genre == "p":
+            duree_ms = len(phrase(valeur)) // ECHANTILLONS_PAR_PAQUET * 20
+        else:
+            duree_ms = valeur
+        etape: dict[str, object] = {
+            "genre": genre,
+            "debut_ms": instant_ms,
+            "fin_ms": instant_ms + duree_ms,
+        }
+        if genre == "p":
+            etape["phrase"] = valeur
+            if 0 < valeur <= len(phrases):
+                etape["texte"] = phrases[valeur - 1]
+        etapes.append(etape)
+        instant_ms += duree_ms
+    return etapes
 
 
 def somme_ip(entete: bytes) -> int:
@@ -194,7 +278,15 @@ def principal(arguments: list[str]) -> int:
     sortie, plan = Path(arguments[0]), lire_plan(arguments[1])
     paquets = charges(plan)
     ecrire(sortie, paquets)
-    print(f"{sortie} : {len(paquets)} paquets, {len(paquets) * 20} ms")
+    etapes = horaire(plan)
+    sortie.with_suffix(".plan.json").write_text(
+        json.dumps(etapes, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
+    paroles = [etape for etape in etapes if etape["genre"] != "s"]
+    print(
+        f"{sortie} : {len(paquets)} paquets, {len(paquets) * 20} ms, "
+        f"{len(paroles)} prise(s) de parole"
+    )
     return 0
 
 
