@@ -836,7 +836,8 @@ class LaFiche:
     bruts: list[Resultat] = field(default_factory=list)  # les résultats des opérations de la fiche, dans l'ordre : ``refusants_de_la_fiche`` et ``heures_a_dire`` les lisent
     dernier: Resultat | None = None
     fiche_qui_vide: bool = False  # T43 : le vidage ou l'annulation de cette fiche a vidé quelque chose (des lignes, des articles gardés, une commande enregistrée) ; l'annulation d'un panier déjà vide n'est pas un fait (M2 : « on vide et on annule » en est un)
-    cle: str = ""  # la clé de la fiche DITE (``_cle_de_la_fiche``) : ``_case_ajouter`` la range quand un article est pris, ``_fiche_identique_au_tour_d_avant`` la relit au tour d'après
+    article_deja_note: list[dict[str, Any]] = field(default_factory=list)  # T36 : les articles redits, déjà au panier, que la fiche n'a pas ajoutés ; rendus au modèle (``faits.article_deja_note``)
+    cle: str = ""  # la clé de la fiche DITE (``_cle_de_la_fiche``) : ``_case_ajouter`` la range quand un article est pris (``_ranger_l_article_redit`` aussi, T36), ``_fiche_redite`` la relit au tour d'après
 
     @property
     def source(self):
@@ -1021,32 +1022,59 @@ CLE_DES_FICHES_AJOUTEES = "fiches_ajoutees"  # les clés des fiches, et des case
 CASES_QUI_CHANGENT_LE_PANIER = tuple(c for c in ORDRE_DES_CASES[:ORDRE_DES_CASES.index("ajouter")] if c != "reponse")  # T34 : avec l'une d'elles, l'article redit n'est pas « le même »
 
 
-def _fiche_identique_au_tour_d_avant(p: dict[str, Any], tour: Any, fiche: dict[str, Any]) -> dict[str, Any] | None:
-    """Q1/Q2 (c, Pierre 26/11) : une fiche qui AJOUTE et que le tour d'avant a déjà lue, mot pour mot (réponse comprise : un ``reponse`` différent est une autre fiche), n'est ni
-    ignorée (« un Coca... et un autre Coca » perdrait le second) ni ajoutée tout de suite : rien n'est appliqué, elle n'est PAS notée (le tour suivant, « un autre » la même, passe), et
-    le fait (les articles lus dans la fiche) revient au modèle, qui demande au client si c'est un de plus ou le même. Seule une fiche dont un article a été PRIS compte (``_case_ajouter`` la
-    range) : le même article inconnu redit n'est pas « un de plus », il reste refusé comme avant (journal des refus, sortie). ``fiche`` : la fiche DITE (``_fiche_dite``, T31 : ses cases
-    écartées seules comprises). T34 (Pierre, 27/11 10 h 49) : la comparaison se fait sur les ARTICLES SEULS (la case ``ajouter``, rangée par ``_ranger_la_fiche_ajoutee``), avec ou sans
-    les autres cases (paiement, prénom, mode, réponse, « c'est tout ») : « une margherita, par carte » puis « une margherita » est la même fiche. Sauf la fiche qui change aussi le panier
-    (vider, annuler, retirer, changer une ligne : « annulez tout, une regina à la place ») : l'article redit y a un autre sens, elle reste comparée mot pour mot. La fiche dont la
-    réponse complète TOUS ses articles n'arrive pas ici (``_articles_completes_par_la_reponse``, T34 R1). Rend l'enveloppe du refus, ou ``None``."""
+def _fiche_redite(p: dict[str, Any], tour: Any, fiche: dict[str, Any]) -> bool:
+    """Une fiche qui AJOUTE et que le tour d'avant a déjà lue, mot pour mot (réponse comprise : un ``reponse`` différent est une autre fiche). Seule une fiche dont un article a été PRIS
+    compte (``_ranger_la_fiche_ajoutee`` la range, ``_ranger_l_article_redit`` aussi) : le même article inconnu redit n'est pas « un de plus », il reste refusé comme avant (journal des
+    refus, sortie). ``fiche`` : la fiche DITE (``_fiche_dite``, T31 : ses cases écartées seules comprises). T34 (Pierre, 27/11 10 h 49) : la comparaison se fait sur les ARTICLES SEULS
+    (la case ``ajouter``), avec ou sans les autres cases (paiement, prénom, mode, réponse, « c'est tout ») : « une margherita, par carte » puis « une margherita » est la même fiche. Sauf la
+    fiche qui change aussi le panier (vider, annuler, retirer, changer une ligne : « annulez tout, une regina à la place ») : l'article redit y a un autre sens, elle reste comparée mot pour mot."""
     if not fiche.get("ajouter") or not isinstance(tour, int):
-        return None
+        return False
     ajoutees = CONV.de(p).get(CLE_DES_FICHES_AJOUTEES) or []
     articles_seuls = not any(fiche.get(c) not in (None, "", [], False) for c in CASES_QUI_CHANGENT_LE_PANIER)
-    if _cle_de_la_fiche(tour - 1, fiche) not in ajoutees and not (articles_seuls and cle_de_la_case(tour - 1, "ajouter", fiche["ajouter"]) in ajoutees):
+    return _cle_de_la_fiche(tour - 1, fiche) in ajoutees or (articles_seuls and cle_de_la_case(tour - 1, "ajouter", fiche["ajouter"]) in ajoutees)
+
+
+def _cases_non_prises(fiche: dict[str, Any]) -> list[str]:
+    """Les cases dites en plus de l'article (leurs NOMS, jamais leurs valeurs) ; la réponse que le registre pose lui-même (``implicite``) n'est pas dite par le modèle."""
+    return [c for c in ORDRE_DES_CASES if c != "ajouter" and fiche.get(c) not in (None, "", [], False)
+            and not (c == "reponse" and isinstance(fiche.get(c), dict) and fiche[c].get("implicite"))]
+
+
+def _info_neuve(fiche: dict[str, Any]) -> bool:
+    """T36 (Evan, 29/11 20 h 55) : la fiche apporte une information neuve (paiement, prénom, numéro, adresse, heure, « c'est tout »…) : une case dite en plus de l'article, hors ``reponse`` ;
+    une réponse sans valeur neuve ne justifie pas de prendre l'article pour le même."""
+    return any(c != "reponse" for c in _cases_non_prises(fiche))
+
+
+def _articles_redits(fiche: dict[str, Any], completes: set[int] = frozenset()) -> list[dict[str, Any]]:
+    """Les articles de la case ``ajouter`` (article, quantité) que le modèle redit, sauf les rangs que la réponse de la fiche complète déjà."""
+    return [{"article": a.get("article"), "quantite": a.get("quantite", 1)} for i, a in enumerate(fiche["ajouter"]) if i not in completes and isinstance(a, dict)]
+
+
+def _fiche_identique_au_tour_d_avant(p: dict[str, Any], tour: Any, fiche: dict[str, Any]) -> dict[str, Any] | None:
+    """Q1/Q2 (c, Pierre 26/11) : la fiche redite (``_fiche_redite``) qui ne porte AUCUNE information neuve (l'article seul, ou avec une réponse) n'est ni ignorée (« un Coca... et un autre
+    Coca » perdrait le second) ni ajoutée tout de suite : rien n'est appliqué, elle n'est PAS notée (le tour suivant, « un autre » la même, passe), et le fait (les articles lus dans la fiche)
+    revient au modèle, qui demande au client si c'est un de plus ou le même. T36 : avec une information neuve, ``_lire`` la prend et n'ajoute rien (``_ranger_l_article_redit``), sans
+    question. La fiche dont la réponse complète TOUS ses articles n'arrive pas ici (``_articles_completes_par_la_reponse``, T34 R1). Rend l'enveloppe du refus, ou ``None``."""
+    if not _fiche_redite(p, tour, fiche) or _info_neuve(fiche):
         return None
-    articles = [{"article": a.get("article"), "quantite": a.get("quantite", 1)} for a in fiche["ajouter"] if isinstance(a, dict)]
-    # T34 R2 : rien de la fiche n'est appliqué ; les autres cases dites (leurs NOMS, jamais leurs valeurs) sont rendues au modèle, qui les remet dans la fiche refaite
-    non_prises = [c for c in ORDRE_DES_CASES if c != "ajouter" and fiche.get(c) not in (None, "", [], False)
-                  and not (c == "reponse" and isinstance(fiche.get(c), dict) and fiche[c].get("implicite"))]
+    non_prises = _cases_non_prises(fiche)  # T34 R2 : rien de la fiche n'est appliqué ; ses cases dites (ici la seule réponse) sont rendues au modèle, qui les remet dans la fiche refaite
     refus = B.refus("fiche_identique_au_tour_d_avant", ["ajouter"], a_faire=(  # une consigne entière dans chaque cas, jamais deux collées (8b-2 R4)
         "rien n'est ajouté, ni l'article ni les autres cases de la fiche (faits.cases_non_prises) : demande-lui avec tes mots si c'est un de plus ou le même (faits.articles), "
         "et refais la fiche avec ces cases seules, sans l'article, tant que le client n'a pas répondu à « un de plus ou le même ? »" if non_prises else
         "rien n'est ajouté : demande-lui avec tes mots si c'est un de plus ou le même (faits.articles)"))
-    faits: dict[str, Any] = {"articles": articles, **({"cases_non_prises": non_prises} if non_prises else {})}
+    faits: dict[str, Any] = {"articles": _articles_redits(fiche), **({"cases_non_prises": non_prises} if non_prises else {})}
     return Enveloppe("REJETEE", faits=faits, raison=refus["raison"], a_faire=refus["a_faire"],
                      plus={"refus": [refus], "cases_refusees": refus["cases"], "fiche_appliquee": False}).vers_json()
+
+
+def _ranger_l_article_redit(p: dict[str, Any], tour: Any, cle: str, dite: dict[str, Any]) -> None:
+    """T36 : l'article redit n'est pas ajouté, mais la fiche et sa case sont « vues au tour N » : au tour d'après, la fiche recopiée encore (3e fois) est reconnue et n'entre pas en double
+    (la fiche écartée n'étant pas rangée par ``_ranger_la_fiche_ajoutee``, ``_fiche_redite`` ne la retrouverait plus)."""
+    ajoutees = CONV.de(p).setdefault(CLE_DES_FICHES_AJOUTEES, [])
+    ajoutees.extend((cle, cle_de_la_case(tour, "ajouter", dite["ajouter"])))
+    del ajoutees[:-8]
 
 
 def _articles_completes_par_la_reponse(p: dict[str, Any], fiche: dict[str, Any], doubles: set[int]) -> set[int]:
@@ -1077,18 +1105,27 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
     d01 = await garde_article_deja_en_question(ctx.source, p, ctx.regles, fiche, CONV.question_de(p), {l.get("ref") for l in P.a_completer(p)})
     completes = _articles_completes_par_la_reponse(p, fiche, d01[1])
     dispensee = bool(fiche.get("ajouter")) and len(completes) == len(fiche["ajouter"])
-    identique = None if refaite or dispensee else _fiche_identique_au_tour_d_avant(p, tour, dite)
+    en_double = not (refaite or dispensee)
+    identique = _fiche_identique_au_tour_d_avant(p, tour, dite) if en_double else None
     if identique is not None:
         if completes and isinstance(identique.get("faits"), dict):
             # la regina que la réponse complète n'est pas « un de plus ou le même ? » : seuls les articles redits sans être complétés sont rendus au modèle
             identique["faits"]["articles"] = [{"article": a.get("article"), "quantite": a.get("quantite", 1)} for i, a in enumerate(fiche["ajouter"])
                                               if i not in completes and isinstance(a, dict)]
         return identique
+    redits: list[dict[str, Any]] = []
+    if en_double and _fiche_redite(p, tour, dite) and _info_neuve(dite):
+        # T36 : l'information neuve est prise, l'article déjà au panier n'est pas ajouté une seconde fois et rien n'est demandé ; le fait ``article_deja_note`` le dit au modèle
+        redits = _articles_redits(dite, completes)
+        _ranger_l_article_redit(p, tour, cle, dite)
+        fiche = {k: v for k, v in fiche.items() if k != "ajouter"}
+        d01 = (None, set())  # plus d'article dans la fiche : D01 n'a rien à garder
     if deja_executee(p, cle):  # rejouée à l'identique dans ce tour : rien ne change (E11)
         return Enveloppe("FAIT", faits={"deja_fait": True}, plus={"fiche_appliquee": False, "rien_ajoute": True}).vers_json()
     f = LaFiche(ctx=ctx, ex=ex, fiche=fiche, tour=tour, cle=cle, reponse_ecartee=reponse_ecartee, case_ecartee=case_ecartee,
                 reponse=fiche.get("reponse") if isinstance(fiche.get("reponse"), dict) else None)
     f.d01 = d01
+    f.article_deja_note = redits
     f.refus = [x for x in (reponse_ecartee, case_ecartee) if x is not None]
     await _refus_des_cases(f, f.refus)
     propres = [c for r in f.refus if r is not reponse_ecartee and r is not case_ecartee for c in r["cases"]]
@@ -1155,7 +1192,7 @@ def _le_doute_est_leve_par_un_candidat(f: LaFiche, r: Resultat) -> bool:
 
 
 def _ranger_la_fiche_ajoutee(f: LaFiche, articles: int) -> None:
-    """Un article de cette fiche est PRIS (une ligne posée, sa taille encore à demander comprise) : la fiche compte pour « la même au tour d'après » (``_fiche_identique_au_tour_d_avant``).
+    """Un article de cette fiche est PRIS (une ligne posée, sa taille encore à demander comprise) : la fiche compte pour « la même au tour d'après » (``_fiche_redite``).
     ``articles`` : les derniers résultats de ``f.bruts`` sont ceux des articles de la case. La case elle-même (sa clé dans le tour) est rangée aussi : la fiche refaite dans ce tour,
     sa case déjà faite, est la même au tour d'après (``_ranger_la_fiche_refaite``)."""
     if any(r.statut in ("OK", "CHOIX_OBLIGATOIRE") for r in f.bruts[-articles:]):
@@ -1524,6 +1561,8 @@ async def _dire(f: LaFiche) -> dict[str, Any]:
     retour = _enveloppe_de_la_fiche(f.p, f.resultats, f.ex.executees, f.refus, f.ecartees, f.dernier, nee, refusants_de_la_fiche(f), heures_a_dire(f))
     if consignes:
         DU.assembler(retour, DU.Du(consignes=tuple(consignes)))  # ce que le modèle doit dire, puis le reste : les consignes se combinent
+    if f.article_deja_note:
+        retour["faits"]["article_deja_note"] = f.article_deja_note  # T36 : un fait brut, jamais une phrase
     return retour
 
 

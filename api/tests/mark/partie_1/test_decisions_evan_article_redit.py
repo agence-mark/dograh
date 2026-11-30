@@ -39,22 +39,28 @@ async def _margherita_prise_au_dernier_tour(essai_de):
 # --------------------------------------------------------------------------- R1, R2 : l'information neuve est prise, rien n'est ajouté, aucune question
 
 
+async def _oui_par_carte_c_est_lea(e, **plus):
+    """Le tour où le client accepte la relecture et dit son règlement : le modèle recopie la margherita du tour d'avant dans sa fiche (le règlement n'est pris qu'avec l'accord)."""
+    q = question_posee(e)
+    return await e.tour("oui, par carte, c'est Léa", ajouter=[MARGHERITA], reponse={"question_id": q["id"], "sens": "accepte"},
+                        moyen_de_paiement="carte_bancaire", prenom="Léa", **plus)
+
+
 async def test_info_neuve_prise_article_pas_rajoute(essai_de):
-    """R1. « Une margherita, c'est tout. » / « Par carte, c'est Léa. » (margherita recopiée) : le paiement et le prénom sont posés, le panier reste à une margherita."""
+    """R1. « Une margherita, c'est tout. » / « Oui, par carte, c'est Léa. » (margherita recopiée) : le paiement et le prénom sont posés, le panier reste à une margherita."""
     e = await _margherita_prise_au_dernier_tour(essai_de)
-    r = await e.tour("par carte, c'est Léa", ajouter=[MARGHERITA], moyen_de_paiement="carte_bancaire", prenom="Léa")
+    r = await _oui_par_carte_c_est_lea(e)
     assert _margheritas(e) == 1, r
     assert (e.p.get("reglement_voulu") or {}).get("moyen_de_paiement"), (e.p.get("reglement_voulu"), r)
     assert (e.p.get("client") or {}).get("prenom") == "Léa", (e.p.get("client"), r)
 
 
 async def test_aucune_question_fait_rendu(essai_de):
-    """R2. Même cas : la fiche n'est pas refusée comme identique, le registre n'a aucune question de plus, le fait brut ``article_deja_note`` est rendu."""
+    """R2. Même cas : la fiche n'est pas refusée comme identique, la consigne ne dit pas de demander « un de plus ou le même », le fait brut ``article_deja_note`` est rendu."""
     e = await _margherita_prise_au_dernier_tour(essai_de)
-    avant = dict(question_posee(e))
-    r = await e.tour("par carte, c'est Léa", ajouter=[MARGHERITA], moyen_de_paiement="carte_bancaire", prenom="Léa")
+    r = await _oui_par_carte_c_est_lea(e)
     assert r.get("statut") != "REJETEE" and RAISON not in _raisons(r), r
-    assert (CONV.question_de(e.p) or {}).get("id") == avant.get("id"), (avant, CONV.question_de(e.p))
+    assert "un de plus ou le même" not in str(r.get("a_faire")), r
     assert r["faits"].get("article_deja_note") == FAIT, r
     assert "cases_non_prises" not in r["faits"], r
 
@@ -103,11 +109,10 @@ def test_mot_article_deja_note_range():
 
 
 async def test_article_redit_trois_fois_reste_un(essai_de):
-    """R8. Tour 2 : margherita recopiée avec le paiement (prise de l'information, rien ajouté) ; tour 3 : recopiée encore avec le prénom : toujours UNE margherita, le fait rendu
-    encore. Sans la clé de la fiche écartée rangée au tour 2, le tour 3 ne reconnaît plus la fiche du tour d'avant et la margherita entre en double."""
+    """R8. Tour 2 : margherita recopiée avec l'accord et le paiement (information prise, rien ajouté) ; tour 3 : recopiée encore avec le numéro : toujours UNE margherita, le fait rendu
+    encore. Sans la clé de la fiche rangée au tour 2, le tour 3 ne reconnaît plus la fiche du tour d'avant et la margherita entre en double."""
     e = await _margherita_prise_au_dernier_tour(essai_de)
-    r = await e.tour("par carte", ajouter=[MARGHERITA], moyen_de_paiement="carte_bancaire")
+    r = await _oui_par_carte_c_est_lea(e)
     assert _margheritas(e) == 1 and r["faits"].get("article_deja_note") == FAIT, r
-    r = await e.tour("c'est Léa", ajouter=[MARGHERITA], prenom="Léa")
+    r = await e.tour("mon numéro, c'est le zéro six douze", ajouter=[MARGHERITA], telephone="0612345678")
     assert _margheritas(e) == 1 and RAISON not in _raisons(r) and r["faits"].get("article_deja_note") == FAIT, r
-    assert (e.p.get("client") or {}).get("prenom") == "Léa", e.p.get("client")

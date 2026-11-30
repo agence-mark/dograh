@@ -261,7 +261,7 @@
            "quantite"
           ]
          },
-         "description": "Les articles qu'elle demande en plus, un objet par article et par variante. Seule case qui additionne. Jamais l'article d'une proposition qu'elle accepte."
+         "description": "Les articles qu'elle demande en plus, un objet par article et par variante : seulement ce qu'elle vient de demander dans ce tour. Seule case qui additionne. Jamais l'article d'une proposition qu'elle accepte."
         },
         "mode_de_retrait": {
          "type": "string",

@@ -3,6 +3,8 @@
 Une fiche qui redit au tour suivant le(s) même(s) article(s) que le tour d'avant (même article, même quantité, mêmes variante et options), avec ou sans les autres cases (paiement,
 prénom, mode, réponse, « c'est tout »), est traitée comme la fiche identique de (c) : rien n'est appliqué, le modèle demande. Client « Une margherita, par carte. » … « Une margherita. »
 / avant : deux margheritas, rien de demandé / après : une margherita, le modèle demande « Une deuxième margherita, ou c'était la même ? » ; « Une de plus. » → deux.
+T36 (Evan, 29/11 20 h 55) : redit avec une information neuve (paiement, prénom, « c'est tout »…), l'article n'est plus refusé : l'information est prise, rien n'est ajouté, aucune
+question, fait ``article_deja_note`` (``test_decisions_evan_article_redit.py``) ; la question ne reste que pour l'article seul ou avec une réponse.
 Restent pris sans question : deux articles dont un seul déjà dit ; une quantité, une variante ou une option différente ; le troisième tour identique après la question (question,
 pris, question) ; la fiche refaite dans le même tour (T31 R1, ``test_p1f_lot8_t31_fiche_avec_case_ecartee.py``)."""
 
@@ -64,22 +66,26 @@ async def test_l_article_redit_sans_le_paiement_le_numero_et_le_prenom_pose_la_q
     assert RAISON in _raisons(r) and _margheritas(e) == 1, r
 
 
-async def test_l_article_redit_avec_d_autres_cases_pose_la_question(essai_de):
-    """Le sens inverse : « Une margherita. » puis la même margherita avec le paiement et le prénom. Les articles seuls comptent : la question, jamais un second article sans rien
-    demander (le modèle qui recopie sa fiche d'avant en y ajoutant ce que la personne vient de dire)."""
+async def test_l_article_redit_avec_d_autres_cases_prend_l_info_sans_question_t36(essai_de):
+    """Le sens inverse : « Une margherita. » puis la même margherita avec le paiement et le prénom (le modèle qui recopie sa fiche d'avant en y ajoutant ce que la personne vient de dire).
+    T36 (Evan, 29/11 20 h 55) : avant, la question « une deuxième, ou la même ? » et l'information perdue ; maintenant l'information est prise, la margherita n'entre pas une seconde
+    fois, aucune question, le fait ``article_deja_note`` (cas complets dans ``test_decisions_evan_article_redit.py``)."""
     e = await essai_de()
     await a_emporter(e)
     await e.tour("une margherita normale", ajouter=[MARGHERITA])
     r = await e.tour("par carte, c'est Léa", ajouter=[MARGHERITA], **FIN)
-    assert RAISON in _raisons(r) and _margheritas(e) == 1, r
+    assert RAISON not in _raisons(r) and _margheritas(e) == 1, r
+    assert r["faits"].get("article_deja_note") == [{"article": "margherita", "quantite": 1}], r
 
 
-async def test_l_article_redit_avec_c_est_tout_pose_la_question(essai_de):
+async def test_l_article_redit_avec_c_est_tout_prend_la_fin_sans_question_t36(essai_de):
+    """T36 : « c'est tout » est une information neuve (le client finit : on ne lui repose rien) ; avant, la question « une deuxième, ou la même ? »."""
     e = await essai_de()
     await a_emporter(e)
     await e.tour("une margherita normale", ajouter=[MARGHERITA])
     r = await e.tour("une margherita normale, c'est tout", ajouter=[MARGHERITA], c_est_tout=True)
-    assert RAISON in _raisons(r) and _margheritas(e) == 1, r
+    assert RAISON not in _raisons(r) and _margheritas(e) == 1, r
+    assert r["faits"].get("article_deja_note") == [{"article": "margherita", "quantite": 1}], r
 
 
 # --------------------------------------------------------------------------- gardés intacts
@@ -143,15 +149,12 @@ async def test_vider_le_panier_et_redire_le_meme_article_est_pris(essai_de):
 
 
 async def test_r2_la_fiche_refusee_dit_au_modele_les_cases_non_prises(essai_de):
-    """La fiche refusée comme identique n'applique RIEN, ni le paiement ni le prénom : le fait le dit au modèle (``faits.cases_non_prises``, des noms de cases, jamais une phrase au
-    client), pour qu'il les remette dans la fiche refaite. « Une margherita. » … « Par carte, c'est Léa » (la margherita recopiée) / faits : moyen_de_paiement, telephone, prenom."""
-    e = await essai_de()
-    await a_emporter(e)
-    await e.tour("une margherita normale", ajouter=[MARGHERITA])
-    r = await e.tour("par carte, c'est Léa", ajouter=[MARGHERITA], **FIN)
-    assert RAISON in _raisons(r), r
-    assert sorted(r["faits"].get("cases_non_prises") or []) == sorted(FIN), r
-    assert "Léa" not in str(r["faits"].get("cases_non_prises")), r  # des noms de cases, pas les valeurs
+    """La fiche refusée comme identique n'applique RIEN : le fait le dit au modèle (``faits.cases_non_prises``, des noms de cases, jamais une phrase au client), pour qu'il les remette
+    dans la fiche refaite. T36 (Evan, 29/11 20 h 55) : le paiement et le prénom ne sont plus refusés (information neuve, prise) ; seule la réponse reste, elle n'est pas une information
+    neuve. « Une regina. » / « Quelle taille ? » / « Normale » avec la margherita recopiée / faits : reponse."""
+    _, r, _ = await _cas_2_refuse(essai_de)
+    assert r["faits"].get("cases_non_prises") == ["reponse"], r
+    assert "Normale" not in str(r["faits"].get("cases_non_prises")), r  # des noms de cases, pas les valeurs
 
 
 async def test_r2_sans_autre_case_aucune_case_non_prise(essai_de):
@@ -164,28 +167,22 @@ async def test_r2_sans_autre_case_aucune_case_non_prise(essai_de):
 
 async def test_r2_la_consigne_dit_de_refaire_la_fiche_sans_l_article_et_cette_fiche_n_ajoute_rien(essai_de):
     """3e passage d'audit T34 : renvoyée telle quelle dans le même tour, la fiche serait encore refusée comme identique ; la consigne dit donc de refaire la fiche avec les cases
-    non prises SANS l'article, tant que le client n'a pas répondu à « un de plus ou le même ? ». La fiche refaite ainsi (paiement, numéro, prénom seuls) n'est pas refusée comme
-    identique et n'ajoute aucun article ; avant la relecture, ces cases suivent leur ordre habituel (B4 : redemandées à leur tour)."""
-    e = await essai_de()
-    await a_emporter(e)
-    await e.tour("une margherita normale", ajouter=[MARGHERITA])
-    r = await e.tour("par carte, c'est Léa", ajouter=[MARGHERITA], **FIN)
-    assert RAISON in _raisons(r), r
+    non prises SANS l'article, tant que le client n'a pas répondu à « un de plus ou le même ? ». La fiche refaite ainsi (la réponse seule) n'est pas refusée comme identique et
+    n'ajoute aucun article. T36 : seul le cas de la réponse reste concerné (le paiement, le numéro et le prénom redits avec l'article sont pris sans refus)."""
+    e, r, reponse = await _cas_2_refuse(essai_de)
     assert "sans l'article" in str(r.get("a_faire")) and "un de plus ou le même" in str(r.get("a_faire")), r.get("a_faire")
-    r = await e.fiche(**FIN)
-    assert RAISON not in _raisons(r) and _margheritas(e) == 1, r
+    r = await e.fiche(reponse=reponse)
+    assert RAISON not in _raisons(r) and _margheritas(e) == 1 and _combien(e, "regina") == 1, r
 
 
 async def test_r2_la_fiche_refaite_sans_l_article_pose_la_case_non_prise(essai_de):
-    """La case non prise, remise seule dans la fiche refaite du même tour, est posée : « Une margherita. » … « Une margherita, à emporter. » / refusée (mode non pris) / fiche
-    refaite avec le mode seul : à emporter, une margherita."""
+    """T36 (Evan, 29/11 20 h 55) : le mode redit avec la margherita n'est plus une case non prise (information neuve) : « Une margherita. » … « Une margherita, à emporter. » / le mode est
+    posé, une margherita, aucune question ; le fait ``article_deja_note`` (avant : refusée, mode non pris, fiche refaite avec le mode seul)."""
     e = await essai_de()
     await e.tour("une margherita normale", ajouter=[MARGHERITA])
     r = await e.tour("une margherita normale, à emporter", ajouter=[MARGHERITA], mode_de_retrait="emporter")
-    assert RAISON in _raisons(r) and r["faits"].get("cases_non_prises") == ["mode_de_retrait"], r
-    assert "sans l'article" in str(r.get("a_faire")), r.get("a_faire")
-    r = await e.fiche(mode_de_retrait="emporter")
     assert RAISON not in _raisons(r) and e.p.get("mode") == "emporter" and _margheritas(e) == 1, r
+    assert r["faits"].get("article_deja_note") == [{"article": "margherita", "quantite": 1}], r
 
 
 # --------------------------------------------------------------------------- garde élargie de T31 : la réponse à une question sur l'article n'est jamais « la même fiche »

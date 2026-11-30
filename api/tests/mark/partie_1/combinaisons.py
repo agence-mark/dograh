@@ -419,13 +419,16 @@ class Partie:
         return any(tour == precedent and ((dite == fiche and vivante == _reponse_vivante(fiche, avant)) or (articles_seuls and dite.get("ajouter") == fiche["ajouter"]))
                    for tour, dite, vivante in self.ajoutees)
 
-    def _ranger_la_fiche_ajoutee(self, fiche: dict[str, Any] | None, avant: dict[str, Any], appliquee: bool) -> None:
+    def _ranger_la_fiche_ajoutee(self, fiche: dict[str, Any] | None, avant: dict[str, Any], appliquee: bool, vue: bool = False) -> None:
         """La fiche qui ajoute et que le juge attend appliquée devient « celle du tour d'avant » pour le tour suivant ; la fiche refaite dans le même tour avec la même case ``ajouter``
-        (G33, reprise R2 de l'audit PE-1) s'y ajoute : redite au tour d'après, elle n'est pas appliquée non plus."""
+        (G33, reprise R2 de l'audit PE-1) s'y ajoute : redite au tour d'après, elle n'est pas appliquée non plus. T36 (Evan, 29/11 20 h 55) : ``vue`` : la fiche redite avec une information
+        neuve n'ajoute rien mais est « vue au tour N » (``porte._ranger_l_article_redit``) : recopiée encore au tour d'après, elle est la même fiche."""
         if not fiche or not fiche.get("ajouter"):
             return
         tour, entree = self.fiche_de_l_appel_tour(), (self.fiche_de_l_appel_tour(), copy.deepcopy(fiche), _reponse_vivante(fiche, avant))
-        if appliquee:
+        if vue:
+            self.ajoutees.append(entree)
+        elif appliquee:
             self.ajoutees = [x for x in self.ajoutees if x[0] == tour] + [entree]  # T28 (a) : comme le code, plusieurs fiches ; la liste ne se vide qu'au changement de tour
         elif any(t == tour and dite.get("ajouter") == fiche["ajouter"] for t, dite, _ in self.ajoutees):
             self.ajoutees.append(entree)
@@ -458,7 +461,7 @@ class Partie:
         # « appliquée » : le juge attend qu'un article de la case ``ajouter`` soit PRIS (T45 : le drapeau du code, ``porte._ranger_la_fiche_ajoutee``, jamais l'écart net du panier) ;
         # une fiche identique, refusée en entier ou à l'effet inconnu ne prend rien ; un retrait seul, ou un article inconnu, n'en fait pas une
         pris = attendu is not None and not identique and not isinstance(attendu, FicheRefuseeEntiere) and _un_article_pris(fiche, avant)
-        self._ranger_la_fiche_ajoutee(fiche, avant, pris)
+        self._ranger_la_fiche_ajoutee(fiche, avant, pris, vue=identique and _info_neuve(fiche))
         if fiche is not None:
             arguments = {"a_dire": ANNONCE, **fiche}
             debut = time.perf_counter()
@@ -702,13 +705,20 @@ def rc2(o: Observation) -> list[Faute]:
             f.append(("RC2", f"panier attendu {dict(+o.attendu)} / réel {dict(+reel)}"))
     if _refusee(o.retour) and lignes_de(o.avant) != reel:
         f.append(("RC2", "fiche refusée en entier, mais le panier a changé"))
-    if o.identique and RAISON_DE_LA_FICHE_IDENTIQUE not in _raisons(o.retour):
-        # PE-1 (Q1/Q2 c, Pierre 26/11) : la fiche identique n'est pas appliquée ET le modèle demande « un de plus ou le même ? » ; sans ce refus, l'article est perdu en silence
+    if o.identique and RAISON_DE_LA_FICHE_IDENTIQUE not in _raisons(o.retour) and not (_info_neuve(o.fiche) and CLE_ARTICLE_DEJA_NOTE in ((o.retour or {}).get("faits") or {})):
+        # PE-1 (Q1/Q2 c, Pierre 26/11) : la fiche identique n'est pas appliquée ET le modèle demande « un de plus ou le même ? » ; sans ce refus, l'article est perdu en silence.
+        # T36 (Evan, 29/11 20 h 55) : la fiche identique qui porte une information neuve la prend, n'ajoute rien et rend le fait ``article_deja_note`` : aucune question, rien de perdu
         f.append(("RC2", f"fiche identique au tour d'avant sans le refus {RAISON_DE_LA_FICHE_IDENTIQUE} : l'article est perdu sans rien demander"))
     return f
 
 
 RAISON_DE_LA_FICHE_IDENTIQUE = "fiche_identique_au_tour_d_avant"
+CLE_ARTICLE_DEJA_NOTE = "article_deja_note"
+
+
+def _info_neuve(fiche: dict[str, Any] | None) -> bool:
+    """T36 : la fiche dit autre chose que l'article et une réponse (paiement, prénom, numéro, mode, « c'est tout »…) ; comme ``porte._info_neuve``, la réponse n'en est pas une."""
+    return any(v not in (None, "", [], False) for k, v in (fiche or {}).items() if k not in ("ajouter", "reponse", "a_dire"))
 
 
 def _raisons(r: dict | None) -> set[str]:

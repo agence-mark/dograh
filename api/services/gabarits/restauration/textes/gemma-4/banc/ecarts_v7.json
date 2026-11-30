@@ -24,6 +24,12 @@
    "de": "Sa réponse à la question en attente. Obligatoire tant qu'une question attend.",
    "vers": "Obligatoire tant qu'une question attend : sa réponse à cette question. Quand elle répond à cette question (un choix, une taille, oui ou non), sa réponse va ici et nulle part ailleurs ; quand elle veut un article de plus, il va dans ajouter, jamais ici.",
    "ou": "case reponse de la fiche de la commande (l'intention vient du modèle, jamais des mots lus par le code)"
+  },
+  {
+   "n": "T36",
+   "de": "Les articles qu'elle demande en plus, un objet par article et par variante. Seule case qui additionne. Jamais l'article d'une proposition qu'elle accepte.",
+   "vers": "Les articles qu'elle demande en plus, un objet par article et par variante : seulement ce qu'elle vient de demander dans ce tour. Seule case qui additionne. Jamais l'article d'une proposition qu'elle accepte.",
+   "ou": "case ajouter de la fiche de la commande (T36, Evan 29/11 : l'article déjà noté et recopié avec une autre information n'est pas ajouté une seconde fois)"
   }
  ],
  "cases_ajoutees": [
