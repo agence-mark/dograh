@@ -58,6 +58,9 @@ def identite_de_la_commande(commande: dict) -> tuple[str, str]:
     return commande.get("numero_court") or str(commande["numero"])[:8], (commande.get("client") or {}).get("telephone") or "-"
 
 
+RAISON_ALLERGIE_NON_TRANSMISE = "allergie_non_transmise"  # second audit de Pierre (point 2) ; le texte par raison s'écrit en 10B-d
+
+
 def texte_du_secours(commande: dict, raison: str) -> tuple[str, str]:
     """Le sujet et le texte du secours : la commande est jointe pour qu'une personne la saisisse à la main."""
     court, telephone = identite_de_la_commande(commande)
@@ -284,6 +287,24 @@ async def _prevenir_d_un_ecart_de_total(connexion, organization_id: int | None, 
         await secours(organization_id, sujet, texte)
     except Exception as erreur:  # noqa: BLE001 -- dire un écart ne doit pas en faire une panne
         logger.error(f"[.mark] Order {numero}: the total difference message failed: {type(erreur).__name__}")
+
+
+async def alerter_l_allergie_non_transmise(connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, allergie: str) -> None:
+    """Second audit de Pierre (point 2) : une allergie dite au rappel, sur une commande déjà chez la caisse, que l'appel a quittée sans nouvel accord : la commande n'a pas changé, la
+    cuisine ne sait pas l'allergie. Le mail au restaurant la dit avec la commande ; ni nouveau ticket ni envoi (la commande d'origine reste telle qu'elle est). Rien de levé."""
+    commande = await commande_complete(connexion, etablissement_id, numero)
+    if commande is None:
+        return
+    _, texte = texte_du_secours(commande, RAISON_ALLERGIE_NON_TRANSMISE)
+    sujet = f"Allergie dite au rappel, commande {identite_de_la_commande(commande)[0]} / allergy said on the call back"
+    texte = (
+        f"Allergie dite au rappel, non transmise à la cuisine : {allergie}\n"
+        f"Allergy said on the call back, not passed to the kitchen: {allergie}\n\n{texte}"
+    )
+    try:
+        await secours(organization_id, sujet, texte)
+    except Exception as erreur:  # noqa: BLE001 -- dire une panne ne doit pas en faire une seconde
+        logger.error(f"[.mark] Order {numero}: the allergy message failed: {type(erreur).__name__}")
 
 
 async def alerter(connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, raison: str, *, nouvelle_depuis_min: int | None = None, delai_min: int | None = None) -> None:

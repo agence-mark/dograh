@@ -30,10 +30,13 @@ from api.services.base_client import rattachement
 from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
 from api.services.commande.moteur.changement import CLE_ANNULATION_DEMANDEE_A_REFAIRE
+from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER
+from api.services.commande.note import reunir_les_allergies
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.envoi_caisse import (
     Secours,
     alerter,
+    alerter_l_allergie_non_transmise,
     annuler_en_caisse,
     envoyer_la_commande,
     jamais_envoyee,
@@ -58,6 +61,29 @@ def numero_accorde(fiche: dict | None) -> str | None:
     p = P.du_dossier(fiche)
     numero = (p.get("enregistree") or {}).get("numero")
     return str(numero) if numero and ETAPE.courante(p) == ETAPE.ENREGISTREE else None
+
+
+def allergie_non_transmise(fiche: dict | None) -> tuple[str, str] | None:
+    """Second audit de Pierre (point 2) : ``(le numéro de la commande d'un autre appel, l'allergie dite)`` quand l'appel finit sur une commande reprise (gardée telle quelle, ou dont une
+    allergie a retiré l'accord) sans l'avoir réécrite ni annulée, avec une allergie nouvelle que la cuisine ne connaît pas. ``None`` sinon."""
+    if not isinstance(fiche, dict) or not isinstance(fiche.get(P.CLE), dict):
+        return None
+    p = P.du_dossier(fiche)
+    enregistree = p.get("enregistree") if ETAPE.enregistree(p) else None
+    if ETAPE.ecrite_par_cet_appel(enregistree) or p.get("annulee") or p.get(ETAPE.CLE_ANNULATION_DEMANDEE):
+        return None  # la commande de cet appel porte son allergie, ou l'annulation est réglée à part
+    reprise = enregistree or p.get(ETAPE.CLE_DE_LA_REPRISE)
+    dite = str((p.get(CLE_NOTES_DU_GREFFIER) or {}).get("allergie") or "").strip()
+    if not reprise or not reprise.get("remplace") or not dite or reunir_les_allergies(dite, p.get(ETAPE.CLE_ALLERGIE_DE_LA_REPRISE)) == p.get(ETAPE.CLE_ALLERGIE_DE_LA_REPRISE):
+        return None
+    return str(reprise["remplace"]), dite
+
+
+async def _alerter_l_allergie(c: Any, organization_id: int | None, numero: str, allergie: str) -> None:
+    for etablissement_id in await liaison_db.ids_des_sites(c):
+        if await liaison_db.etat_de_la_commande(c, etablissement_id, numero) is not None:
+            await alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours_par_defaut, allergie)
+            return
 
 
 async def envoyer_la_commande_de_l_appel(organization_id: int | None, run_id: Any, fiche: dict | None) -> None:
@@ -95,6 +121,8 @@ async def envoyer_les_commandes_retenues(c: Any, organization_id: int | None, no
             await envoyer_la_commande_retenue(c, organization_id, nom_base, ligne["site_id"], ligne["numero"])
         else:
             await _annuler(c, ligne["site_id"], ligne["numero"])
+    if (dite := allergie_non_transmise(fiche)) is not None:
+        await _alerter_l_allergie(c, organization_id, dite[0], dite[1])
     if a_poser := P.du_dossier(fiche).get(CLE_ANNULATION_DEMANDEE_A_REFAIRE):
         await poser_l_annulation_restee(c, organization_id, appel_id, str(a_poser), secours_par_defaut)
     for etablissement_id in await liaison_db.ids_des_sites(c):
