@@ -17,7 +17,13 @@ from typing import Any
 import asyncpg
 
 from api.db.bases_clients import horaires_caisse
-from api.db.bases_clients.restauration_commun import Resultat, maintenant, poser_session, prendre_le_numero_du_jour
+from api.db.bases_clients.restauration_commun import (
+    Resultat,
+    maintenant,
+    poser_session,
+    prendre_le_numero_du_jour,
+    remplacee_par_une_neuve_vivante,
+)
 
 ETATS_DE_LIAISON = ("aucune", "ok", "erreur", "rompue")
 # Les codes d'erreur de la liaison : une liste fermée, jamais le texte d'un fournisseur (la colonne est bornée à 80).
@@ -298,11 +304,8 @@ MARGE_AVANT_L_HEURE = timedelta(minutes=10)
 
 
 # 10B-c (audit, risque « l'ancienne repart avant la neuve après une panne ») : une commande qu'une neuve encore valable remplace ne repart jamais ; une neuve annulée,
-# refusée ou en échec ne tient plus, l'ancienne redevient envoyable (jamais perdue). Une seule écriture, lue par la reprise et par l'état d'une commande.
-REMPLACEE_PAR_UNE_NEUVE = (
-    "EXISTS (SELECT 1 FROM mark.resto_commande neuve WHERE neuve.site_id = resto_commande.site_id AND neuve.remplace = resto_commande.numero "
-    "AND neuve.statut NOT IN ('annulee', 'refusee', 'echec'))"
-)
+# refusée ou en échec ne tient plus, l'ancienne redevient envoyable (jamais perdue). La condition commune (point 8), lue par la reprise et par l'état d'une commande.
+REMPLACEE_PAR_UNE_NEUVE = remplacee_par_une_neuve_vivante("resto_commande")
 
 
 async def commandes_a_reprendre(connexion: asyncpg.Connection, etablissement_id: int, *, limite: int = 50) -> list[str]:

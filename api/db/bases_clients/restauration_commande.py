@@ -49,8 +49,10 @@ from api.db.bases_clients.restauration_commun import (
     debut_du_jour_de_service_de,
     fuseau_de,
     maintenant,
+    neuve_morte_d_une_vivante,
     poser_session,
     prendre_le_numero_du_jour,
+    remplacee_par_une_neuve_vivante,
 )
 from api.db.bases_clients.instantane import oublier
 from api.db.bases_clients.restauration_reglage import reglages_de_l_enregistrement, reglages_du_module
@@ -1346,8 +1348,9 @@ async def commandes_du_jour_de_service(
         "COALESCE(json_agg(json_build_object('nom', l.nom, 'quantite', l.quantite) ORDER BY l.rang) FILTER (WHERE l.numero IS NOT NULL), '[]'::json) AS lignes "
         "FROM mark.resto_commande c LEFT JOIN mark.resto_commande_ligne l ON l.numero = c.numero AND l.site_id = c.site_id "
         "WHERE c.site_id = $1 AND c.cree_le >= $2 AND c.cree_le < $3 AND ($4::text IS NULL OR c.appel_id IS DISTINCT FROM $4) "
-        # 10B-c (garde 1) : une commande qu'une neuve tenue remplace n'est plus une commande à retrouver : la neuve la porte, sous le même numéro court
-        "AND NOT EXISTS (SELECT 1 FROM mark.resto_commande r WHERE r.remplace = c.numero AND r.site_id = c.site_id AND r.statut <> 'annulee') "
+        # 10B-c (garde 1 ; audit de Pierre, point 8) : une commande qu'une neuve VIVANTE remplace n'est plus une commande à retrouver (la neuve la porte, sous le même
+        # numéro court) ; une neuve morte (refusée, en échec, annulée) ne la cache plus, et elle-même n'est pas rendue tant que la remplacée vit
+        f"AND NOT {remplacee_par_une_neuve_vivante('c')} AND NOT {neuve_morte_d_une_vivante('c')} "
         "GROUP BY c.numero ORDER BY c.cree_le DESC LIMIT $5",
         etablissement_id, debut, fin, exclure_appel, LIMITE_DES_COMMANDES_DU_JOUR,
     )

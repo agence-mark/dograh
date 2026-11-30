@@ -24,6 +24,7 @@ from api.db.bases_clients.horaires_caisse import horaires_du_classeur
 from api.db.bases_clients.instantane import vivant
 from api.db.bases_clients.restauration_carte import etat_caisse, etat_combine
 from api.db.bases_clients.restauration_commun import (
+    STATUTS_MORTS,
     TYPES,
     Resultat,
     _debut_du_jour_de_service,
@@ -38,7 +39,7 @@ from api.db.bases_clients.restauration_reglage import reglage_du_type
 
 AJOUT_MAX_MINUTES = 240
 PAUSE_MAX_MINUTES = 720
-ETATS_FINAUX = ("annulee", "refusee", "echec")
+ETATS_FINAUX = STATUTS_MORTS  # la condition commune « commande morte » (10B-c, audit de Pierre, point 8)
 ORDRE_DES_TYPES = ("emporter", "livraison", "sur_place", "reservation")
 PAS_DE_CHANGEMENT = object()  # ``pause`` absente de la demande : la pause n'est pas touchée
 
