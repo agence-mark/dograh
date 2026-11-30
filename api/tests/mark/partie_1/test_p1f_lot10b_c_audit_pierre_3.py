@@ -740,3 +740,24 @@ async def test_rang_d_une_commande_changee_deux_fois_quand_une_autre_est_passee_
     lignes_ = await remises_applicables(c, site, panier, datetime.now(timezone.utc), {"telephone": telephone, "remplace": str(version_b)})
     fidelite = next((r for r in lignes_ if r["nom"] == "Fidélité"), None)
     assert fidelite and fidelite["montant"], lignes_
+
+
+def test_inventaire_une_seule_porte_pour_recharger_une_commande_retrouvee():
+    """Un chemin neuf ne peut plus recharger une commande retrouvée sans porter l'origine de la reprise : seule ``reprendre_la_commande_visee`` lit une commande pour le panier
+    (``commande_pour_le_panier``), et chacun de ses appels dit comment la commande a été trouvée (``trouvee_par``, même ``None``), jamais par défaut."""
+    import ast
+    from pathlib import Path
+
+    racine = Path(__file__).resolve().parents[3] / "services"
+    lecteurs, appels_sans_origine = [], []
+    for chemin in racine.rglob("*.py"):
+        arbre = ast.parse(chemin.read_text(encoding="utf-8"))
+        for fonction in (n for n in ast.walk(arbre) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
+            for appel in (n for n in ast.walk(fonction) if isinstance(n, ast.Call)):
+                nom = appel.func.attr if isinstance(appel.func, ast.Attribute) else getattr(appel.func, "id", "")
+                if nom == "commande_pour_le_panier":
+                    lecteurs.append(fonction.name)
+                if nom == "reprendre_la_commande_visee" and "trouvee_par" not in {k.arg for k in appel.keywords}:
+                    appels_sans_origine.append(f"{chemin.name}:{appel.lineno}")
+    assert set(lecteurs) <= {"reprendre_la_commande_visee", "commande_pour_le_panier"}, lecteurs  # la définition de la source n'est pas un appel
+    assert not appels_sans_origine, appels_sans_origine
