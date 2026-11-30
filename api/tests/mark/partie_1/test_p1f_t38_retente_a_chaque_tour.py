@@ -7,7 +7,7 @@ Agent « À vingt-deux heures. ». Rien ne part en cuisine, même si le serveur 
 |---|---|
 | R1 | le crochet ``a_chaque_tour`` existe au moteur, la restauration le déclare, il se résout en une fonction asynchrone |
 | R2 | joué une fois à une parole nouvelle (l'appel, la fiche) ; ni à la relance après un outil, ni à une requête spéculative |
-| R2b | un agent sans condition d'étape ni case a le crochet dès qu'un module allumé le déclare ; un agent sans module allumé reste sans processeur |
+| R2b | un agent sans condition d'étape ni case qui porte un outil de commande reçoit les processeurs ; la commande éteinte, il reste sans processeur |
 | R3 | rien n'attend : aucune connexion, aucune tâche |
 | R4 | panne au « oui » : le fait ``commande_annulee``, le numéro gardé à refaire |
 | R5 | base revenue, tour sans fiche : ligne ``annulee``, clé retirée ; fin d'appel et filet : rien en caisse, aucune alerte |
@@ -19,6 +19,10 @@ Agent « À vingt-deux heures. ». Rien ne part en cuisine, même si le serveur 
 | R11 | au-delà du plafond, plus de tentative et une seule ligne au journal |
 | R12 | voisin : le « oui » redit avant la réussite arrête la retente, la ligne est rouverte, une commande part |
 | R13 | passation : le collègue (un autre cerveau, le même moteur) rattrape aussi |
+| R14 | un agent par défaut sans outil de commande (outils inconnus, ou un autre outil) garde le circuit de la base, sans toucher son réglage |
+| R15 | les outils de l'agent sont lus une fois (``outils_de_l_agent``), jamais à chaque requête |
+| R16 | lecture des outils en panne ou trop longue : rien, journalisé sans donnée, l'appel continue (aucun processeur pour ce motif) |
+| R17 | une erreur imprévue de la retente est récupérée et journalisée (son type seul), jamais « Task exception was never retrieved » |
 """
 
 from __future__ import annotations
@@ -147,20 +151,111 @@ async def test_r2_joue_a_la_parole_nouvelle_seulement(monkeypatch):
     assert len(vus) == 1, vus  # la relance après un outil et la requête spéculative ne le jouent pas
 
 
-def test_r2b_agent_sans_condition_a_le_crochet():
+def _outil(connecteur: str):
+    return SimpleNamespace(category="integration", definition={"config": {"connecteur": connecteur}})
+
+
+class _Agent:
+    def __init__(self, reglages, uuids=()):
+        self.reglages, self.llm, self.visit_id = reglages, object(), "commande"
+        self.workflow = SimpleNamespace(nodes={"n1": SimpleNamespace(tool_uuids=list(uuids))})
+
+
+class _Moteur:
+    def __init__(self):
+        self.reglages_appel: dict = {}
+
+
+def test_r2b_agent_qui_porte_un_outil_de_commande_a_le_crochet():
     from api.services.pipecat.avant_la_requete import autour_du_cerveau
 
-    class Agent:
-        def __init__(self, reglages):
-            self.reglages, self.llm, self.visit_id = reglages, object(), "commande"
-            self.workflow = type("W", (), {"nodes": {}})()
+    avant, apres = autour_du_cerveau(_Moteur(), _Agent({}), [_outil("commande")])  # un agent de commande, aucune étape qui réclame le code, aucune case
+    assert avant is not None and apres is not None  # R3 prouve qu'il n'ouvre aucune connexion quand rien n'attend
+    assert autour_du_cerveau(_Moteur(), _Agent({"commande_sur_catalogue": False}), [_outil("commande")]) == (None, None)  # la commande éteinte : le circuit de la base
 
-    class Moteur:
-        reglages_appel: dict = {}
 
-    avant, apres = autour_du_cerveau(Moteur(), Agent({}))  # le cas simple : un agent de commande, aucune étape qui réclame le code, aucune case
-    assert avant is not None and apres is not None  # l'autre sens : un agent par défaut (commande allumée) reçoit le processeur ; R3 prouve qu'il n'ouvre aucune connexion quand rien n'attend
-    assert autour_du_cerveau(Moteur(), Agent({"commande_sur_catalogue": False})) == (None, None)  # aucun module allumé qui le déclare : le circuit de la base
+def test_r14_agent_par_defaut_sans_outil_de_commande_circuit_de_la_base():
+    from api.services.pipecat.avant_la_requete import autour_du_cerveau
+
+    assert autour_du_cerveau(_Moteur(), _Agent({})) == (None, None)  # outils inconnus
+    assert autour_du_cerveau(_Moteur(), _Agent({}), []) == (None, None)
+    assert autour_du_cerveau(_Moteur(), _Agent({}), [_outil("un_autre_connecteur")]) == (None, None)
+
+
+async def test_r15_outils_lus_une_fois_jamais_a_chaque_requete(monkeypatch):
+    from pipecat.frames.frames import LLMContextFrame
+    from pipecat.processors.aggregators.llm_context import LLMContext
+
+    from api.services.pipecat import avant_la_requete as AV
+
+    lus: list = []
+
+    async def lire_outils(uuids, organisation):
+        lus.append((tuple(uuids), organisation))
+        return [_outil("commande")]
+
+    async def organisation():
+        return 7
+
+    moteur = SimpleNamespace(reglages_appel={}, lire_outils=lire_outils, _get_organization_id=organisation, _workflow_run_id=4243, _gathered_context={})
+    agent = _Agent({}, ("u2", "u1", "u2"))
+    outils = await AV.outils_de_l_agent(moteur, agent)
+    assert lus == [(("u1", "u2"), 7)] and len(outils) == 1, lus
+    assert AV.autour_du_cerveau(moteur, agent, outils) != (None, None)
+    _neutraliser_les_passages(monkeypatch)
+    for parole in ("bonjour", "une regina", "merci"):
+        await AV.preparer_la_requete(moteur, agent.llm, LLMContextFrame(context=LLMContext(messages=[{"role": "user", "content": parole}])))
+    assert len(lus) == 1, lus
+    assert await AV.outils_de_l_agent(moteur, _Agent({})) == [] and len(lus) == 1, "aucun outil sur les étapes : aucune lecture"
+
+
+async def test_r16_lecture_des_outils_en_panne_rien_l_appel_continue(monkeypatch):
+    from api.services.pipecat import avant_la_requete as AV
+
+    async def organisation():
+        return 7
+
+    async def en_panne(uuids, organisation):
+        raise ConnectionError("base indisponible")
+
+    async def pend(uuids, organisation):
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(AV, "DELAI_DE_LECTURE_DES_OUTILS_S", 0.2)
+    journal: list = []
+    sortie = logger.add(lambda m: journal.append(m.record["message"]), level="WARNING")
+    try:
+        for lire in (en_panne, pend):
+            moteur = SimpleNamespace(reglages_appel={}, lire_outils=lire, _get_organization_id=organisation)
+            debut = time.monotonic()
+            outils = await AV.outils_de_l_agent(moteur, _Agent({}, ("u1",)))
+            assert outils is None and time.monotonic() - debut < 1.0, (outils, time.monotonic() - debut)
+            assert AV.autour_du_cerveau(moteur, _Agent({}, ("u1",)), outils) == (None, None)
+    finally:
+        logger.remove(sortie)
+    assert len([m for m in journal if "tools" in m]) == 2 and "u1" not in " ".join(journal), journal
+
+
+async def test_r17_erreur_imprevue_de_la_retente_recuperee(essai_de, monkeypatch):
+    from api.services.restauration import crochets as CROCHETS_DE_LA_RESTAURATION
+
+    e, numero = await _enregistree(essai_de)
+    await _oui_pendant_la_panne(e, monkeypatch)
+    appel = AC.appel_de_l_essai(e)
+
+    async def imprevue(*_args, **_kwargs):
+        raise KeyError(numero)
+
+    monkeypatch.setattr(CROCHETS_DE_LA_RESTAURATION, "refaire_l_annulation", imprevue)
+    journal: list = []
+    sortie = logger.add(lambda m: journal.append(m.record["message"]), level="ERROR")
+    try:
+        await AC.tour_de_parole(e)
+        await asyncio.sleep(0)  # le rappel de fin de la tâche passe
+    finally:
+        logger.remove(sortie)
+    assert appel.retente.done() and isinstance(appel.retente.exception(), KeyError)
+    assert any("KeyError" in m for m in journal) and numero not in " ".join(journal), journal
 
 
 async def test_r3_rien_n_attend_aucune_requete(essai_de):

@@ -255,8 +255,7 @@ def test_la_case_seule_pose_les_processeurs_autour_du_cerveau():
 
     avant, apres = autour_du_cerveau(Moteur(), Agent({"reconnaitre_un_outil_ecrit": True}))
     assert avant is not None and apres is not None
-    # T38 : la commande est allumée par défaut et déclare a_chaque_tour ; un agent vraiment tout éteint l'éteint aussi
-    assert autour_du_cerveau(Moteur(), Agent({"commande_sur_catalogue": False})) == (None, None)
+    assert autour_du_cerveau(Moteur(), Agent({})) == (None, None)
 
 
 def test_la_case_est_eteinte_par_defaut_et_dans_les_reglages_d_agent():

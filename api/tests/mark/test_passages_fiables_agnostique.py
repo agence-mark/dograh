@@ -206,10 +206,7 @@ async def test_la_notice_est_montree_une_fois_dans_la_requete_jamais_dans_l_hist
 async def test_tout_eteint_aucun_processeur_le_circuit_de_la_base():
     harness = await monter(graphe({"champs_etape": "nom,objet"}), fiche=_complete(), greffier=GreffierFactice())
     try:
-        agent = harness.engine.active_agent
-        # T38 : la commande est allumée par défaut et déclare a_chaque_tour ; un agent vraiment tout éteint l'éteint aussi
-        agent.reglages = {**(agent.reglages or {}), "commande_sur_catalogue": False}
-        assert autour_du_cerveau(harness.engine, agent) == (None, None)
+        assert autour_du_cerveau(harness.engine, harness.engine.active_agent) == (None, None)
         assert autour_du_cerveau(None, SimpleNamespace(llm=object())) == (None, None)
     finally:
         await harness.stop()
