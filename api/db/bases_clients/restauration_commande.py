@@ -1402,7 +1402,7 @@ async def statut_commande(
 
 
 # 10B-c (audit de Fable, D1) : UNE commande par famille (la racine et tout ce qui la remplace, de maillon en maillon), lue sur le jour de service ($1 l'établissement, $2 et $3 ses
-# bornes) : la vivante la plus avancée dans la chaîne (``pas`` : la distance à la racine, l'heure de création ne départage que deux neuves du même rang) ; si aucune ne vit, la dernière. Une commande remplacée par une neuve vivante, même à plusieurs maillons, n'est jamais rendue : un numéro
+# bornes) : la vivante la plus avancée dans la chaîne ($4, l'appel en cours, est écarté avant ce choix) (``pas`` : la distance à la racine, l'heure de création ne départage que deux neuves du même rang) ; si aucune ne vit, la dernière. Une commande remplacée par une neuve vivante, même à plusieurs maillons, n'est jamais rendue : un numéro
 # court, une commande. Le cloisonnement par établissement est dans chaque lecture de la requête.
 _UNE_PAR_FAMILLE = (
     "WITH RECURSIVE montee AS ("
@@ -1410,6 +1410,7 @@ _UNE_PAR_FAMILLE = (
     "UNION ALL SELECT m.depart, p.numero, p.remplace, m.pas + 1 FROM montee m JOIN mark.resto_commande p ON p.site_id = $1 AND p.numero = m.remplace), "
     "famille AS (SELECT depart AS numero, numero AS racine, pas FROM montee WHERE remplace IS NULL), "
     "retenue_de_la_famille AS (SELECT DISTINCT ON (f.racine) c.numero FROM famille f JOIN mark.resto_commande c ON c.site_id = $1 AND c.numero = f.numero "
+    "AND ($4::text IS NULL OR c.appel_id IS DISTINCT FROM $4) "  # second audit de Pierre : la neuve de CET appel est écartée AVANT le choix, sinon elle emporte sa famille et L12 n'est plus lue
     f"ORDER BY f.racine, (c.statut IN {MORTS_EN_SQL}), f.pas DESC, c.cree_le DESC)"
 )
 
