@@ -936,11 +936,11 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
         if remplace is not None:
             # 10B-c (C1) : la neuve garde le numéro court que le client a entendu ; l'ancienne est lue dans CET établissement, sinon rien n'est écrit
             visee = await connexion.fetchrow(
-                "SELECT numero_court, statut, remplace, tentatives, ref_fournisseur FROM mark.resto_commande WHERE site_id = $1 AND numero = $2 FOR UPDATE",
+                "SELECT numero_court, mode, paiement, statut, remplace, tentatives, ref_fournisseur FROM mark.resto_commande WHERE site_id = $1 AND numero = $2 FOR UPDATE",
                 etablissement_id, remplace)
             if visee is None:
                 return Resultat("INTROUVABLE", {"numero": str(remplace)}), numero, ""
-            numero_court = visee["numero_court"]
+            numero_court = _numero_court_du_remplacement(a, visee, prefixe)
             remplace = await _racine_du_remplacement(connexion, etablissement_id, remplace, visee, cree_par if cree_par in SOURCES else "agent")
         else:
             compteur = await prendre_le_numero_du_jour(connexion, etablissement_id, a.maintenant)
@@ -1072,6 +1072,18 @@ async def reecrire_la_commande(
         return Resultat("INTROUVABLE", {"numero": str(numero)}) if actuel is None else Resultat("INTERDIT", {"numero": str(numero), "statut_actuel": actuel})
     faits = {"numero": str(numero), "numero_court": numero_court, "heure_annoncee": a.heure_annoncee, "total": a.total}
     return _enregistree(faits, annonce, a.mode, a.maintenant, a.fuseau)
+
+
+def _numero_court_du_remplacement(a: _ACommande, remplacee: asyncpg.Record, prefixe: str) -> str:
+    """Second audit de Pierre (point 16) : la neuve garde le compteur du numéro que le client a entendu, mais prend le préfixe de SON mode (E12 devient L12 quand il passe en
+    livraison) ; le préfixe de la remplacée est recalculé comme à la réécriture, et le numéro est gardé tel quel s'il ne le porte pas (réglages changés entre-temps)."""
+    ancien_numero = str(remplacee["numero_court"] or "")
+    paiement = remplacee["paiement"]
+    paiement = (json.loads(paiement) if isinstance(paiement, str) else paiement) or {}
+    module = a.reglages["module"]
+    ancien = _prefixe_du_numero(module["numero_mode"], module["prefixe_mixte"], remplacee["mode"], paiement.get("moyens") or [], paiement.get("reste_par_moyen") or {},
+                                a.reglages["prefixe_numero_court"])
+    return prefixe + ancien_numero[len(ancien):] if ancien_numero.startswith(ancien) else ancien_numero
 
 
 def _numero_court_reecrit(a: _ACommande, ancienne: asyncpg.Record) -> str:

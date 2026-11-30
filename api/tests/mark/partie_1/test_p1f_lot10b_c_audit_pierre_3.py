@@ -370,9 +370,8 @@ async def test_changement_de_mode_prend_le_prefixe_du_nouveau_mode(essai_de):
     await c.execute("UPDATE mark.resto_commande SET numero_court = 'E' || $2 WHERE numero = $1", uuid.UUID(ancienne), court)
     e2 = await second_appel(e1)
     await retrouver(e2)
-    await e2.tour("finalement en livraison", mode_de_retrait="livraison")
-    r = await e2.tour("au 12 rue de la République à Senlis", adresse="12 rue de la République", commune="Senlis")
+    r = await e2.tour("finalement en livraison au 12 rue de la République à Senlis", mode_de_retrait="livraison", adresse="12 rue de la République", commune="Senlis")
     neuve = (await lignes_de_l_appel(e2))[0]
-    assert neuve["numero_court"] == f"L{court}", (neuve["numero_court"], r)
+    assert neuve["numero_court"] == f"L{court}", (neuve["numero_court"], neuve["mode"], r)
     assert (await commande_complete(c, site, str(neuve["numero"])))["modification"]["remplace"] == f"E{court}"
     assert un_fait(r, "numero_court") == f"L{court}" and un_fait(r, "remplace") == f"E{court}", r
