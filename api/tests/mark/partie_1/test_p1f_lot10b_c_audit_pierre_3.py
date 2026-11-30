@@ -404,3 +404,22 @@ async def test_rang_de_la_remplacee_quand_une_autre_commande_a_suivi(essai_de):
     fidelite = next((r for r in lignes_ if r["nom"] == "Fidélité"), None)
     assert fidelite, lignes_
     assert fidelite["montant"], fidelite  # la remplacée est la dixième : la remise tombe, même si une onzième est passée depuis
+
+
+# --------------------------------------------------------------------------- petits rejoués : l'issue après « gardez-la »
+
+
+async def test_issue_annulee_retiree_par_gardez_la(essai_de):
+    """« Annulez tout », « oui », puis « finalement gardez-la » / avant : l'appel finit avec l'issue « commande annulée » alors que la commande est gardée / après : l'issue posée
+    par l'annulation est retirée (la commande reprise n'est ni annulée ni écrite par cet appel)."""
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_fable import _oui
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import CASE_ANNULER
+
+    e1, _, _ = await premiere_commande(essai_de)
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    await e2.tour("annulez tout", **{CASE_ANNULER: True})
+    await _oui(e2)
+    assert e2.fiche_de_l_appel.get("call_disposition") == "commande_annulee", e2.fiche_de_l_appel.get("call_disposition")
+    await e2.tour("non, finalement gardez-la", **{K.CASE_GARDER: True})
+    assert e2.fiche_de_l_appel.get("call_disposition") != "commande_annulee", e2.fiche_de_l_appel.get("call_disposition")
