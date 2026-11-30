@@ -446,9 +446,10 @@ async def anciennes_a_retirer(connexion: asyncpg.Connection, etablissement_id: i
     return [str(r["numero"]) for r in lignes]
 
 
-async def marquer_l_alerte_de_l_ancienne(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
-    """10B-c (audit de Pierre, point 2) : pose l'heure de l'alerte sur une ancienne que la caisse ne retire plus (déjà remise) ; ``True`` pour le SEUL appel qui la pose
-    (une alerte par commande). Jamais sur une ``retenue`` : elle a sa propre marque du filet (``marquer_l_alerte_du_filet``)."""
+async def marquer_l_alerte_d_une_commande_partie(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
+    """10B-c (audit de Pierre, points 2 et 5) : pose l'heure de l'alerte sur une commande partie que le code ne peut plus retirer (ancienne déjà remise, annulation restée à
+    poser sur une commande déjà remise) ; ``True`` pour le SEUL appel qui la pose (une alerte par commande). Jamais sur une ``retenue`` : elle a sa propre marque du filet
+    (``marquer_l_alerte_du_filet``)."""
     pose = await connexion.fetchval(
         "UPDATE mark.resto_commande SET filet_alerte_le = $3 WHERE site_id = $1 AND numero = $2 AND statut <> 'retenue' AND filet_alerte_le IS NULL RETURNING 1",
         etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion),

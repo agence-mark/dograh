@@ -333,3 +333,42 @@ async def test_finalement_gardez_la(essai_de):
     apres = await ligne(e2, ancienne)
     assert apres["statut"] == statut and apres["annulation_demandee_par"] is None, apres
     assert e2.source.prise.annulees == []
+
+
+async def test_les_annulations_restees_se_lisent_dans_les_fiches_finales_de_l_organisation_seulement():
+    """Point 5, la lecture de la base principale : la clé restée dans la fiche finale est rendue pour l'organisation de l'appel, jamais pour une autre ; une clé vidée (JSON
+    ``null``) ou absente n'est pas rendue."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import delete
+
+    from api.db import db_client
+    from api.db.models import OrganizationModel, WorkflowModel, WorkflowRunModel
+    from api.services.commande import panier as P
+    from api.services.commande.moteur.changement import CLE_ANNULATION_DEMANDEE_A_REFAIRE
+
+    numero = str(uuid.uuid4())
+    async with db_client.async_session() as session:
+        orgs = [OrganizationModel(provider_id=f"test-10b-c-p5-{uuid.uuid4()}") for _ in range(2)]
+        session.add_all(orgs)
+        await session.flush()
+        agents = [WorkflowModel(name="agent", organization_id=o.id, workflow_definition={}, workflow_configurations={}) for o in orgs]
+        session.add_all(agents)
+        await session.flush()
+        fiches = [{P.CLE: {CLE_ANNULATION_DEMANDEE_A_REFAIRE: numero}}, {P.CLE: {CLE_ANNULATION_DEMANDEE_A_REFAIRE: None}}, {P.CLE: {}}]
+        appels = [WorkflowRunModel(name="appel", workflow_id=agents[0].id, mode="twilio", is_completed=True, gathered_context=f) for f in fiches]
+        autre = WorkflowRunModel(name="appel", workflow_id=agents[1].id, mode="twilio", is_completed=True, gathered_context=fiches[0])
+        session.add_all([*appels, autre])
+        await session.flush()
+        ids, org_a, org_b, agents_ids = [a.id for a in appels], orgs[0].id, orgs[1].id, [a.id for a in agents]
+        await session.commit()
+    try:
+        lues = await MEMOIRE.annulations_a_poser_en_base(org_a, datetime.now(UTC) - timedelta(hours=1))
+        assert [(a.appel_id, a.numero, a.etat.termine) for a in lues] == [(str(ids[0]), numero, True)], lues
+        assert [a.appel_id for a in await MEMOIRE.annulations_a_poser_en_base(org_b, datetime.now(UTC) - timedelta(hours=1))] != [str(ids[0])]
+    finally:
+        async with db_client.async_session() as session:
+            await session.execute(delete(WorkflowRunModel).where(WorkflowRunModel.workflow_id.in_(agents_ids)))
+            await session.execute(delete(WorkflowModel).where(WorkflowModel.id.in_(agents_ids)))
+            await session.execute(delete(OrganizationModel).where(OrganizationModel.id.in_([org_a, org_b])))
+            await session.commit()

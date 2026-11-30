@@ -218,7 +218,7 @@ async def retirer_l_ancienne(connexion, organization_id: int | None, etablisseme
     if etat is None or etat["statut"] in ("annulee", "refusee", "echec"):
         return
     async with connexion.transaction():
-        if await liaison_db.marquer_l_alerte_de_l_ancienne(connexion, etablissement_id, numero):
+        if await liaison_db.marquer_l_alerte_d_une_commande_partie(connexion, etablissement_id, numero):
             logger.error(f"[.mark] Order {numero}: replaced by a sent order, the till cannot withdraw it any more, the restaurant is alerted")
             await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET)
 

@@ -34,8 +34,18 @@ from api.services.base_client.rattachement import organisations_rattachees
 from api.services.commande import panier as P
 from api.constants import TEXT_CHAT_INACTIVITY_SWEEP_LOOKBACK_SECONDS
 from api.schemas.workflow_configurations import MAX_CALL_DURATION_SECONDS
-from api.services.restauration.appel_et_memoire.memoire_de_l_appel import EtatDeLAppel, etats_des_appels_en_base
-from api.services.restauration.caisse.envoi_a_la_fin import envoyer_la_commande_retenue, numero_accorde, regler_les_annulations_demandees
+from api.services.restauration.appel_et_memoire.memoire_de_l_appel import (
+    AnnulationAPoser,
+    EtatDeLAppel,
+    annulations_a_poser_en_base,
+    etats_des_appels_en_base,
+)
+from api.services.restauration.caisse.envoi_a_la_fin import (
+    envoyer_la_commande_retenue,
+    numero_accorde,
+    poser_l_annulation_restee,
+    regler_les_annulations_demandees,
+)
 from api.services.restauration.caisse.envoi_caisse import Secours, alerter, envoyer_la_commande, retirer_l_ancienne, secours_par_defaut
 from api.services.restauration.caisse.prises.prise import ContexteDePrise, capacites_de, prise_de_l_etablissement
 from api.services.restauration.caisse.synchro_caisse import importer_la_caisse
@@ -48,6 +58,9 @@ LIMITE_DU_FILET = timedelta(seconds=TEXT_CHAT_INACTIVITY_SWEEP_LOOKBACK_SECONDS)
 RAISON_ACCORD_RETIRE = "commande retenue dont l'accord a été retiré après le oui (allergie ou annulation du client) : elle n'est pas envoyée, à vérifier avec le client"
 RAISON_DU_FILET = "commande retenue d'un appel qui n'a jamais fini : à vérifier, à saisir à la main si le client l'attend"
 EtatsDesAppels = Callable[[list[str], int], Awaitable["dict[str, EtatDeLAppel] | None"]]
+# 10B-c (audit de Pierre, point 5) : les fiches finales relues pour une annulation restée à poser ; au-delà d'un jour, la commande est servie (ou alertée) depuis longtemps
+FENETRE_DES_ANNULATIONS_RESTEES = timedelta(days=1)
+AnnulationsAPoser = Callable[[int, datetime], Awaitable["list[AnnulationAPoser] | None"]]
 
 
 async def par_base(bases: list[tuple[int, str]] | None, travail: Callable[[Any, int, str], Awaitable[Any]]) -> dict[str, Any]:
@@ -72,10 +85,11 @@ async def par_base(bases: list[tuple[int, str]] | None, travail: Callable[[Any, 
 
 async def rattrapage_des_envois(
     _ctx=None, bases: list[tuple[int, str]] | None = None, *, transport: Any = None, secours: Secours | None = None,
-    etats_des_appels: EtatsDesAppels = etats_des_appels_en_base,
+    etats_des_appels: EtatsDesAppels = etats_des_appels_en_base, annulations_a_poser: AnnulationsAPoser = annulations_a_poser_en_base,
 ) -> dict[str, Any]:
     async def travail(connexion, organization_id: int, nom_base: str) -> int:
         envoyees = 0
+        await _poser_les_annulations_restees(connexion, organization_id, nom_base, annulations_a_poser, secours or secours_par_defaut)
         for etablissement_id in await liaison_db.ids_des_sites(connexion):
             envoyees += await _partir_les_retenues_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
             await _regler_les_annulations_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
@@ -87,6 +101,19 @@ async def rattrapage_des_envois(
         return envoyees
 
     return await par_base(bases, travail)
+
+
+async def _poser_les_annulations_restees(connexion, organization_id: int, nom_base: str, annulations_a_poser: AnnulationsAPoser, secours: Secours) -> None:
+    """10B-c (audit de Pierre, point 5) : une annulation dite « notée » au client dont la marque n'a pu être posée ni au « oui » ni à la fin (base coupée) vit seulement dans la
+    fiche finale de l'appel : le filet la relit (comme T37 pour les retenues), pour les appels finis seulement, pose la marque par la règle de la fin d'appel
+    (``poser_l_annulation_restee`` : une commande déjà remise alerte une fois) et règle l'annulation aussitôt. Une lecture ratée ne décide rien (rejouée au passage suivant)."""
+    moment = await maintenant(connexion)
+    restees = await annulations_a_poser(organization_id, moment - FENETRE_DES_ANNULATIONS_RESTEES)
+    for a in restees or []:
+        if not appel_fini(a.etat, a.cree_le or moment, moment):
+            continue
+        if (etablissement_id := await poser_l_annulation_restee(connexion, organization_id, a.appel_id, a.numero, secours)) is not None:
+            await regler_les_annulations_demandees(connexion, organization_id, nom_base, etablissement_id, [a.appel_id], secours=secours)
 
 
 async def _partir_les_retenues_des_appels_finis(

@@ -93,11 +93,30 @@ async def envoyer_les_commandes_retenues(c: Any, organization_id: int | None, no
             await envoyer_la_commande_retenue(c, organization_id, nom_base, ligne["site_id"], ligne["numero"])
         else:
             await _annuler(c, ligne["site_id"], ligne["numero"])
-    a_poser = P.du_dossier(fiche).get(CLE_ANNULATION_DEMANDEE_A_REFAIRE)
+    if a_poser := P.du_dossier(fiche).get(CLE_ANNULATION_DEMANDEE_A_REFAIRE):
+        await poser_l_annulation_restee(c, organization_id, appel_id, str(a_poser), secours_par_defaut)
     for etablissement_id in await liaison_db.ids_des_sites(c):
-        if a_poser and await liaison_db.demander_l_annulation(c, etablissement_id, str(a_poser), appel_id):
-            a_poser = None  # la commande est de cet établissement : la marque est posée
         await regler_les_annulations_demandees(c, organization_id, nom_base, etablissement_id, [appel_id])
+
+
+async def poser_l_annulation_restee(c: Any, organization_id: int | None, appel_id: str, numero: str, secours: Secours) -> int | None:
+    """10B-c (audit de Pierre, point 5) : la marque d'une annulation que l'appel a demandée et qu'une panne de base a empêché de poser (``CLE_ANNULATION_DEMANDEE_A_REFAIRE`` de
+    la fiche finale), posée par la fin de l'appel ou par le filet (une seule règle). Rend l'établissement où la marque de cet appel est posée (ici ou déjà), ``None`` sinon.
+    Refusée parce que la commande est déjà remise (``terminee``) : le client a entendu que c'était noté, le restaurant est alerté UNE fois (``RAISON_PRETE_ANNULEE`` ; la
+    marque et l'alerte dans UNE transaction) ; déjà annulée, refusée, en échec, ou demandée par un autre appel (qui la règle) : rien."""
+    for etablissement_id in await liaison_db.ids_des_sites(c):
+        etat = await liaison_db.etat_de_la_commande(c, etablissement_id, numero)
+        if etat is None:
+            continue  # pas une commande de cet établissement
+        if etat["annulation_demandee_par"] == appel_id or await liaison_db.demander_l_annulation(c, etablissement_id, numero, appel_id):
+            return etablissement_id
+        if etat["statut"] == "terminee":
+            async with c.transaction():
+                if await liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, numero):
+                    logger.error(f"[.mark] Order {numero}: its cancellation could not be marked before it was handed over, the restaurant is alerted")
+                    await alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_ANNULEE)
+        return None
+    return None
 
 
 async def _annuler(c: Any, etablissement_id: int, numero: str) -> None:
