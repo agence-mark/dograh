@@ -1,29 +1,15 @@
 {
  "lot": "10b-e",
  "mode": "rapide",
- "commit_teste": "fe8733f7b7c93f6cc9f056d25521f68af7573e4b",
+ "commit_teste": "fe560927b49056f9952ced16810e1de61e20ee6e",
  "base_de_comparaison": "4c80919cbac8e2588977e4bf213a84cfc8d6c766",
  "poste": "sa12",
  "vert": true,
  "controles": {
-  "donnes": {
-   "vert": true,
-   "tests": [
-    "tests/mark/partie_1/test_p1f_lot8_filet_reglage_visible.py",
-    "tests/mark/partie_1/test_p1f_lot7c7_signal_du_secours.py",
-    "tests/mark/partie_1/test_p1f_lot5_gabarit.py",
-    "tests/mark/partie_1/test_l17_gabarit.py",
-    "tests/mark/partie_1/test_l05_latence.py",
-    "tests/mark/partie_1/test_decisions_evan_schema_suit_la_version.py",
-    "tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_2.py",
-    "tests/mark/test_restauration_ecran_routes.py"
-   ],
-   "sortie": "PASSED tests/mark/test_restauration_ecran_routes.py::test_les_soirs_charges_s_ecrivent_se_remplacent_et_refusent_l_invalide\nPASSED tests/mark/test_restauration_ecran_routes.py::test_un_soir_charge_ajoute_ses_minutes_a_l_annonce_et_seulement_dans_sa_plage\nPASSED tests/mark/test_restauration_ecran_routes.py::test_ingredients_et_allergenes_s_ecrivent_en_surcouche_quand_la_caisse_porte_le_produit_et_en_direct_sinon\nPASSED tests/mark/test_restauration_ecran_routes.py::test_les_sources_par_objet_et_la_pause_du_telephone_se_reglent_et_la_carte_tenue_ici_n_est_plus_en_lecture_seule\nPASSED tests/mark/test_restauration_ecran_routes.py::test_une_fermeture_exceptionnelle_s_ecrit_se_remplace_se_retire_et_l_agent_la_dit\n================ 236 passed, 61 warnings in 277.00s (0:04:36) ================="
-  },
   "ruff": {
    "vert": true,
    "ecarts": [],
-   "fichiers_de_la_zone": 7
+   "fichiers_de_la_zone": 8
   },
   "linter": {
    "vert": true,
@@ -40,11 +26,26 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 11.82s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.45s ========================"
   },
   "noqa": {
    "vert": true,
    "ajoutes": []
+  },
+  "donnes": {
+   "vert": true,
+   "tests": [
+    "tests/mark/partie_1/test_p1f_lot10b_e_sms.py",
+    "tests/mark/partie_1/test_p1f_lot10b_e_reglages.py",
+    "tests/mark/partie_1/test_p1f_lot10b_e_inventaire.py",
+    "tests/mark/partie_1/test_p1f_lot10b_e_journal_sms.py",
+    "tests/mark/test_restauration_envois.py",
+    "tests/mark/partie_1/test_p1f_lot8_envoi_fin_d_appel.py",
+    "tests/mark/partie_1/test_p1f_lot7_envoi_parti_ou_refuse.py",
+    "tests/mark/partie_1/test_p1f_lot7c2_envoi.py",
+    "tests/mark/partie_1/test_p1f_lot8_crochets_fin.py"
+   ],
+   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot8_crochets_fin.py::test_la_fin_par_inactivite_passe_par_le_meme_point\nPASSED tests/mark/partie_1/test_p1f_lot8_crochets_fin.py::test_un_point_de_reprise_illisible_n_empeche_ni_la_fin_ni_le_crochet\nPASSED tests/mark/partie_1/test_p1f_lot8_crochets_fin.py::test_une_fin_ne_lit_pas_la_definition_d_un_run_detache_et_va_jusqu_au_bout\nPASSED tests/mark/partie_1/test_p1f_lot8_crochets_fin.py::test_la_connexion_de_l_appel_est_fermee_meme_commande_coupee\nPASSED tests/mark/partie_1/test_p1f_lot8_crochets_fin.py::test_la_connexion_de_l_appel_est_fermee_meme_commande_coupee_au_clavier\n================== 72 passed, 3 warnings in 84.88s (0:01:24) =================="
   }
  }
 }
