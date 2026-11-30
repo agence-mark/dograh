@@ -306,7 +306,12 @@ def textes_du_code(p: dict[str, Any], dernier: Resultat | None, nee: dict[str, A
 
 def ordre_des_cases(fiche: dict[str, Any]) -> list[str]:
     """Les cases remplies de la fiche, dans l'ordre du code (jamais celui du modèle)."""
-    return [c for c in ORDRE_DES_CASES if fiche.get(c) not in (None, "", [], False)]
+    ordre = [c for c in ORDRE_DES_CASES if fiche.get(c) not in (None, "", [], False)]
+    if contrat.CASE_RETROUVER in ordre and "vider_le_panier" in ordre:
+        # R1 : « vider » dit avec la recherche d'une commande se joue APRÈS elle : le panier à vider est celui qu'elle reprend (ou, sur une prête, la demande est refusée et notée)
+        ordre.remove("vider_le_panier")
+        ordre.insert(ordre.index(contrat.CASE_RETROUVER) + 1, "vider_le_panier")
+    return ordre
 
 
 def _schema_de_la_fiche(ctx: Any) -> dict[str, Any]:
@@ -905,6 +910,10 @@ async def _lire_les_cases(ctx: Any, p: dict[str, Any], regles: Any, source: Any,
     montrees = _cases_montrees(ctx)
     if montrees is None:
         return fiche, None, None, B.refus("cases_pas_ouvertes", ["*"], reste="les cases de ce tour ne sont pas connues")
+    if contrat.CASE_RETROUVER in montrees and fiche.get(contrat.CASE_RETROUVER):
+        # R1 : la recherche de la commande est dans cette fiche : si elle retrouve une PRÊTE, « enlevez le tiramisu » dit juste après est une demande sur elle (refusée et notée par la porte
+        # des cases du panier, comme au tour 2), jamais une case « sans objet » écartée en silence parce que le panier d'avant la fiche n'a pas de lignes
+        montrees = [*montrees, *(c for c in contrat.tous_les_chemins() if c.split("[")[0].split(".")[0] in contrat.CASES_DES_LIGNES)]
     reponse_ecartee = None
     question = CONV.question_de(p)
     posee = contrat.question_posee(question, (ctx.fiche or {}).get(contrat.CLE_DU_TOUR, 0))
