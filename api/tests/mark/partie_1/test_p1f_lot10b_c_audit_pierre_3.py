@@ -375,3 +375,32 @@ async def test_changement_de_mode_prend_le_prefixe_du_nouveau_mode(essai_de):
     assert neuve["numero_court"] == f"L{court}", (neuve["numero_court"], neuve["mode"], r)
     assert (await commande_complete(c, site, str(neuve["numero"])))["modification"]["remplace"] == f"E{court}"
     assert un_fait(r, "numero_court") == f"L{court}" and un_fait(r, "remplace") == f"E{court}", r
+
+
+# --------------------------------------------------------------------------- petits rejoués : le rang de fidélité
+
+
+async def test_rang_de_la_remplacee_quand_une_autre_commande_a_suivi(essai_de):
+    """Le client passe sa dixième commande (la dixième à moitié prix), en passe une onzième PLUS TARD ; la remplacée est lue avec son rang / avant : onzième (pas de remise) /
+    après : dixième."""
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_pierre_2 import _poser_la_remise
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    c, site = e1.monde.c, e1.monde.a
+    telephone = (await ligne(e1, ancienne))["telephone"]
+    await _poser_la_remise(e1, "FIDE", "Fidélité", "fidelite", '{"tous_les": 10}', '{"pourcentage": 50}')
+    await c.execute("UPDATE mark.resto_client SET nb_commandes = 11 WHERE site_id = $1 AND telephone = $2", site, telephone)
+    await c.execute("CREATE TEMP TABLE suivante AS SELECT * FROM mark.resto_commande WHERE numero = $1", uuid.UUID(ancienne))
+    await c.execute("UPDATE suivante SET numero = gen_random_uuid(), numero_court = 'Z9', cle_doublon = NULL, remplace = NULL, cree_le = cree_le + interval '5 minutes'")
+    await c.execute("INSERT INTO mark.resto_commande SELECT * FROM suivante")
+    from datetime import datetime, timezone
+
+    from api.db.bases_clients.instantane import oublier
+    from api.db.bases_clients.restauration_remise import remises_applicables
+
+    for cle in (("remises_actives", site), ("nb_commandes_du_client", site, telephone)):
+        oublier(c, cle)  # la connexion de l'essai a gardé ce que le premier appel a lu ; on veut l'état de la base maintenant
+
+    lignes_ = await remises_applicables(c, site, {"mode": "emporter", "sous_total": 2000}, datetime.now(timezone.utc), {"telephone": telephone, "remplace": ancienne})
+    fidelite = next((r for r in lignes_ if r["nom"] == "Fidélité"), None)
+    assert fidelite, lignes_
+    assert fidelite["montant"], fidelite  # la remplacée est la dixième : la remise tombe, même si une onzième est passée depuis
