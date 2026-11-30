@@ -9,6 +9,14 @@ Sans modèle ni tiers : la vraie porte, la vraie base, la prise d'essai. Chaque 
 | 2 | ``test_allergie_au_rappel_puis_raccroche_alerte_une_fois`` | allergie dite au rappel, l'appel coupe sans « oui » : le restaurant est alerté une fois, avec l'allergie |
 | 3, 8 | ``test_allergie_de_la_commande_reprise_ouvre_toujours_la_note`` | la note d'une commande reprise garde l'allergie en tête et la lit (``allergie_connue``) |
 | 5 | ``test_panne_a_l_ecriture_jamais_commande_enregistree`` | reprise, changement, écriture qui lève : jamais ``commande_enregistree`` |
+| 6 | ``test_article_offert_jamais_repris_comme_paye`` | un article offert par un code reste offert à la reprise |
+| 7 | ``test_rupture_ne_bloque_que_ce_qui_est_ajoute`` | une rupture ne bloque que l'article ajouté |
+| 9 | ``test_allergie_puis_annulation_puis_commande_neuve_sans_lien`` | allergie, annulation, commande neuve : aucun lien gardé |
+| 10 | ``test_annulation_d_une_commande_trouvee_par_deux_donnees_remet_tout_a_zero`` | la personne retrouvée est oubliée à l'annulation |
+| 11 | ``test_ancienne_annulee_chez_nous_et_dite_a_la_caisse_en_une_transaction`` | l'ancienne annulée chez nous et en caisse en une transaction |
+| 13, 14 | ``test_gardez_la_dit_au_modele_que_la_commande_est_gardee / test_tete_du_ticket_dit_l_allergie_seule`` | « gardez-la » est un fait ; la tête du ticket dit l'allergie seule |
+| 15, 16 | ``test_changement_de_mode_prend_le_prefixe_du_nouveau_mode`` | le mode change : la neuve prend le préfixe du nouveau mode |
+| petits | ``rang, issue gardez-la, étapes de formule, origine lue, ajout après panne, heure annoncée, annulation après remise, marque jamais vide, neuve partie, prénom/commune/paiement`` | les petits rejoués et lus |
 """
 
 from __future__ import annotations
