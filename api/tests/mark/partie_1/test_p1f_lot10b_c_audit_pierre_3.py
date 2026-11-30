@@ -674,3 +674,39 @@ async def test_livraison_dite_puis_adresse_dans_la_fiche_suivante_change_le_mode
     await e2.tour("au 12 rue de la République à Senlis", adresse="12 rue de la République", commune="Senlis")
     neuve = (await lignes_de_l_appel(e2))[0]
     assert neuve["mode"] == "livraison" and neuve["remplace"] is not None, neuve
+
+
+# --------------------------------------------------------------------------- reprise 5 : « gardez-la » recharge sans perdre l'origine « deux données »
+
+
+async def test_gardez_la_garde_au_code_les_donnees_d_un_inconnu(essai_de):
+    """Un inconnu retrouve la commande par deux données, dit « annulez », « oui », puis « finalement gardez-la » / avant : le rechargement ne savait plus qu'elle avait été
+    trouvée par deux données : téléphone, prénom, rue, note et paiement du client écrits dans l'état du modèle / après : rien de personnel dans l'état ni dans les faits ;
+    témoin, le même enchaînement par le numéro de l'appelant : les données sont visibles."""
+    from api.services.commande import etat_pour_le_modele as ETAT
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_fable import CASE_GARDER, _oui
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import CASE_ANNULER
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    await e1.monde.c.execute(
+        "UPDATE mark.resto_commande SET note = 'digicode 4512', adresse = '{\"voie\": \"12 rue des Lilas\", \"code_postal\": \"60300\", \"commune\": \"Senlis\"}'::jsonb "
+        "WHERE numero = $1", uuid.UUID(ancienne))
+    commande = await ligne(e1, ancienne)
+
+    async def enchainement(e: Essai) -> tuple[str, str]:
+        await e.tour("j'annule ma commande", **{CASE_ANNULER: True})
+        await _oui(e)
+        r = await e.tour("non, finalement gardez-la", **{CASE_GARDER: True})
+        assert (e.p.get("enregistree") or {}).get("numero") == ancienne, r
+        return ETAT.texte(e.fiche_de_l_appel, e.ctx.appel) or "", dans_le_retour(r)
+
+    inconnu = await _un_inconnu_retrouve_par_deux_donnees(e1, ancienne)
+    vu, retour = await enchainement(inconnu)
+    for personnel in (commande["prenom"], "Lilas", "4512", "612345678", "paiement carte"):
+        assert personnel not in vu.replace(" ", "") if personnel == "612345678" else personnel not in vu, (personnel, vu)
+        assert personnel not in retour, (personnel, retour)
+
+    connu = await second_appel(e1)
+    await retrouver(connu)
+    vu_connu, _ = await enchainement(connu)
+    assert "Lilas" in vu_connu and "4512" in vu_connu, vu_connu  # le témoin : par son propre numéro, les données de la commande sont lues
