@@ -467,15 +467,15 @@ def texte(fiche: dict | None, appel: dict | None = None) -> str | None:
         gardees = p.get(ETAPE.CLE_DONNEES_GARDEES_AU_CODE) or {}
         if mode and mode in (connu.get("modes_a_adresse") or ["livraison"]):
             lignes_de_l_etat.append(
-                f"- Adresse : {_au_code(_voie(p.get('adresse')), gardees.get('voie')) or '(rue pas encore dite)'} ; commune : {_commune(p) or '(pas encore dite)'} ; "
+                f"- Adresse : {_au_code(_voie(p.get('adresse')), gardees.get('voie')) or '(rue pas encore dite)'} ; commune : {_au_code(_commune(p), gardees.get('commune')) or '(pas encore dite)'} ; "
                 f"consigne pour le livreur : {_au_code(p.get('consigne_livreur'), gardees.get('consigne_livreur')) or 'pas encore dite'}."
             )
         lignes_de_l_etat.extend(_lignes_et_total(p))
         client = p.get("client") or {}
-        moyen = _moyen_pose(p)
+        moyen = _au_code(_moyen_pose(p), gardees.get("moyen") and LIBELLES_POUR_LE_MODELE.get(gardees["moyen"], gardees["moyen"]))
         telephone = _au_code(client.get("telephone"), gardees.get("telephone"))
         infos = [f"moyen de paiement {moyen}" if moyen else None, f"numéro de téléphone {telephone}" if telephone else None,
-                 f"prénom {client['prenom']}" if client.get("prenom") else None]
+                 f"prénom {_au_code(client['prenom'], gardees.get('prenom'))}" if client.get("prenom") else None]
         infos = [i for i in infos if i]
         if infos:
             lignes_de_l_etat.append("- Déjà posé : " + ", ".join(infos) + ".")

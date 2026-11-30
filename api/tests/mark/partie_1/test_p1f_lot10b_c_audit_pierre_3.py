@@ -582,4 +582,4 @@ async def test_prenom_commune_et_paiement_restent_au_code_apres_deux_donnees(ess
                   **{K.CASE_RETROUVER: {"telephone": "0612345678", "adresse": "12 rue des Lilas"}})
     assert (e2.p.get("enregistree") or {}).get("numero") == ancienne, e2.retours[-1]
     vu = ETAT.texte(e2.fiche_de_l_appel, e2.ctx.appel) or ""
-    assert commande["prenom"] not in vu and "Senlis" not in vu and "moyen de paiement" not in vu, vu
+    assert commande["prenom"] not in vu and "Senlis" not in vu and "paiement carte" not in vu and "moyen de paiement carte" not in vu, vu

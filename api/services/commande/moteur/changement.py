@@ -176,7 +176,9 @@ async def reprendre_la_commande_visee(
     p["lignes"] = [{**copy.deepcopy(l), "n": 0, "attente": None} for l in lue["lignes"]]
     if trouvee_par == "deux_donnees":
         p[ETAPE.CLE_DONNEES_GARDEES_AU_CODE] = {"telephone": (lue["client"] or {}).get("telephone"), "voie": P.voie_de_l_adresse(lue["adresse"]),
-                                                "consigne_livreur": lue["consigne_livreur"], "note": lue["note"]}
+                                                "consigne_livreur": lue["consigne_livreur"], "note": lue["note"],
+                                                "prenom": (lue["client"] or {}).get("prenom"), "moyen": P.moyen_du_paiement({"paiement": lue["paiement"]}),
+                                                "commune": (lue["adresse"] or {}).get("commune") if isinstance(lue["adresse"], dict) else None}
     _noter_les_numeros_recharges_comme_dits(p)
     p[CLE_ALLERGIE_DE_LA_REPRISE], p["note"] = separer_l_allergie(lue["note"])  # points 3 et 8 : l'allergie est une donnée du code, toujours remise en tête ; la note libre est le reste
     P.toucher(p)  # les lignes reçoivent leur numéro à la suite (``prochaine_ligne``), la version avance
