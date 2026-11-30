@@ -238,7 +238,7 @@ def cases_cachees(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> set[s
     cachees = set(cases_de_la_carte(vue))
     if retrouver_cachee(vue):
         cachees.add(CASE_RETROUVER)
-    if not vue.annulation_demandee:
+    if not vue.annulation_demandee and not vue.visee_prete:  # prête : « laissez » et « une commande à part » relâchent la commande visée (10B-d, audit)
         cachees.add(CASE_GARDER)
     if not cases_de_fin_ouvertes(vue):
         cachees |= set(CASES_DE_FIN)

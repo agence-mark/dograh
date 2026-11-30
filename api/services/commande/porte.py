@@ -1389,6 +1389,17 @@ def _noter_la_demande_sur_une_prete(f: LaFiche, cases: Iterable[str]) -> None:
         _noter_la_demande_non_reglee(f, "prete_annulation_demandee" if annule else "prete_changement_demande", cases)
 
 
+def _laisser_la_prete_telle_quelle(f: LaFiche) -> Resultat:
+    """10B-d (audit, D3) : « laissez, c'est bon » ou « une commande à part » : la commande prête retrouvée est laissée telle quelle. La visée est relâchée (le panier d'un appel qui
+    n'a pas cette commande redevient celui d'une commande neuve : l'ajout suivant l'ouvre par le chemin ordinaire) et la demande notée sur elle tombe (aucune alerte). Rien n'est
+    écrit en base : la commande prête n'a jamais été touchée. Même case que « gardez-la » de l'annulation demandée (``garder_la_commande``), offerte tant que la prête est visée."""
+    fiche_de_l_appel = f.ctx.fiche
+    fiche_de_l_appel.pop(contrat.CLE_COMMANDE_VISEE, None)
+    if (fiche_de_l_appel.get(contrat.CLE_DEMANDE_NON_REGLEE) or {}).get("raison") in RAISONS_D_UNE_COMMANDE_PRETE:
+        fiche_de_l_appel.pop(contrat.CLE_DEMANDE_NON_REGLEE)
+    return Resultat("OK", {"commande_laissee_telle_quelle": True, "ou_en_est": "prete"}, "")
+
+
 async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
     """``retrouver_une_commande_enregistree`` (version 7) : la commande du jour d'un appel d'avant, par le numéro qui appelle ou par deux données. Retrouvée : elle est « visée »
     dans la fiche de l'appel (la case se cache) ; introuvable : la recherche est comptée ; base indisponible : rien n'est compté, rien n'est dit de faux.
@@ -1442,7 +1453,8 @@ def _refuse_faute_de_commande_modifiable(f: LaFiche, case: str) -> bool:
         return False
     _noter_la_demande_sur_une_prete(f, [case])
     f.refus.append(B.refus("commande_pas_modifiable", [case], ou_en_est="prete", transfert=_transfert_de_l_appel(f.ctx), a_faire=(
-        "la commande qu'elle a retrouvée est prête : rien n'est ajouté, changé ni annulé ; dis-lui avec tes mots où elle en est, puis ce que le fait transfert permet")))
+        "la commande qu'elle a retrouvée est prête : rien n'est ajouté, changé ni annulé, sa demande est notée pour le restaurant ; dis-lui avec tes mots où elle en est, puis ce que le fait transfert permet ; "
+        "si elle veut une commande à part, ou dit de laisser, pose garder_la_commande (avec ses articles pour la commande à part)")))
     return True
 
 
@@ -1473,6 +1485,8 @@ async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | Non
         return await _case_annuler_enregistree(f)
     if case == contrat.CASE_RETROUVER:
         return await _case_retrouver(f)
+    if case == contrat.CASE_GARDER and _la_visee_est_prete(f.ctx.fiche):
+        return _laisser_la_prete_telle_quelle(f), case
     if case == contrat.CASE_GARDER:
         r = await moteur.garder_la_commande(f.source, f.p, f.appelant.appel_id)
         if moteur.commande_de_l_appel(f.p) is not None:  # R2 : gardée, elle est rechargée ; un ajout dans la même fiche la change (comme après la recherche)

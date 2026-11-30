@@ -104,10 +104,9 @@ async def test_d3a_commande_a_part_apres_une_prete_retrouvee(essai_de, monkeypat
     assert K.CASE_GARDER not in K.cases_cachees(K.vue_de_l_appel(e.fiche_de_l_appel))  # le geste est offert tant que la prête est visée
     refuse = await e.tour("une regina", ajouter=[REGINA])
     assert "commande_pas_modifiable" in raisons(refuse) and await lignes_de_l_appel(e) == [], refuse
-    r = await e.tour("oui, une nouvelle commande à part, une regina normale", **{K.CASE_GARDER: True, "ajouter": [REGINA]})
+    r = await e.tour("oui, une nouvelle commande à part à emporter, une regina normale", **{K.CASE_GARDER: True, "mode_de_retrait": "emporter", "ajouter": [REGINA]})
     assert "commande_pas_modifiable" not in raisons(r) and len(e.p["lignes"]) == 1, r
     assert K.CLE_COMMANDE_VISEE not in e.fiche_de_l_appel and K.CLE_DEMANDE_NON_REGLEE not in e.fiche_de_l_appel, e.fiche_de_l_appel
-    await AC.a_emporter(e)
     await AC.refuser_la_proposition(e)
     await AC.jusqu_a_l_enregistrement(e)
     await e.finir_l_appel()
