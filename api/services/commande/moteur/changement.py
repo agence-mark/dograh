@@ -209,22 +209,43 @@ async def _ecrire_la_nouvelle_version(source: Source, p: dict[str, Any], regles:
     return await reecrire(source, p, regles, appelant, chiffre, paiement, str(commande.get("numero")), garder=visee or None)
 
 
-def _ce_qui_est_note(avant: dict[str, Any], p: dict[str, Any], ou_en_est: str) -> dict[str, Any]:
-    """10B-c (E4) : les faits d'un changement d'une commande d'un autre appel : il est noté (``changement_note``), ce qui change, calculé par le code (par code et quantité :
-    ``[{nom, quantite}]``, une quantité négative est un retrait), et si la cuisine peut encore le prendre sans risque (``garantie`` : ``oui`` tant que la commande n'est pas
-    partie, sinon ``non``). Aucune relecture complète (T36)."""
+def _noms_des_choix(choix: list[dict[str, Any]] | None) -> list[str]:
+    return [n for c in choix or [] for n in (str(c.get("nom") or c.get("option_code")), *_noms_des_choix(c.get("choix")))]
 
-    def par_code(panier: dict[str, Any]) -> dict[str, tuple[str, int]]:
-        comptes: dict[str, tuple[str, int]] = {}
+
+def _version_de_la_ligne(l: dict[str, Any]) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+    """Une ligne comparée à une autre : son code, ses choix (par leur nom, sous-choix compris) et ses retraits."""
+    return l["code"], tuple(_noms_des_choix(l.get("choix"))), tuple(sorted(l.get("retires") or []))
+
+
+def _faits_de_la_version(version: tuple[str, tuple[str, ...], tuple[str, ...]]) -> dict[str, list[str]]:
+    return {"choix": list(version[1]), "retires": list(version[2])}
+
+
+def _changements_des_lignes(avant: dict[str, Any], apres: dict[str, Any]) -> list[dict[str, Any]]:
+    """10B-c (E4 ; audit B3) : ce qui change, en pièces, par code, choix et retraits : ``{nom, quantite}`` (négative : un retrait ; ``choix`` et ``retires`` quand la
+    ligne en porte), ou ``{nom, pieces, avant, apres}`` quand seuls les choix ou les retraits d'une ligne changent (« enlevez les champignons »)."""
+    comptes: dict[tuple[str, tuple[str, ...], tuple[str, ...]], int] = {}
+    noms: dict[str, str] = {}
+    for signe, panier in ((-1, avant), (1, apres)):
         for l in P.lignes_pretes(panier):
-            nom, n = comptes.get(l["code"], (l["nom"], 0))
-            comptes[l["code"]] = (nom, n + P.pieces(l))
-        return comptes
+            version = _version_de_la_ligne(l)
+            comptes[version] = comptes.get(version, 0) + signe * P.pieces(l)
+            noms.setdefault(l["code"], l["nom"])
+    changees = {version: n for version, n in comptes.items() if n}
+    sortie: list[dict[str, Any]] = []
+    for code in dict.fromkeys(v[0] for v in changees):
+        moins = [(v, n) for v, n in changees.items() if v[0] == code and n < 0]
+        plus = [(v, n) for v, n in changees.items() if v[0] == code and n > 0]
+        if len(moins) == len(plus) == 1 and moins[0][1] == -plus[0][1]:
+            sortie.append({"nom": noms[code], "pieces": plus[0][1], "avant": _faits_de_la_version(moins[0][0]), "apres": _faits_de_la_version(plus[0][0])})
+        else:
+            sortie += [{"nom": noms[code], "quantite": n, **{k: v for k, v in _faits_de_la_version(version).items() if v}} for version, n in [*moins, *plus]]
+    return sortie
 
-    d_avant, d_apres = par_code(avant), par_code(p)
-    ce_qui_change = [
-        {"nom": (d_apres.get(code) or d_avant[code])[0], "quantite": d_apres.get(code, ("", 0))[1] - d_avant.get(code, ("", 0))[1]}
-        for code in [*d_avant, *(c for c in d_apres if c not in d_avant)]
-        if d_apres.get(code, ("", 0))[1] != d_avant.get(code, ("", 0))[1]
-    ]
-    return {"changement_note": True, "ce_qui_change": ce_qui_change, "garantie": "oui" if ou_en_est == "pas_encore_partie" else "non"}
+
+def _ce_qui_est_note(avant: dict[str, Any], p: dict[str, Any], ou_en_est: str) -> dict[str, Any]:
+    """10B-c (E4) : les faits d'un changement d'une commande d'un autre appel : il est noté (``changement_note``), ce qui change, calculé par le code
+    (``_changements_des_lignes`` : quantités, choix et retraits), et si la cuisine peut encore le prendre sans risque (``garantie`` : ``oui`` tant que la commande n'est
+    pas partie, sinon ``non``). Aucune relecture complète (T36)."""
+    return {"changement_note": True, "ce_qui_change": _changements_des_lignes(avant, p), "garantie": "oui" if ou_en_est == "pas_encore_partie" else "non"}
