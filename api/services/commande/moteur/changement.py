@@ -16,7 +16,7 @@ from api.services.actions_communes import conversation as CONV
 from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
 from api.services.commande.moteur.articles import etat_apres_ajout, vider_commande
-from api.services.commande.moteur.enregistrement import reecrire
+from api.services.commande.moteur.enregistrement import enregistrer, reecrire
 from api.services.commande.moteur.prealables import chiffrer_le_panier
 from api.services.commande.moteur.reglement import _le_reglement
 from api.services.commande.moteur.socle import (
@@ -147,13 +147,42 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
     paiement, refus = await _le_reglement(source, p, chiffre.faits["total"], p.get("paiement") or {})
     if refus is not None:
         return remettre(refus)
-    r = await reecrire(source, p, regles, appelant, chiffre, paiement, str(commande.get("numero")))
+    visee = {k: commande[k] for k in ("remplace", "ou_en_est") if commande.get(k)}  # 10B-c : la commande d'un autre appel que celle-ci remplace
+    if visee.get("remplace") and commande.get("numero") == visee["remplace"]:
+        # 10B-c (E4, C1) : le premier changement de la commande retrouvée écrit une NOUVELLE commande de cet appel, qui la remplace ; l'ancienne n'est touchée qu'à l'envoi
+        r = await enregistrer(source, p, regles, appelant, chiffre, paiement, remplace=str(visee["remplace"]), garder=visee)
+    else:
+        r = await reecrire(source, p, regles, appelant, chiffre, paiement, str(commande.get("numero")), garder=visee or None)
     if r.statut != "ENREGISTREE":
         logger.error(f"[.mark] commande {commande.get('numero_court')} : la nouvelle version n'est pas écrite ({r.statut}), la commande d'avant est gardée")
         # la commande d'avant reste celle de l'appel, telle quelle (étape, empreinte et accord d'avant, sans nouvelle relecture) ; le modèle reçoit le fait et le dit
         return remettre(Resultat(r.statut, {**(r.faits or {}), "raison": "changement_refuse", "commande_d_avant_gardee": True, "numero_court": commande.get("numero_court")},
                                  r.suggestion, r.manque))
     faits = {**r.faits, "remplace": commande.get("numero_court")}
+    faits.pop("ou_en_est", None)
+    if visee:
+        faits.update(_ce_qui_est_note(avant, p, visee["ou_en_est"]))
     if p.get("adresse") and p.get("adresse") != avant.get("adresse"):
         faits["adresse"] = P.voie_de_l_adresse(p["adresse"])  # E-2 : le modèle dit la nouvelle adresse (exigée de sa phrase)
     return Resultat(r.statut, faits, r.suggestion, r.manque)
+
+
+def _ce_qui_est_note(avant: dict[str, Any], p: dict[str, Any], ou_en_est: str) -> dict[str, Any]:
+    """10B-c (E4) : les faits d'un changement d'une commande d'un autre appel : il est noté (``changement_note``), ce qui change, calculé par le code (par code et quantité :
+    ``[{nom, quantite}]``, une quantité négative est un retrait), et si la cuisine peut encore le prendre sans risque (``garantie`` : ``oui`` tant que la commande n'est pas
+    partie, sinon ``non``). Aucune relecture complète (T36)."""
+
+    def par_code(panier: dict[str, Any]) -> dict[str, tuple[str, int]]:
+        comptes: dict[str, tuple[str, int]] = {}
+        for l in P.lignes_pretes(panier):
+            nom, n = comptes.get(l["code"], (l["nom"], 0))
+            comptes[l["code"]] = (nom, n + P.pieces(l))
+        return comptes
+
+    d_avant, d_apres = par_code(avant), par_code(p)
+    ce_qui_change = [
+        {"nom": (d_apres.get(code) or d_avant[code])[0], "quantite": d_apres.get(code, ("", 0))[1] - d_avant.get(code, ("", 0))[1]}
+        for code in [*d_avant, *(c for c in d_apres if c not in d_avant)]
+        if d_apres.get(code, ("", 0))[1] != d_avant.get(code, ("", 0))[1]
+    ]
+    return {"changement_note": True, "ce_qui_change": ce_qui_change, "garantie": "oui" if ou_en_est == "pas_encore_partie" else "non"}

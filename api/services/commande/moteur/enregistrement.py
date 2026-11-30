@@ -175,12 +175,19 @@ def _brouillon_de_la_commande(p: dict[str, Any], chiffre: Resultat, paiement: di
     }
 
 
-async def enregistrer(source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, chiffre: Resultat, paiement: dict[str, Any]) -> Resultat:
+async def enregistrer(
+    source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, chiffre: Resultat, paiement: dict[str, Any], *, remplace: str | None = None,
+    garder: dict[str, Any] | None = None,
+) -> Resultat:
     """Lot 4 (M39, M40) : l'enregistrement, une fois par appel (E30) ; le récapitulatif approuvé en est la preuve (son jeton). C6 n° 5 (décision d'Evan 25/11 9 h 30) : le résultat
-    porte des faits (l'heure dite ``quand_dit``, le mode, le rendu de monnaie ``rendu``) ; le modèle dit la confirmation, la porte dit ensuite le rendu (motif réglé) et la question M108."""
+    porte des faits (l'heure dite ``quand_dit``, le mode, le rendu de monnaie ``rendu``) ; le modèle dit la confirmation, la porte dit ensuite le rendu (motif réglé) et la question M108.
+    10B-c (E4, C1) : ``remplace`` (le numéro long d'une commande d'un autre appel) : la nouvelle commande de cet appel la remplace (même numéro court) ; ``garder`` : les faits de la
+    commande de l'appel qui restent après l'écriture (``remplace``, ``ou_en_est``)."""
     await _garder_l_habitude(source, p)
     jeton = (p.get("relecture") or {}).get("jeton") or uuid.uuid4().hex
     brouillon = _brouillon_de_la_commande(p, chiffre, paiement, appelant, regles)
+    if remplace:
+        brouillon["remplace"] = remplace
     annulee = p.get(ETAPE.CLE_DE_LA_LIGNE_ANNULEE)
     if annulee:
         # § 17 l.407 : annuler = vider, puis recommander dans le même appel : la ligne que cet appel a annulée est rouverte avec la nouvelle version (même numéro), jamais envoyée annulée
@@ -189,16 +196,18 @@ async def enregistrer(source: Source, p: dict[str, Any], regles: Reglages, appel
             r = await source.enregistrer(brouillon, jeton)  # elle n'est plus rouvrable : la nouvelle commande est écrite à part, jamais perdue
     else:
         r = await source.enregistrer(brouillon, jeton)
-    return _apres_l_ecriture(source, p, r, chiffre, paiement)
+    return _apres_l_ecriture(source, p, r, chiffre, paiement, garder)
 
 
-async def reecrire(source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, chiffre: Resultat, paiement: dict[str, Any], numero: str) -> Resultat:
+async def reecrire(
+    source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, chiffre: Resultat, paiement: dict[str, Any], numero: str, *, garder: dict[str, Any] | None = None,
+) -> Resultat:
     """Lot 8b-1b (E4 ; § 17 l.404) : la commande ``numero`` de CET appel, changée après le « oui », est réécrite à sa place en base (même numéro) ; le résultat a les faits
-    de l'enregistrement, l'étape reste « enregistrée » avec la nouvelle empreinte. Rien ne part en caisse : la fin de l'appel enverra cette version."""
+    de l'enregistrement, l'étape reste « enregistrée » avec la nouvelle empreinte. Rien ne part en caisse : la fin de l'appel enverra cette version. ``garder`` : comme ``enregistrer``."""
     await _garder_l_habitude(source, p)
     jeton = (p.get("relecture") or {}).get("jeton") or uuid.uuid4().hex
     r = await source.reecrire_la_commande(numero, _brouillon_de_la_commande(p, chiffre, paiement, appelant, regles), jeton)
-    return _apres_l_ecriture(source, p, r, chiffre, paiement)
+    return _apres_l_ecriture(source, p, r, chiffre, paiement, garder)
 
 
 async def _garder_l_habitude(source: Source, p: dict[str, Any]) -> None:
@@ -209,10 +218,11 @@ async def _garder_l_habitude(source: Source, p: dict[str, Any]) -> None:
         p["habitude"] = None
 
 
-def _apres_l_ecriture(source: Source, p: dict[str, Any], r: Resultat, chiffre: Resultat, paiement: dict[str, Any]) -> Resultat:
-    """Ce que l'écriture rend devient l'étape et les faits de la commande : écrite (ou déjà faite), ses faits et l'empreinte du panier écrit ; la relecture à refaire ; un refus tel quel."""
+def _apres_l_ecriture(source: Source, p: dict[str, Any], r: Resultat, chiffre: Resultat, paiement: dict[str, Any], garder: dict[str, Any] | None = None) -> Resultat:
+    """Ce que l'écriture rend devient l'étape et les faits de la commande : écrite (ou déjà faite), ses faits (et ceux à ``garder``) et l'empreinte du panier écrit ; la relecture
+    à refaire ; un refus tel quel."""
     if r.statut in ("ENREGISTREE", "DEJA_FAIT"):
-        faits = {**r.faits, "monnaie": paiement["monnaie"]}
+        faits = {**r.faits, "monnaie": paiement["monnaie"], **(garder or {})}
         rendu = rendu_de_monnaie(paiement)
         if rendu:
             faits["rendu"] = rendu
