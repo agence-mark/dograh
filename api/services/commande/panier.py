@@ -118,15 +118,26 @@ def commande_recue(p: dict[str, Any]) -> dict[str, Any]:
     return copy.deepcopy({**{k: p.get(k) for k in CLES_DE_LA_COMMANDE_ENREGISTREE}, CLE_DU_PRENOM: prenom_de(p)})
 
 
-def commande_changee(p: dict[str, Any]) -> bool:
-    """La commande enregistrée de cet appel diffère-t-elle de ce que la base a reçu ? L'empreinte (les lignes, le mode, la zone, l'heure), puis ce qu'elle ne lit pas
-    (T13 : l'adresse, la note, la consigne au livreur ; T18 : le prénom), comparé à la copie ``commande_enregistree`` ; une commande enregistrée avant cette copie : l'empreinte seule."""
-    if empreinte(p) != p.get("empreinte_enregistree"):
+def _differe_de(p: dict[str, Any], attendue: str | None, recue: Any) -> bool:
+    """Le panier diffère-t-il de ce que l'empreinte et la copie ``recue`` ont gardé ? L'empreinte (les lignes, le mode, la zone, l'heure), puis ce qu'elle ne lit pas
+    (T13 : l'adresse, la note, la consigne au livreur ; T18 : le prénom), comparé à la copie ; sans copie : l'empreinte seule."""
+    if empreinte(p) != attendue:
         return True
-    recue = p.get("commande_enregistree")
     if not isinstance(recue, dict):
         return False
     return any(recue.get(k) != p.get(k) for k in CLES_HORS_EMPREINTE) or (CLE_DU_PRENOM in recue and recue[CLE_DU_PRENOM] != prenom_de(p))
+
+
+def commande_changee(p: dict[str, Any]) -> bool:
+    """La commande enregistrée de cet appel diffère-t-elle de ce que la base a reçu ? (``_differe_de``, d'après ``empreinte_enregistree`` et ``commande_enregistree`` ; une
+    commande enregistrée avant cette copie : l'empreinte seule.)"""
+    return _differe_de(p, p.get("empreinte_enregistree"), p.get("commande_enregistree"))
+
+
+def revenu_a_l_origine(p: dict[str, Any], origine: dict[str, Any]) -> bool:
+    """10B-c (second audit de Pierre, point 12) : le panier est redevenu, en tout point, celui de la commande d'un autre appel au moment où elle a été reprise
+    (``origine`` : son ``empreinte`` et sa copie ``commande``)."""
+    return not _differe_de(p, origine["empreinte"], origine["commande"])
 
 
 def revenir_a_la_commande_enregistree(p: dict[str, Any], avant: dict[str, Any]) -> None:

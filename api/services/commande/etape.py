@@ -22,6 +22,9 @@ CLE_DE_LA_LIGNE_ANNULEE = "numero_de_la_ligne_annulee"  # le numéro (identifian
 # 10B-c (audit de Pierre, point 1) : la commande d'un autre appel que celle de cet appel remplace (``remplace``, ``ou_en_est``, ``numero_court``, ``total``, ``remises``), gardée quand une allergie
 # retire l'accord ; le nouveau « oui » écrit la commande changée à sa place (``enregistrement.enregistrer``), « annulez-la » la vise (R1), la relecture dit une remise qui tombe (point 6). Une donnée, jamais un drapeau
 CLE_DE_LA_REPRISE = "commande_reprise"
+# 10B-c (second audit de Pierre, point 12) : la commande d'un autre appel telle qu'elle a été reprise (``numero``, ``enregistree``, ``empreinte``, ``commande``) : un changement qui
+# redevient identique y revient, sans rien écrire ni rechiffrer. Une donnée ; elle n'est lue que pour la commande qu'elle nomme (``numero`` = ``remplace`` de l'étape).
+CLE_ORIGINE_DE_LA_REPRISE = "origine_de_la_reprise"
 # 10B-c (audit de Pierre, point 12) : la commande d'un autre appel dont cet appel a demandé l'annulation au « oui » (``numero`` long, ``ou_en_est`` lu à sa recherche) ;
 # tant qu'elle est là, « finalement, gardez-la » retire la demande et la recharge (case ``garder_la_commande``, R2). Une donnée, jamais un drapeau
 CLE_ANNULATION_DEMANDEE = "annulation_demandee"

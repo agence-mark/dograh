@@ -170,6 +170,7 @@ async def reprendre_la_commande_visee(source: Source, p: dict[str, Any], numero:
     enregistree = {"numero": lue["numero"], "numero_court": lue["numero_court"], "heure_annoncee": lue["heure_annoncee"], "total": lue["total"],
                    "remplace": lue["numero"], "ou_en_est": ou_en_est, "remises": lue["remises"]}
     ETAPE.transition(p, ETAPE.ENREGISTREE_EN_BASE, faits=enregistree, empreinte=P.empreinte(p), commande=P.commande_recue(p))
+    p[ETAPE.CLE_ORIGINE_DE_LA_REPRISE] = {"numero": lue["numero"], "enregistree": copy.deepcopy(enregistree), "empreinte": P.empreinte(p), "commande": P.commande_recue(p)}
     return True
 
 
@@ -221,6 +222,8 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
     nouvelle version (tout ou rien, Pierre A2), rien n'est changé et la raison est rendue : le panier redevient celui d'avant, ou la commande enregistrée quand la fiche
     refusée complétait une ligne en attente (T16, option C ; ``lignes_en_attente_retirees``)."""
     commande = commande_de_l_appel(avant) or {}
+    if _revenu_a_l_origine(p, commande):
+        return await _revenir_a_la_commande_d_origine(source, p, commande)
 
     def remettre(r: Resultat) -> Resultat:
         retirees = P.revenir_apres_un_refus(p, avant)  # T16, option C
@@ -249,6 +252,22 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
         return remettre(Resultat(r.statut, {**(r.faits or {}), "raison": "changement_refuse", "commande_d_avant_gardee": True, "numero_court": commande.get("numero_court")},
                                  r.suggestion, r.manque))
     return Resultat(r.statut, _faits_de_la_nouvelle_version(p, avant, r, chiffre, commande, visee), r.suggestion, r.manque)
+
+
+def _revenu_a_l_origine(p: dict[str, Any], commande: dict[str, Any]) -> bool:
+    """10B-c (second audit de Pierre, point 12 ; contrat, cas 9) : cet appel a écrit une neuve qui remplace la commande d'un autre appel, et le panier est redevenu en tout
+    point celui de cette commande (« rajoutez une regina… non, finalement pas de regina »)."""
+    origine = p.get(ETAPE.CLE_ORIGINE_DE_LA_REPRISE)
+    return bool(origine) and ETAPE.ecrite_par_cet_appel(commande) and origine["numero"] == commande.get("remplace") and P.revenu_a_l_origine(p, origine)
+
+
+async def _revenir_a_la_commande_d_origine(source: Source, p: dict[str, Any], commande: dict[str, Any]) -> Resultat:
+    """La neuve écrite pour rien est annulée comme une ligne de l'appel (T38 : une panne est retentée) ; la commande de l'autre appel redevient la commande de cet appel, telle
+    qu'elle a été reprise (son total, son heure, ses remises : rien n'est rechiffré), et rien ne part ni ne s'annule en caisse. Le fait rendu est ``changement_annule``."""
+    origine = p[ETAPE.CLE_ORIGINE_DE_LA_REPRISE]
+    await tenter_l_annulation(source, p, str(commande["numero"]))
+    ETAPE.transition(p, ETAPE.ENREGISTREE_EN_BASE, faits=copy.deepcopy(origine["enregistree"]), empreinte=origine["empreinte"], commande=copy.deepcopy(origine["commande"]))
+    return avec_le_panier(_r("OK", {"changement_annule": True, "numero_court": commande.get("numero_court")}, ""), p)
 
 
 def _faits_de_la_nouvelle_version(
