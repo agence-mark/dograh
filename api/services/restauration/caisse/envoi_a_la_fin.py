@@ -25,7 +25,7 @@ from api.db.bases_clients import connexion as base_client
 from api.db.bases_clients import restauration
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import accorder_la_retenue, commande_complete
-from api.db.bases_clients.restauration_commun import PANNES_DE_BASE, fuseau_de
+from api.db.bases_clients.restauration_commun import fuseau_de
 from api.services.actions_communes.euros import en_euros
 from api.services.base_client import rattachement
 from api.services.commande import etape as ETAPE
@@ -246,45 +246,40 @@ async def _dire_la_commande_annulee(
     allumée. Une fois (clé ``{numero}:annulee``). La seule porte de ce SMS : la boucle de ``regler_les_annulations_demandees``, jamais ``annuler_en_caisse`` (trois appelants).
     Audit : AU PLUS UN SMS par geste du client. La marque d'annulation est posée aussi sur la racine d'une neuve ; le SMS part pour la commande déjà enregistrée que le client a visée,
     jamais pour une neuve écrite par ces appels (son téléphone peut être un numéro redit) ni pour une commande dont la racine est réglée dans la même boucle (c'est elle qui parle).
-    Un SMS ne bloque jamais la suite : une panne de base est au journal, sans donnée."""
-    if organization_id is None:
-        return
-    try:
-        if await liaison_db.envoi_actif(c, etablissement_id, "sms", envois.COMMANDE_ENREGISTREE) is None:
-            return
+    Aucun ``try`` ici : la lecture et l'envoi sont la composition donnée à la porte (``envois``), qui ne lève jamais."""
+
+    async def composer() -> tuple[str | None, dict[str, Any]] | None:
         commande = await commande_complete(c, etablissement_id, numero)
         if commande is None:
-            return
+            return None
         if commande.get("appel_id") in appels or (commande.get("remplace") and str(commande["remplace"]) in a_regler):
             logger.info(f"[.mark] Order {numero}: cancelled with another order of the same request, no 'cancelled' SMS for it")
-            return
+            return None
         client = commande.get("client") or {}
-        await envois.envoyer_apres(
-            c, organization_id, etablissement_id, envois.COMMANDE_ANNULEE, client.get("telephone"),
-            {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"]}, f"{commande['numero']}:annulee",
-        )
-    except PANNES_DE_BASE as erreur:
-        logger.error(f"[.mark] Order {numero}: the 'cancelled' SMS failed ({type(erreur).__name__}), the cancellation is not affected")
+        return client.get("telephone"), {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"]}
+
+    await envois.envoyer_apres(c, organization_id, etablissement_id, envois.COMMANDE_ANNULEE, None, {}, f"{numero}:annulee", composer=composer)
 
 
 async def _dire_la_commande_modifiee(c: Any, organization_id: int, etablissement_id: int, commande: dict, heure: str) -> None:
     """10B-e (C5, C8) : la neuve qui remplace une commande. Le SMS part au téléphone de la commande REMPLACÉE (le propriétaire), jamais à celui de la neuve (un numéro redit pendant
     l'appel ne reçoit rien), seulement si la confirmation est allumée et que l'heure est connue (« prête à . » n'est jamais dit). Audit : l'ancienne introuvable, aucun SMS (jamais
-    un repli vers le téléphone de la neuve). Un SMS ne bloque jamais la commande : une panne de base est au journal, sans donnée, et l'envoi en caisse continue."""
-    try:
-        if not heure or await liaison_db.envoi_actif(c, etablissement_id, "sms", envois.COMMANDE_ENREGISTREE) is None:
-            return
+    un repli vers le téléphone de la neuve). Aucun ``try`` ici : la lecture de l'ancienne et la composition sont données à la porte (``envois``), qui ne lève jamais : aucune erreur
+    d'un SMS ne coupe l'envoi de la neuve en caisse."""
+    if not heure:
+        return
+
+    async def composer() -> tuple[str | None, dict[str, Any]] | None:
         ancienne = await commande_complete(c, etablissement_id, str(commande["remplace"]))
         if ancienne is None:
             logger.warning(f"[.mark] Order {commande['numero']}: the order it replaces is not found, no 'modified' SMS")
-            return
+            return None
         client = ancienne.get("client") or {}
-        await envois.envoyer_apres(
-            c, organization_id, etablissement_id, envois.COMMANDE_MODIFIEE, client.get("telephone"),
-            {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"], "total": en_euros(commande["total"]), "heure": heure}, str(commande["numero"]),
-        )
-    except PANNES_DE_BASE as erreur:
-        logger.error(f"[.mark] Order {commande['numero']}: the 'modified' SMS failed ({type(erreur).__name__}), the order is sent anyway")
+        return client.get("telephone"), {
+            "prenom": client.get("prenom") or "", "numero_court": commande["numero_court"], "total": en_euros(commande["total"]), "heure": heure,
+        }
+
+    await envois.envoyer_apres(c, organization_id, etablissement_id, envois.COMMANDE_MODIFIEE, None, {}, str(commande["numero"]), composer=composer)
 
 
 async def _dire_la_commande_creee(c: Any, organization_id: int, etablissement_id: int, commande: dict) -> None:

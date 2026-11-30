@@ -12,6 +12,7 @@ jamais l'action déjà faite.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from loguru import logger
@@ -41,17 +42,28 @@ SUIT = {COMMANDE_MODIFIEE: COMMANDE_ENREGISTREE, COMMANDE_ANNULEE: COMMANDE_ENRE
 A_LA_DEMANDE = (CARTE, AVIS)
 
 
+Composeur = Callable[[], Awaitable[tuple[str | None, dict[str, Any]] | None]]
+
+
 async def envoyer_et_dire_pourquoi(
-    connexion: Connexion, organisation_id: int | None, etablissement_id: int, declencheur: str, telephone: str | None, fiche: dict[str, Any], cle_unique: str
+    connexion: Connexion, organisation_id: int | None, etablissement_id: int, declencheur: str, telephone: str | None, fiche: dict[str, Any], cle_unique: str,
+    *, composer: Composeur | None = None,
 ) -> Envoi:
     """Un SMS si l'envoi de CET établissement pour ``declencheur`` est allumé : ``PARTI``, ``DEJA_FAIT`` (déjà envoyé avec cette clé) ou ``REFUSEE`` (éteint, le défaut ;
-    pas d'organisation ; pas de mobile français ; pas de compte) ou ``PANNE`` (le fournisseur ou une erreur : on pourra réessayer). ⛔ Ne lève jamais."""
-    if declencheur not in DECLENCHEURS or organisation_id is None or not telephone:
+    pas d'organisation ; pas de mobile français ; pas de compte) ou ``PANNE`` (le fournisseur ou une erreur : on pourra réessayer). ⛔ Ne lève jamais, COMPOSITION COMPRISE.
+    ``composer`` (audit de 10B-e) : ce qu'il faut lire pour écrire le SMS (``(telephone, fiche)``, ou ``None`` : rien à dire) se lit ICI, après l'interrupteur (éteint : rien
+    n'est lu), dans le même ``try`` que l'envoi : l'appelant n'a ni ``try`` ni lecture à lui, aucune erreur d'un SMS ne coupe une commande."""
+    if declencheur not in DECLENCHEURS or organisation_id is None or (not telephone and composer is None):
         return Envoi.REFUSEE
     try:
         envoi = await liaison_db.envoi_actif(connexion, etablissement_id, "sms", SUIT.get(declencheur, declencheur))
         if envoi is None:
             return Envoi.REFUSEE
+        if composer is not None:
+            composition = await composer()
+            if composition is None or not composition[0]:
+                return Envoi.REFUSEE
+            telephone, fiche = composition
         texte = await texte_de_l_envoi(connexion, etablissement_id, declencheur) if declencheur in SUIT else envoi["texte"]
         return await sms_resto.envoyer_un_sms(organisation_id, telephone, texte, fiche, f"{declencheur}:{etablissement_id}:{cle_unique}")
     except Exception as erreur:  # noqa: BLE001 -- ne défait jamais l'action : dit au journal
@@ -60,7 +72,8 @@ async def envoyer_et_dire_pourquoi(
 
 
 async def envoyer_apres(
-    connexion: Connexion, organisation_id: int | None, etablissement_id: int, declencheur: str, telephone: str | None, fiche: dict[str, Any], cle_unique: str
+    connexion: Connexion, organisation_id: int | None, etablissement_id: int, declencheur: str, telephone: str | None, fiche: dict[str, Any], cle_unique: str,
+    *, composer: Composeur | None = None,
 ) -> bool:
     """Comme ``envoyer_et_dire_pourquoi``, pour qui ne veut que savoir si le SMS est parti (la commande enregistrée, la réservation) : ``True`` si parti."""
-    return bool(await envoyer_et_dire_pourquoi(connexion, organisation_id, etablissement_id, declencheur, telephone, fiche, cle_unique))
+    return bool(await envoyer_et_dire_pourquoi(connexion, organisation_id, etablissement_id, declencheur, telephone, fiche, cle_unique, composer=composer))
