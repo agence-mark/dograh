@@ -41,21 +41,28 @@ async def test_au_changement_de_tour_la_liste_ne_garde_que_le_tour_d_avant(faire
     assert not partie._identique_au_tour_d_avant(MARGHERITA_DITE, partie.p), "deux tours plus tard, la fiche du premier tour n'est plus celle du tour d'avant"
 
 
-async def test_vider_et_annuler_dans_la_fiche_puis_redire_un_article_garde_n_est_pas_une_faute_rc2(faire_monde, monkeypatch):
-    """§ 17 l.407 (annuler = vider, l'article dit ensuite entre) : E2 (livraison, pas d'adresse), « une regina normale » (gardée de côté, faute d'adresse), puis « on vide et on annule, une
-    regina normale » : l'ancien article gardé part avec le vidage, le nouveau est gardé à son tour. Le compte des articles gardés ne bouge pas (1 avant, 1 après) : le juge RC2 ne doit
-    pas y voir un article perdu (suite tirée E2 → G1 · G14+G1, ``test_suites_tirees``)."""
+async def _depart_avec_une_ligne_et_un_article_garde(faire_monde, monkeypatch) -> C.Partie:
+    """E4 (à emporter, une margherita au panier), « finalement en livraison » (sans adresse), puis « une regina normale » : 1 ligne au panier, 1 regina gardée de côté (faute d'adresse)."""
     partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
-    assert await partie.recette("E2")
+    assert await partie.recette("E4")
+    await partie.geste("G15")
     await partie.geste("G1")
-    o = await partie.fusion(("G14", "G1"))
-    assert o is not None and C.en_attente(o.avant) == 1 == C.en_attente(o.apres) and not C.lignes_de(o.apres), (C.en_attente(o.avant), C.en_attente(o.apres))
+    assert C.lignes_de(partie.p) and C.en_attente(partie.p) == 1, (C.lignes_de(partie.p), C.en_attente(partie.p))
+    return partie
+
+
+async def test_vider_et_redire_un_article_garde_n_est_pas_une_faute_rc2(faire_monde, monkeypatch):
+    """§ 17 l.407 (le vidage emporte l'article gardé d'avant, l'article dit ensuite entre) ; T32 (Evan, 29/11 20 h 53) : « vider ET annuler » avec un article est refusé (``annulation_ou_suite``), le
+    vidage se dit seul (G12, ``vider_le_panier``). Une ligne au panier, une regina gardée ; « on recommence tout, une regina normale » : la ligne part, l'ancien article gardé part avec elle, le nouveau est gardé
+    à son tour. Le compte des gardés ne bouge pas (1 avant, 1 après) : le juge RC2 ne doit pas y voir un article perdu. Le vidage a bien eu lieu (la ligne a disparu), sinon ce test serait creux."""
+    partie = await _depart_avec_une_ligne_et_un_article_garde(faire_monde, monkeypatch)
+    o = await partie.fusion(("G12", "G1"))
+    assert "vider_le_panier" in ((o.retour or {}).get("cases_executees") or []) and C.lignes_de(o.avant) and not C.lignes_de(o.apres), (o.retour.get("cases_executees"), C.lignes_de(o.apres))
+    assert C.en_attente(o.avant) == 1 == C.en_attente(o.apres), (C.en_attente(o.avant), C.en_attente(o.apres))
     assert C.rc2(o) == [], C.rc2(o)
 
 
-async def test_le_vidage_qui_garde_un_article_d_avant_est_une_faute_rc2(faire_monde, monkeypatch):
-    """R1 de l'audit 8b-2, rejoué selon T32 : « annulez tout » (la fiche annule seule) vide aussi les articles gardés d'avant. Si l'annulation laisse l'ancien article gardé de côté (mutation : ``vider_commande``
-    garde l'attente), il survit : le juge ne doit pas l'excuser comme « gardé de côté »."""
+def _mutation_du_vidage_qui_garde_l_attente(monkeypatch):
     from api.services.commande import moteur
 
     vrai_vidage = moteur.vider_commande
@@ -67,9 +74,24 @@ async def test_le_vidage_qui_garde_un_article_d_avant_est_une_faute_rc2(faire_mo
         return resultat
 
     monkeypatch.setattr(moteur, "vider_commande", vidage_qui_garde_l_attente)
+
+
+async def test_le_vidage_qui_garde_un_article_d_avant_est_une_faute_rc2(faire_monde, monkeypatch):
+    """R1 de l'audit 8b-2 : « on recommence, une regina » : la fiche vide le panier ET ajoute une regina. Si le vidage laisse l'ancien article gardé de côté (mutation : ``vider_commande`` garde l'attente),
+    l'ancien reste en plus du nouveau (2 gardés) : le juge ne doit pas l'excuser comme « gardé de côté », même quand le compte gardé ne baisse pas. Rejoué selon T32 : le vidage se dit seul (G12)."""
+    _mutation_du_vidage_qui_garde_l_attente(monkeypatch)
+    partie = await _depart_avec_une_ligne_et_un_article_garde(faire_monde, monkeypatch)
+    o = await partie.fusion(("G12", "G1"))
+    assert o is not None and C.en_attente(o.apres) == 2, C.en_attente(o.apres)  # l'ancien reste et le nouveau s'ajoute
+    assert any(code == "RC2" for code, _ in C.rc2(o)), "le juge excuse un article d'avant gardé après le vidage"
+
+
+async def test_l_annulation_qui_garde_un_article_d_avant_est_une_faute_rc2(faire_monde, monkeypatch):
+    """Même garde par l'annulation seule (G13, T32 : annuler ne se dit plus avec un article) : l'annulation vide aussi les articles gardés ; la mutation les laisse survivre, le juge le voit."""
+    _mutation_du_vidage_qui_garde_l_attente(monkeypatch)
     partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
     assert await partie.recette("E2")
     await partie.geste("G1")
-    o = await partie.geste("G13")  # T32 (Evan, 29/11 20 h 53) : annuler + article est refusé (``annulation_ou_suite``), et vider seul (G12) n'a rien à vider (panier sans ligne, ``sans objet``) : le vidage des gardés se joue par l'annulation seule (G13)
+    o = await partie.geste("G13")
     assert o is not None and C.en_attente(o.apres) == 1, C.en_attente(o.apres)  # l'ancien article survit à l'annulation
-    assert any(code == "RC2" for code, _ in C.rc2(o)), "le juge excuse un article d'avant gardé après le vidage"
+    assert any(code == "RC2" for code, _ in C.rc2(o)), "le juge excuse un article d'avant gardé après l'annulation"
