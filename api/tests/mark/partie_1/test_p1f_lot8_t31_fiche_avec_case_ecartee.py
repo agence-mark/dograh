@@ -6,6 +6,7 @@ margherita, et le modèle demande « une deuxième, ou la même ? » alors que l
 Même lecture pour une réponse écartée seule (B1, un « oui » au mauvais numéro). Et la fiche refaite dans le même tour, refusée comme identique, reste « celle du tour d'avant » au tour
 suivant (E0 → G1 · G33 · G32 : sinon « je répète » ajoute une troisième regina sans rien demander).
 
+T36 (Evan, 29/11 20 h 55) : l'article redit avec une information neuve (ces cases écartées comprises) n'est plus refusé : l'information est prise, rien n'est ajouté, aucune question.
 T34 (Pierre, 27/11 10 h 49, ``decisions-du-coordinateur.md``, dernière ligne) rend faux les deux premiers tests tels qu'écrits : la comparaison se fait sur les ARTICLES SEULS, la
 margherita redite avec des cases écartées (ou une réponse écartée) au tour suivant est la même fiche : le modèle demande. Ils disent désormais la question (cas complets dans
 ``test_p1f_lot8_t34_articles_seuls.py``)."""
@@ -35,13 +36,15 @@ def _raisons(r: dict) -> set[str]:
 
 async def test_la_fiche_avec_des_cases_ecartees_est_celle_du_tour_d_avant_t34(essai_de):
     """E7 → G6+G19 des combinaisons longues : la margherita redite avec le règlement, le numéro et le prénom (écartés, pas encore montrés). Avant T34 : elle entrait. Depuis T34
-    (articles seuls) : la question « une deuxième, ou la même ? », une seule margherita."""
+    (articles seuls) : la question « une deuxième, ou la même ? », une seule margherita. Depuis T36 (Evan, 29/11 20 h 55) : ce que la personne a dit en plus est une information neuve :
+    aucune question, une seule margherita, le fait ``article_deja_note`` ; les cases écartées restent redemandées à leur tour (B4)."""
     e = await essai_de()
     await a_emporter(e)
     await e.tour("une margherita normale", ajouter=[MARGHERITA])
     assert _margheritas(e) == 1
     r = await e.tour(DIT, ajouter=[MARGHERITA], **FIN)
-    assert RAISON in _raisons(r) and _margheritas(e) == 1, r
+    assert RAISON not in _raisons(r) and _margheritas(e) == 1, r
+    assert r["faits"].get("article_deja_note") == [{"article": "margherita", "quantite": 1}], r
 
 
 async def test_la_fiche_avec_une_reponse_au_mauvais_numero_est_celle_du_tour_d_avant_t34(essai_de):
