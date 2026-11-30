@@ -423,3 +423,23 @@ async def test_issue_annulee_retiree_par_gardez_la(essai_de):
     assert e2.fiche_de_l_appel.get("call_disposition") == "commande_annulee", e2.fiche_de_l_appel.get("call_disposition")
     await e2.tour("non, finalement gardez-la", **{K.CASE_GARDER: True})
     assert e2.fiche_de_l_appel.get("call_disposition") != "commande_annulee", e2.fiche_de_l_appel.get("call_disposition")
+
+
+# --------------------------------------------------------------------------- petits rejoués : les étapes d'une formule
+
+
+async def test_etapes_d_une_formule_ecrites_avec_la_commande(essai_de):
+    """Formule midi (nems, bo bun) enregistrée / avant : les choix de la ligne n'ont pas leur étape (« Entrée », « Plat »), la reprise ne peut pas les remettre à la bonne place /
+    après : chaque choix de la formule porte l'étape qu'il remplit, lue au rappel."""
+    from api.db.bases_clients.restauration_commande import commande_complete
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import premiere_commande_de
+
+    async def formule(e: Essai) -> None:
+        await e.tour("la formule midi avec des nems", ajouter=[{"article": "formule midi", "quantite": 1, "composition": ["nems"]}])
+        q = AC.question_posee(e)
+        await e.tour("un bo bun", reponse={"question_id": q["id"], "valeurs": ["bo bun"]})
+
+    e1, ancienne, _ = await premiere_commande_de(essai_de, "briques/FOR2", formule)
+    complete = await commande_complete(e1.monde.c, e1.monde.a, ancienne)
+    etapes = [c.get("etape") for l in complete["lignes"] if l.get("formule_id") for c in l["choix"]]
+    assert len(etapes) == 2 and all(etapes) and etapes[0] != etapes[1], etapes
