@@ -235,8 +235,8 @@ async def regler_les_annulations_demandees(
             continue
         if ou_en_est in ("prete", "finie"):
             await alerter(c, organization_id, etablissement_id, numero, secours or secours_par_defaut, RAISON_PRETE_ANNULEE)
-        elif not await liaison_db.annulation_en_attente(c, etablissement_id, numero):
-            await _dire_la_commande_annulee(c, organization_id, etablissement_id, numero, appels, set(numeros))  # 10B-e (C3, C4) : jamais « annulée » sur une prête ni quand la caisse n'a pas reçu
+        else:
+            await _dire_la_commande_annulee(c, organization_id, etablissement_id, numero, appels, set(numeros))  # 10B-e (C3, C4) : jamais « annulée » sur une prête ni quand la caisse n'a pas reçu (lu dans la porte)
 
 
 async def _dire_la_commande_annulee(
@@ -249,6 +249,8 @@ async def _dire_la_commande_annulee(
     Aucun ``try`` ici : la lecture et l'envoi sont la composition donnée à la porte (``envois``), qui ne lève jamais."""
 
     async def composer() -> tuple[str | None, dict[str, Any]] | None:
+        if await liaison_db.annulation_en_attente(c, etablissement_id, numero):
+            return None  # la caisse n'a pas reçu l'annulation : le client n'est pas prévenu (cette lecture ne sert qu'au SMS : en panne, elle ne coupe pas la boucle)
         commande = await commande_complete(c, etablissement_id, numero)
         if commande is None:
             return None
