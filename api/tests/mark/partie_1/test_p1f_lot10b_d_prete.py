@@ -60,6 +60,9 @@ def _enregistreurs(monkeypatch) -> tuple[list[tuple[str, str]], list[str]]:
         deja.add(cle)
         return premiere
 
+    async def oublier_une_fois(cle):
+        deja.discard(cle)
+
     async def notifier(_organisation, sujet, texte):
         courriels.append((sujet, texte))
 
@@ -72,6 +75,7 @@ def _enregistreurs(monkeypatch) -> tuple[list[tuple[str, str]], list[str]]:
 
     monkeypatch.setattr(notification, "notifier", notifier)
     monkeypatch.setattr(demande_non_reglee, "une_seule_fois", une_seule_fois)
+    monkeypatch.setattr(demande_non_reglee, "oublier_une_fois", oublier_une_fois, raising=False)  # la clé rendue quand l'alerte n'a pas pu partir
     monkeypatch.setattr(sms_resto, "numeros_du_gerant", numeros)
     monkeypatch.setattr(sms_resto, "envoyer_un_sms", envoyer)
     return courriels, textos

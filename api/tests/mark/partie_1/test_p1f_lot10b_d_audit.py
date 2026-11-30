@@ -15,6 +15,7 @@ import pathlib
 import pytest
 
 from api.services.commande import contrat as K
+from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
 from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, faits, ligne, lignes_de_l_appel, raisons, retrouver
 from api.tests.mark.partie_1.test_p1f_lot10b_d_prete import NUMERO_DU_RESTAURANT, _enregistreurs, _prete
@@ -184,3 +185,46 @@ async def test_d4_deux_allergies_differentes_deux_sms(monkeypatch):
         await _alerter(vu, "allergie_non_transmise", detail=allergie)
     cles = [cle for _m, _f, cle in vu["sms"]]
     assert len(cles) == 3 and len(set(cles)) == 2 and cles[0] == cles[2] != cles[1], cles
+
+
+# --------------------------------------------------------------------------- D5 : l'alerte n'est tue que par un transfert vers le restaurant, et seulement une fois composée
+
+@pytest.mark.parametrize("cible,alertes", [("numero:***", 0), ("numero:***6677", 0), (None, 0), ("personne:marie", 1), ("autre", 1)])
+async def test_d5a_decroche_vers_une_autre_cible_alerte(essai_de, monkeypatch, cible, alertes):
+    """Un transfert décroché vers une personne de l'équipe ne dit rien au restaurant : l'alerte part. Vers le restaurant (le numéro, ``numero:…``, ou sans cible dite comme l'outil le
+    note par défaut) : le restaurant a eu la demande en direct, aucune alerte."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
+    e.fiche_de_l_appel[CLE_TRANSFERTS] = [{"le": "x", "issue": "decroche", **({"cible": cible} if cible else {})}]
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (alertes, alertes), (cible, courriels, textos)
+
+
+@pytest.mark.parametrize("panne", ["lecture_de_la_commande", "envoi_du_secours"])
+async def test_d5b_une_panne_avant_l_envoi_ne_consomme_pas_la_cle(essai_de, monkeypatch, panne):
+    """Une erreur de base (ou d'envoi) pendant que l'alerte se compose est avalée, mais la clé « une seule fois » n'est pas prise : la fin rejouée envoie l'alerte, une seule fois."""
+    from api.db.bases_clients.connexion import BaseClientIndisponible
+    from api.services.restauration.caisse import demande_non_reglee as DNR
+    from api.services.restauration.caisse import envoi_caisse as EC
+
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
+    e.fiche_de_l_appel[CLE_TRANSFERTS] = [{"issue": "sans_reponse"}]
+    cible, nom, vrai = (DNR, "commande_complete", DNR.commande_complete) if panne == "lecture_de_la_commande" else (EC, "secours_de_la_commande", EC.secours_de_la_commande)
+    restantes = [1]
+
+    async def tombe_une_fois(*a, **k):
+        if restantes:
+            restantes.pop()
+            raise BaseClientIndisponible("base coupée")
+        return await vrai(*a, **k)
+
+    monkeypatch.setattr(cible, nom, tombe_une_fois)
+    await e.finir_l_appel()
+    assert (courriels, textos) == ([], []) and not restantes, (courriels, textos)
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)
