@@ -146,3 +146,28 @@ async def test_heure_gardee_seulement_pour_le_meme_mode(essai_de):
     fuseau = ZoneInfo(await fuseau_de(c, site))
     assert await COMMANDE_DB.creneau_refuse(c, site, "emporter", heure, maintenant_, fuseau, remplacee=remplacee) is None
     assert await COMMANDE_DB.creneau_refuse(c, site, "livraison", heure, maintenant_, fuseau, remplacee=remplacee) is not None
+
+
+# --------------------------------------------------------------------------- point 7
+
+
+async def test_article_offert_jamais_repris_comme_paye(essai_de):
+    """Deux regina, un Coca offert dès 20 € / « Ajoutez une regina » au rappel / avant : le Coca repris comme une ligne payée (+ 2 €) et un second offert / après : mêmes lignes
+    et même total qu'en un seul appel, un seul Coca (offert)."""
+    from api.db.bases_clients.restauration_commande import commande_complete
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_pierre_2 import _geste, _premiere_avec_remise
+
+    coca = "BOI-COCA-COLA-33-CL"
+    e1, ancienne = await _premiere_avec_remise(
+        essai_de, "casa-italia", ("OFFERT", "Coca offert", "seuil_panier", '{"minimum": 2000}', '{"offert": {"codes": ["' + coca + '"], "quantite": 1}}'),
+        _geste("deux regina", ajouter=[{"article": "regina", "quantite": 2, "variante": "Normale"}]))
+    avant = await commande_complete(e1.monde.c, e1.monde.a, ancienne)
+    assert [(l["code_caisse"], l["quantite"]) for l in avant["lignes"]] == [("PIZ-REGINA-NORMALE", 2), (coca, 1)], avant["lignes"]
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    assert [l["code"] for l in e2.p["lignes"]] == ["PIZ-REGINA-NORMALE"], e2.p["lignes"]  # le Coca offert n'est pas une ligne commandée
+    await e2.tour("et une regina de plus", ajouter=[{"article": "regina", "quantite": 1, "variante": "Normale"}])
+    await AC.jusqu_a_l_enregistrement(e2)
+    neuve = await commande_complete(e2.monde.c, e2.monde.a, str(e2.p["enregistree"]["numero"]))
+    assert [(l["code_caisse"], l["quantite"]) for l in neuve["lignes"]] == [("PIZ-REGINA-NORMALE", 3), (coca, 1)], neuve["lignes"]
+    assert neuve["total"] == 3 * 1290, neuve["total"]
