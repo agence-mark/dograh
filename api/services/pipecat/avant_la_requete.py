@@ -253,6 +253,13 @@ async def outils_de_l_agent(moteur: Any, agent: Any) -> list | None:
         return None
 
 
+async def autour_du_cerveau_avec_ses_outils(moteur: Any, agent: Any) -> tuple[AvantLaRequete | None, AvantLaRequete | None]:
+    """T38 : ``autour_du_cerveau`` d'un agent qu'on attache (téléphone : ``AgentRuntimeFactory.attach`` ; clavier : chaque passage), ses outils lus une fois avant.
+    ⛔ Ne lève jamais (outils non lus : aucun module n'est tenu pour porté)."""
+    outils = await outils_de_l_agent(moteur, agent) if moteur is not None else None
+    return autour_du_cerveau(moteur, agent, outils)
+
+
 def autour_du_cerveau(moteur: Any, agent: Any, outils: list | None = None) -> tuple[AvantLaRequete | None, AvantLaRequete | None]:
     """Les deux processeurs à poser autour du cerveau de ``agent`` : (avant, juste après). ``(None, None)`` pour un agent
     qui n'a ni étape qui réclame le code, ni case, ni porte fermable, ni module porté qui joue ``a_chaque_tour`` : son circuit est celui de la base.
