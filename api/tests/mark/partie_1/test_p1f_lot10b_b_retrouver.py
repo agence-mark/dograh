@@ -263,6 +263,40 @@ async def test_une_seule_commande_au_telephone_mais_une_autre_designee_n_est_pas
 # --------------------------------------------------------------------------- X4
 
 
+async def test_le_numero_dit_et_le_prenom_designent_la_commande_dite_pas_les_deux(monde):
+    """Même téléphone, L12 et L14 toutes deux au nom de Karim : « Karim, la L14 » est la L14 (le numéro dit décide seul), jamais deux candidates sans fin."""
+    await poser(monde, "L12", prenom="Karim")
+    await poser(monde, "L14", prenom="Karim", lignes=(("Tiramisu", 1),), il_y_a=timedelta(minutes=10))
+    r = await retrouver(monde, {"numero_de_commande": "L14", "prenom": "Karim"}, affiche=TEL)
+    assert r.statut == "OK" and r.faits["trouvee_par"] == "numero_qui_appelle" and r.faits["commande"]["numero_court"] == "L14", r
+
+
+async def test_le_numero_dit_d_une_autre_commande_n_est_pas_remplace_par_le_prenom(monde):
+    """Le téléphone n'a que la L12 (Karim) : « Karim, la L14 » ne rend pas la L12, on passe par la concordance ordinaire (même compteur d'essais)."""
+    await poser(monde, "L12", prenom="Karim")
+    r = await retrouver(monde, {"numero_de_commande": "L14", "prenom": "Karim"}, affiche=TEL)
+    assert r.statut == "INTROUVABLE" and sans_panier(r) == {"il_manque": "une_donnee"}, r
+    assert "L12" not in faits_du_modele(r)
+    deuxieme = await retrouver(monde, {"numero_de_commande": "L14", "prenom": "Karim"}, affiche=TEL, essais=1)
+    assert deuxieme.statut == "INTROUVABLE" and sans_panier(deuxieme)["il_manque"] == "rien", deuxieme
+
+
+async def test_le_prenom_seul_sur_deux_commandes_au_meme_nom_reste_deux_candidates(monde):
+    await poser(monde, "L12", prenom="Karim")
+    await poser(monde, "L14", prenom="Karim", il_y_a=timedelta(minutes=10))
+    r = await retrouver(monde, {"prenom": "Karim"}, affiche=TEL)
+    assert (r.statut, r.manque) == ("AMBIGU", "reference"), r
+    assert sorted(c["numero_court"] for c in r.faits["candidats"]) == ["L12", "L14"], r.faits
+
+
+async def test_le_prenom_et_l_article_gardent_la_commande_qui_concorde_le_plus(monde):
+    """« Karim, la margherita » : la L12 concorde par deux champs, la L14 par un seul : c'est la L12."""
+    await poser(monde, "L12", prenom="Karim", lignes=(("Pizza Margherita", 1),))
+    await poser(monde, "L14", prenom="Karim", lignes=(("Tiramisu", 1),), il_y_a=timedelta(minutes=10))
+    r = await retrouver(monde, {"prenom": "Karim", "articles": ["une margherita"]}, affiche=TEL)
+    assert r.statut == "OK" and r.faits["trouvee_par"] == "numero_qui_appelle" and r.faits["commande"]["numero_court"] == "L12", r
+
+
 def fiche_de_l_appel(**panier) -> dict:
     fiche = {K.CLE_DES_OBJETS: {"choix": True}, K.CLE_DU_TOUR: 1}
     P.du_dossier(fiche).update(panier)
