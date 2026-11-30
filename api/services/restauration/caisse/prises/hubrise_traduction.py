@@ -518,7 +518,7 @@ def articles_de_la_formule(ligne: dict, cle: str) -> list[dict[str, Any]]:
 
 
 def difference_des_lignes(avant: list[dict], apres: list[dict]) -> str:
-    """10B-c (X9) : ce qui change d'une version à l'autre, par code de caisse et quantité (« + 1 Regina, - 1 Margherita ») ; ``aucun article changé`` quand seules d'autres
+    """10B-c (X9) : ce qui change d'une version à l'autre, par code de caisse et quantité (« + 1 <nom>, - 1 <nom> ») ; ``aucun article changé`` quand seules d'autres
     données changent (prénom, heure, note)."""
     quantites: dict[str, int] = {}
     noms: dict[str, str] = {}
