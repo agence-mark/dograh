@@ -30,6 +30,12 @@
    "de": "Les articles qu'elle demande en plus, un objet par article et par variante. Seule case qui additionne. Jamais l'article d'une proposition qu'elle accepte.",
    "vers": "Les articles qu'elle demande en plus, un objet par article et par variante : seulement ce qu'elle vient de demander dans ce tour. Seule case qui additionne. Jamais l'article d'une proposition qu'elle accepte.",
    "ou": "case ajouter de la fiche de la commande (T36, Evan 29/11 : l'article déjà noté et recopié avec une autre information n'est pas ajouté une seconde fois)"
+  },
+  {
+   "n": "T32",
+   "de": "Vrai si elle ne veut plus de sa commande.",
+   "vers": "Vrai si elle ne veut plus de sa commande et ne demande rien d'autre. Tout recommencer avec d'autres articles : vider_le_panier.",
+   "ou": "case annuler_la_commande de la fiche de la commande (T32, Evan 29/11 20 h 53 : annuler + un article ou une valeur dans la même fiche, le code n'exécute rien et le modèle demande ; tout recommencer = vider_le_panier)"
   }
  ],
  "cases_ajoutees": [
