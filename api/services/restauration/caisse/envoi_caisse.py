@@ -303,10 +303,7 @@ async def alerter_l_allergie_non_transmise(connexion, organization_id: int | Non
         f"Allergie dite au rappel, non transmise à la cuisine : {allergie}\n"
         f"Allergy said on the call back, not passed to the kitchen: {allergie}\n\n{texte}"
     )
-    try:
-        await secours(organization_id, sujet, texte)
-    except Exception as erreur:  # noqa: BLE001 -- dire une panne ne doit pas en faire une seconde
-        logger.error(f"[.mark] Order {numero}: the allergy message failed: {type(erreur).__name__}")
+    await secours(organization_id, sujet, texte)  # une notification ne lève jamais (``apres_appel.notification``)
 
 
 async def alerter(connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, raison: str, *, nouvelle_depuis_min: int | None = None, delai_min: int | None = None) -> None:
