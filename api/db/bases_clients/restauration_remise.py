@@ -13,6 +13,7 @@ jamais appliquée ni annoncée (la base du portail est écrite directement : la 
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
@@ -83,6 +84,15 @@ async def nombre_de_commandes_du_client(connexion: asyncpg.Connection, etablisse
     return int(await stable(connexion, ("nb_commandes_du_client", etablissement_id, telephone), lire))
 
 
+async def rang_de_la_commande_remplacee(connexion: asyncpg.Connection, etablissement_id: int, telephone: str, remplace: Any) -> int:
+    """Second audit de Pierre (petits rejoués) : le rang de fidélité d'une commande REMPLACÉE, qui n'est pas forcément la dernière du client : son nombre de commandes moins celles
+    passées APRÈS elle (commandes d'origine, jamais annulées, du même numéro). Lu à la base, dans CET établissement."""
+    apres = await connexion.fetchval(
+        "SELECT count(*) FROM mark.resto_commande c, mark.resto_commande r WHERE r.site_id = $1 AND r.numero = $3 AND c.site_id = $1 AND c.telephone = $2 "
+        "AND c.remplace IS NULL AND c.statut <> 'annulee' AND c.cree_le > r.cree_le", etablissement_id, telephone, uuid.UUID(str(remplace)))
+    return await nombre_de_commandes_du_client(connexion, etablissement_id, telephone) - int(apres or 0)
+
+
 async def remises_applicables(
     connexion: asyncpg.Connection, etablissement_id: int, panier: dict, moment: datetime, client: dict | None = None, *, codes: Iterable[str] = ()
 ) -> list[dict]:
@@ -107,7 +117,9 @@ async def remises_applicables(
     rang_du_client = None
     telephone = (client or {}).get("telephone")
     if telephone:
-        rang_du_client = (0 if (client or {}).get("remplace") else 1) + await nombre_de_commandes_du_client(connexion, etablissement_id, telephone)
+        remplace = (client or {}).get("remplace")
+        rang_du_client = (await rang_de_la_commande_remplacee(connexion, etablissement_id, telephone, remplace) if remplace
+                          else 1 + await nombre_de_commandes_du_client(connexion, etablissement_id, telephone))
     dits = {str(c).upper() for c in codes or ()}
     contexte = moteur.Contexte(panier.get("mode"), sous_total, rang_du_client, dict(panier.get("prix_par_code") or {}), moment)
     lignes = await remises_actives_a(connexion, etablissement_id, moment)

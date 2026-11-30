@@ -400,7 +400,7 @@ async def test_rang_de_la_remplacee_quand_une_autre_commande_a_suivi(essai_de):
     for cle in (("remises_actives", site), ("nb_commandes_du_client", site, telephone)):
         oublier(c, cle)  # la connexion de l'essai a gardé ce que le premier appel a lu ; on veut l'état de la base maintenant
 
-    lignes_ = await remises_applicables(c, site, {"mode": "emporter", "sous_total": 2000}, datetime.now(timezone.utc), {"telephone": telephone, "remplace": ancienne})
+    lignes_ = await remises_applicables(c, site, {"mode": "emporter", "sous_total": 1290, "lignes": [{"code_caisse": "PIZ-REGINA-NORMALE", "prix_unitaire": 1290, "quantite": 1}]}, datetime.now(timezone.utc), {"telephone": telephone, "remplace": ancienne})
     fidelite = next((r for r in lignes_ if r["nom"] == "Fidélité"), None)
     assert fidelite, lignes_
     assert fidelite["montant"], fidelite  # la remplacée est la dixième : la remise tombe, même si une onzième est passée depuis
