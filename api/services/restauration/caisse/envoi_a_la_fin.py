@@ -91,14 +91,22 @@ def allergie_non_transmise(fiche: dict | None) -> tuple[str, str] | None:
     return str(reprise["remplace"]), dite
 
 
+class _RienNEstParti(Exception):
+    """Aucun canal de l'alerte n'est parti : levée dans la transaction de la marque pour la défaire (R2)."""
+
+
 async def alerter_l_allergie_de_l_appel(c: Any, organization_id: int | None, appel_id: str, numero: str, allergie: str, secours: Secours = secours_par_defaut) -> None:
     """Second audit de Pierre (point 2) : le restaurant est alerté UNE fois par appel et par commande (``allergies_alertees_par``, posée avec l'alerte dans une transaction), que la
-    fin de l'appel ou le filet la joue."""
+    fin de l'appel ou le filet la joue. R2 : si aucun canal n'est parti (la panne est avalée plus bas), la marque est défaite avec la transaction : la fin rejouée alerte."""
     for etablissement_id in await liaison_db.ids_des_sites(c):
         if await liaison_db.etat_de_la_commande(c, etablissement_id, numero) is not None:
-            async with c.transaction():
-                if await liaison_db.marquer_l_allergie_alertee(c, etablissement_id, numero, appel_id):
-                    await alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, allergie)
+            try:
+                async with c.transaction():
+                    if await liaison_db.marquer_l_allergie_alertee(c, etablissement_id, numero, appel_id):
+                        if not await alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, allergie):
+                            raise _RienNEstParti
+            except _RienNEstParti:
+                logger.error(f"[.mark] Call {appel_id}: the allergy alert of order {numero} reached no one, its mark is undone for the next replay")
             return
 
 

@@ -404,42 +404,49 @@ async def _prevenir_d_un_ecart_de_total(connexion, organization_id: int | None, 
         logger.error(f"[.mark] Order {numero}: the total difference message failed: {type(erreur).__name__}")
 
 
-async def alerter_l_allergie_non_transmise(connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, allergie: str) -> None:
+async def alerter_l_allergie_non_transmise(connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, allergie: str) -> bool:
     """Second audit de Pierre (point 2) : une allergie dite au rappel, sur une commande déjà chez la caisse, que l'appel a quittée sans nouvel accord : la commande n'a pas changé, la
-    cuisine ne sait pas l'allergie. Le courriel ET le SMS la disent (texte de la table) ; ni nouveau ticket ni envoi. Rien de levé."""
-    await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ALLERGIE_NON_TRANSMISE, detail=allergie)
+    cuisine ne sait pas l'allergie. Le courriel ET le SMS la disent (texte de la table) ; ni nouveau ticket ni envoi. Rien de levé. ``False`` : aucun canal n'est parti (R2)."""
+    return await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ALLERGIE_NON_TRANSMISE, detail=allergie)
 
 
-async def alerter_l_allergie_sans_base(organization_id: int | None, secours: Secours, *, court: str, allergie: str, telephone: str) -> None:
+async def alerter_l_allergie_sans_base(organization_id: int | None, secours: Secours, *, court: str, allergie: str, telephone: str) -> bool:
     """10B-d (A1) : l'allergie dite sur une commande prête quand la base ne répond pas : le courriel part seul (sans SMS ni commande jointe), jamais perdu. Ne lève jamais."""
     sujet, texte = texte_du_secours(None, RAISON_ALLERGIE_NON_TRANSMISE, detail=allergie, telephone=telephone, court=court)
-    await sans_lever(secours(organization_id, sujet, texte), f"The allergy message of order {court}")
+    return await sans_lever(secours(organization_id, sujet, texte), f"The allergy message of order {court}")
 
 
 async def alerter_sans_commande(
     connexion, organization_id: int | None, etablissement_id: int | None, raison: str, secours: Secours, *, telephone: str, cle: str,
     avant_l_envoi: Callable[[], Awaitable[bool]] | None = None,
-) -> None:
+) -> bool:
     """Une raison sans commande (``RAISONS_SANS_COMMANDE`` : un client qui n'a pas retrouvé la sienne, ou que la base n'a pas pu lire) : le courriel dit le téléphone du client, le SMS
-    aussi. Sans connexion (la base ne répond pas) ou sans établissement : le courriel part seul. Rien de levé."""
+    aussi. Sans connexion (la base ne répond pas) ou sans établissement : le courriel part seul. Rien de levé. ``False`` : aucun canal n'est parti (R2) ; ``True`` aussi quand la clé
+    « une seule fois » est déjà prise (l'alerte est déjà partie ou en train de partir)."""
     sujet, texte = texte_du_secours(None, raison, telephone=telephone)
     if avant_l_envoi is not None and not await avant_l_envoi():  # l'alerte est composée : la clé « une seule fois » se prend ici, jamais avant
-        return
+        return True
+    sms_parti = False
     if connexion is not None and etablissement_id is not None:
         bilan = await secours_de_la_commande(
             connexion, organization_id, etablissement_id, {"numero": None, "numero_court": "", "lignes": [], "client": {"telephone": telephone}}, raison,
             modele_sms=TEXTES_D_ALERTE[raison].sms, ticket=False, cle=cle,
         )
         logger.info(f"[.mark] Rescue ladder without an order ({raison}): {bilan}")
-    await sans_lever(secours(organization_id, sujet, texte), f"The rescue message ({raison})")
+        sms_parti = bilan["sms"] > 0
+    courriel_parti = await sans_lever(secours(organization_id, sujet, texte), f"The rescue message ({raison})")
+    return sms_parti or courriel_parti
 
 
-async def sans_lever(appel: Awaitable[None], quoi: str) -> None:
-    """Attend ``appel`` sans jamais lever : dire une panne ne doit pas en faire une seconde ; l'échec est au journal."""
+async def sans_lever(appel: Awaitable[Any], quoi: str) -> bool:
+    """Attend ``appel`` sans jamais lever : dire une panne ne doit pas en faire une seconde ; l'échec est au journal. R2 : ``False`` quand rien n'est parti (levé, ou une liste de
+    destinataires vide : le ``notifier`` réel avale sa panne et rend ``[]``) ; un envoi qui ne rend rien est réputé parti."""
     try:
-        await appel
+        rendu = await appel
     except Exception as erreur:  # noqa: BLE001 -- dire une panne ne doit pas en faire une seconde
         logger.error(f"[.mark] {quoi} failed: {type(erreur).__name__}")
+        return False
+    return rendu is None or bool(rendu)
 
 
 def cle_de_l_alerte(etablissement_id: int, numero: str, raison: str, *, cle_d_appel: str = "", allergie: str = "") -> str:
@@ -457,10 +464,11 @@ async def alerter(
     connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, raison: str, *, nouvelle_depuis_min: int | None = None,
     delai_min: int | None = None, detail: str = "", allergie: str = "", cle_d_appel: str = "",
     avant_l_envoi: Callable[[], Awaitable[bool]] | None = None,
-) -> None:
+) -> bool:
+    """L'alerte au restaurant : ticket, SMS, courriel. ``False`` : aucun canal n'est parti (R2) ; ``True`` : au moins un, ou rien à dire (commande absente, clé déjà prise)."""
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None:
-        return
+        return True
     if nouvelle_depuis_min is None:
         sujet, texte = texte_du_secours(commande, raison, detail, allergie=allergie)
     else:
@@ -468,7 +476,7 @@ async def alerter(
             commande = {**commande, "heure_annoncee": commande["heure_annoncee"].astimezone(ZoneInfo(await fuseau_de(connexion, etablissement_id)))}
         sujet, texte = texte_de_la_commande_restee_nouvelle(commande, nouvelle_depuis_min, delai_min)
     if avant_l_envoi is not None and not await avant_l_envoi():  # composée : la clé « une seule fois » de la fin d'un appel se prend ici, juste avant l'envoi
-        return
+        return True
     # L'échelle de Pierre (note HubRise § 10) : ticket sur l'imprimante liée, SMS au gérant, (appel : non fait) ; le mail ci-dessous part en plus.
     # Une raison de la table dit son SMS et ne pose pas de ticket, sous sa clé (jamais ``secours:`` : un secours d'envoi de la même commande la prendrait) ; une commande restée
     # nouvelle est déjà en caisse : pas de ticket non plus ; l'envoi raté garde l'échelle d'avant.
@@ -480,4 +488,5 @@ async def alerter(
         allergie=allergie,
     )
     logger.info(f"[.mark] Order {numero}: rescue ladder {bilan}")
-    await sans_lever(secours(organization_id, sujet, texte), f"Order {numero}: the rescue message")
+    courriel_parti = await sans_lever(secours(organization_id, sujet, texte), f"Order {numero}: the rescue message")
+    return courriel_parti or bilan["sms"] > 0 or bilan["ticket"] == "pose"

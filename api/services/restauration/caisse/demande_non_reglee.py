@@ -108,23 +108,23 @@ async def _se_connecter(organization_id: int, run_id: Any) -> Any:
         return None
 
 
-async def _alerter_sur_la_base(c: Any, organization_id: int, run_id: Any, demande: dict, allergie: str, avant_l_envoi: Callable[[], Awaitable[bool]]) -> None:
+async def _alerter_sur_la_base(c: Any, organization_id: int, run_id: Any, demande: dict, allergie: str, avant_l_envoi: Callable[[], Awaitable[bool]]) -> bool:
+    """``False`` : aucun canal n'est parti (R2), la clé de la fin doit être rendue pour que la fin rejouée alerte ; ``True`` : parti, ou rien à rejouer."""
     raison, etablissement_id = demande["raison"], demande.get("etablissement_id")
     if etablissement_id not in await liaison_db.ids_des_sites(c):  # cloisonnement : un établissement qui n'est pas un site de CETTE organisation n'est jamais lu
         logger.error(f"[.mark] Call {run_id}: its unsettled request names a place that is not one of its sites, not alerted")
-        return
+        return True
     if raison in RAISONS_SANS_COMMANDE:
-        await alerter_sans_commande(c, organization_id, etablissement_id, raison, secours_par_defaut, telephone=str(demande.get("telephone") or ""),
+        return await alerter_sans_commande(c, organization_id, etablissement_id, raison, secours_par_defaut, telephone=str(demande.get("telephone") or ""),
                                     cle=f"alerte:{etablissement_id}:{run_id}:{raison}", avant_l_envoi=avant_l_envoi)
-        return
     numero = str(demande.get("numero") or "")
     commande = await commande_complete(c, etablissement_id, numero) if numero else None
     if commande is None:
         logger.error(f"[.mark] Call {run_id}: the order of its unsettled request is not one of this place's, not alerted")
-        return
+        return True
     detail = await _detail_de_la_demande(c, etablissement_id, commande, demande.get("demande") or {})
-    await alerter(c, organization_id, etablissement_id, numero, secours_par_defaut, raison, detail=detail, allergie=allergie, cle_d_appel=str(run_id),
-                  avant_l_envoi=avant_l_envoi)
+    return await alerter(c, organization_id, etablissement_id, numero, secours_par_defaut, raison, detail=detail, allergie=allergie, cle_d_appel=str(run_id),
+                         avant_l_envoi=avant_l_envoi)
 
 
 def _la_demande(fiche: dict | None) -> dict | None:
@@ -147,12 +147,12 @@ def _la_prete_dont_l_allergie_reste_a_dire(fiche: dict | None, demande: dict | N
     return prete
 
 
-async def _alerter_l_allergie_de_la_prete(c: Any, organization_id: int, run_id: Any, prete: dict, allergie: str, telephone: str, avant_l_envoi: Callable[[], Awaitable[bool]]) -> None:
+async def _alerter_l_allergie_de_la_prete(c: Any, organization_id: int, run_id: Any, prete: dict, allergie: str, telephone: str, cle: _CleDeFin) -> None:
     """L'allergie dite sur une commande prête : alerte ``allergie_non_transmise`` (courriel ET SMS), une fois par appel et par commande (la marque ``allergies_alertees_par`` : la fin rejouée
     n'alerte pas deux fois). Base qui ne répond pas : le courriel part seul, sans la commande jointe, sous la clé de la fin."""
     if c is None:
-        if await avant_l_envoi():
-            await alerter_l_allergie_sans_base(organization_id, secours_par_defaut, court=str(prete.get("numero_court") or ""), allergie=allergie, telephone=telephone)
+        if await cle.prendre() and not await alerter_l_allergie_sans_base(organization_id, secours_par_defaut, court=str(prete.get("numero_court") or ""), allergie=allergie, telephone=telephone):
+            await cle.rendre()  # R2 : le courriel est tombé : la fin rejouée alerte
         return
     await alerter_l_allergie_de_l_appel(c, organization_id, str(run_id), str(prete["numero"]), allergie)
 
@@ -171,7 +171,7 @@ async def _alerter(organization_id: int | None, run_id: Any, fiche: dict | None)
         if prete is not None:
             cle_allergie = _CleDeFin({"raison": "allergie_non_transmise", "etablissement_id": prete.get("etablissement_id")}, run_id)
             try:
-                await _alerter_l_allergie_de_la_prete(c, organization_id, run_id, prete, allergie, str(prete.get("telephone") or ""), cle_allergie.prendre)
+                await _alerter_l_allergie_de_la_prete(c, organization_id, run_id, prete, allergie, str(prete.get("telephone") or ""), cle_allergie)
             except Exception:  # noqa: BLE001 -- l'alerte de la demande part quand même ; au journal, avec sa pile
                 logger.exception(f"[.mark] Call {run_id}: alerting its allergy failed")
         if demande is not None:
@@ -184,10 +184,12 @@ async def _alerter(organization_id: int | None, run_id: Any, fiche: dict | None)
 async def _alerter_la_demande(c: Any, organization_id: int, run_id: Any, demande: dict, allergie: str) -> None:
     cle = _CleDeFin(demande, run_id)
     if c is None:  # la base ne répond pas : le courriel part seul, sans la commande
-        await alerter_sans_commande(None, organization_id, None, "panne_de_base", secours_par_defaut, telephone=str(demande.get("telephone") or ""), cle="", avant_l_envoi=cle.prendre)
+        if not await alerter_sans_commande(None, organization_id, None, "panne_de_base", secours_par_defaut, telephone=str(demande.get("telephone") or ""), cle="", avant_l_envoi=cle.prendre):
+            await cle.rendre()  # R2 : le courriel est tombé : la fin rejouée alerte
         return
     try:
-        await _alerter_sur_la_base(c, organization_id, run_id, demande, allergie, cle.prendre)
+        if not await _alerter_sur_la_base(c, organization_id, run_id, demande, allergie, cle.prendre):
+            await cle.rendre()  # R2 : ni le SMS ni le courriel ne sont partis (sans lever) : la clé est rendue, la fin rejouée par le filet alerte
     except BaseException:
         await cle.rendre()  # une panne après la clé : la fin rejouée alerte
         raise
