@@ -27,6 +27,7 @@ from typing import Any
 from api.services.commande import contrat as K
 from api.services.commande import etape as ETAPE
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
+from api.tests.mark.partie_1 import test_p1f_lot10b_b_retrouver as _retrouver
 from api.tests.mark.partie_1.porte_essai import Essai
 from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_fable import _alertes
 from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import (
@@ -39,6 +40,9 @@ from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import (
     second_appel,
     un_fait,
 )
+
+
+base_essai, base_prete = _retrouver.base_essai, _retrouver.base_prete  # les fixtures de la base d'essai, reprises par nom
 
 
 def _allergie_dite_au_rappel(e: Essai, allergie: str = "noix") -> None:
@@ -628,3 +632,26 @@ async def test_allergie_au_rappel_appel_coupe_le_filet_alerte_une_fois(essai_de,
     assert len(alertes) == 1 and "arachide" in alertes[0][0] + alertes[0][1] and court in alertes[0][0] + alertes[0][1], alertes
     await e2.finir_l_appel()  # la fin d'appel qui arrive quand même : déjà alertée, pas une seconde fois
     assert len(alertes) == 1, alertes
+
+
+async def test_migration_059_monte_et_descend(base_prete):
+    """La colonne des appels déjà alertés d'une allergie dite au rappel : montée, descente rejouée, remontée ; aucune commande perdue."""
+    from api.db.bases_clients import connexion as schema
+    from api.tests.mark.partie_1.aides_briques import descendre_jusqu_a
+
+    colonne = "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'mark' AND table_name = 'resto_commande' AND column_name = 'allergies_alertees_par'"
+    c = await schema.connecter_proprietaire(base_prete)
+    try:
+        assert await c.fetchval("SELECT 1 FROM mark.schema_version WHERE version = 59") == 1 and await c.fetchval(colonne) == 1
+        await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('E')")
+        site = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom) SELECT id, 'a', 'A' FROM mark.entreprise LIMIT 1 RETURNING id")
+        numero = uuid.uuid4()
+        await c.execute("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut) VALUES ($1, 'C1', $2, 'emporter', 1500, 'envoyee')", numero, site)
+        assert await c.fetchval("SELECT allergies_alertees_par FROM mark.resto_commande WHERE numero = $1", numero) == []
+        for _ in range(2):
+            await descendre_jusqu_a(c, 59)
+            assert await c.fetchval(colonne) == 0
+        assert await c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1", numero) == "envoyee"
+        assert 59 in await schema.appliquer_migrations(c) and await c.fetchval(colonne) == 1
+    finally:
+        await c.close()
