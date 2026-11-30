@@ -14,6 +14,7 @@ Ce que la caisse répond ne se dit jamais au client (E-36) : l'agent a déjà di
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -433,9 +434,20 @@ async def sans_lever(appel: Awaitable[None], quoi: str) -> None:
         logger.error(f"[.mark] {quoi} failed: {type(erreur).__name__}")
 
 
+def cle_de_l_alerte(etablissement_id: int, numero: str, raison: str, *, cle_d_appel: str = "", allergie: str = "") -> str:
+    """La clé « une seule fois » du SMS d'une raison de la table. Par commande et par raison ; 10B-d (audit, D4) : la fin d'un appel y joint l'appel (un second appel sur la même commande,
+    dans les 24 h, est un SMS de plus) et l'allergie dite (une seconde allergie n'est jamais tue par la première)."""
+    cle = f"alerte:{etablissement_id}:{numero}:{raison}"
+    if cle_d_appel:
+        cle += f":{cle_d_appel}"
+    if allergie.strip():
+        cle += ":" + hashlib.sha256(allergie.strip().lower().encode("utf-8")).hexdigest()[:8]
+    return cle
+
+
 async def alerter(
     connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, raison: str, *, nouvelle_depuis_min: int | None = None,
-    delai_min: int | None = None, detail: str = "", allergie: str = "",
+    delai_min: int | None = None, detail: str = "", allergie: str = "", cle_d_appel: str = "",
 ) -> None:
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None:
@@ -452,7 +464,7 @@ async def alerter(
     entree = TEXTES_D_ALERTE.get(raison)
     bilan = await secours_de_la_commande(
         connexion, organization_id, etablissement_id, commande, raison, nouvelle=nouvelle_depuis_min is not None, modele_sms=entree.sms if entree else None,
-        ticket=entree.ticket if entree else nouvelle_depuis_min is None, cle=f"alerte:{etablissement_id}:{numero}:{raison}" if entree else None,
+        ticket=entree.ticket if entree else nouvelle_depuis_min is None, cle=cle_de_l_alerte(etablissement_id, numero, raison, cle_d_appel=cle_d_appel, allergie=allergie or (detail if raison == RAISON_ALLERGIE_NON_TRANSMISE else "")) if entree else None,
         detail=(detail_du_changement_perdu(commande) if raison == "prete_changee" and not detail else detail),
     )
     logger.info(f"[.mark] Order {numero}: rescue ladder {bilan}")

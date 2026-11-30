@@ -102,7 +102,7 @@ async def _alerter_sur_la_base(c: Any, organization_id: int, run_id: Any, demand
         logger.error(f"[.mark] Call {run_id}: the order of its unsettled request is not one of this place's, not alerted")
         return
     detail = await _detail_de_la_demande(c, etablissement_id, commande, demande.get("demande") or {})
-    await alerter(c, organization_id, etablissement_id, numero, secours_par_defaut, raison, detail=detail, allergie=allergie)
+    await alerter(c, organization_id, etablissement_id, numero, secours_par_defaut, raison, detail=detail, allergie=allergie, cle_d_appel=str(run_id))
 
 
 async def _alerter(organization_id: int | None, run_id: Any, fiche: dict | None) -> None:
