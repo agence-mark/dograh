@@ -1400,6 +1400,16 @@ def _laisser_la_prete_telle_quelle(f: LaFiche) -> Resultat:
     return Resultat("OK", {"commande_laissee_telle_quelle": True, "ou_en_est": "prete"}, "")
 
 
+async def _case_garder(f: LaFiche) -> Resultat:
+    """``garder_la_commande`` : sur une prête retrouvée, la laisser telle quelle ; sinon retirer la demande d'annulation (10B-c)."""
+    if _la_visee_est_prete(f.ctx.fiche):
+        return _laisser_la_prete_telle_quelle(f)
+    r = await moteur.garder_la_commande(f.source, f.p, f.appelant.appel_id)
+    if moteur.commande_de_l_appel(f.p) is not None:  # R2 : gardée, elle est rechargée ; un ajout dans la même fiche la change (comme après la recherche)
+        f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)
+    return r
+
+
 async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
     """``retrouver_une_commande_enregistree`` (version 7) : la commande du jour d'un appel d'avant, par le numéro qui appelle ou par deux données. Retrouvée : elle est « visée »
     dans la fiche de l'appel (la case se cache) ; introuvable : la recherche est comptée ; base indisponible : rien n'est compté, rien n'est dit de faux.
@@ -1485,13 +1495,8 @@ async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | Non
         return await _case_annuler_enregistree(f)
     if case == contrat.CASE_RETROUVER:
         return await _case_retrouver(f)
-    if case == contrat.CASE_GARDER and _la_visee_est_prete(f.ctx.fiche):
-        return _laisser_la_prete_telle_quelle(f), case
     if case == contrat.CASE_GARDER:
-        r = await moteur.garder_la_commande(f.source, f.p, f.appelant.appel_id)
-        if moteur.commande_de_l_appel(f.p) is not None:  # R2 : gardée, elle est rechargée ; un ajout dans la même fiche la change (comme après la recherche)
-            f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)
-        return r, case
+        return await _case_garder(f), case
     if case == "reponse":
         return None if f.reponse_sans_objet else await _case_reponse(f)
     return await _case_du_panier(f, case)
