@@ -1339,8 +1339,8 @@ async def _modification(connexion: asyncpg.Connection, etablissement_id: int, re
     if remplace is None:
         return None
     r = await connexion.fetchrow(
-        "SELECT c.numero_court, c.envoyee_le, c.ref_fournisseur, "
-        "COALESCE(json_agg(json_build_object('code_caisse', l.code_caisse, 'nom', l.nom, 'quantite', l.quantite, 'choix', l.choix, 'retires', l.retires) ORDER BY l.rang) "
+        "SELECT c.numero_court, c.envoyee_le, c.ref_fournisseur, c.note, c.mode, c.heure_voulue, c.adresse, "
+        "COALESCE(json_agg(json_build_object('code_caisse', l.code_caisse, 'nom', l.nom, 'quantite', l.quantite, 'choix', l.choix, 'retires', l.retires, 'note', l.note) ORDER BY l.rang) "
         "FILTER (WHERE l.numero IS NOT NULL), '[]'::json) AS lignes "
         "FROM mark.resto_commande c LEFT JOIN mark.resto_commande_ligne l ON l.numero = c.numero AND l.site_id = c.site_id "
         "WHERE c.site_id = $1 AND c.numero = $2 GROUP BY c.numero", etablissement_id, remplace)
@@ -1348,8 +1348,13 @@ async def _modification(connexion: asyncpg.Connection, etablissement_id: int, re
         return None
     lignes = json.loads(r["lignes"]) if isinstance(r["lignes"], str) else r["lignes"]
     reglages = await reglages_du_module(connexion, etablissement_id)
+    fuseau = await fuseau_de(connexion, etablissement_id)
+    heure = r["heure_voulue"]  # l'heure demandée seulement : l'heure annoncée se recalcule à chaque version, elle n'est pas un changement
+    adresse = json.loads(r["adresse"]) if isinstance(r["adresse"], str) else r["adresse"]
     return {"marque": reglages["marque_modification"], "mot_du_remplacement": reglages["mot_du_remplacement"], "aucun_article_change": reglages["aucun_article_change"],
-            "mot_du_retrait": reglages["mot_du_retrait"], "remplace": r["numero_court"], "lignes_avant": lignes}
+            "mot_du_retrait": reglages["mot_du_retrait"], "remplace": r["numero_court"], "lignes_avant": lignes, "fuseau": fuseau,
+            # second audit de Pierre (point 15) : le reste que la neuve peut changer, comparé à elle pour la tête du ticket (``modification.autres_changements``)
+            "avant": {"note": r["note"], "mode": r["mode"], "heure": heure.astimezone(ZoneInfo(fuseau)).strftime("%H:%M") if heure else None, "adresse": adresse or None}}
 
 
 async def statut_commande(

@@ -7,7 +7,9 @@ aucun texte vers la cuisine n'est écrit ici.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 
 def _noms_des_choix(choix: list[dict] | None) -> list[str]:
@@ -18,7 +20,28 @@ def _noms_des_choix(choix: list[dict] | None) -> list[str]:
 def _details_de_la_ligne(ligne: dict, mot_du_retrait: str) -> str:
     """Ce qu'une ligne porte en plus de son article : ses choix, puis ses retraits précédés du mot réglé (« <mot> a, b »)."""
     retires = sorted({*(ligne.get("retires") or []), *(str(c.get("nom")) for c in ligne.get("choix") or [] if c.get("retire"))})
-    return ", ".join([*_noms_des_choix(ligne.get("choix")), *([f"{mot_du_retrait} {', '.join(retires)}"] if retires else [])])
+    note = str(ligne.get("note") or "").strip()  # second audit de Pierre (point 15) : la note d'une ligne est un détail de la ligne (« bien cuite »)
+    return ", ".join([*_noms_des_choix(ligne.get("choix")), *([f"{mot_du_retrait} {', '.join(retires)}"] if retires else []), *([note] if note else [])])
+
+
+def _voie(adresse: Any) -> str | None:
+    if not isinstance(adresse, dict) or not adresse:
+        return None
+    return " ".join(str(x) for x in (adresse.get("voie") or adresse.get("ligne"), adresse.get("code_postal"), adresse.get("commune")) if x) or None
+
+
+def autres_changements(commande: dict[str, Any]) -> list[str]:
+    """Second audit de Pierre (point 15) : ce qui change d'une version à l'autre hors des articles, par la NOUVELLE valeur seule (aucun mot nouveau vers la cuisine : la note
+    ouvre déjà par l'allergie, le mode est son code, l'heure et l'adresse leurs valeurs) : la note, le mode, l'heure, l'adresse. Vide sans changement ni valeur d'avant."""
+    modification = commande.get("modification") or {}
+    avant = modification.get("avant")
+    if not avant:
+        return []
+    heure = commande.get("heure_voulue")  # la demandée : l'annoncée se recalcule à chaque version
+    heure_dite = heure.astimezone(ZoneInfo(modification["fuseau"])).strftime("%H:%M") if isinstance(heure, datetime) else None
+    nouvelles = {"note": str(commande.get("note") or "").strip() or None, "mode": commande.get("mode"), "heure": heure_dite, "adresse": _voie(commande.get("adresse"))}
+    anciennes = {"note": str(avant.get("note") or "").strip() or None, "mode": avant.get("mode"), "heure": avant.get("heure"), "adresse": _voie(avant.get("adresse"))}
+    return [str(nouvelles[cle]) for cle in ("note", "mode", "heure", "adresse") if nouvelles[cle] and nouvelles[cle] != anciennes[cle]]
 
 
 def difference_des_lignes(avant: list[dict], apres: list[dict], textes: dict) -> str:
@@ -51,4 +74,6 @@ def tete_de_la_modification(commande: dict[str, Any]) -> str | None:
     if not modification:
         return None
     difference = difference_des_lignes(modification.get("lignes_avant") or [], commande.get("lignes") or [], modification)
+    if autres := autres_changements(commande):  # le reste qui change est dit dans la tête, jamais plus bas seulement : « aucun article changé » n'est dit que si rien d'autre ne change
+        difference = " ; ".join([*([] if difference == modification["aucun_article_change"] else [difference]), *autres])
     return f"{modification['marque']} : {modification['mot_du_remplacement']} {modification['remplace']} : {difference}"
