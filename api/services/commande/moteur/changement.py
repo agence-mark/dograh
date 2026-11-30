@@ -1,6 +1,7 @@
 """[.mark] Moteur de la commande : le changement ou l'annulation d'une commande déjà enregistrée.
 
 Le moteur est découpé par sujet (``moteur/__init__.py`` garde tous les noms publics). Lot 8b-1b (§ 17 l.404) : le changement réécrit la ligne en base, l'annulation ne touche pas la caisse.
+T38 : l'annulation d'une ligne de l'appel (``tenter_l_annulation``) et sa retente (``refaire_l_annulation``), partagées par le client qui annule et par l'allergie après le « oui ».
 """
 
 from __future__ import annotations
@@ -13,28 +14,63 @@ from api.db.bases_clients.restauration_commun import PANNES_DE_BASE
 from api.services.actions_communes import conversation as CONV
 from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
+from api.services.commande.moteur.articles import etat_apres_ajout, vider_commande
+from api.services.commande.moteur.enregistrement import reecrire
+from api.services.commande.moteur.prealables import chiffrer_le_panier
+from api.services.commande.moteur.reglement import _le_reglement
+from api.services.commande.moteur.socle import (
+    Appelant,
+    Reglages,
+    _r,
+    avec_le_panier,
+    commande_de_l_appel,
+)
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
-from api.services.commande.moteur.socle import Appelant, Reglages, avec_le_panier, _r, commande_de_l_appel
-from api.services.commande.moteur.prealables import chiffrer_le_panier
-from api.services.commande.moteur.articles import etat_apres_ajout, vider_commande
-from api.services.commande.moteur.reglement import _le_reglement
-from api.services.commande.moteur.enregistrement import reecrire
+
+CLE_ANNULATION_A_REFAIRE = "annulation_a_refaire"  # le numéro de la ligne dont la marque « accord retiré » ou l'annulation n'a pas abouti (une donnée, jamais un drapeau)
+
+
+async def tenter_l_annulation(source: Source, p: dict[str, Any], numero: str, **options: bool) -> Resultat | None:
+    """La marque puis l'annulation de la ligne ``numero`` (``annuler_une_commande``, avec ses ``options``) : rend la réponse de la base (``OK``, ``DEJA_FAIT`` ou un refus) et retire
+    ``CLE_ANNULATION_A_REFAIRE``. Une panne de base rend ``None`` : journalisée avec sa trace (jamais le numéro), le numéro est gardé dans la clé et la retente de chaque tour le rejoue."""
+    try:
+        r = await source.annuler_une_commande(numero, **options)
+    except PANNES_DE_BASE:  # une panne ne garde jamais l'accord : il est retiré quand même (la fin de l'appel n'envoie rien), la trace est journalisée
+        logger.exception("[.mark] la base est en panne à l'annulation d'une ligne : l'accord est retiré quand même, l'annulation est retentée aux tours suivants")
+        p[CLE_ANNULATION_A_REFAIRE] = numero
+        return None
+    p.pop(CLE_ANNULATION_A_REFAIRE, None)
+    return r
+
+
+async def refaire_l_annulation(source: Source, p: dict[str, Any]) -> None:
+    """T38 : retente l'annulation d'une ligne que la panne a laissée ``retenue``, tant que l'accord reste retiré (la commande n'est pas de nouveau enregistrée). Elle ne vise qu'une
+    ligne encore ``retenue`` (``seulement_si_retenue`` : jamais la caisse) ; réussie, refusée, ou l'accord redonné (la ligne est rouverte, il ne faut plus l'annuler), elle n'est
+    plus retentée. Une annulation du panier (``porte.annuler``) ne touche pas la ligne en base : elle ne l'arrête pas. Rien n'est dit au client."""
+    numero = p.get(CLE_ANNULATION_A_REFAIRE)
+    if not numero:
+        return
+    if ETAPE.enregistree(p):
+        p.pop(CLE_ANNULATION_A_REFAIRE, None)
+        return
+    r = await tenter_l_annulation(source, p, str(numero), seulement_si_retenue=True)
+    if r is not None and r.statut not in ("OK", "DEJA_FAIT"):
+        logger.warning(f"[.mark] la ligne à annuler n'est plus annulable ({r.statut}) : elle n'est plus retentée")
 
 
 async def annuler_commande_enregistree(source: Source, p: dict[str, Any], regles: Reglages) -> Resultat:
     """Elle annule la commande de CET appel, déjà enregistrée (lot 8b-1b, E6 ; § 17 l.404) : sa ligne ``retenue`` passe à « annulée » en base au tour même (le filet
     du rattrapage ne peut jamais l'envoyer) ; la caisse n'en a jamais rien reçu, elle n'est ni lue ni informée (A8 tombe : plus de statut de caisse pendant l'appel). Refusée
     avec la raison quand la commande est introuvable ou que la base refuse (la ligne n'est plus ``retenue``). T37 : une base en panne au « oui » ne change rien pour le client ni
-    pour le modèle : l'annulation vaut dans le panier (le fait est ``commande_annulee``) et la fin de l'appel, ou le filet qui relit la fiche finale, annule la ligne : elle ne part jamais en caisse (T35)."""
+    pour le modèle : l'annulation vaut dans le panier (le fait est ``commande_annulee``) ; la retente de chaque tour (T38), sinon la fin de l'appel ou le filet qui relit la fiche
+    finale, annule la ligne : elle ne part jamais en caisse (T35)."""
     commande = commande_de_l_appel(p)
     if commande is None:
         return avec_le_panier(_r("INTROUVABLE", {"raison": "commande_introuvable"}, ""), p)
-    try:
-        r = await source.annuler_une_commande(str(commande["numero"]))
-    except PANNES_DE_BASE:
-        # T37 : seul le panier compte pendant l'appel ; la fin de l'appel règle la ligne d'après lui (une ligne dont le panier est annulé est annulée, jamais envoyée)
-        logger.exception(f"[.mark] commande {commande.get('numero_court')} : la base est en panne à l'annulation, elle vaut dans le panier et la ligne est annulée à la fin de l'appel")
+    # T37 : seul le panier compte pendant l'appel ; une panne garde le numéro à refaire (T38) et l'annulation vaut comme réussie
+    r = await tenter_l_annulation(source, p, str(commande["numero"]))
+    if r is None:
         r = Resultat("OK", {})
     if r.statut not in ("OK", "DEJA_FAIT"):
         logger.error(f"[.mark] commande {commande.get('numero_court')} : l'annulation est refusée par la base ({r.statut})")

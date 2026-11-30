@@ -80,9 +80,10 @@ class Module:
     interrupteur_des_etiquettes: str | None = None  # aussi l'interrupteur de son crochet ``au_decroche`` (``crochets.py`` ; les fins sont jouées pour tous les modules)
     # Lot 8a : les crochets que le moteur d'appel joue pour les modules ALLUMÉS, sans connaître aucun module (``modules/crochets.py``). Chemins ``module.chemin:fonction``,
     # résolus à l'appel (même forme que ``fournisseur_d_etiquettes``). ``au_demarrage`` : ``() -> None``, une fois par processus qui joue des appels (l'API, l'ouvrier) ;
-    # les autres : ``async (Decroche | FinDeTour | FinDeLAppel) -> None``. ``None`` : le module n'a pas ce crochet.
+    # les autres : ``async (Decroche | TourDeParole | FinDeTour | FinDeLAppel) -> None``. ``None`` : le module n'a pas ce crochet.
     au_demarrage: str | None = None
     au_decroche: str | None = None
+    a_chaque_tour: str | None = None  # T38 : à chaque parole nouvelle, voix et clavier ; il rend tout de suite (la requête au cerveau ne l'attend jamais)
     fin_du_tour: str | None = None
     fin_de_l_appel: str | None = None
     # Lot 8c-2 (128) : les phrases d'attente des outils de ce module (et de ceux qu'il allume, ``signal``) : ``module.chemin:fonction`` qui rend ``(familles, famille_de_la_case)``
@@ -296,6 +297,7 @@ RESTAURATION = Module(
     interrupteur_des_etiquettes="commande",
     au_demarrage="api.services.restauration.crochets:inscrire",
     au_decroche="api.services.restauration.crochets:au_decroche",
+    a_chaque_tour="api.services.restauration.crochets:a_chaque_tour",
     fin_du_tour="api.services.restauration.crochets:fin_du_tour",
     fin_de_l_appel="api.services.restauration.crochets:fin_de_l_appel",
     attentes="api.services.restauration.attentes:attentes",

@@ -1,13 +1,15 @@
 """[.mark] Lot 8a : les crochets des modules, l'UNIQUE endroit par où le moteur d'appel (voix et clavier) parle aux modules.
 
 Le moteur ne nomme aucun module : il joue les crochets déclarés au registre (``registre.Module``). Ce fichier sait seulement lesquels sont déclarés, les résoudre et, pour
-``au_decroche`` seulement, si le module est allumé pour l'agent (même règle que les étiquettes : ``interrupteur_des_etiquettes`` ou le sien) ; ``fin_du_tour`` et
+``au_decroche`` seulement, si le module est allumé pour l'agent (même règle que les étiquettes : ``interrupteur_des_etiquettes`` ou le sien) ; ``a_chaque_tour``, ``fin_du_tour`` et
 ``fin_de_l_appel`` sont joués pour tous les modules (ce qu'un appel a ouvert ou écrit se ferme quel que soit l'interrupteur : chaque crochet se garde sur ce que l'appel a fait).
 
 - ``au_demarrage()`` : une fois par processus qui joue des appels (l'API, l'ouvrier). Pas de garde : un métier qui ne s'inscrit pas doit se voir (une allergie non branchée
   ne se tait jamais), l'erreur remonte ;
 - ``au_decroche(Decroche)`` : trois moments, dans l'ordre de l'appel : ``CONTEXTE`` (avant le moteur : le contexte de l'appel s'enrichit), ``CANAL`` (le canal d'événements
   de l'appel se compose), ``MONTAGE`` (le moteur existe : le chargement de l'appel part ; au clavier, le premier tour l'attend, borné) ;
+- ``a_chaque_tour(TourDeParole)`` (voix et clavier) : à chaque parole nouvelle de la personne, juste avant que sa requête parte au cerveau (``pipecat/avant_la_requete``) ;
+  il rend tout de suite (ce qui est lent part en tâche : la requête ne l'attend jamais) ;
 - ``fin_du_tour(FinDeTour)`` (clavier) et ``fin_de_l_appel(FinDeLAppel)`` (voix, ``finally`` ; clavier, fin de la partie) : sans effet double si rejoués ;
 - ``issue_de_fin(fiche)`` : l'issue « abandonnée » que les connecteurs déclarent (``Connecteur.issue_de_fin``), une seule par appel, selon ``ORDRE_DES_ISSUES``.
 
@@ -26,7 +28,7 @@ from typing import Any
 from api.services.modules.etat import interrupteur_allume
 from api.services.modules.registre import MODULES, PAR_CODE, Module
 
-CROCHETS = ("au_demarrage", "au_decroche", "fin_du_tour", "fin_de_l_appel")
+CROCHETS = ("au_demarrage", "au_decroche", "a_chaque_tour", "fin_du_tour", "fin_de_l_appel")
 CONTEXTE, CANAL, MONTAGE = "contexte", "canal", "montage"
 
 # Deux connecteurs qui déclarent chacun une issue « abandonnée » dans le même appel : le premier de cette liste la donne (un connecteur qui n'y est pas passe après,
@@ -50,6 +52,12 @@ class Decroche:
     canal: Callable | None = None  # le canal d'événements de l'appel (``CANAL``)
     fiche: dict | None = None  # la fiche de l'appel (``MONTAGE``)
     au_clavier: bool = False
+
+
+@dataclass(frozen=True)
+class TourDeParole:
+    run_id: Any
+    fiche: dict | None  # la fiche de l'appel tenue par le moteur (``_gathered_context``) ; ``None`` : aucune
 
 
 @dataclass(frozen=True)
@@ -109,6 +117,11 @@ def au_demarrage() -> None:
 async def au_decroche(decroche: Decroche) -> Decroche:
     await _jouer("au_decroche", decroche, decroche.run_configs)
     return decroche
+
+
+async def a_chaque_tour(tour: TourDeParole) -> None:
+    # Sans filtre, comme les fins : chaque crochet se garde sur ce que l'appel a laissé à faire.
+    await _jouer("a_chaque_tour", tour, None)
 
 
 async def fin_du_tour(fin: FinDeTour) -> None:

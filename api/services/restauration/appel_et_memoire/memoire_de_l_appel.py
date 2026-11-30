@@ -48,6 +48,9 @@ class AppelOuvert:
     # Lot 8a (157) : l'ouverture d'une connexion est un PARAMÈTRE de l'appel (un essai en pose une autre : compter les connexions, simuler une coupure) ; sa valeur par défaut est la vraie.
     connecter: Callable[[str], Awaitable[Any]] = connecter
     au_clavier: bool = False  # Pierre 12 : posé par la fin d'un tour au clavier ; seul un appel au clavier est balayé pour inactivité (un appel à la voix peut se taire plus de 60 s)
+    # T38 : la retente de ce que l'appel a laissé à refaire (une tâche à la fois, arrêtée par ``fermer``) et le nombre de tentatives faites dans l'appel (plafond du module).
+    retente: asyncio.Task | None = None
+    retentes: int = 0
 
 
 _APPELS: dict[str, AppelOuvert] = {}
@@ -142,6 +145,39 @@ async def geste(ctx: Any) -> AsyncIterator[tuple[Any, Lieu]]:
         appel.instantane.nouveau_geste()
         appel.dernier_geste = time.perf_counter()
         yield connexion, appel.lieu
+
+
+@asynccontextmanager
+async def geste_sans_attendre(appel: AppelOuvert) -> AsyncIterator[tuple[Any, Lieu] | None]:
+    """T38 : la connexion et le lieu de l'appel pour un geste qui ne doit jamais attendre (la retente de chaque tour) ; ``None`` quand un geste tient déjà le verrou (une action
+    en cours : le geste saute son tour) ou que le lieu n'est pas encore connu. Comme ``geste``, la connexion est rouverte si la base l'a coupée ou laissée dans une transaction.
+    Un geste coupé en vol (son délai) laisse la connexion dans un état inconnu : elle est abandonnée (``terminate``), le geste suivant en rouvre une."""
+    if appel.lieu is None or appel.verrou.locked():
+        yield None
+        return
+    async with appel.verrou:
+        connexion = await _connexion_prete(appel)
+        try:
+            yield connexion, appel.lieu
+        except asyncio.CancelledError:
+            if not connexion.is_closed():
+                connexion.terminate()
+            raise
+
+
+ARRET_DE_LA_RETENTE_S = 1.0  # T38 : le plus long que la fin de l'appel attend une retente qu'elle a coupée
+
+
+async def arreter_la_retente(run_id: Any) -> None:
+    """T38 : la retente de l'appel coupée et attendue (au plus ``ARRET_DE_LA_RETENTE_S``), avant que la fin de l'appel envoie en caisse ou ferme la connexion. ⛔ Ne lève jamais."""
+    appel = appel_ouvert(run_id)
+    tache = appel.retente if appel is not None else None
+    if tache is None or tache.done():
+        return
+    tache.cancel()
+    _, en_cours = await asyncio.wait({tache}, timeout=ARRET_DE_LA_RETENTE_S)
+    if en_cours:
+        logger.warning("[.mark] Call retry not stopped in time: the call closes anyway")
 
 
 async def _charger(appel: AppelOuvert, ctx: Any, contexte: dict | None, fiche_de_l_appel: dict | None) -> None:
@@ -353,7 +389,9 @@ def demarrer_le_balayage(intervalle_s: float = INTERVALLE_DU_BALAYAGE_S, *, appe
 
 
 async def fermer(run_id: Any) -> None:
-    """À la fin de l'appel : le chargement arrêté s'il tourne encore, la connexion fermée, l'appel oublié. ⛔ Ne lève jamais."""
+    """À la fin de l'appel : la retente coupée et attendue (T38), le chargement arrêté s'il tourne encore, la connexion fermée, l'appel oublié (plus rien ne démarre ensuite).
+    ⛔ Ne lève jamais."""
+    await arreter_la_retente(run_id)
     appel = _APPELS.pop(_cle(run_id) or "", None)
     if appel is None:
         return

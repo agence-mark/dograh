@@ -13,6 +13,8 @@ Une requête atteint le cerveau par deux côtés, d'où deux processeurs du mêm
 
 Pour chaque requête de conversation (jamais une requête spéculative), dans cet ordre :
 
+0. **une parole nouvelle de la personne** (T38) : le crochet ``a_chaque_tour`` des modules (``modules/crochets``), avec l'appel et la fiche du
+   moteur ; il rend tout de suite (ce qui est lent part en tâche, la requête ne l'attend jamais) ;
 1. **l'option 2** (``passage_sur_la_fiche.avant_la_requete``) : étape réglée « attendre le dernier champ », un seul champ
    manque : attente bornée de la passe du greffier, puis passage d'étape AVANT que la requête parte. Le passage réécrit
    le prompt de l'étape (``LLMService._update_settings``, commun à tous) et les outils du contexte partagé : la requête
@@ -40,7 +42,8 @@ requête (``run_llm=not confirms_speculation``) : l'option 2, l'arbitre et la no
 tour-là. La détection anticipée n'est pas activée aujourd'hui ; si elle l'était, ce tour partirait sans ces portes (une
 requête anticipée ne change jamais d'étape, prouvé par ``test_passages_fiables_seconde_revue``).
 
-Posés seulement sur un agent qui a au moins une étape qui réclame le code, ou l'une des cases « fiche dans le système » et « reconnaître un outil écrit en texte » allumée (``autour_du_cerveau``) : un agent tout éteint
+Posés seulement sur un agent qui a au moins une étape qui réclame le code, l'une des cases « fiche dans le système » et « reconnaître un outil écrit en texte » allumée, ou un
+module allumé qui déclare ``a_chaque_tour`` (``autour_du_cerveau``) : un agent tout éteint
 a le circuit de la base, sans processeur de plus. ⛔ Ne lève jamais : dans le doute, la trame passe telle quelle.
 """
 
@@ -60,6 +63,7 @@ async def preparer_la_requete(moteur: Any, llm: Any, trame: LLMContextFrame) -> 
     """L'option 2, la fiche déjà vraie, puis l'arbitre, puis la notice d'un tour, sur la requête que porte ``trame``. Rend la trame à pousser
     (la même, ou une trame neuve sur une copie du contexte). ⛔ Ne lève jamais (l'annulation d'une interruption est
     propagée)."""
+    from api.services.modules import crochets
     from api.services.workflow import decideur_de_fin_de_tour as decideur
     from api.services.workflow import passage_sur_la_fiche as passage
 
@@ -69,6 +73,8 @@ async def preparer_la_requete(moteur: Any, llm: Any, trame: LLMContextFrame) -> 
     try:
         if passage.derniere_parole_de_la_personne(trame.context):
             passage.oublier_la_porte_prise_avant(moteur)
+            # T38 : ne lève jamais (``_jouer``) ; chaque agent du groupe passe ici, le collègue après une passation aussi
+            await crochets.a_chaque_tour(crochets.TourDeParole(getattr(moteur, "_workflow_run_id", None), getattr(moteur, "_gathered_context", None)))
         if (
             not await passage.avant_la_requete(moteur, llm, trame.context, depart=depart)
             and not await passage.fiche_deja_vraie_avant_la_requete(moteur, llm, trame.context, depart=depart)
@@ -224,7 +230,7 @@ class AvantLaRequete(FrameProcessor):
 
 def autour_du_cerveau(moteur: Any, agent: Any) -> tuple[AvantLaRequete | None, AvantLaRequete | None]:
     """Les deux processeurs à poser autour du cerveau de ``agent`` : (avant, juste après). ``(None, None)`` pour un agent
-    qui n'a aucune étape qui réclame le code (le défaut) : son circuit est celui de la base. ⛔ Ne lève jamais."""
+    qui n'a ni étape qui réclame le code, ni case, ni porte fermable, ni module allumé qui joue ``a_chaque_tour`` : son circuit est celui de la base. ⛔ Ne lève jamais."""
     try:
         from api.services.workflow.passage_sur_la_fiche import agent_reclame_le_code
 
@@ -236,9 +242,12 @@ def autour_du_cerveau(moteur: Any, agent: Any) -> tuple[AvantLaRequete | None, A
         from api.services.securite.urgence import urgence_allumee
         from api.services.workflow.portes_fermees import agent_a_une_porte_fermable
 
+        from api.services.groupe.reglages_effectifs import reglages_de_l_agent
+        from api.services.modules.crochets import crochets_resolus
+
         if moteur is None or llm is None or not (
             agent_reclame_le_code(agent) or case_allumee(agent, moteur) or case_outil_ecrit(agent, moteur) or ecoute_allumee(agent) or urgence_allumee(agent)
-            or agent_a_une_porte_fermable(agent)
+            or agent_a_une_porte_fermable(agent) or crochets_resolus("a_chaque_tour", reglages_de_l_agent(moteur, agent))
         ):
             return None, None
         nom = getattr(agent, "visit_id", None) or "agent"

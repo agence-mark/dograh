@@ -10,7 +10,6 @@ from typing import Any
 
 from loguru import logger
 
-from api.db.bases_clients.restauration_commun import PANNES_DE_BASE
 from api.services.actions_communes import phrases_d_information as INFO
 from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes import journal_du_dit as J
@@ -23,6 +22,7 @@ from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
 from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, Reglages, articles_de_la_rubrique, avec_le_panier
 from api.services.commande.moteur.articles import groupes_a_remplir
+from api.services.commande.moteur.changement import tenter_l_annulation
 from api.services.restauration.carte_et_allergenes.signalements import CODE_DU_REGIME, codes_des_signalements
 
 RAISON_ALLERGIE = "allergie_sans_reponse"  # un préalable manquant (statut INCOMPLETE, comme les autres) : pas d'enregistrement tant que les faits de l'allergie n'ont pas été donnés au modèle dans un tour dont la phrase a été dite
@@ -188,42 +188,16 @@ async def faits_a_redonner_pour_les_lignes_nouvelles(source: Source, p: dict[str
     return None
 
 
-CLE_ANNULATION_A_REFAIRE = "annulation_a_refaire"  # le numéro de la ligne dont la marque « accord retiré » ou l'annulation n'a pas abouti (une donnée, jamais un drapeau) ; retentée aux tours suivants
-
-
 async def _annuler_la_ligne_retenue(source: Source, p: dict[str, Any]) -> None:
     """8b-3 R1-bis : une allergie dite après le « oui » (commande enregistrée) retire l'accord ; la ligne ``retenue`` de la base passe à « annulée » au tour même, sans envoi (comme l'annulation
     après le « oui »). Le nouveau « oui » la rouvre sous le même numéro (``rouvrir``). Un refus de la base (la ligne n'est plus ``retenue`` : déjà partie ou annulée) ne change rien de plus : le filet ne la prend pas.
-    T35 : une panne de base (marque ou annulation) garde le numéro dans ``CLE_ANNULATION_A_REFAIRE`` : ``refaire_l_annulation`` retente aux tours suivants."""
+    T35, T38 : une panne de base (marque ou annulation) garde le numéro à refaire (``changement.tenter_l_annulation``) : la retente de chaque tour (``restauration/crochets.a_chaque_tour``) le rejoue."""
     numero = (p.get("enregistree") or {}).get("numero") if ETAPE.enregistree(p) else None
     if numero is None:
         return
-    await _tenter_l_annulation(source, p, str(numero))
-
-
-async def _tenter_l_annulation(source: Source, p: dict[str, Any], numero: str) -> None:
-    """Pose la marque puis annule (``annuler_une_commande``). Panne de base : journalisée avec sa trace, le numéro est gardé pour une nouvelle tentative ; sinon la tentative est finie."""
-    try:
-        r = await source.annuler_une_commande(numero)
-    except PANNES_DE_BASE:  # une panne de base ne garde jamais l'accord : il est retiré quand même (la fin de l'appel n'envoie rien), la trace est journalisée
-        logger.exception(f"[.mark] commande {numero} : l'annulation après l'allergie a levé, l'accord est retiré quand même, nouvelle tentative au tour suivant")
-        p[CLE_ANNULATION_A_REFAIRE] = numero
-        return
-    p.pop(CLE_ANNULATION_A_REFAIRE, None)
-    if r.statut not in ("OK", "DEJA_FAIT"):
+    r = await tenter_l_annulation(source, p, str(numero))
+    if r is not None and r.statut not in ("OK", "DEJA_FAIT"):
         logger.error(f"[.mark] commande {numero} : l'annulation après l'allergie est refusée par la base ({r.statut})")
-
-
-async def refaire_l_annulation(source: Source, p: dict[str, Any]) -> None:
-    """T35 : retente la marque et l'annulation d'une ligne que la panne a laissée ``retenue``, tant que l'accord reste retiré (la commande n'est pas de nouveau enregistrée : l'étape retombe en cours, ``ALLERGIE_A_DONNER`` ne se garde pas) ; réussie,
-    ou l'accord redonné (la ligne est rouverte, il ne faut plus l'annuler), elle n'est plus retentée. Une annulation du panier (``porte.annuler``) ne touche pas la ligne en base : elle ne l'arrête pas. Rien n'est dit au client."""
-    numero = p.get(CLE_ANNULATION_A_REFAIRE)
-    if not numero:
-        return
-    if ETAPE.enregistree(p):
-        p.pop(CLE_ANNULATION_A_REFAIRE, None)
-        return
-    await _tenter_l_annulation(source, p, str(numero))
 
 
 async def allergie_sans_reponse(source: Source, p: dict[str, Any], regles: Reglages) -> Resultat | None:
@@ -432,7 +406,6 @@ async def poser_les_faits_de_l_allergie(ctx: Any, source: Source, p: dict[str, A
     comme un ``lire`` qu'il n'aurait pas eu à appeler. Aucune phrase du code : le modèle répond avec ses mots. Rend l'élément de ``Du`` (des faits que le modèle doit dire) ;
     ne lève jamais : une panne part au journal d'erreur."""
     try:
-        await refaire_l_annulation(source, p)  # T35 : une coupure courte de la base au tour de l'allergie est rattrapée dès le tour suivant
         if allergie_a_donner(p) is None:
             return None  # connue et pas encore donnée : même panier vide (la carte concernée est donnée avec)
         if _donnee(p) is not None:
