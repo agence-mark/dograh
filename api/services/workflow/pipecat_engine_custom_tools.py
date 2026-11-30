@@ -94,14 +94,14 @@ _TRANSFER_POST_HANDOFF_DELAY_SECS = 4.0
 
 
 POSE_PAR_LE_GABARIT = "gabarit"
-DESTINATION_DU_GABARIT = "{{numero_transfert}}"
 
 
 def outil_du_gabarit(tool: Any) -> bool:
-    """[.mark] 10B-d0 : l'outil de transfert posé par le gabarit (marqueur ``config.pose_par`` = ``gabarit``, ou, pour un outil posé avant le marqueur, la destination ``{{numero_transfert}}``).
-    Il est lancé par le MODÈLE seulement : le code (transfert garanti, mise en relation figée) l'ignore ; sans numéro réglé il n'est pas montré."""
+    """[.mark] 10B-d0 : l'outil de transfert posé par le gabarit : SEUL le marqueur ``config.pose_par`` = ``gabarit`` le désigne (écrit par le serveur : l'installation le pose,
+    la route outil le garde et un client de l'API ne peut pas le poser). ``{{numero_transfert}}`` est une variable documentée pour tous les agents : elle ne désigne rien.
+    Cet outil est lancé par le MODÈLE seulement : le code (transfert garanti, mise en relation figée) l'ignore ; sans numéro réglé il n'est pas montré."""
     config = (getattr(tool, "definition", None) or {}).get("config") or {}
-    return config.get("pose_par") == POSE_PAR_LE_GABARIT or str(config.get("destination") or "").strip() == DESTINATION_DU_GABARIT
+    return config.get("pose_par") == POSE_PAR_LE_GABARIT
 
 
 def _render_transfer_destination(

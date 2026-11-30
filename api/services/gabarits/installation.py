@@ -235,7 +235,15 @@ async def _outil_de_transfert(organization_id: int, user_id: int, destination: s
 
     for o in await db_client.get_tools_for_organization(organization_id, status="active", category=ToolCategory.TRANSFER_CALL.value):
         config = ((o.definition or {}).get("config")) or {}
-        if o.name == nom and config.get("destination") == destination and config.get("pose_par") == POSE_PAR_LE_GABARIT:
+        if o.name == nom and config.get("destination") == destination:
+            if config.get("pose_par") != POSE_PAR_LE_GABARIT:
+                # Un outil posé avant le marqueur : repris, marqué (jamais un second outil de même nom).
+                await db_client.update_tool(
+                    tool_uuid=o.tool_uuid,
+                    organization_id=organization_id,
+                    definition={**o.definition, "config": {**config, "pose_par": POSE_PAR_LE_GABARIT}},
+                    user_id=user_id,
+                )
             return o.tool_uuid
     cree = await db_client.create_tool(
         organization_id=organization_id,

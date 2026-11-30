@@ -212,6 +212,10 @@ async def create_tool_for_user(
         )
 
     definition = request.definition.model_dump()
+    # [.mark] 10B-d0 : une création n'a aucun champ du serveur (marqueur du gabarit, essais) : valeur envoyée ignorée.
+    from api.services.outils_mark.essai import conserver_les_champs_du_serveur
+
+    definition = conserver_les_champs_du_serveur(None, definition)
     await validate_tool_references(
         definition, organization_id=user.selected_organization_id
     )

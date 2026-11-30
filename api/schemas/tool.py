@@ -656,6 +656,11 @@ class TransferCallConfig(BaseModel):
         description="Optional ordered context-to-destination routing rules.",
     )
 
+    pose_par: str | None = Field(
+        default=None,
+        description="Server-managed, read-only: set by an agent template when it installs the tool. A value sent by a client is ignored.",
+    )
+
     @field_validator("call_disposition", mode="before")
     @classmethod
     def normalize_call_disposition(cls, value: object) -> object:
