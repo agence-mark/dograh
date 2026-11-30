@@ -1,0 +1,86 @@
+"""[.mark] Tranche 10B-d, correctifs de l'audit de Pierre (A1, A2, A3, R1, R2) : l'alerte au restaurant d'une commande prête.
+
+Sans modèle ni tiers : la vraie porte, la vraie base, la prise d'essai ; les courriels et les SMS sont recueillis par les enregistreurs de ``test_p1f_lot10b_d_prete``.
+Le code donne les faits et bloque ; le modèle dit les mots. Une allergie dite par le client arrive toujours à la cuisine.
+
+Ex. Client « Ajoutez des cacahuètes… ah non, laissez, mon fils est allergique aux noix. » (commande L12 prête) / à la fin : le restaurant lit « ALLERGIE noix, prévenez la cuisine ».
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from api.services.commande import contrat as K
+from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, retrouver
+from api.tests.mark.partie_1.test_p1f_lot10b_d_prete import NUMERO_DU_RESTAURANT, _enregistreurs, _prete
+
+# --------------------------------------------------------------------------- A1 : une allergie dite sur une commande prête part toujours
+
+
+async def _prete_et_demande(essai_de) -> tuple[Any, str]:
+    """Une commande prête retrouvée, avec une demande d'ajout notée (sans transfert décroché)."""
+    e, _, court = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
+    assert e.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]["raison"] == "prete_changement_demande", e.fiche_de_l_appel
+    return e, court
+
+
+async def test_a1_allergie_puis_laissez_part_par_courriel_et_sms(essai_de, monkeypatch):
+    """« Ajoutez… ah non, laissez, mon fils est allergique aux noix » : la demande tombe (garder_la_commande), l'allergie reste : 1 courriel ET 1 SMS qui la disent."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, court = await _prete_et_demande(essai_de)
+    await e.tour("ah non, laissez", **{K.CASE_GARDER: True})
+    assert K.CLE_DEMANDE_NON_REGLEE not in e.fiche_de_l_appel, e.fiche_de_l_appel
+    e.fiche_de_l_appel["allergie"] = "noix"  # le greffier l'a notée dans la fiche de l'appel
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)
+    assert "noix" in courriels[0][1] and court in courriels[0][1] and "noix" in textos[0] and "cuisine" in textos[0], (courriels, textos)
+
+
+async def test_a1_allergie_ecrite_apres_le_dernier_appel_de_la_porte(essai_de, monkeypatch):
+    """L'allergie est écrite dans la fiche APRÈS le dernier appel de la porte (le panier n'en a jamais été rempli) et la demande reste : l'alerte de la demande la porte, courriel et SMS."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, court = await _prete_et_demande(essai_de)
+    assert not (e.p.get("notes_du_greffier") or {}).get("allergie"), e.p
+    e.fiche_de_l_appel["allergie"] = "arachide"
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)
+    assert "arachide" in courriels[0][1] and "arachide" in textos[0], (courriels, textos)
+
+
+async def test_a1_allergie_seule_sur_une_prete_est_alertee(essai_de, monkeypatch):
+    """« Elle est prête ? Au fait mon fils est allergique aux noix » : aucune demande, l'allergie est alertée quand même (courriel ET SMS)."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, _, court = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    await retrouver(e)
+    assert K.CLE_DEMANDE_NON_REGLEE not in e.fiche_de_l_appel, e.fiche_de_l_appel
+    e.fiche_de_l_appel["allergie"] = "noix"
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)
+    assert "noix" in courriels[0][1] and court in courriels[0][1] and "noix" in textos[0], (courriels, textos)
+
+
+async def test_a1_sans_allergie_une_prete_sans_demande_ne_dit_rien(essai_de, monkeypatch):
+    """Garde : retrouver une prête sans allergie ni demande n'alerte personne."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    await retrouver(e)
+    await e.finir_l_appel()
+    assert (courriels, textos) == ([], [])
+
+
+@pytest.mark.parametrize("avec_demande", [False, True])
+async def test_a1_fin_rejouee_une_seule_alerte(essai_de, monkeypatch, avec_demande):
+    """La fin rejouée (le filet, un second crochet) n'alerte pas deux fois : un courriel, un SMS, avec ou sans demande."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    if avec_demande:
+        e, _ = await _prete_et_demande(essai_de)
+    else:
+        e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+        await retrouver(e)
+    e.fiche_de_l_appel["allergie"] = "noix"
+    await e.finir_l_appel()
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)
