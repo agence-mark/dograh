@@ -160,12 +160,23 @@ async def _sur_un_regime(source: Source, p: dict[str, Any], produit: str | None,
     return _regime_dit(source, retenue[0], regime, await _regles_d_information(source))
 
 
+def _renvoi_au_restaurant(info: dict[str, Any], **faits: Any) -> Resultat:
+    """D22 : le restaurant a choisi de renvoyer toute question d'allergène vers lui : le fait, la consigne du restaurant, aucun article rendu. Le modèle dit les mots."""
+    return Resultat("OK", {**faits, "signalement": "renvoye_au_restaurant", "equipe_confirme": True, **_consigne_d_allergie(info)}, "")
+
+
 async def _ce_qui_est_sans(source: Source, p: dict[str, Any], regles: Reglages, a_eviter: str, rubrique: str | None) -> Resultat:
-    """E9b-2 : ``a_eviter`` sans article : un ou des allergènes connus → ``_chercher_ce_qui_est_sans`` ; autre chose → la recherche par ingrédient (« sans »)."""
+    """E9b-2 : ``a_eviter`` sans article. Le réglage « allergies renvoyées au restaurant » est lu avant toute recherche (D22) : allumé, ``renvoye_au_restaurant``, aucun plat.
+    Sinon un ou des allergènes connus → ``_chercher_ce_qui_est_sans`` ; autre chose (« kiwi », « oignons ») → la recherche par ingrédient (« sans »), rendue
+    ``a_confirmer_par_l_equipe`` : une chose hors des quatorze n'est jamais garantie par une liste d'ingrédients peut-être incomplète (A4)."""
+    info = await _regles_d_information(source)
+    if info.get("allergies_renvoyees_au_restaurant"):
+        return _renvoi_au_restaurant(info)
     codes, mot_inconnu = _signalements_dits(source, a_eviter)  # Pierre 9 : TOUS les allergènes dits, jamais le dernier seul
     if codes:
         return await _chercher_ce_qui_est_sans(source, p, codes, mot_inconnu, rubrique)
-    return await chercher_par_ingredient(source, p, regles, a_eviter, contient=False, rubrique=rubrique)
+    trouve = await chercher_par_ingredient(source, p, regles, a_eviter, contient=False, rubrique=rubrique)
+    return Resultat(trouve.statut, {**trouve.faits, "a_confirmer_par_l_equipe": True}, trouve.suggestion, trouve.manque)
 
 
 def _composition(p: dict[str, Any], fiche: dict[str, Any], option: dict[str, Any] | None, info: dict[str, Any]) -> Resultat:
@@ -206,7 +217,7 @@ async def _fiche_de_l_article(source: Source, p: dict[str, Any], produit: str, s
     if not signale and not la_liste:
         return _composition(p, fiche, option, info)
     if info.get("allergies_renvoyees_au_restaurant"):  # D22 : le restaurant a choisi de renvoyer toute question d'allergène vers lui
-        return Resultat("OK", {"article": fiche["nom"], "signalement": "renvoye_au_restaurant", "equipe_confirme": True, **_consigne_d_allergie(info)}, "")
+        return _renvoi_au_restaurant(info, article=fiche["nom"])
     dit = _signalement_dit(source, fiche, option, signale or "", la_liste=la_liste)
     return Resultat(dit.statut, {**dit.faits, **_consigne_d_allergie(info)}, dit.suggestion, dit.manque)
 
