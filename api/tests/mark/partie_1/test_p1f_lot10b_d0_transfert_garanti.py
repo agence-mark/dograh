@@ -86,6 +86,16 @@ async def test_temoin_un_agent_ordinaire_avec_transfert_garanti_transfere_toujou
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("variables", [{"numero_transfert": "+33611223344"}, {}])
+async def test_temoin_un_agent_ordinaire_a_la_variable_numero_transfert_sans_marqueur(variables):
+    """Pas de marqueur : l'outil est celui d'un agent ordinaire. Avec un numéro, le code le lance comme avant la tranche ; sans numéro, il est montré (et le geste dira l'échec)."""
+    engine = await _moteur_avec_l_outil_du_gabarit(variables, _outil(gabarit=False))
+    await _jouer_l_arrivee(engine)
+    assert _appels(engine) == [NOM]
+    assert _etats(engine) == ["lance"]
+
+
+@pytest.mark.asyncio
 async def test_la_mise_en_relation_figee_ignore_l_outil_du_gabarit():
     """Même défaut par l'autre chemin : le réglage « mise en relation » ne dit jamais « Je vous mets en relation » devant l'outil du gabarit."""
     engine = await _moteur_fige(etat="OUVERT")
@@ -112,7 +122,11 @@ LA_PORTE = {"_transfert_expose", "_outil_de_transfert_montre"}
 
 
 def _nomme(noeud: ast.AST) -> set[str]:
-    return {n.attr for n in ast.walk(noeud) if isinstance(n, ast.Attribute)} | {n.id for n in ast.walk(noeud) if isinstance(n, ast.Name)}
+    """Ce qui désigne la catégorie : ``ToolCategory.TRANSFER_CALL`` ou la chaîne ``'transfer_call'`` comparée (une comparaison à la chaîne est un lecteur aussi)."""
+    noms = {n.attr for n in ast.walk(noeud) if isinstance(n, ast.Attribute)} | {n.id for n in ast.walk(noeud) if isinstance(n, ast.Name)}
+    if any(isinstance(k, ast.Constant) and k.value == "transfer_call" for c in ast.walk(noeud) if isinstance(c, ast.Compare) for k in ast.walk(c)):
+        noms.add("TRANSFER_CALL")
+    return noms
 
 
 def _appelle_la_porte(fonction: ast.AST) -> bool:
@@ -133,6 +147,13 @@ def _lecteurs_des_outils_de_transfert() -> dict[str, bool]:
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and "TRANSFER_CALL" in _nomme(n) and n.name not in EXECUTENT:
                 sortie[f"{fichier}::{n.name}"] = _appelle_la_porte(n)
     return sortie
+
+
+def test_l_inventaire_voit_une_comparaison_a_la_chaine_transfer_call():
+    lecteur = ast.parse("async def f(o):\n    return [t for t in o if t.category == 'transfer_call']").body[0]
+    docstring = ast.parse('def f(o):\n    """transfer_call"""\n    return 1').body[0]
+    assert "TRANSFER_CALL" in _nomme(lecteur)
+    assert "TRANSFER_CALL" not in _nomme(docstring)
 
 
 def test_l_inventaire_voit_un_appel_et_pas_un_mot_dans_un_commentaire():

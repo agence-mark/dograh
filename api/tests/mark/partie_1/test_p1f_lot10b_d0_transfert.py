@@ -44,31 +44,36 @@ def _transfert(destination: str, source: str = "static") -> SimpleNamespace:
 DESTINATION_DU_GABARIT = "{{numero_transfert}}"
 
 
+def _transfert_du_gabarit() -> SimpleNamespace:
+    """L'outil que le gabarit pose : seul le marqueur ``pose_par`` le désigne (jamais le nom de la variable de destination)."""
+    return SimpleNamespace(category="transfer_call", definition={"type": "transfer_call", "config": {"destination_source": "static", "destination": DESTINATION_DU_GABARIT, "pose_par": "gabarit"}})
+
+
 def test_l_outil_est_montre_avec_un_numero_regle():
-    assert _gestionnaire({"numero_transfert": "+33611223344"})._transfert_expose(_transfert(DESTINATION_DU_GABARIT)) is True
+    assert _gestionnaire({"numero_transfert": "+33611223344"})._transfert_expose(_transfert_du_gabarit()) is True
 
 
 @pytest.mark.parametrize("variables", [{}, {"numero_transfert": ""}, {"numero_transfert": "   "}, {"numero_transfert": None}])
 def test_l_outil_est_cache_sans_numero_regle(variables):
     """Sans numéro réglé : outil caché (et le fait ``transfert`` vaut ``impossible``, jamais une promesse sans geste)."""
-    assert _gestionnaire(variables)._transfert_expose(_transfert(DESTINATION_DU_GABARIT)) is False
+    assert _gestionnaire(variables)._transfert_expose(_transfert_du_gabarit()) is False
 
 
 def test_l_outil_est_cache_apres_un_renvoi_rate_meme_avec_un_numero():
     fiche = {CLE_TRANSFERTS: [{"issue": "sans_reponse"}]}
     g = _gestionnaire({"numero_transfert": "+33611223344"}, gathered=fiche)
-    assert g._transfert_expose(_transfert(DESTINATION_DU_GABARIT)) is False
+    assert g._transfert_expose(_transfert_du_gabarit()) is False
 
 
 def test_un_renvoi_decroche_ne_cache_pas_l_outil():
     fiche = {CLE_TRANSFERTS: [{"issue": "decroche"}]}
-    assert _gestionnaire({"numero_transfert": "+33611223344"}, gathered=fiche)._transfert_expose(_transfert(DESTINATION_DU_GABARIT)) is True
+    assert _gestionnaire({"numero_transfert": "+33611223344"}, gathered=fiche)._transfert_expose(_transfert_du_gabarit()) is True
 
 
 @pytest.mark.parametrize("etat,attendu", [(OUVERT, True), (SUR_RENDEZ_VOUS, True), (FERME, False)])
 def test_l_outil_suit_l_ouverture(etat, attendu):
     g = _gestionnaire({"numero_transfert": "+33611223344", "etat_ouverture": etat})
-    assert g._transfert_expose(_transfert(DESTINATION_DU_GABARIT)) is attendu
+    assert g._transfert_expose(_transfert_du_gabarit()) is attendu
 
 
 def test_un_agent_ordinaire_garde_son_comportement():
@@ -227,3 +232,10 @@ def test_une_commande_ordinaire_est_inchangee_par_l_outil():
     assert _noms(c7, "commande").index(NOM_DE_L_OUTIL) == 2  # après lire : l'ordre du nœud (fiche, lire, transfert), puis ceux du moteur
     for etape in ("accueil", "reservation", "service"):
         assert _noms(c7, etape) == _noms(_fichier_du_contrat(6), etape)
+
+
+def test_un_agent_ordinaire_avec_la_variable_numero_transfert_garde_son_comportement():
+    """``numero_transfert`` est une variable documentée pour tous les agents : sans marqueur, l'outil est montré même sans numéro réglé, comme avant la tranche."""
+    g = _gestionnaire({})
+    assert g._transfert_expose(_transfert(DESTINATION_DU_GABARIT)) is True
+    assert g._transfert_expose(_transfert("appel {{numero_transfert}}")) is True
