@@ -36,6 +36,16 @@ def code_de_l_issue(reglages: Any, issue: str) -> str:
     return code.strip() if isinstance(code, str) and code.strip() else issue
 
 
+def retirer_l_issue_de_l_appel(fiche: Any, issue: str) -> bool:
+    """Second audit de Pierre (petits rejoués) : retire l'issue posée quand c'est ``issue`` (« gardez-la » défait l'annulation qui l'avait posée) ; une autre issue, ou aucune, reste.
+    Rend vrai quand elle a été retirée."""
+    if not isinstance(fiche, dict) or fiche.get(CLE_DE_L_ISSUE) != issue:
+        return False
+    fiche.pop(CLE_DE_L_ISSUE, None)
+    fiche.pop("call_disposition", None)
+    return True
+
+
 def poser_l_issue(ctx: Any, issue: str) -> None:
     """L'issue de l'appel, posée dans la fiche de l'appel (P6 : « commande enregistrée » n'est jamais écrasée). Une fiche ou un réglage mal formé (``_PANNES_ATTENDUES``) ne lève pas : journal."""
     try:

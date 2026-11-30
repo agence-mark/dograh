@@ -1925,6 +1925,9 @@ def _question_d_article_ouverte(p: dict[str, Any]) -> bool:
 def _poser_l_issue_de_la_fiche(ctx: Any, p: dict[str, Any], avant: dict[str, Any], resultats: list[dict[str, Any]] | None = None) -> None:
     """Après la fiche : enregistrée, ou annulée (en cours ou enregistrée) dans CE geste, même si un mode ou un « c'est tout » qui suit a effacé la marque et que le panier finit vide."""
     annulee_dans_la_fiche = any((x.get("faits") or {}).get("annulee") or (x.get("faits") or {}).get("commande_annulee") for x in resultats or [])
+    if any((x.get("faits") or {}).get("annulation_retiree") for x in resultats or []):  # « gardez-la » : l'annulation posée plus tôt n'est plus l'issue de l'appel
+        ISSUES.retirer_l_issue_de_l_appel(getattr(ctx, "fiche", None), "commande_annulee")
+        return
     if ETAPE.ecrite_par_cet_appel(p.get("enregistree")) and not ETAPE.ecrite_par_cet_appel(avant.get("enregistree")):  # point 14 : une commande seulement reprise n'est pas écrite
         poser_l_issue(ctx, "commande_enregistree")
     elif (annulee_dans_la_fiche and _panier_vide_apres_l_annulation(p)) or (p.get("annulee") and not avant.get("annulee")) or (p.get("numero_de_la_commande_annulee") and p.get("numero_de_la_commande_annulee") != avant.get("numero_de_la_commande_annulee")):
