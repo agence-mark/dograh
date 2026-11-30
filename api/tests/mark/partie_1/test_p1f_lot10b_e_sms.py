@@ -539,3 +539,31 @@ async def test_sms_annulation_en_attente_en_panne_ne_coupe_pas_la_boucle(essai_d
     assert (await ligne(e1, premiere))["statut"] == "annulee" and (await ligne(e1, seconde))["statut"] == "annulee"
     cles = sorted(e["cle"].split(":")[2] for e in _de(envoyes, ANNULEE))
     assert cles == sorted([premiere, seconde] if panne == "sain" else [seconde]), (panne, envoyes)
+
+
+@pytest.mark.parametrize("remplace", [True, False])
+async def test_sms_fuseau_en_panne_ne_coupe_pas_l_envoi_en_caisse(essai_de, envoyes, monkeypatch, remplace):
+    """Le fuseau (l'heure du SMS) se lit dans la porte : en panne, la neuve part quand même en caisse. ``remplace`` : le SMS « modifiée » ; sinon la confirmation ordinaire."""
+    async def panne(c_, etablissement_id):
+        raise ConnectionError("base tombée")
+
+    if remplace:
+        e1, _, _ = await premiere_commande(essai_de)
+        await _allumer_la_confirmation(e1)
+        monkeypatch.setattr(FIN, "fuseau_de", panne)
+        envoyes.clear()
+        e2 = await second_appel(e1)
+        await changer(e2)
+        await e2.finir_l_appel()
+        assert len(e2.source.prise.recues) == 2, e2.source.prise.recues  # la première, puis la neuve
+        assert (await lignes_de_l_appel(e2))[0]["statut"] == "nouvelle"
+        assert _de(envoyes, MODIFIEE) == [], envoyes
+    else:
+        e1, numero, _ = await premiere_commande(essai_de, envoyer=False)
+        await _allumer_la_confirmation(e1)
+        monkeypatch.setattr(FIN, "fuseau_de", panne)
+        envoyes.clear()
+        await e1.finir_l_appel()
+        assert len(e1.source.prise.recues) == 1, e1.source.prise.recues
+        assert (await ligne(e1, numero))["statut"] == "nouvelle"
+        assert _de(envoyes, ENREGISTREE) == [], envoyes
