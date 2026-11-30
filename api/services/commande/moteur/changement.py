@@ -120,14 +120,18 @@ async def annuler_commande_enregistree(source: Source, p: dict[str, Any], regles
 async def garder_la_commande(source: Source, p: dict[str, Any], appel_id: str | None) -> Resultat:
     """10B-c (audit de Pierre, point 12) : « finalement, gardez-la » après le « oui » d'une annulation d'une commande d'un autre appel : la marque de cet appel est retirée en
     base (la fin de l'appel et le filet n'ont plus rien à régler), la demande restée à poser après une panne n'est plus retentée. Le fait rendu est ``annulation_retiree``.
-    Sans demande dans cet appel : ``case_sans_objet``. Une panne de base lève (la porte dit l'indisponibilité, jamais « retirée ») ; rien n'est retiré du panier avant."""
-    numero = p.get(ETAPE.CLE_ANNULATION_DEMANDEE)
-    if not numero:
+    Sans demande dans cet appel : ``case_sans_objet``. Une panne de base lève (la porte dit l'indisponibilité, jamais « retirée ») ; rien n'est retiré du panier avant.
+    Audit de Pierre (R2) : gardée, elle redevient la commande de CET appel (``reprendre_la_commande_visee``) : un ajout dit ensuite la change (une seule commande en
+    caisse, jamais une neuve à côté d'elle)."""
+    demandee = p.get(ETAPE.CLE_ANNULATION_DEMANDEE)
+    if not demandee:
         return avec_le_panier(_r("INTERDIT", {"raison": "case_sans_objet"}, ""), p)
+    numero = str(demandee["numero"])
     if p.get(CLE_ANNULATION_DEMANDEE_A_REFAIRE) == numero:
         p.pop(CLE_ANNULATION_DEMANDEE_A_REFAIRE)  # jamais posée (panne au « oui ») : elle n'est plus retentée
-    await source.retirer_la_demande_d_annulation(str(numero), str(appel_id or ""))
+    await source.retirer_la_demande_d_annulation(numero, str(appel_id or ""))
     p.pop(ETAPE.CLE_ANNULATION_DEMANDEE)
+    await reprendre_la_commande_visee(source, p, numero, str(demandee.get("ou_en_est")))
     return avec_le_panier(_r("OK", {"annulation_retiree": True}, ""), p)
 
 
@@ -181,7 +185,8 @@ async def _annuler_la_commande_visee(source: Source, p: dict[str, Any], regles: 
     if str(commande["numero"]) != remplace:
         await tenter_l_annulation(source, p, str(commande["numero"]))  # la neuve est une ligne ``retenue`` de cet appel : une panne est retentée (T38)
     await vider_commande(source, p, regles)
-    ETAPE.transition(p, ETAPE.ANNULEE_APRES_ENREGISTREMENT, numero_court=commande.get("numero_court"), numero=None, demandee=remplace)
+    ETAPE.transition(p, ETAPE.ANNULEE_APRES_ENREGISTREMENT, numero_court=commande.get("numero_court"), numero=None,
+                     demandee={"numero": remplace, "ou_en_est": commande.get("ou_en_est")})
     CONV.poser_question(p, None)
     return avec_le_panier(_r("OK", {"annulation_notee": True, "commande_annulee": commande.get("numero_court")}, ""), p)
 

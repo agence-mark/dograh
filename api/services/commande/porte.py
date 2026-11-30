@@ -1376,7 +1376,10 @@ async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | Non
     if case == contrat.CASE_RETROUVER:
         return await _case_retrouver(f)
     if case == contrat.CASE_GARDER:
-        return await moteur.garder_la_commande(f.source, f.p, f.appelant.appel_id), case
+        r = await moteur.garder_la_commande(f.source, f.p, f.appelant.appel_id)
+        if moteur.commande_de_l_appel(f.p) is not None:  # R2 : gardée, elle est rechargée ; un ajout dans la même fiche la change (comme après la recherche)
+            f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)
+        return r, case
     if case == "reponse":
         return None if f.reponse_sans_objet else await _case_reponse(f)
     cases = {"retirer_article": _case_retirer, "changer_quantite": _case_changer_quantite, "ajouter": _case_ajouter, "c_est_tout": _case_c_est_tout}
