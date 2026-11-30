@@ -70,6 +70,7 @@ class VueDeLaCommande:
     annulee: bool = False
     ligne_de_formule: bool = False
     objets_de_la_carte: dict[str, bool] = field(default_factory=dict)
+    commande_visee: bool = False  # une commande déjà passée a été retrouvée dans cet appel (tranche 10B-b)
 
     @classmethod
     def depuis_un_dict(cls, d: dict[str, Any]) -> VueDeLaCommande:
@@ -78,6 +79,9 @@ class VueDeLaCommande:
 
 CLE_DES_OBJETS = "commande_objets_de_la_carte"
 CLE_DU_TOUR = "tour_de_la_personne"
+CLE_COMMANDE_VISEE = "commande_visee"  # dans la fiche de l'appel (jamais dans le panier) : ``{numero_court}`` de la commande retrouvée par ``retrouver_une_commande_enregistree``
+CLE_ESSAIS_DE_RETROUVER = "retrouver_essais"  # dans la fiche de l'appel : combien de recherches d'une commande déjà passée n'ont rien retrouvé (la base qui tombe ne compte pas)
+CASE_RETROUVER = "retrouver_une_commande_enregistree"
 
 
 def question_posee(question: dict | None, tour: int) -> bool:
@@ -103,6 +107,7 @@ def vue_de_l_appel(fiche: dict) -> VueDeLaCommande:
         annulee=bool(p.get("annulee")),
         ligne_de_formule=any(l.get("formule_id") or l.get("etapes") for l in p.get("lignes") or []),
         objets_de_la_carte=dict((fiche or {}).get(CLE_DES_OBJETS) or {}),
+        commande_visee=bool((fiche or {}).get(CLE_COMMANDE_VISEE)),
     )
 
 
@@ -204,8 +209,16 @@ def cases_de_la_carte(vue: VueDeLaCommande) -> set[str]:
     return {chemin for chemin, objet in CASES_DES_BRIQUES.items() if not objets.get(objet)}
 
 
+def retrouver_cachee(vue: VueDeLaCommande) -> bool:
+    """``retrouver_une_commande_enregistree`` (la fiche, version 7) sert à reprendre une commande d'un appel d'avant : cachée dès qu'une commande est commencée, enregistrée ou visée,
+    ou qu'une question attend. La case du même nom de l'étape « service » n'est pas concernée (elle a sa propre fiche)."""
+    return bool(vue.lignes or vue.mode or vue.enregistree or vue.commande_visee or vue.question)
+
+
 def cases_cachees(vue: VueDeLaCommande) -> set[str]:
     cachees = set(cases_de_la_carte(vue))
+    if retrouver_cachee(vue):
+        cachees.add(CASE_RETROUVER)
     if not cases_de_fin_ouvertes(vue):
         cachees |= set(CASES_DE_FIN)
     elif not billet_visible(vue):

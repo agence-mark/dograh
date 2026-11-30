@@ -51,10 +51,11 @@ def _sur_chaque_liste_de_cases(valeur, geste):
 
 def _avec_les_cases_ajoutees(valeur, ajouts: list[dict]):
     """Les cases que la version 7 ajoute à une fiche (``cases_ajoutees`` d'``ecarts_v7.json``) : chacune se place après la case ``apres``, dans toute liste de cases qui porte aussi
-    les cases de ``quand`` (la fiche de la commande, jamais un autre outil qui a un « prenom »)."""
+    les cases de ``quand`` et aucune de ``sans`` (la fiche de la commande, jamais un autre outil qui a un « prenom » ; ``sans`` : un état qui se reconnaît à ce qu'il n'a pas, la commande
+    encore vide qui n'a ni ``annuler_la_commande`` ni ``vider_le_panier``)."""
     def ajouter(proprietes: dict) -> dict:
         for a in ajouts:
-            if a["case"] not in proprietes and a["apres"] in proprietes and all(c in proprietes for c in a["quand"]):
+            if a["case"] not in proprietes and a["apres"] in proprietes and all(c in proprietes for c in a["quand"]) and not any(c in proprietes for c in a.get("sans", ())):
                 proprietes = {nom: s for cle, v in proprietes.items() for nom, s in ((cle, v), *(((a["case"], a["schema"]),) if cle == a["apres"] else ()))}
         return proprietes
 

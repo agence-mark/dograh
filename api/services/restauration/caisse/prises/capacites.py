@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from api.db.bases_clients.restauration_commande import MOTS_OU_EN_EST
+
 # Valeurs fermées de la fiche. Deux écarts au texte du lot 0, notés au compte rendu : ``lu_et_envoye`` (HubRise lit l'état
 # de la caisse ET l'écrit : « lu puis envoyé » de la fiche) et ``aucune`` pour les notifications (le portail n'en reçoit pas).
 CarteMode = Literal["lue", "envoyee", "non"]
@@ -26,7 +28,7 @@ ETAPE_INCONNUE = "inconnu"
 
 # Lot 10B-a : les quatre mots COMMUNS que rend « relire une commande chez la caisse » (contrat § 2.1). Une caisse dit son statut dans SES mots ;
 # la table qui les range vit dans le connecteur de la caisse, jamais ici. Pas de réponse sûre : ``lecture_impossible`` sur la relecture, jamais un mot deviné.
-OU_EN_EST_RELU = ("pas_encore_partie", "en_caisse", "prete", "finie")
+OU_EN_EST_RELU = MOTS_OU_EN_EST  # la liste du classeur, la seule (tranche 10B-b)
 
 REPRESENTABLE = frozenset(
     {

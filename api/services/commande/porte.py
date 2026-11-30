@@ -39,7 +39,9 @@ from api.services.actions_communes.plafonds import plafond_d_operations
 from api.services.actions_communes.repli import STATUTS_QUI_REFUSENT, poser_le_fait_bloquant, statut_qui_refuse
 from api.services.actions_communes.resultat import avec_le_fait_du_numero_affiche, phrase_du_code
 from api.services.actions_communes.types import ConsigneLivreur
+from api.services.actions_communes.forme import valeur_dite_par_elle
 from api.services.apres_appel.rappels import CLE_RAPPEL, ORIGINE_COMMANDE
+from api.services.etablissements.appel import CLE_NUMERO_TRANSFERT
 from api.services.commande import contrat, etat_pour_le_modele, moteur
 from api.services.commande.moteur.socle import prealable_du_metier
 from api.services.commande.moteur.socle import CLE_STATUT_LU
@@ -91,7 +93,7 @@ def regles_de_la_commande(ctx: Any):
 # L'ordre d'exécution des cases (``banc-b5/contrat_b5.py`` ``fiche_vers_items``, aux noms de la version finale ; vérifié contre le guichet de
 # ``banc-b13/commande_b13.py`` ``executer_fiche``) : vider et annuler, réponse, retraits, changements, ajouts, informations, c'est tout.
 ORDRE_DES_CASES = (
-    "vider_le_panier", "annuler_la_commande", "annuler_une_commande_enregistree", "reponse", "retirer_article", "changer_quantite", "ajouter",
+    "vider_le_panier", "annuler_la_commande", "annuler_une_commande_enregistree", contrat.CASE_RETROUVER, "reponse", "retirer_article", "changer_quantite", "ajouter",
     "mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", *contrat.CASES_DE_FIN, "note_generale",  # les cases de fin viennent du contrat, dans son ordre
     "code_de_remise", "reduction_annoncee", "c_est_tout",
 )
@@ -952,13 +954,39 @@ async def _refus_des_cases(f: LaFiche, refus: list[dict]) -> None:
         # B4 (M7, table « phase → cases ») : enregistrée, le règlement, le numéro et le prénom ne changent plus rien ; avant, notés en silence et
         # « C'est noté » dit (RC4, E16 → G19)
         refus.append(B.refus("deja_fait", fin_redite, reste="la commande de cet appel est déjà enregistrée"))
-    libres = B.valeur_pas_dans_ses_mots(fiche, paroles, dit)
-    if libres is not None:
-        refus.append(libres)
+    refus.extend(r for r in (B.valeur_pas_dans_ses_mots(fiche, paroles, dit), _refus_de_la_recherche(fiche, ctx, paroles, dit)) if r is not None)
     accepte_ici = bool(f.reponse and f.reponse.get("sens") == "accepte" and (CONV.question_de(p) or {}).get("type") == "relecture")
     fin = B.recapitulatif_pas_accepte(fiche, contrat.CASES_DE_FIN, ETAPE.accord(p), accepte_ici)
     if fin is not None:
         refus.append(fin)
+
+
+def _dite_par_elle(champ: str, valeur: Any, paroles: list[str], dit: list[str]) -> bool:
+    """Une valeur de la recherche d'une commande passée est dans ses mots : le téléphone par ses chiffres, le total et le numéro par leurs chiffres, le reste par ses mots."""
+    if champ == "telephone":
+        return valeur_dite_par_elle(valeur, "telephone", paroles)
+    if champ == "total":
+        return valeur_dite_par_elle(valeur, "nombre", paroles)
+    if champ == "numero_de_commande":
+        chiffres = "".join(c for c in str(valeur) if c.isdigit())
+        return valeur_dite_par_elle(valeur, "prenom", paroles, dit) or bool(chiffres) and valeur_dite_par_elle(chiffres.lstrip("0") or "0", "nombre", paroles)
+    if champ == "articles":
+        return all(valeur_dite_par_elle(a, "prenom", paroles, dit) for a in valeur)
+    return valeur_dite_par_elle(valeur, "prenom", paroles, dit)
+
+
+def _refus_de_la_recherche(fiche: dict[str, Any], ctx: Any, paroles: list[str], dit: list[str]) -> dict | None:
+    """``retrouver_une_commande_enregistree`` : chaque valeur est dans ses mots (jamais un prénom ou un numéro tiré du contexte) ; et la case est refusée une fois deux
+    recherches sans résultat (``deja_demande`` : la suite est l'équipe, ce que le modèle dit d'après les faits de la seconde)."""
+    demande = fiche.get(contrat.CASE_RETROUVER)
+    if not isinstance(demande, dict):
+        return None
+    if int((ctx.fiche or {}).get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0) >= ESSAIS_DE_RETROUVER:
+        return B.refus("deja_demande", [contrat.CASE_RETROUVER], reste="deux recherches n'ont rien retrouvé : la case ne se rejoue plus dans cet appel")
+    inventes = [c for c, v in demande.items() if v not in (None, "", []) and not _dite_par_elle(c, v, paroles, dit)]
+    if inventes:
+        return B.refus("valeur_pas_dans_ses_mots", [contrat.CASE_RETROUVER], valeurs={c: "" for c in inventes}, reste="une valeur pour retrouver une commande se prend seulement si elle est dite")
+    return None
 
 
 def _prenom_qui_change(p: dict[str, Any], case: str, valeur: Any) -> bool:
@@ -1013,7 +1041,7 @@ def _fiche_dite(du_modele: dict[str, Any], lue: dict[str, Any], reponse_ecartee:
 
 
 CLE_DES_FICHES_AJOUTEES = "fiches_ajoutees"  # les clés des fiches, et des cases ``ajouter`` du tour, dont un article a été pris (le tour d'avant en fait partie) ; un article refusé n'y entre pas
-CASES_QUI_CHANGENT_LE_PANIER = tuple(c for c in ORDRE_DES_CASES[:ORDRE_DES_CASES.index("ajouter")] if c != "reponse")  # T34 : avec l'une d'elles, l'article redit n'est pas « le même »
+CASES_QUI_CHANGENT_LE_PANIER = tuple(c for c in ORDRE_DES_CASES[:ORDRE_DES_CASES.index("ajouter")] if c not in ("reponse", contrat.CASE_RETROUVER))  # T34 : avec l'une d'elles, l'article redit n'est pas « le même » ; retrouver une commande passée ne touche pas au panier (X6)
 
 
 CASES_QUI_SUIVENT_UNE_ANNULATION = tuple(c for c in ORDRE_DES_CASES if (c in contrat.CASES_QUI_CHANGENT_LA_COMMANDE or c in INFORMATIONS) and c != "vider_le_panier")  # T32 : ce qui, dit avec « annuler », la rend ambiguë
@@ -1297,6 +1325,24 @@ async def _case_annuler_enregistree(f: LaFiche) -> tuple[Resultat, str]:
     return await moteur.annuler_commande_enregistree(f.source, f.p, f.regles), "annuler_une_commande_enregistree"  # la raison du refus (introuvable)
 
 
+ESSAIS_DE_RETROUVER = 2  # recherches sans résultat permises dans un appel : la première demande une donnée de plus, la seconde dit qu'il manque tout et ouvre le transfert
+
+
+async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
+    """``retrouver_une_commande_enregistree`` (version 7) : la commande du jour d'un appel d'avant, par le numéro qui appelle ou par deux données. Retrouvée : elle est « visée »
+    dans la fiche de l'appel (la case se cache) ; introuvable : la recherche est comptée ; base indisponible : rien n'est compté, rien n'est dit de faux."""
+    fiche_de_l_appel = f.ctx.fiche
+    demande = {k: v for k, v in f.fiche[contrat.CASE_RETROUVER].items() if v not in (None, "", [])}
+    essais = int(fiche_de_l_appel.get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0)
+    transfert_regle = bool((f.ctx.appel or {}).get(CLE_NUMERO_TRANSFERT))
+    r = await moteur.retrouver_commande(f.source, f.p, f.regles, f.appelant, demande=demande, essais=essais, transfert_regle=transfert_regle)
+    if r.statut == "OK":
+        fiche_de_l_appel[contrat.CLE_COMMANDE_VISEE] = {"numero_court": r.faits["commande"]["numero_court"]}
+    elif r.statut == "INTROUVABLE":
+        fiche_de_l_appel[contrat.CLE_ESSAIS_DE_RETROUVER] = essais + 1
+    return r, contrat.CASE_RETROUVER
+
+
 async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | None] | None:
     """Une case, par son opération nommée. ``None`` : rien n'est exécuté. Sinon ``(résultat, opération)`` ; sans opération, la case a déjà rangé ses résultats."""
     if case in INFORMATIONS:
@@ -1316,6 +1362,8 @@ async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | Non
         return r, case
     if case == "annuler_une_commande_enregistree":
         return await _case_annuler_enregistree(f)
+    if case == contrat.CASE_RETROUVER:
+        return await _case_retrouver(f)
     if case == "reponse":
         return None if f.reponse_sans_objet else await _case_reponse(f)
     cases = {"retirer_article": _case_retirer, "changer_quantite": _case_changer_quantite, "ajouter": _case_ajouter, "c_est_tout": _case_c_est_tout}

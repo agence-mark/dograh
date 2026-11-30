@@ -113,6 +113,56 @@
     "description": "Une seule chose qu'elle veut dans le plat, avec ses mots, quand elle cherche dans la carte : jamais avec article. Deux choses, deux appels."
    },
    "ou": "case contient de l'outil lire de la commande (lot 9a : lecture par cases ; le modèle dit la case, le code ne lit plus le texte de article)"
+  },
+  {
+   "n": "10B-b-retrouver",
+   "apres": "ajouter",
+   "quand": [
+    "ajouter",
+    "mode_de_retrait",
+    "c_est_tout"
+   ],
+   "sans": [
+    "annuler_la_commande",
+    "vider_le_panier",
+    "annuler_une_commande_enregistree"
+   ],
+   "case": "retrouver_une_commande_enregistree",
+   "schema": {
+    "type": "object",
+    "description": "Elle veut retrouver une commande passée dans un appel d'avant : seulement ce qu'elle dit, jamais ce que tu devines. Son numéro qui appelle suffit, sinon deux données dont une qui la désigne.",
+    "properties": {
+     "numero_de_commande": {
+      "type": "string",
+      "description": "Le numéro de commande dit, avec sa lettre."
+     },
+     "telephone": {
+      "type": "string",
+      "description": "Le téléphone dit pour la commande, en chiffres."
+     },
+     "prenom": {
+      "type": "string",
+      "description": "Le prénom de la commande, tel que dit."
+     },
+     "articles": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+       "type": "string"
+      },
+      "description": "Un ou deux articles de la commande, ses mots."
+     },
+     "total": {
+      "type": "number",
+      "description": "Le total dit, en euros."
+     },
+     "adresse": {
+      "type": "string",
+      "description": "L'adresse de livraison dite."
+     }
+    }
+   },
+   "ou": "case retrouver_une_commande_enregistree de la fiche de la commande (tranche 10B-b : retrouver la commande d'un appel à l'autre ; version 7 seulement, le service garde sa case)"
   }
  ],
  "cases_decrites": [
