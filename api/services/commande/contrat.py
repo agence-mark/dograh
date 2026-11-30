@@ -79,7 +79,7 @@ class VueDeLaCommande:
 
 CLE_DES_OBJETS = "commande_objets_de_la_carte"
 CLE_DU_TOUR = "tour_de_la_personne"
-CLE_COMMANDE_VISEE = "commande_visee"  # dans la fiche de l'appel (jamais dans le panier) : ``{numero_court}`` de la commande retrouvée par ``retrouver_une_commande_enregistree``
+CLE_COMMANDE_VISEE = "commande_visee"  # dans la fiche de l'appel (jamais dans le panier) : ``{numero_court, numero}`` de la commande retrouvée par ``retrouver_une_commande_enregistree``
 CLE_ESSAIS_DE_RETROUVER = "retrouver_essais"  # dans la fiche de l'appel : combien de recherches d'une commande déjà passée n'ont rien retrouvé (la base qui tombe ne compte pas)
 CASE_RETROUVER = "retrouver_une_commande_enregistree"
 

@@ -45,6 +45,8 @@ from api.services.etablissements.appel import CLE_NUMERO_TRANSFERT
 from api.services.commande import contrat, etat_pour_le_modele, moteur
 from api.services.commande.moteur.socle import prealable_du_metier
 from api.services.commande.moteur.socle import CLE_STATUT_LU
+from api.services.commande.moteur.changement import reprendre_la_commande_visee
+from api.services.commande.moteur.lecture import CLE_NUMERO_RETROUVE
 from api.services.commande.briques import formule_a_etapes, ligne_de_formule_limitee
 from api.services.commande.briques import formule as FO
 from api.services.commande import etape as ETAPE
@@ -381,7 +383,7 @@ def _question_de(r: Resultat, numero: int, tour: int, p_de_la_question: dict[str
 
 def _faits_gardes() -> tuple[str, ...]:
     """Ce que le modèle ne voit jamais d'un résultat."""
-    return ("panier", CLE_ARTICLE_DIT, moteur.CLE_OPTION_DITE, moteur.CLE_CANDIDATS, CLE_STATUT_LU)
+    return ("panier", CLE_ARTICLE_DIT, moteur.CLE_OPTION_DITE, moteur.CLE_CANDIDATS, CLE_STATUT_LU, CLE_NUMERO_RETROUVE)
 
 
 def faits_publics_de_la_commande(r: Resultat) -> dict[str, Any]:
@@ -1330,14 +1332,19 @@ ESSAIS_DE_RETROUVER = 2  # recherches sans résultat permises dans un appel : la
 
 async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
     """``retrouver_une_commande_enregistree`` (version 7) : la commande du jour d'un appel d'avant, par le numéro qui appelle ou par deux données. Retrouvée : elle est « visée »
-    dans la fiche de l'appel (la case se cache) ; introuvable : la recherche est comptée ; base indisponible : rien n'est compté, rien n'est dit de faux."""
+    dans la fiche de l'appel (la case se cache) ; introuvable : la recherche est comptée ; base indisponible : rien n'est compté, rien n'est dit de faux.
+    10B-c (E3) : retrouvée et encore modifiable, elle devient la commande de cet appel (``reprendre_la_commande_visee``) ; le panier d'avant la fiche est alors celui-là,
+    pour qu'un ajout dit dans la même fiche soit un changement (« ajoutez une regina à ma commande »)."""
     fiche_de_l_appel = f.ctx.fiche
     demande = {k: v for k, v in f.fiche[contrat.CASE_RETROUVER].items() if v not in (None, "", [])}
     essais = int(fiche_de_l_appel.get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0)
     transfert_regle = bool((f.ctx.appel or {}).get(CLE_NUMERO_TRANSFERT))
     r = await moteur.retrouver_commande(f.source, f.p, f.regles, f.appelant, demande=demande, essais=essais, transfert_regle=transfert_regle)
     if r.statut == "OK":
-        fiche_de_l_appel[contrat.CLE_COMMANDE_VISEE] = {"numero_court": r.faits["commande"]["numero_court"]}
+        numero = str(r.faits[CLE_NUMERO_RETROUVE])
+        fiche_de_l_appel[contrat.CLE_COMMANDE_VISEE] = {"numero_court": r.faits["commande"]["numero_court"], "numero": numero}
+        if await reprendre_la_commande_visee(f.source, f.p, numero, str(r.faits["ou_en_est"])):
+            f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)
     elif r.statut == "INTROUVABLE":
         fiche_de_l_appel[contrat.CLE_ESSAIS_DE_RETROUVER] = essais + 1
     return r, contrat.CASE_RETROUVER

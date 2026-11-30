@@ -27,6 +27,8 @@ from api.db.bases_clients.annonce_heure import dite
 from api.db.bases_clients.recherche_liste_moteur import Reglages as ReglagesDeRecherche
 from api.db.bases_clients.restauration_commande import (
     OU_EN_EST,
+    RAISON_FINIE,
+    produits_des_codes,
     commandes_du_jour_de_service,
     quand_dit,
     article_de_la_carte,
@@ -51,11 +53,13 @@ from api.db.bases_clients.restauration_remise_offre import noter_une_offre_dite_
 from api.db.bases_clients.restauration_temps import annonce_pour
 from api.db.bases_clients.restauration_zone import (
     verifier_adresse as verifier_l_adresse,
+    zone_de_l_etablissement,
 )
 from api.services.actions_communes.moyens_de_paiement import LIBELLES_DITS, MOYEN_DE_BASE_SELON_LA_FICHE, RESERVES_AU_MODE
 from api.db.bases_clients.recherche_liste import Element
 from api.db.bases_clients.recherche_liste_moteur import chercher_dans_l_index, index_de
 from api.services.actions_communes.forme import lire_un_nombre, norm
+from api.services.commande.briques.consigne_et_emballage import LISTE_DES_FRAIS
 from api.services.commande.briques.formule import declinaisons_de_la_formule
 from api.services.commande.lecture import en_chiffres, une_quantite
 from api.services.commande.parole import heure_en_lettres
@@ -276,6 +280,34 @@ def champs_concordants(demande: dict[str, Any], commande: dict[str, Any]) -> fro
 def retrouvee_par_concordance(concordants: frozenset[str]) -> bool:
     """Au moins deux champs dont un propre à la personne : « deux reines, au nom de Karim » oui ; deux articles et un total, jamais."""
     return len(concordants) >= 2 and bool(concordants & CHAMPS_PROPRES)
+
+
+def _choix_pour_le_panier(choix: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """10B-c (E3) : les choix rendus par le chiffrage (prix, groupe) ramenés à ce que le panier pose (``option_code``, ``nom``, ``quantite``, ``choix``, l'étape d'une formule et
+    ses retraits) ; ce que le chiffrage ajoute lui-même (un retrait facturé, des frais) n'est pas repris : il le rajoute."""
+    return [
+        {"option_code": c["option_code"], "nom": c.get("nom"), "quantite": int(c.get("quantite") or 1), "choix": _choix_pour_le_panier(c.get("choix") or []),
+         **({"retires": list(c["retires"])} if "retires" in c else {}), **({"etape": c["etape"]} if c.get("etape") else {})}
+        for c in choix if not c.get("retire") and c.get("groupe") != LISTE_DES_FRAIS
+    ]
+
+
+def _reglement_dit(paiement: dict[str, Any]) -> dict[str, Any] | None:
+    """10B-c (E3) : le règlement écrit (``moyens`` et leurs montants) remis tel que la personne l'a dit (``moyen``, la ``part`` et le ``moyen_reste``, le billet) : le
+    code recalcule le reste et la monnaie sur le nouveau total."""
+    moyens = paiement.get("moyens") or []
+    if not moyens:
+        return None
+    dit: dict[str, Any] = {"moyen": moyens[0]["moyen"]}
+    if len(moyens) > 1:
+        dit.update(part=moyens[0]["montant"], moyen_reste=moyens[1]["moyen"])
+    if paiement.get("rendu_sur"):
+        dit["rendu_sur"] = paiement["rendu_sur"]
+    return dit
+
+
+def _iso(moment: datetime | None) -> str | None:
+    return moment.isoformat() if moment is not None else None
 
 
 class SourceClasseur:
@@ -526,9 +558,34 @@ class SourceClasseur:
                 "numero": str(c["numero"]), "numero_court": c["numero_court"], "statut": c["statut"], "ou_en_est": OU_EN_EST[c["statut"]], "mode": c["mode"], "total": c["total"],
                 "concordants": sorted(concordants[c["numero"]]),
                 "quand_dit": quand_dit(heure, maintenant_, fuseau) if heure else None, "contenu": [{"nom": ligne["nom"], "quantite": ligne["quantite"]} for ligne in c["lignes"]],
+                **({"raison_finie": RAISON_FINIE[c["statut"]]} if c["statut"] in RAISON_FINIE else {}),  # 10B-c (X11) : pourquoi elle ne se change plus
             }
 
         return Resultat("OK", {"du_numero_qui_appelle": [_vue(c) for c in du_numero], "par_concordance": [_vue(c) for c in par_concordance]})
+
+    async def commande_pour_le_panier(self, numero: str) -> dict[str, Any] | None:
+        """10B-c (E3) : la commande de CET établissement, lue entière (``commande_complete``), au format du panier (contrat ``Source.commande_pour_le_panier``). Le produit de
+        chaque ligne est relu à la carte d'après son code (une requête), la zone parmi celles de l'établissement. Une panne de base lève."""
+        etablissement = self.lieu.etablissement_id
+        commande = await commande_complete(self.c, etablissement, numero)
+        if commande is None:
+            return None
+        produits = await produits_des_codes(self.c, etablissement, [l["code_caisse"] for l in commande["lignes"] if not l["formule_id"]])
+        zone = await zone_de_l_etablissement(self.c, etablissement, commande["zone_id"])
+        lignes = [
+            {"ref": l["formule_id"] or produits.get(l["code_caisse"]), "code": l["code_caisse"], "nom": l["nom"], "quantite": l["quantite"],
+             "choix": _choix_pour_le_panier(l["choix"]), "retires": list(l["retires"]), "note": l["note"], "poids_g": l["poids_g"],
+             **({"formule_id": l["formule_id"]} if l["formule_id"] else {})}
+            for l in commande["lignes"]
+        ]
+        client = commande["client"]
+        return {
+            "numero": commande["numero"], "numero_court": commande["numero_court"], "heure_annoncee": _iso(commande["heure_annoncee"]), "total": commande["total"],
+            "mode": commande["mode"], "zone": {"id": zone["id"], "nom": zone["nom"]} if zone else None, "adresse": commande["adresse"],
+            "heure_voulue": _iso(commande["heure_voulue"]), "paiement": _reglement_dit(commande["paiement"]), "note": commande["note"],
+            "consigne_livreur": commande["consigne_livreur"], "lignes": lignes,
+            "client": {k: v for k, v in (("telephone", client["telephone"]), ("prenom", client["prenom"]), ("second_numero", client["second_numero"])) if v},
+        }
 
     async def envoyer(self, quoi: str, telephone: str | None, cle_unique: str, organisation: int | None) -> Resultat:
         """Un message demandé par l'appelant (la carte, le lien d'avis) : ``OK`` s'il est parti, ``DEJA_FAIT`` s'il l'a déjà été dans cet appel, ``REFUSEE`` s'il ne peut

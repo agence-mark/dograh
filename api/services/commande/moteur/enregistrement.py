@@ -154,8 +154,10 @@ def _note_de_la_commande(p: dict[str, Any]) -> str | None:
 
     morceaux = [{"texte": str(p["note"])}] if p.get("note") else []
     consigne = str(p.get("consigne_livreur") or "").strip()
-    if consigne and consigne.casefold() != CONSIGNE_AUCUNE and all(consigne != m["texte"] for m in morceaux):
-        morceaux.append({"texte": f"livreur : {consigne}"})
+    livreur = f"livreur : {consigne}"
+    # 10B-c (E3) : la note d'une commande reprise d'un autre appel porte déjà la consigne : elle n'est jamais écrite deux fois
+    if consigne and consigne.casefold() != CONSIGNE_AUCUNE and all(consigne != m["texte"] and livreur not in m["texte"] for m in morceaux):
+        morceaux.append({"texte": livreur})
     note = composer_la_note_de_commande(morceaux, p.get(CLE_NOTES_DU_GREFFIER))
     return note  # la taille est tenue par la composition : l'allergie n'est jamais coupée (D23)
 

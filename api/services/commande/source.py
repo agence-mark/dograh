@@ -105,6 +105,12 @@ class Source(Protocol):
         ou_en_est, mode, quand_dit, total, concordants, contenu: [{nom, quantite}]}`` (``concordants`` : les champs dits qui concordent avec CETTE commande). ``exclure_appel`` : la commande retenue de CET appel n'est pas « retrouvée ». Base indisponible :
         ``INDISPONIBLE`` avec ``lecture_impossible``, jamais ``INTROUVABLE``."""
 
+    async def commande_pour_le_panier(self, numero: str) -> dict[str, Any] | None:
+        """Tranche 10B-c (E3) : la commande ``numero`` de CE lieu, retrouvée d'un autre appel, telle que le panier la reprend pour la changer ou l'annuler :
+        ``{numero, numero_court, heure_annoncee (ISO), total, mode, zone ({id, nom} ou ``None``), adresse, heure_voulue (ISO ou ``None``), client, paiement (le règlement tel que
+        dit : ``moyen``, ``part``, ``moyen_reste``, ``rendu_sur``), note, consigne_livreur, lignes}``, chaque ligne au format du panier sans son numéro (``ref``, ``code``, ``nom``,
+        ``quantite``, ``choix``, ``retires``, ``note``, ``poids_g``). ``None`` : ce n'est pas une commande de ce lieu. Une panne de base lève."""
+
     async def envoyer(self, quoi: str, telephone: str | None, cle_unique: str, organisation: int | None) -> Resultat:
         """Un message demandé par l'appelant (lot 7) : ``OK``, ``DEJA_FAIT`` ou ``INDISPONIBLE`` (éteint, sans mobile, sans compte)."""
 

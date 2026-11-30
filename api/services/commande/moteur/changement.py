@@ -6,6 +6,7 @@ T38 : l'annulation d'une ligne de l'appel (``tenter_l_annulation``) et sa retent
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from loguru import logger
@@ -79,6 +80,30 @@ async def annuler_commande_enregistree(source: Source, p: dict[str, Any], regles
     ETAPE.transition(p, ETAPE.ANNULEE_APRES_ENREGISTREMENT, numero_court=commande.get("numero_court"), numero=str(commande["numero"]))
     CONV.poser_question(p, None)
     return avec_le_panier(_r("OK", {"commande_annulee": commande.get("numero_court")}, ""), p)
+
+
+OU_EN_EST_A_REPRENDRE = ("pas_encore_partie", "en_caisse")  # 10B-c (E3) : une commande retrouvée qui se change ou s'annule encore (prête : 10B-d ; finie : jamais)
+_REPRISES_DE_LA_COMMANDE = ("mode", "zone", "adresse", "heure_voulue", "client", "paiement", "note", "consigne_livreur")
+
+
+async def reprendre_la_commande_visee(source: Source, p: dict[str, Any], numero: str, ou_en_est: str) -> bool:
+    """Tranche 10B-c (E3, C1) : la commande retrouvée d'un autre appel devient la commande de CET appel, dans le panier : ses lignes (numérotées à la suite), son mode, sa zone,
+    son adresse, son heure, son client, son règlement, sa note ; l'étape devient « enregistrée » avec ``remplace`` = son numéro. Une donnée, aucun drapeau : tant que
+    ``enregistree.numero == enregistree.remplace``, rien n'est changé (aucune neuve écrite). Rien n'est repris quand la commande n'est plus modifiable, ou quand cet appel a
+    déjà sa commande (des lignes, une commande enregistrée) : jamais deux commandes mêlées. ``True`` : reprise."""
+    if ou_en_est not in OU_EN_EST_A_REPRENDRE or p.get("lignes") or p.get("dits_en_attente") or p.get("enregistree"):
+        return False
+    lue = await source.commande_pour_le_panier(numero)
+    if lue is None:
+        return False
+    for cle in _REPRISES_DE_LA_COMMANDE:
+        p[cle] = copy.deepcopy(lue[cle])
+    p["lignes"] = [{**copy.deepcopy(l), "n": 0, "attente": None} for l in lue["lignes"]]
+    P.toucher(p)  # les lignes reçoivent leur numéro à la suite (``prochaine_ligne``), la version avance
+    enregistree = {"numero": lue["numero"], "numero_court": lue["numero_court"], "heure_annoncee": lue["heure_annoncee"], "total": lue["total"],
+                   "remplace": lue["numero"], "ou_en_est": ou_en_est}
+    ETAPE.transition(p, ETAPE.ENREGISTREE_EN_BASE, faits=enregistree, empreinte=P.empreinte(p), commande=P.commande_recue(p))
+    return True
 
 
 def _manque_pour_remplacer(source: Source, p: dict[str, Any]) -> str | None:

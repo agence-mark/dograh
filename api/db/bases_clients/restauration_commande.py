@@ -88,6 +88,8 @@ OU_EN_EST: dict[str, str] = {
     "prete": "prete",
     "terminee": "finie", "annulee": "finie", "refusee": "finie", "echec": "finie",
 }
+# 10B-c (X11) : pourquoi une commande « finie » ne se change plus, en trois mots fermés (remise, annulée, jamais passée)
+RAISON_FINIE: dict[str, str] = {"terminee": "remise", "annulee": "annulee", "refusee": "pas_passee", "echec": "pas_passee"}
 LIMITE_DES_COMMANDES_DU_JOUR = 500  # la recherche par concordance lit au plus ces commandes (les plus récentes), jamais toute la table
 # Décision d'Evan, 30/11 : le portail ne connaît pas ``retenue`` (la commande n'existe pour lui qu'à la fin de l'appel) ; la route du statut ne publie que ces statuts.
 STATUTS_DU_PORTAIL = tuple(sorted(statut for statut in TRANSITIONS if statut != "retenue"))
@@ -1220,6 +1222,17 @@ async def commande_complete(connexion: asyncpg.Connection, etablissement_id: int
         ],
         "remplace": str(r["remplace"]) if r["remplace"] else None, "modification": await _modification(connexion, etablissement_id, r["remplace"]),
     }
+
+
+async def produits_des_codes(connexion: asyncpg.Connection, etablissement_id: int, codes: list[str]) -> dict[str, str]:
+    """10B-c (E3) : le produit de la carte de CET établissement (sa référence) pour chaque code de caisse d'une déclinaison, en UNE requête ; la déclinaison propre à
+    l'établissement passe avant celle de la carte commune. Un code inconnu n'est pas rendu."""
+    if not codes:
+        return {}
+    lignes = await connexion.fetch(
+        "SELECT code_caisse, produit_ref FROM mark.resto_declinaison WHERE (site_id IS NULL OR site_id = $1) AND code_caisse = ANY($2::text[]) "
+        "ORDER BY site_id NULLS FIRST", etablissement_id, list(codes))
+    return {r["code_caisse"]: str(r["produit_ref"]) for r in lignes}
 
 
 async def _modification(connexion: asyncpg.Connection, etablissement_id: int, remplace: uuid.UUID | None) -> dict | None:
