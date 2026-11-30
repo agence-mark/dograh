@@ -1318,6 +1318,11 @@ class PipecatEngine:
             logger.warning("[transfert] une réponse est déjà attendue : pas d'attente")
             return None
 
+    def _outil_de_transfert_montre(self, outil) -> bool:
+        """[.mark] 10B-d0 : l'outil de transfert est-il montré au modèle dans cet appel ? La MÊME porte que la liste des outils (``CustomToolManager._transfert_expose`` : numéro
+        réglé, ouverture, un seul renvoi) : le code ne lance ni ne dit rien d'un outil que le modèle ne voit pas."""
+        return (self._custom_tool_manager or CustomToolManager(self))._transfert_expose(outil)
+
     async def _outil_de_transfert(self, noeud) -> Optional[str]:
         """Le nom de fonction du premier outil de transfert d'appel de l'étape qui se lance
         sans paramètre (destination fixe) ; ``None`` sinon."""
@@ -1328,7 +1333,7 @@ class PipecatEngine:
             return None
         outils = await self.lire_outils(list(noeud.tool_uuids), organisation)
         for outil in outils:
-            if outil.category != ToolCategory.TRANSFER_CALL.value:
+            if outil.category != ToolCategory.TRANSFER_CALL.value or not self._outil_de_transfert_montre(outil):
                 continue
             fonction = tool_to_function_schema(outil)["function"]
             if (fonction.get("parameters") or {}).get("required"):
@@ -2200,7 +2205,7 @@ class PipecatEngine:
             if not organisation:
                 return False
             for outil in await self.lire_outils(list(noeud.tool_uuids), organisation):
-                if outil.category != ToolCategory.TRANSFER_CALL.value:
+                if outil.category != ToolCategory.TRANSFER_CALL.value or not self._outil_de_transfert_montre(outil):
                     continue
                 config = (outil.definition or {}).get("config") or {}
                 genre = config.get("messageType", "none")
