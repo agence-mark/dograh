@@ -16,27 +16,40 @@ from unittest.mock import AsyncMock
 import pytest
 
 from api.services.pipecat.speech_playback import PlaybackOutcome
-from api.tests.mark.test_transfert_garanti import _appels, _etats, _moteur, _porte_ecrite
+from api.tests.mark.test_transfert_garanti import _appels, _etats, _moteur, _moteur_fige, _porte_ecrite
 
 NOM = "transferer_au_restaurant"
 
 
-def _outil() -> SimpleNamespace:
+def _outil(destination: str = "{{numero_transfert}}", *, gabarit: bool = True) -> SimpleNamespace:
+    """L'outil de transfert du gabarit (marqué ``pose_par`` ``gabarit``) ou, ``gabarit=False``, un outil ordinaire."""
+    config = {"destination_source": "static", "destination": destination, "messageType": "none"}
+    if gabarit:
+        config["pose_par"] = "gabarit"
     return SimpleNamespace(
         tool_uuid="outil-de-transfert", name=NOM, description="Passe au restaurant.", category="transfer_call",
-        definition={"schema_version": 1, "type": "transfer_call", "config": {"destination_source": "static", "destination": "{{numero_transfert}}", "messageType": "none"}},
+        definition={"schema_version": 1, "type": "transfer_call", "config": config},
     )
 
 
-async def _moteur_avec_l_outil_du_gabarit(variables: dict):
-    """Le vrai ``_outil_de_transfert`` du moteur (pas le faux de l'autre fichier), sur l'outil du gabarit."""
+def _outil_lire() -> SimpleNamespace:
+    return SimpleNamespace(tool_uuid="outil-lire", name="lire_la_commande", description="Lit.", category="integration", definition={"type": "integration", "config": {}})
+
+
+def _brancher_les_vrais_lecteurs(engine, outils) -> None:
     from api.services.workflow.pipecat_engine import PipecatEngine
 
-    engine = await _moteur()
-    engine._call_context_vars.update(variables)
     engine._get_organization_id = AsyncMock(return_value=1)
-    engine.lire_outils = AsyncMock(return_value=[_outil()])
+    engine.lire_outils = AsyncMock(return_value=outils)
     engine._outil_de_transfert = PipecatEngine._outil_de_transfert.__get__(engine)
+    engine._outil_de_transfert_a_son_message = PipecatEngine._outil_de_transfert_a_son_message.__get__(engine)
+
+
+async def _moteur_avec_l_outil_du_gabarit(variables: dict, outil=None, **moteur):
+    """Le vrai ``_outil_de_transfert`` du moteur (pas le faux de l'autre fichier), sur l'outil du gabarit (fiche + lire + transfert)."""
+    engine = await _moteur(**moteur)
+    engine._call_context_vars.update(variables)
+    _brancher_les_vrais_lecteurs(engine, [_outil_lire(), outil or _outil()])
     return engine
 
 
@@ -55,12 +68,37 @@ async def test_transfert_garanti_allume_sans_numero_regle_rien_ne_part():
 
 
 @pytest.mark.asyncio
-async def test_transfert_garanti_allume_avec_un_numero_regle_le_code_lance_l_outil():
-    """Le test précédent ne passe pas à vide : avec un numéro réglé, le même chemin lance l'outil."""
-    engine = await _moteur_avec_l_outil_du_gabarit({"numero_transfert": "+33611223344"})
+@pytest.mark.parametrize("destination", ["{{numero_transfert}}", "+33600000000"])
+async def test_l_outil_du_gabarit_n_est_jamais_lance_par_le_code_meme_avec_un_numero_regle(destination):
+    """Défaut A : l'outil du gabarit est lancé par le modèle SEULEMENT. Sans cela, une commande ordinaire (« Je voudrais une pizza ») transférait dès l'arrivée."""
+    engine = await _moteur_avec_l_outil_du_gabarit({"numero_transfert": "+33611223344"}, _outil(destination))
+    await _jouer_l_arrivee(engine)
+    assert _appels(engine) == []
+    assert _etats(engine) == ["sans_outil"]
+
+
+@pytest.mark.asyncio
+async def test_temoin_un_agent_ordinaire_avec_transfert_garanti_transfere_toujours():
+    engine = await _moteur_avec_l_outil_du_gabarit({}, _outil("+33600000000", gabarit=False))
     await _jouer_l_arrivee(engine)
     assert _appels(engine) == [NOM]
     assert _etats(engine) == ["lance"]
+
+
+@pytest.mark.asyncio
+async def test_la_mise_en_relation_figee_ignore_l_outil_du_gabarit():
+    """Même défaut par l'autre chemin : le réglage « mise en relation » ne dit jamais « Je vous mets en relation » devant l'outil du gabarit."""
+    engine = await _moteur_fige(etat="OUVERT")
+    engine._call_context_vars.update({"numero_transfert": "+33611223344"})
+    _brancher_les_vrais_lecteurs(engine, [_outil_lire(), _outil()])
+    assert await engine.transfert_fige_a_l_ouverture(engine.active_agent, "etape") is None
+
+
+@pytest.mark.asyncio
+async def test_temoin_la_mise_en_relation_figee_sert_toujours_un_outil_ordinaire():
+    engine = await _moteur_fige(etat="OUVERT")
+    _brancher_les_vrais_lecteurs(engine, [_outil_lire(), _outil("+33600000000", gabarit=False)])
+    assert await engine.transfert_fige_a_l_ouverture(engine.active_agent, "etape")
 
 
 # --------------------------------------------------------------------------- l'inventaire : une seule porte
@@ -70,16 +108,38 @@ RACINE = Path(__file__).resolve().parents[3] / "services" / "workflow"
 EXECUTENT = {"register_handlers", "_create_handler", "_handle_transfer_result"}
 
 
+LA_PORTE = {"_transfert_expose", "_outil_de_transfert_montre"}
+
+
+def _nomme(noeud: ast.AST) -> set[str]:
+    return {n.attr for n in ast.walk(noeud) if isinstance(n, ast.Attribute)} | {n.id for n in ast.walk(noeud) if isinstance(n, ast.Name)}
+
+
+def _appelle_la_porte(fonction: ast.AST) -> bool:
+    """Un VRAI appel (``x._transfert_expose(...)``), jamais le mot dans un commentaire, une chaîne ou une docstring."""
+    for n in ast.walk(fonction):
+        if isinstance(n, ast.Call):
+            f = n.func
+            if (isinstance(f, ast.Attribute) and f.attr in LA_PORTE) or (isinstance(f, ast.Name) and f.id in LA_PORTE):
+                return True
+    return False
+
+
 def _lecteurs_des_outils_de_transfert() -> dict[str, bool]:
     sortie: dict[str, bool] = {}
     for fichier in ("pipecat_engine.py", "pipecat_engine_custom_tools.py"):
         source = (RACINE / fichier).read_text(encoding="utf-8")
         for n in ast.walk(ast.parse(source)):
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                corps = ast.get_source_segment(source, n) or ""
-                if "TRANSFER_CALL" in corps and n.name not in EXECUTENT:
-                    sortie[f"{fichier}::{n.name}"] = "_transfert_expose" in corps or "_outil_de_transfert_montre" in corps
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and "TRANSFER_CALL" in _nomme(n) and n.name not in EXECUTENT:
+                sortie[f"{fichier}::{n.name}"] = _appelle_la_porte(n)
     return sortie
+
+
+def test_l_inventaire_voit_un_appel_et_pas_un_mot_dans_un_commentaire():
+    avec_appel = ast.parse("def f(x):\n    return self._transfert_expose(x)")
+    avec_mot = ast.parse('def f(x):\n    """_transfert_expose"""\n    # _outil_de_transfert_montre\n    return "_transfert_expose"')
+    assert _appelle_la_porte(avec_appel) is True
+    assert _appelle_la_porte(avec_mot) is False
 
 
 def test_tout_lecteur_d_un_outil_de_transfert_passe_par_la_porte():

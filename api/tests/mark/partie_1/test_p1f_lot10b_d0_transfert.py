@@ -80,6 +80,20 @@ def test_un_agent_ordinaire_garde_son_comportement():
     assert g._transfert_expose() is True
 
 
+def test_un_agent_ordinaire_dont_la_destination_se_rend_vide_garde_son_outil():
+    """Défaut B : ``{{gathered_context.num}}`` pas encore dit : l'outil reste exposé comme avant la tranche (le geste dira l'échec). Seul l'outil du gabarit se cache sans numéro."""
+    g = _gestionnaire({}, gathered={})
+    assert g._transfert_expose(_transfert("{{gathered_context.num}}")) is True
+    assert g._transfert_expose(_transfert("{{initial_context.numero}}")) is True
+
+
+def test_l_outil_marque_gabarit_se_cache_sans_numero_meme_avec_une_autre_destination_modele():
+    marque = SimpleNamespace(category="transfer_call", definition={"type": "transfer_call", "config": {"destination_source": "static", "destination": "{{numero_transfert}}", "pose_par": "gabarit"}})
+    assert _gestionnaire({})._transfert_expose(marque) is False
+    marque_ailleurs = SimpleNamespace(category="transfer_call", definition={"type": "transfer_call", "config": {"destination_source": "static", "destination": "{{initial_context.autre}}", "pose_par": "gabarit"}})
+    assert _gestionnaire({})._transfert_expose(marque_ailleurs) is False
+
+
 # --------------------------------------------------------------------------- l'outil au gabarit : posé en v7 sur la commande, absent en v6
 
 
