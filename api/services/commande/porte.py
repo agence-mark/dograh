@@ -139,6 +139,15 @@ A_FAIRE_AVANT_LE_NUMERO_DICTE = (  # C6 n° 12 : DC10, le modèle dit ce que la 
 )
 A_FAIRE_DE_L_ANNULATION_FAITE = "dis-lui avec tes mots que sa commande est annulée, sans prix"  # C6 n° 7 : DC4, second temps
 A_FAIRE_DE_L_ANNULATION_EN_COURS = "dis-lui avec tes mots que la commande n'est pas passée : rien n'est enregistré"  # C6 n° 7 : la commande en cours annulée
+A_FAIRE_DES_FAITS = {  # second audit de Pierre (point 14) : un fait de 10B-c que le modèle dit avec ses mots ; le code ne dit rien lui-même
+    "annulation_retiree": "dis-lui avec tes mots que sa commande est gardée : l'annulation est retirée",
+    "annulation_deja_demandee": "dis-lui avec tes mots que l'annulation de cette commande a déjà été demandée : rien de plus à faire de sa part",
+    "remise_ne_s_applique_plus": "dis-lui avec tes mots que la remise citée ne s'applique plus à sa commande changée ; le nouveau total est dit par le code",
+    "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée, et demande-lui ce qu'elle veut",
+    "changement_annule": "dis-lui avec tes mots que le changement est annulé : sa commande reste comme avant",
+    "commande_rechargee": "dis-lui avec tes mots que sa commande ne peut plus être rechargée : ne dis pas qu'elle peut encore changer",
+}
+FAITS_DITS_QUAND_FAUX = frozenset({"commande_rechargee"})  # son fait est « faux » : il dit que la commande n'a pas pu être rechargée
 A_FAIRE_DE_LA_QUESTION = "puis pose la question, dans une même phrase naturelle"  # la question née dans ce tour se pose quel que soit le refus dit avant
 
 
@@ -1630,6 +1639,7 @@ def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[in
         consignes.append((C.RESTE, str(textes["a_faire"])))  # C6 n° 5 et 6 : le modèle dit le fait accompli, le code la suite
     if textes.get("a_faire_du_numero"):
         consignes.append((C.RESTE, str(textes["a_faire_du_numero"])))  # 8b-2 : le numéro change, le code le dit après la phrase du modèle ; sa consigne est rangée à part, ``une_consigne`` les met dans l'ordre
+    consignes.extend(consignes_des_faits([*f.bruts, *([f.dernier] if f.dernier is not None else [])]))  # point 14 : un fait de 10B-c n'est jamais sans consigne
     if refusants:  # C5 : le refus se lit sur les refusants, plus sur le texte de secours (une suggestion vide garde sa consigne)
         # Le refus se dit une fois comme un fait (B3, M5, C7, DF7) ; redit, le journal donne l'issue, puis la sortie. Une question née avec le refus se dit d'une seule voix avec lui.
         etape = J.fait_redit(p, " ".join(J.identite_du_refus(r) for r in refusants), tour, _seuil_de_sortie(ctx))
@@ -1660,6 +1670,18 @@ async def _dire(f: LaFiche) -> dict[str, Any]:
     if f.article_deja_note:
         retour["faits"]["article_deja_note"] = f.article_deja_note  # T36 : un fait brut, jamais une phrase
     return retour
+
+
+def consignes_des_faits(resultats: list[Resultat]) -> list[tuple[int, str]]:
+    """Second audit de Pierre (point 14) : la consigne de chaque fait de ``A_FAIRE_DES_FAITS`` que ces résultats portent, une fois chacune, dans l'ordre des faits."""
+    consignes: list[tuple[int, str]] = []
+    for fait, texte in A_FAIRE_DES_FAITS.items():
+        for r in resultats:
+            valeur = r.faits.get(fait)
+            a_dire = valeur is False if fait in FAITS_DITS_QUAND_FAUX else bool(valeur)
+            if a_dire and (C.RESTE, texte) not in consignes:
+                consignes.append((C.RESTE, texte))
+    return consignes
 
 
 def refusants_de_la_fiche(f: LaFiche) -> list[Resultat]:
