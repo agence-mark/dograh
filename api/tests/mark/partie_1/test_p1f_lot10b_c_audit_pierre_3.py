@@ -710,3 +710,33 @@ async def test_gardez_la_garde_au_code_les_donnees_d_un_inconnu(essai_de):
     await retrouver(connu)
     vu_connu, _ = await enchainement(connu)
     assert commande["prenom"] in vu_connu and "4512" in vu_connu, vu_connu  # le témoin : par son propre numéro, les données de la commande sont lues
+
+
+async def test_rang_d_une_commande_changee_deux_fois_quand_une_autre_est_passee_entre_les_versions(essai_de):
+    """A est la dixième commande du client ; il en passe une onzième (X) ; puis il change A (version B), puis change B / avant : le rang se lisait par la date de la version
+    changée (B, plus récente que X) : X comptée avant elle, onzième au lieu de dixième, la remise de fidélité perdue / après : le rang se lit à l'origine de la chaîne
+    ``remplace`` (A) : dixième."""
+    from datetime import datetime, timezone
+
+    from api.db.bases_clients.instantane import oublier
+    from api.db.bases_clients.restauration_remise import remises_applicables
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_pierre_2 import _poser_la_remise
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    c, site = e1.monde.c, e1.monde.a
+    telephone = (await ligne(e1, ancienne))["telephone"]
+    await _poser_la_remise(e1, "FIDE", "Fidélité", "fidelite", '{"tous_les": 10}', '{"pourcentage": 50}')
+    await c.execute("UPDATE mark.resto_client SET nb_commandes = 11 WHERE site_id = $1 AND telephone = $2", site, telephone)
+    for court, remplace, minutes in (("Z9", None, 5), ("B1", uuid.UUID(ancienne), 10)):  # X (une autre commande) puis B (la version changée de A)
+        await c.execute("CREATE TEMP TABLE IF NOT EXISTS copie AS SELECT * FROM mark.resto_commande WHERE false")
+        await c.execute("DELETE FROM copie")
+        await c.execute("INSERT INTO copie SELECT * FROM mark.resto_commande WHERE numero = $1", uuid.UUID(ancienne))
+        await c.execute("UPDATE copie SET numero = gen_random_uuid(), numero_court = $1, cle_doublon = NULL, remplace = $2, cree_le = cree_le + make_interval(mins => $3)", court, remplace, minutes)
+        await c.execute("INSERT INTO mark.resto_commande SELECT * FROM copie")
+    version_b = await c.fetchval("SELECT numero FROM mark.resto_commande WHERE site_id = $1 AND numero_court = 'B1'", site)
+    for cle in (("remises_actives", site), ("nb_commandes_du_client", site, telephone)):
+        oublier(c, cle)
+    panier = {"mode": "emporter", "sous_total": 1290, "lignes": [{"code_caisse": "PIZ-REGINA-NORMALE", "prix_unitaire": 1290, "quantite": 1}]}
+    lignes_ = await remises_applicables(c, site, panier, datetime.now(timezone.utc), {"telephone": telephone, "remplace": str(version_b)})
+    fidelite = next((r for r in lignes_ if r["nom"] == "Fidélité"), None)
+    assert fidelite and fidelite["montant"], lignes_
