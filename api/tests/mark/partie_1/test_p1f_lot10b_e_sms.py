@@ -508,3 +508,34 @@ async def test_sms_aucune_erreur_ne_coupe_la_boucle_des_annulations(essai_de, en
     assert statuts == ["annulee"] * 3, (cas, statuts)  # la seconde ET l'établissement suivant sont réglés
     cles = sorted(e["cle"].split(":")[2] for e in _de(envoyes, ANNULEE))
     assert seconde in cles and suivante in cles and (premiere in cles) == (cas == "sain"), (cas, envoyes)
+
+
+# --------------------------------------------------------------------------- revérification : aucune LECTURE faite pour un SMS ne coupe la caisse ni la boucle
+
+
+@pytest.mark.parametrize("panne", ["sain", ConnectionError, ValueError])
+async def test_sms_annulation_en_attente_en_panne_ne_coupe_pas_la_boucle(essai_de, envoyes, monkeypatch, panne):
+    """La lecture « l'annulation est-elle encore à dire à la caisse ? » ne sert qu'au SMS : en panne sur la première, la seconde est annulée en caisse et son SMS part ;
+    le témoin sain envoie les deux."""
+    from api.db.bases_clients import restauration_liaison as liaison_db
+
+    _alertes(monkeypatch)
+    e1, premiere, _ = await premiere_commande(essai_de)
+    await _allumer_la_confirmation(e1)
+    c, site = e1.monde.c, e1.monde.a
+    seconde = await _copie_de_la_commande(c, premiere, "L98")
+    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '2 minutes' WHERE numero = $1", uuid.UUID(premiere))
+    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '1 minute' WHERE numero = $1", uuid.UUID(seconde))
+    envoyes.clear()
+    reel = liaison_db.annulation_en_attente
+
+    async def en_panne_sur_la_premiere(c_, etablissement_id, numero):
+        if panne != "sain" and str(numero) == premiere:
+            raise panne("base tombée")
+        return await reel(c_, etablissement_id, numero)
+
+    monkeypatch.setattr(liaison_db, "annulation_en_attente", en_panne_sur_la_premiere)
+    await FIN.regler_les_annulations_demandees(c, 990001, e1.monde.base, site, ["appel-x"])
+    assert (await ligne(e1, premiere))["statut"] == "annulee" and (await ligne(e1, seconde))["statut"] == "annulee"
+    cles = sorted(e["cle"].split(":")[2] for e in _de(envoyes, ANNULEE))
+    assert cles == sorted([premiere, seconde] if panne == "sain" else [seconde]), (panne, envoyes)
