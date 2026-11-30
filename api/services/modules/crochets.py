@@ -9,7 +9,8 @@ Le moteur ne nomme aucun module : il joue les crochets déclarés au registre (`
 - ``au_decroche(Decroche)`` : trois moments, dans l'ordre de l'appel : ``CONTEXTE`` (avant le moteur : le contexte de l'appel s'enrichit), ``CANAL`` (le canal d'événements
   de l'appel se compose), ``MONTAGE`` (le moteur existe : le chargement de l'appel part ; au clavier, le premier tour l'attend, borné) ;
 - ``a_chaque_tour(TourDeParole)`` (voix et clavier) : à chaque parole nouvelle de la personne, juste avant que sa requête parte au cerveau (``pipecat/avant_la_requete``) ;
-  il rend tout de suite (ce qui est lent part en tâche : la requête ne l'attend jamais) ;
+  il rend tout de suite (ce qui est lent part en tâche : la requête ne l'attend jamais). Il ne passe que par les processeurs autour du cerveau, posés sur un agent qui
+  porte le module (``crochets_portes``) ;
 - ``fin_du_tour(FinDeTour)`` (clavier) et ``fin_de_l_appel(FinDeLAppel)`` (voix, ``finally`` ; clavier, fin de la partie) : sans effet double si rejoués ;
 - ``issue_de_fin(fiche)`` : l'issue « abandonnée » que les connecteurs déclarent (``Connecteur.issue_de_fin``), une seule par appel, selon ``ORDRE_DES_ISSUES``.
 
@@ -21,11 +22,11 @@ from __future__ import annotations
 import importlib
 import inspect
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from api.services.modules.etat import interrupteur_allume
+from api.services.modules.etat import actif_sur, interrupteur_allume
 from api.services.modules.registre import MODULES, PAR_CODE, Module
 
 CROCHETS = ("au_demarrage", "au_decroche", "a_chaque_tour", "fin_du_tour", "fin_de_l_appel")
@@ -90,6 +91,15 @@ def est_allume(module: Module, run_configs: Mapping | None) -> bool:
 def crochets_resolus(nom: str, run_configs: Mapping | None = None) -> list[tuple[Module, Callable]]:
     """Les fonctions du crochet ``nom`` des modules allumés, dans l'ordre du registre."""
     return [(m, resoudre(chemin)) for m in MODULES if (chemin := getattr(m, nom)) and est_allume(m, run_configs)]
+
+
+def crochets_portes(nom: str, reglages: Mapping | None, outils: Iterable[Any] | None) -> list[Module]:
+    """T38 : les modules qui déclarent le crochet ``nom`` ET que l'agent porte (``etat.actif_sur`` : son interrupteur, ou pour un module sans interrupteur un de ses outils
+    sur une étape, ou un outil qui l'allume par son signal). ``outils`` ``None`` (non lus) : aucun, l'agent garde le circuit de la base."""
+    if outils is None:
+        return []
+    outils = list(outils)
+    return [m for m in MODULES if getattr(m, nom) and actif_sur(m, reglages, outils)]
 
 
 async def _jouer(nom: str, argument: Any, run_configs: Mapping | None) -> None:

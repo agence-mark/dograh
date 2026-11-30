@@ -118,6 +118,14 @@ async def a_chaque_tour(t: TourDeParole) -> None:
     if appel.retente is not None and not appel.retente.done():
         return
     appel.retente = asyncio.create_task(_retenter(appel, t.fiche))
+    appel.retente.add_done_callback(_erreur_imprevue_de_la_retente)
+
+
+def _erreur_imprevue_de_la_retente(tache: asyncio.Task) -> None:
+    """Récupère l'erreur imprévue d'une retente (jamais « Task exception was never retrieved ») et la journalise par son type seul : son texte peut porter une donnée de l'appel."""
+    if tache.cancelled() or (erreur := tache.exception()) is None:
+        return
+    logger.error(f"[.mark] Cancellation retry failed unexpectedly ({type(erreur).__name__}): retried at the next turn")
 
 
 async def _une_tentative(appel: memoire_de_l_appel.AppelOuvert, fiche: dict | None) -> None:

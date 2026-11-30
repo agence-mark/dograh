@@ -42,8 +42,8 @@ requête (``run_llm=not confirms_speculation``) : l'option 2, l'arbitre et la no
 tour-là. La détection anticipée n'est pas activée aujourd'hui ; si elle l'était, ce tour partirait sans ces portes (une
 requête anticipée ne change jamais d'étape, prouvé par ``test_passages_fiables_seconde_revue``).
 
-Posés seulement sur un agent qui a au moins une étape qui réclame le code, l'une des cases « fiche dans le système » et « reconnaître un outil écrit en texte » allumée, ou un
-module allumé qui déclare ``a_chaque_tour`` (``autour_du_cerveau``) : un agent tout éteint
+Posés seulement sur un agent qui a au moins une étape qui réclame le code, l'une des cases « fiche dans le système » et « reconnaître un outil écrit en texte » allumée, ou qui
+porte un module qui déclare ``a_chaque_tour`` (un de ses outils sur une étape, lus une fois par agent attaché : ``outils_de_l_agent``) : un agent tout éteint
 a le circuit de la base, sans processeur de plus. ⛔ Ne lève jamais : dans le doute, la trame passe telle quelle.
 """
 
@@ -228,9 +228,35 @@ class AvantLaRequete(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-def autour_du_cerveau(moteur: Any, agent: Any) -> tuple[AvantLaRequete | None, AvantLaRequete | None]:
+DELAI_DE_LECTURE_DES_OUTILS_S = 2.0  # T38 : la lecture des outils de l'agent, à son attache ; au-delà, l'agent garde le circuit de la base pour ce motif
+
+
+async def outils_de_l_agent(moteur: Any, agent: Any) -> list | None:
+    """T38 : les outils posés sur les étapes de ``agent``, lus UNE fois à son attache par ``moteur.lire_outils`` (qui sert le préchauffage de l'appel quand il les a déjà lus).
+    ``[]`` : aucun outil sur ses étapes, aucune lecture. ``None`` : non lus (moteur sans lecture, organisation inconnue, base en panne ou trop lente), journalisé sans
+    donnée ; l'appel continue."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    noeuds = getattr(getattr(agent, "workflow", None), "nodes", None) or {}
+    uuids = sorted({u for n in noeuds.values() for u in (getattr(n, "tool_uuids", None) or ()) if isinstance(u, str)})
+    if not uuids:
+        return []
+    lire, organisation = getattr(moteur, "lire_outils", None), getattr(moteur, "_get_organization_id", None)
+    if lire is None or organisation is None:
+        return None
+    try:
+        async with asyncio.timeout(DELAI_DE_LECTURE_DES_OUTILS_S):
+            organization_id = await organisation()
+            return list(await lire(uuids, organization_id)) if organization_id else None
+    except (TimeoutError, OSError, SQLAlchemyError) as erreur:
+        logger.warning(f"[passage] The agent's tools were not read ({type(erreur).__name__}): no processor around the brain for its modules")
+        return None
+
+
+def autour_du_cerveau(moteur: Any, agent: Any, outils: list | None = None) -> tuple[AvantLaRequete | None, AvantLaRequete | None]:
     """Les deux processeurs à poser autour du cerveau de ``agent`` : (avant, juste après). ``(None, None)`` pour un agent
-    qui n'a ni étape qui réclame le code, ni case, ni porte fermable, ni module allumé qui joue ``a_chaque_tour`` : son circuit est celui de la base. ⛔ Ne lève jamais."""
+    qui n'a ni étape qui réclame le code, ni case, ni porte fermable, ni module porté qui joue ``a_chaque_tour`` : son circuit est celui de la base.
+    ``outils`` : ceux de ses étapes (``outils_de_l_agent``) ; ``None`` (non lus) : aucun module n'est tenu pour porté. ⛔ Ne lève jamais."""
     try:
         from api.services.workflow.passage_sur_la_fiche import agent_reclame_le_code
 
@@ -243,11 +269,11 @@ def autour_du_cerveau(moteur: Any, agent: Any) -> tuple[AvantLaRequete | None, A
         from api.services.workflow.portes_fermees import agent_a_une_porte_fermable
 
         from api.services.groupe.reglages_effectifs import reglages_de_l_agent
-        from api.services.modules.crochets import crochets_resolus
+        from api.services.modules.crochets import crochets_portes
 
         if moteur is None or llm is None or not (
             agent_reclame_le_code(agent) or case_allumee(agent, moteur) or case_outil_ecrit(agent, moteur) or ecoute_allumee(agent) or urgence_allumee(agent)
-            or agent_a_une_porte_fermable(agent) or crochets_resolus("a_chaque_tour", reglages_de_l_agent(moteur, agent))
+            or agent_a_une_porte_fermable(agent) or crochets_portes("a_chaque_tour", reglages_de_l_agent(moteur, agent), outils)
         ):
             return None, None
         nom = getattr(agent, "visit_id", None) or "agent"

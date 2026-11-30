@@ -1,7 +1,7 @@
 """[.mark] Moteur de la commande : le changement ou l'annulation d'une commande déjà enregistrée.
 
 Le moteur est découpé par sujet (``moteur/__init__.py`` garde tous les noms publics). Lot 8b-1b (§ 17 l.404) : le changement réécrit la ligne en base, l'annulation ne touche pas la caisse.
-T38 : l'annulation d'une ligne de l'appel (``tenter_l_annulation``) et sa retente (``refaire_l_annulation``), partagées par le client qui annule et par l'allergie après le « oui ».
+T38 : l'annulation d'une ligne de l'appel (``tenter_l_annulation``) et sa retente (``refaire_l_annulation``), partagées par le client qui annule et par le métier qui retire l'accord après le « oui ».
 """
 
 from __future__ import annotations

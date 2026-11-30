@@ -124,7 +124,7 @@ from api.services.groupe.prechauffage_du_cache import (
     prechauffer_les_collegues_actif,
 )
 from api.services.workflow.arbitre import preparer_l_arbitre, resoudre_le_bloc_de_l_arbitre
-from api.services.pipecat.avant_la_requete import autour_du_cerveau
+from api.services.pipecat.avant_la_requete import autour_du_cerveau, outils_de_l_agent
 from api.services.workflow.decideur_de_fin_de_tour import brancher_le_decideur_de_fin_de_tour
 from api.services.analyse_run.requetes_modele import brancher_le_journal_des_requetes
 from api.services.pipecat.filtre_nom_civilite import creer_filtre_nom_civilite
@@ -1286,7 +1286,9 @@ async def _executer_le_tour(
         )
         # [.mark] passages-fiables : l'option 2 et la notice d'un tour, par les trames autour du cerveau, comme au
         # téléphone (``AgentRuntimeFactory.attach``). ``(None, None)`` pour un agent tout éteint.
-        avant_le_cerveau, apres_le_cerveau = autour_du_cerveau(engine, engine.active_agent)
+        # T38 : les outils de ses étapes, lus une fois pour ce passage (le clavier construit le cerveau à chaque passage) : ils disent les modules qu'il porte.
+        outils_de_l_agent_actif = await outils_de_l_agent(engine, engine.active_agent)
+        avant_le_cerveau, apres_le_cerveau = autour_du_cerveau(engine, engine.active_agent, outils_de_l_agent_actif)
         pipeline = Pipeline(
             [
                 p
