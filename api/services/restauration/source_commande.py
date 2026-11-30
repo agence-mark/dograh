@@ -381,7 +381,9 @@ class SourceClasseur:
         # lot 11 (FOR6, FOR10) : les tailles d'une formule et ses nombres de personnes sont ses variantes
         variantes += [d["nom"] for f in carte["formules"] for d in declinaisons_de_la_formule(f) if d["type"] and d["nom"] not in variantes]
         listes = contrat.listes_du_contexte(list(self.modes), moyens, variantes, rubriques_de_la_carte(carte), regimes_proposes())
-        return listes, objets_de_la_carte(carte, remises)
+        # 10B-e (§ 5) : « changer d'un appel à l'autre » éteint cache la recherche d'une commande d'un autre appel (``contrat.retrouver_cachee``) ; ``objets_de_la_carte`` reste pure
+        module = await reglages_du_module(self.c, self.lieu.etablissement_id)  # la ligne gardée dans l'instantané : aucune requête de plus
+        return listes, {**objets_de_la_carte(carte, remises), "retrouver": bool(module["changer_d_un_appel_a_l_autre"])}
 
     async def remplir_l_instantane_de_l_appel(self, moment: datetime) -> dict[str, Any]:
         """Les lectures du chargement de l'appel, dans l'ordre : chacune se range dans l'instantané posé sur la connexion (``instantane.py``), seules la
@@ -563,8 +565,12 @@ class SourceClasseur:
         """Retrouver la commande du JOUR DE SERVICE d'un appel à l'autre (tranche 10B-b) : ``OK`` avec ``du_numero_qui_appelle`` (les commandes de ce numéro) et
         ``par_concordance`` (celles qui concordent avec ``demande`` par au moins deux champs dont un propre à la personne : jamais une concordance partielle, aucun oracle),
         chacune ``{numero, numero_court, statut, ou_en_est, mode, quand_dit, total, contenu}``. La base qui tombe : ``INDISPONIBLE`` + ``lecture_impossible``,
-        jamais « introuvable » ; la panne est journalisée sans donnée de la personne."""
+        jamais « introuvable » ; la panne est journalisée sans donnée de la personne.
+        10B-e (C2) : réglage « changer d'un appel à l'autre » éteint : même résultat, avant toute lecture (cacher la case ne bloque pas : c'est ICI qu'on refuse). Le réglage est lu
+        dans le même ``try`` : une base qui tombe à cet endroit est une lecture impossible, jamais « introuvable »."""
         try:
+            if not (await reglages_du_module(self.c, self.lieu.etablissement_id))["changer_d_un_appel_a_l_autre"]:
+                return Resultat("INDISPONIBLE", {"lecture_impossible": True})
             lues = await commandes_du_jour_de_service(self.c, self.lieu.etablissement_id, exclure_appel)
             fuseau = ZoneInfo(await fuseau_de(self.c, self.lieu.etablissement_id))
             maintenant_ = await maintenant(self.c)
