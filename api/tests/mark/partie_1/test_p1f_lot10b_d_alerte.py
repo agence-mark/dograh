@@ -255,8 +255,8 @@ async def test_inventaire_des_portes_d_alerte(monkeypatch):
 
 
 def test_allergie_dite_n_est_lue_que_par_une_porte():
-    """P2 : dans ``services/restauration/``, l'allergie que le greffier a notée ne se lit que dans ``allergie_non_transmise`` ; l'alerte d'une commande prête ou introuvable la lit par
-    ``allergie_de_la_commande`` (le lecteur de la commande), jamais par une lecture de plus."""
+    """P2 : dans ``services/restauration/``, l'allergie que le greffier a notée ne se lit que dans ``allergie_non_transmise`` (la commande reprise) et ``allergie_dite`` (la
+    porte de l'alerte d'une commande prête : le lecteur de la commande ET la fiche de l'appel), jamais par une lecture de plus."""
     lecteurs = []
     for chemin in (SERVICES / "restauration").rglob("*.py"):
         arbre = ast.parse(chemin.read_text(encoding="utf-8"))
@@ -266,7 +266,7 @@ def test_allergie_dite_n_est_lue_que_par_une_porte():
                 lit = lit or (isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Constant) and n.slice.value == "allergie")
                 if lit:
                     lecteurs.append(f"{chemin.name}:{fonction.name}")
-    assert set(lecteurs) <= {"envoi_a_la_fin.py:allergie_non_transmise"}, lecteurs
+    assert set(lecteurs) <= {"envoi_a_la_fin.py:allergie_non_transmise", "envoi_a_la_fin.py:allergie_dite"}, lecteurs
 
 
 async def test_alerte_part_meme_si_la_cle_a_usage_unique_est_tombee(essai_de, monkeypatch):
