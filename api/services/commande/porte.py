@@ -1343,8 +1343,11 @@ async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
     r = await moteur.retrouver_commande(f.source, f.p, f.regles, f.appelant, demande=demande, essais=essais, transfert_regle=transfert_regle)
     if r.statut == "OK":
         numero = str(r.faits[CLE_NUMERO_RETROUVE])
+        # Audit de Pierre (point 7) : la commande n'est « visée » (la recherche se cache) qu'APRÈS son rechargement ; une panne au rechargement lève avant la clé, la
+        # recherche reste offerte et un ajout au tour suivant n'ouvre jamais une commande neuve à côté
+        reprise = await reprendre_la_commande_visee(f.source, f.p, numero, str(r.faits["ou_en_est"]))
         fiche_de_l_appel[contrat.CLE_COMMANDE_VISEE] = {"numero_court": r.faits["commande"]["numero_court"], "numero": numero}
-        if await reprendre_la_commande_visee(f.source, f.p, numero, str(r.faits["ou_en_est"])):
+        if reprise:
             f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)
     elif r.statut == "INTROUVABLE":
         fiche_de_l_appel[contrat.CLE_ESSAIS_DE_RETROUVER] = essais + 1
