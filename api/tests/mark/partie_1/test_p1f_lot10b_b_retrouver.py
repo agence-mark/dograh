@@ -230,6 +230,36 @@ async def test_plusieurs_commandes_candidats_sans_effet(monde):
     assert autre.statut == "INTROUVABLE" and "candidats" not in autre.faits and sans_panier(autre) == {"il_manque": "une_donnee"}, autre
 
 
+async def test_le_numero_dit_depart_age_les_commandes_du_numero_qui_appelle(monde):
+    """Même téléphone, L12 à midi et L14 le soir : « la L14 » est la L14 ; rien de dit, les deux candidates ; « la L14 » avec une seule commande au téléphone n'est pas la L12."""
+    await poser(monde, "L12", prenom="Karim")
+    await poser(monde, "L14", prenom="Karim", lignes=(("Tiramisu", 1),), il_y_a=timedelta(minutes=10))
+    r = await retrouver(monde, {"numero_de_commande": "L14"}, affiche=TEL)
+    assert r.statut == "OK" and r.faits["trouvee_par"] == "numero_qui_appelle" and r.faits["commande"]["numero_court"] == "L14", r
+    seul = await retrouver(monde, {"telephone": TEL}, affiche=TEL)  # le téléphone dit est celui qui appelle : il ne désigne aucune des deux
+    assert (seul.statut, seul.manque) == ("AMBIGU", "reference"), seul
+    rien = await retrouver(monde, {}, affiche=TEL)
+    assert sorted(c["numero_court"] for c in rien.faits["candidats"]) == ["L12", "L14"], rien.faits
+
+
+async def test_deux_commandes_designees_restent_candidates(monde):
+    await poser(monde, "L12", prenom="Karim")
+    await poser(monde, "L14", prenom="Karim", il_y_a=timedelta(minutes=10))
+    await poser(monde, "L15", prenom="Zoe", il_y_a=timedelta(minutes=5))
+    r = await retrouver(monde, {"prenom": "Karim"}, affiche=TEL)
+    assert (r.statut, r.manque) == ("AMBIGU", "reference"), r
+    assert sorted(c["numero_court"] for c in r.faits["candidats"]) == ["L12", "L14"], r.faits
+
+
+async def test_une_seule_commande_au_telephone_mais_une_autre_designee_n_est_pas_rendue(monde):
+    await poser(monde, "L12")
+    r = await retrouver(monde, {"numero_de_commande": "L14"}, affiche=TEL)
+    assert r.statut == "INTROUVABLE" and sans_panier(r) == {"il_manque": "une_donnee"}, r
+    assert "L12" not in faits_du_modele(r)
+    deuxieme = await retrouver(monde, {"numero_de_commande": "L14"}, affiche=TEL, essais=1)
+    assert deuxieme.statut == "INTROUVABLE" and sans_panier(deuxieme)["il_manque"] == "rien", deuxieme
+
+
 # --------------------------------------------------------------------------- X4
 
 
