@@ -591,3 +591,40 @@ async def test_prenom_commune_et_paiement_restent_au_code_apres_deux_donnees(ess
     assert (e2.p.get("enregistree") or {}).get("numero") == ancienne, e2.retours[-1]
     vu = ETAT.texte(e2.fiche_de_l_appel, e2.ctx.appel) or ""
     assert commande["prenom"] not in vu and "Senlis" not in vu and "paiement carte" not in vu and "moyen de paiement carte" not in vu, vu
+
+
+# --------------------------------------------------------------------------- reprise 5 : le filet couvre l'allergie dite au rappel (point 2)
+
+
+async def test_allergie_au_rappel_appel_coupe_le_filet_alerte_une_fois(essai_de, monkeypatch):
+    """Client « Ma fille est allergique à l'arachide » en rappelant, puis la ligne coupe sans « oui » ET sans fin d'appel (serveur tombé) / avant : seul le crochet de fin
+    d'appel savait l'alerte, le filet ne la jouait pas : personne n'est prévenu / après : le filet relit la fiche finale, L12 reste inchangée, le restaurant est alerté UNE
+    fois avec l'allergie, quels que soient les passages suivants du filet, et la fin d'appel qui arrive après n'alerte pas une seconde fois."""
+    from api.services.restauration.appel_et_memoire import memoire_de_l_appel as MEMOIRE
+    from api.services.commande import panier as P
+
+    alertes = _alertes(monkeypatch)
+    e1, ancienne, court = await premiere_commande(essai_de)
+    statut = (await ligne(e1, ancienne))["statut"]
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    _allergie_dite_au_rappel(e2, "arachide")
+    await e2.tour("ma fille est allergique à l'arachide")
+
+    async def fiches(_organisation, _depuis):
+        return [MEMOIRE.FicheFinie(appel_id=str(e2.ctx.run_id), etat=MEMOIRE.EtatDeLAppel(termine=True, au_clavier=False, commande=e2.fiche_de_l_appel[P.CLE]))]
+
+    from api.services.restauration.caisse import rattrapage
+    from api.services.restauration.caisse.prises.prise import poser_prise_de_test
+
+    await e2.monde.c.execute("INSERT INTO mark.resto_liaison (site_id, prise) VALUES ($1, 'test') ON CONFLICT (site_id) DO NOTHING", e2.monde.a)
+    poser_prise_de_test(e2.source.prise)
+    try:
+        for _ in range(2):
+            await rattrapage.rattrapage_des_envois(bases=[(7, e2.monde.base)], fiches_aux_notes=fiches)
+    finally:
+        poser_prise_de_test(None)
+    assert (await ligne(e2, ancienne))["statut"] == statut and await lignes_de_l_appel(e2) == []
+    assert len(alertes) == 1 and "arachide" in alertes[0][0] + alertes[0][1] and court in alertes[0][0] + alertes[0][1], alertes
+    await e2.finir_l_appel()  # la fin d'appel qui arrive quand même : déjà alertée, pas une seconde fois
+    assert len(alertes) == 1, alertes
