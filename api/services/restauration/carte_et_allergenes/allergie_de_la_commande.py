@@ -191,11 +191,14 @@ async def faits_a_redonner_pour_les_lignes_nouvelles(source: Source, p: dict[str
 async def _annuler_la_ligne_retenue(source: Source, p: dict[str, Any]) -> None:
     """8b-3 R1-bis : une allergie dite après le « oui » (commande enregistrée) retire l'accord ; la ligne ``retenue`` de la base passe à « annulée » au tour même, sans envoi (comme l'annulation
     après le « oui »). Le nouveau « oui » la rouvre sous le même numéro (``rouvrir``). Un refus de la base (la ligne n'est plus ``retenue`` : déjà partie ou annulée) ne change rien de plus : le filet ne la prend pas.
-    T35, T38 : une panne de base (marque ou annulation) garde le numéro à refaire (``changement.tenter_l_annulation``) : la retente de chaque tour (``restauration/crochets.a_chaque_tour``) le rejoue."""
-    numero = (p.get("enregistree") or {}).get("numero") if ETAPE.enregistree(p) else None
-    if numero is None:
+    T35, T38 : une panne de base (marque ou annulation) garde le numéro à refaire (``changement.tenter_l_annulation``) : la retente de chaque tour (``restauration/crochets.a_chaque_tour``) le rejoue.
+    10B-c (audit de Pierre, point 1) : seule une ligne encore ``retenue`` s'annule (``seulement_si_retenue``) ; une commande reprise d'un autre appel et pas encore changée
+    (``numero == remplace``) n'est pas de cet appel : la base n'est pas touchée, l'accord est retiré dans le panier seulement (le lien est gardé, ``etape._allergie``)."""
+    enregistree = (p.get("enregistree") or {}) if ETAPE.enregistree(p) else {}
+    numero = enregistree.get("numero")
+    if numero is None or numero == enregistree.get("remplace"):
         return
-    r = await tenter_l_annulation(source, p, str(numero))
+    r = await tenter_l_annulation(source, p, str(numero), seulement_si_retenue=True)
     if r is not None and r.statut not in ("OK", "DEJA_FAIT"):
         logger.error(f"[.mark] commande {numero} : l'annulation après l'allergie est refusée par la base ({r.statut})")
 

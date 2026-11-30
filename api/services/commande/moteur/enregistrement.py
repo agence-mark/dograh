@@ -182,7 +182,11 @@ async def enregistrer(
     """Lot 4 (M39, M40) : l'enregistrement, une fois par appel (E30) ; le récapitulatif approuvé en est la preuve (son jeton). C6 n° 5 (décision d'Evan 25/11 9 h 30) : le résultat
     porte des faits (l'heure dite ``quand_dit``, le mode, le rendu de monnaie ``rendu``) ; le modèle dit la confirmation, la porte dit ensuite le rendu (motif réglé) et la question M108.
     10B-c (E4, C1) : ``remplace`` (le numéro long d'une commande d'un autre appel) : la nouvelle commande de cet appel la remplace (même numéro court) ; ``garder`` : les faits de la
-    commande de l'appel qui restent après l'écriture (``remplace``, ``ou_en_est``)."""
+    commande de l'appel qui restent après l'écriture (``remplace``, ``ou_en_est``). Audit de Pierre (point 1) : sans ``remplace``, le lien gardé par une allergie
+    (``ETAPE.CLE_DE_LA_REPRISE``) en tient lieu : le nouveau « oui » écrit la commande changée à la place de celle de l'autre appel, jamais une commande à part."""
+    reprise = p.get(ETAPE.CLE_DE_LA_REPRISE) if not remplace else None
+    if reprise:
+        remplace, garder = str(reprise["remplace"]), garder or dict(reprise)
     await _garder_l_habitude(source, p)
     jeton = (p.get("relecture") or {}).get("jeton") or uuid.uuid4().hex
     brouillon = _brouillon_de_la_commande(p, chiffre, paiement, appelant, regles)

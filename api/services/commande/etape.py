@@ -19,6 +19,9 @@ ALLERGIE_A_DONNER = "allergie_a_donner"  # les faits d'une allergie passent avan
 ENREGISTREE_EN_BASE = "enregistree"  # E9 (§ 17) : la commande est écrite EN BASE au « oui » ; la caisse la reçoit à la fin de l'appel. La valeur stockée ne change pas : les paniers existants restent lisibles
 ENREGISTREMENT_DEFAIT = "enregistrement_defait"  # une commande enregistrée est annulée pour être changée : elle redevient ce qu'elle était avant
 CLE_DE_LA_LIGNE_ANNULEE = "numero_de_la_ligne_annulee"  # le numéro (identifiant) de la ligne de la base que cet appel a annulée ; une donnée, jamais un drapeau
+# 10B-c (audit de Pierre, point 1) : la commande d'un autre appel que celle de cet appel remplace (``remplace``, ``ou_en_est``), gardée quand une allergie retire l'accord ;
+# le nouveau « oui » écrit la commande changée à sa place (``enregistrement.enregistrer``). Une donnée, jamais un drapeau
+CLE_DE_LA_REPRISE = "commande_reprise"
 ANNULEE_EN_COURS = "annulee"
 ANNULEE_APRES_ENREGISTREMENT = "annulee_apres_enregistrement"
 EVENEMENTS = (C_EST_TOUT_DIT, PANIER_TOUCHE, RELECTURE_POSEE, ACCORD_DONNE, ACCORD_RETIRE, ALLERGIE_A_DONNER, ENREGISTREE_EN_BASE, ENREGISTREMENT_DEFAIT, ANNULEE_EN_COURS,
@@ -111,8 +114,14 @@ def _relecture_posee_effet(p: dict[str, Any], d: dict[str, Any]) -> None:
 def _allergie(p: dict[str, Any], d: dict[str, Any]) -> None:
     p["relecture"], p["derniere_lecture"] = None, None
     if p.get("enregistree"):
-        # accordée puis une allergie : la ligne ``retenue`` est gardée sous son numéro pour le nouvel accord (``CLE_DE_LA_LIGNE_ANNULEE``, réécrite à sa place) ; sans lui, la fin de l'appel l'annule (E3)
-        p[CLE_DE_LA_LIGNE_ANNULEE] = (p["enregistree"] or {}).get("numero")
+        enregistree = p["enregistree"] or {}
+        # 10B-c (audit de Pierre, point 1) : une commande reprise d'un autre appel garde son lien ; tant que rien n'est écrit (``numero == remplace``), aucune ligne de cet appel
+        if enregistree.get("remplace"):
+            p[CLE_DE_LA_REPRISE] = {k: enregistree[k] for k in ("remplace", "ou_en_est") if enregistree.get(k)}
+        if enregistree.get("numero") != enregistree.get("remplace"):
+            # accordée puis une allergie : la ligne ``retenue`` de cet appel est gardée sous son numéro pour le nouvel accord (``CLE_DE_LA_LIGNE_ANNULEE``, réécrite à sa place) ;
+            # sans lui, la fin de l'appel l'annule (E3)
+            p[CLE_DE_LA_LIGNE_ANNULEE] = enregistree.get("numero")
         p["enregistree"] = p["empreinte_enregistree"] = p["commande_enregistree"] = None
 
 
@@ -123,10 +132,16 @@ def _annulee_apres_enregistrement(p: dict[str, Any], d: dict[str, Any]) -> None:
     p["empreinte_enregistree"] = p["commande_enregistree"] = None
 
 
+def _annulee_en_cours(p: dict[str, Any], d: dict[str, Any]) -> None:
+    p["annulee"] = True
+    p.pop(CLE_DE_LA_REPRISE, None)  # le panier est vidé : une commande dite ensuite est une commande neuve, jamais celle de l'autre appel
+
+
 def _enregistree_en_base(p: dict[str, Any], d: dict[str, Any]) -> None:
     p["enregistree"] = d["faits"]
     p["empreinte_enregistree"] = d["empreinte"]  # le panier tel que la base l'a reçu : un changement se compare à lui, jamais au panier du début du tour
     p.pop(CLE_DE_LA_LIGNE_ANNULEE, None)  # elle a été rouverte, ou la nouvelle est écrite : plus de ligne annulée à reprendre
+    p.pop(CLE_DE_LA_REPRISE, None)  # la commande changée est écrite : son lien est dans ses faits (``remplace``)
     p["commande_enregistree"] = d.get("commande")  # 7c R1, T13 : sa copie (``panier.commande_recue``) ; ce que l'empreinte ne lit pas se compare à elle
 
 
@@ -139,7 +154,7 @@ _EFFETS = {
     ALLERGIE_A_DONNER: _allergie,
     ENREGISTREE_EN_BASE: _enregistree_en_base,
     ENREGISTREMENT_DEFAIT: lambda p, d: p.__setitem__("enregistree", None),
-    ANNULEE_EN_COURS: lambda p, d: p.__setitem__("annulee", True),
+    ANNULEE_EN_COURS: _annulee_en_cours,
     ANNULEE_APRES_ENREGISTREMENT: _annulee_apres_enregistrement,
 }
 

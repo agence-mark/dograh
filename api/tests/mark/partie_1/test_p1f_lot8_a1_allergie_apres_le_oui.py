@@ -107,7 +107,7 @@ async def test_r1_bis_une_base_qui_leve_a_l_annulation_l_accord_est_retire_quand
     e, numero = await _enregistree(essai_de)
     _greffier_qui_note_l_allergie(e)
 
-    async def en_panne(numero_de_la_ligne):
+    async def en_panne(numero_de_la_ligne, **options):  # les options du contrat (``seulement_si_retenue``, audit de Pierre 10B-c point 1)
         raise ConnectionError("base indisponible")
 
     e.source.annuler_une_commande = en_panne
