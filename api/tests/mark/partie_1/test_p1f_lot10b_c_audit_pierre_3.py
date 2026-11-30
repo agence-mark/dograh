@@ -839,3 +839,30 @@ async def test_deux_appels_changent_la_meme_commande_une_seule_neuve_part(essai_
     parties = [l for l in neuves if _recues(e2, str(l["numero"]))]
     assert len(parties) == 1 and sorted(l["statut"] for l in neuves if l not in parties) == ["annulee"], [(l["statut"], len(_recues(e2, str(l["numero"])))) for l in neuves]
     assert len(alertes) == 1, alertes
+
+
+async def test_retrait_rate_puis_un_autre_changement_le_filet_retire_toute_la_chaine(essai_de, monkeypatch):
+    """L12 est changée en N1 ; la caisse ne répond pas au retrait de L12 ; AVANT le filet un autre appel change N1 en N2 / avant : N1 annulée, N2 partie, L12 restée en cuisine
+    (l'ancienne version se prépare aussi) / après : le filet retire tout ancêtre vivant d'une neuve partie, pas seulement le dernier maillon."""
+    from api.services.restauration.caisse import envoi_caisse
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_pierre import _le_filet
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import changer
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    e2 = await second_appel(e1)
+    await changer(e2)
+    vraie = envoi_caisse.retirer_l_ancienne
+
+    async def coupure(*_a, **_k):
+        return None  # le retrait de l'ancienne n'a pas eu lieu
+
+    monkeypatch.setattr(envoi_caisse, "retirer_l_ancienne", coupure)
+    await e2.finir_l_appel()
+    monkeypatch.setattr(envoi_caisse, "retirer_l_ancienne", vraie)
+    assert (await ligne(e2, ancienne))["statut"] not in ("annulee", "refusee"), "le retrait coupé devait laisser L12 en cuisine"
+    e3 = await second_appel(e1)
+    await retrouver(e3)
+    await e3.tour("et une margherita normale en plus", ajouter=[REGINA])
+    await e3.finir_l_appel()
+    await _le_filet(e3)
+    assert (await ligne(e3, ancienne))["statut"] == "annulee", (await ligne(e3, ancienne))["statut"]
