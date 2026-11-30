@@ -268,6 +268,20 @@ def _sortie(a: str, b: str, nom: str, condition: str, *, fermee_si_action_ouvert
     return {"id": f"{a}-{b}", "source": a, "target": b, "data": data}
 
 
+async def _outils_du_noeud(g: G.Gabarit, etape: str, noms: list[str], organization_id: int, user_id: int) -> list[str]:
+    """Les outils posés sur un nœud, dans l'ordre du gabarit : une action du catalogue, ou l'outil natif de transfert (10B-d0, de la version 7 seulement : jamais sur un agent
+    reconstruit à la 6) ; une capacité manquante est dite au résultat de l'installation et dans a-trancher.md, jamais remplacée par un autre outil."""
+    outils: list[str] = []
+    for nom in noms:
+        d = G.outil(g, nom, etape)
+        if "natif" in d:
+            if g.version >= d["depuis_la_version"]:
+                outils.append(await _outil_de_transfert(organization_id, user_id, d["destination"], nom, g.outil(etape, nom)["description"]))
+        elif "capacite_manquante" not in d:
+            outils.append(await _outil_d_action(organization_id, user_id, d["connecteur"], d["action"], nom))
+    return outils
+
+
 async def definition_de_l_etape(
     g: G.Gabarit, etape: str, valeurs: dict[str, str], organization_id: int, user_id: int, passages: list[tuple[str, str]]
 ) -> dict[str, Any]:
@@ -281,16 +295,7 @@ async def definition_de_l_etape(
     for rang, n in enumerate(e["noeuds"]):
         general, mission = G.prompts_de_l_etape(g, n["texte"], valeurs)
         general_commun = general_commun or general
-        outils: list[str] = []
-        for nom in n.get("outils", []):
-            d = G.outil(g, nom, etape)
-            if "natif" in d:
-                if g.version >= d["depuis_la_version"]:  # un outil de la version 7 n'est jamais posé sur un agent reconstruit à la 6
-                    outils.append(await _outil_de_transfert(organization_id, user_id, d["destination"], nom, g.outil(etape, nom)["description"]))
-                continue
-            if "capacite_manquante" in d:
-                continue  # dit au résultat de l'installation et dans a-trancher.md, jamais remplacé par un autre outil
-            outils.append(await _outil_d_action(organization_id, user_id, d["connecteur"], d["action"], nom))
+        outils = await _outils_du_noeud(g, etape, n.get("outils", []), organization_id, user_id)
         if n.get("passages"):
             # B13 : les passages en tête. Clôture, lot B4 (M8, audit des textes § 3) : chaque agent qui les porte reçoit le passage vers chacun de ses
             # collègues, jamais vers lui-même : une liste fermée par construction, routée par le code (plus de détour par la reprise de l'accueil)

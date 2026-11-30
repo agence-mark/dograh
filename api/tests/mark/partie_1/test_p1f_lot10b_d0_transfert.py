@@ -11,13 +11,23 @@ Ce qu'il faut protéger (méthode § 14), et tous les chemins :
 
 from __future__ import annotations
 
+import hashlib
+import json
 from types import SimpleNamespace
 
 import pytest
 
 from api.services.annonce.constantes import FERME, OUVERT, SUR_RENDEZ_VOUS
 from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
+from api.services.gabarits import formulaire as F
+from api.services.gabarits import gabarit as G
+from api.services.gabarits import installation as I
+from api.services.gabarits import styles as ST
+from api.services.gabarits import trous as T
+from api.services.gabarits.restauration import textes as TX
+from api.services.gabarits.restauration.textes import banc as B
 from api.services.workflow.pipecat_engine_custom_tools import CustomToolManager
+from api.tests.mark.partie_1.test_l17_gabarit import FORMULAIRE_COMPLET
 
 GROUPE = {"agents_specialises": [1]}
 
@@ -72,17 +82,7 @@ def test_un_agent_ordinaire_garde_son_comportement():
 
 # --------------------------------------------------------------------------- l'outil au gabarit : posé en v7 sur la commande, absent en v6
 
-import hashlib  # noqa: E402
-import json  # noqa: E402
 
-from api.services.gabarits import formulaire as F  # noqa: E402
-from api.services.gabarits import gabarit as G  # noqa: E402
-from api.services.gabarits import installation as I  # noqa: E402
-from api.services.gabarits import styles as ST  # noqa: E402
-from api.services.gabarits import trous as T  # noqa: E402
-from api.services.gabarits.restauration import textes as TX  # noqa: E402
-from api.services.gabarits.restauration.textes import banc as B  # noqa: E402
-from api.tests.mark.partie_1.test_l17_gabarit import FORMULAIRE_COMPLET  # noqa: E402
 
 NOM_DE_L_OUTIL = "transferer_au_restaurant"
 FICHE_DE_LA_COMMANDE_V7 = "36cb68ecde7c944949d51343419420797a4e2e454ff51f6595eecbad90fd1c64"  # le contrat 7 d'avant la tranche : la fiche d'une commande ordinaire n'a pas bougé

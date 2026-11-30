@@ -1524,19 +1524,16 @@ class CustomToolManager:
 
     def _destination_vide(self, tool: Any) -> bool:
         """[.mark] 10B-d0 (T-d1) : la destination ÉCRITE de l'outil (statique ou modèle ``{{numero_transfert}}``) se rend vide dans cet appel : aucun numéro réglé.
-        Une destination résolue à l'appel (``dynamic``, ``context_mapping``) n'est jamais jugée ici : elle se règle au geste. ⛔ Ne lève jamais."""
-        try:
-            config = (getattr(tool, "definition", None) or {}).get("config") or {}
-            if config.get("destination_source", "static") != "static":
-                return False
-            rendue = _render_transfer_destination(
-                config.get("destination", ""),
-                getattr(self._engine, "_call_context_vars", None),
-                getattr(self._engine, "_gathered_context", None),
-            )
-            return not rendue
-        except Exception:  # noqa: BLE001
+        Une destination résolue à l'appel (``dynamic``, ``context_mapping``) n'est jamais jugée ici : elle se règle au geste. Appelée par ``_transfert_expose``, qui ne lève jamais."""
+        config = (getattr(tool, "definition", None) or {}).get("config") or {}
+        if config.get("destination_source", "static") != "static":
             return False
+        rendue = _render_transfer_destination(
+            config.get("destination", ""),
+            getattr(self._engine, "_call_context_vars", None),
+            getattr(self._engine, "_gathered_context", None),
+        )
+        return not rendue
 
     def _transfert_expose(self, tool: Any = None) -> bool:
         """[.mark] Lot 6 (K3, A7) : l'outil de transfert d'appel n'est montré au modèle que si
