@@ -25,7 +25,7 @@ from api.enums import ToolCategory
 
 MODES = ("direct", "simule", "compte_de_test")
 APERCU_MAX = 2000
-CHAMPS_DU_SERVEUR = ("premier_essai", "dernier_essai", "dernier_test_connexion")
+CHAMPS_DU_SERVEUR = ("premier_essai", "dernier_essai", "dernier_test_connexion", "pose_par")  # pose_par : le marqueur de l'outil du gabarit (10B-d0), jamais posé par un client
 
 
 class ErreurEssai(Exception):

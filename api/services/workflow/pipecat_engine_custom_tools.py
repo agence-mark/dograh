@@ -93,6 +93,17 @@ _TRANSFER_EXTERNAL_PBX_API_TIMEOUT_SECS = 30.0
 _TRANSFER_POST_HANDOFF_DELAY_SECS = 4.0
 
 
+POSE_PAR_LE_GABARIT = "gabarit"
+
+
+def outil_du_gabarit(tool: Any) -> bool:
+    """[.mark] 10B-d0 : l'outil de transfert posé par le gabarit : SEUL le marqueur ``config.pose_par`` = ``gabarit`` le désigne (écrit par le serveur : l'installation le pose,
+    la route outil le garde et un client de l'API ne peut pas le poser). ``{{numero_transfert}}`` est une variable documentée pour tous les agents : elle ne désigne rien.
+    Cet outil est lancé par le MODÈLE seulement : le code (transfert garanti, mise en relation figée) l'ignore ; sans numéro réglé il n'est pas montré."""
+    config = (getattr(tool, "definition", None) or {}).get("config") or {}
+    return config.get("pose_par") == POSE_PAR_LE_GABARIT
+
+
 def _render_transfer_destination(
     destination_template: Any,
     call_context_vars: Optional[Dict[str, Any]],
@@ -239,7 +250,7 @@ class CustomToolManager:
 
                 # [.mark] Lot 6 (K3) : pas de transfert d'appel montré au modèle quand
                 # l'entreprise est fermée (ou qu'un renvoi a déjà échoué).
-                if tool.category == ToolCategory.TRANSFER_CALL.value and not self._transfert_expose():
+                if tool.category == ToolCategory.TRANSFER_CALL.value and not self._transfert_expose(tool):
                     continue
 
                 if tool.category == ToolCategory.MCP.value:
@@ -1522,13 +1533,33 @@ class CustomToolManager:
             getattr(self._engine, "_gathered_context", None)
         )
 
-    def _transfert_expose(self) -> bool:
+    def _destination_vide(self, tool: Any) -> bool:
+        """[.mark] 10B-d0 (T-d1) : la destination ÉCRITE de l'outil DU GABARIT (``outil_du_gabarit``) se rend vide dans cet appel : aucun numéro réglé.
+        Tout autre outil garde son comportement d'avant la tranche, y compris une destination modèle encore vide (``{{gathered_context.num}}`` pas encore dit) : exposé, le geste dira l'échec.
+        Une destination résolue à l'appel (``dynamic``, ``context_mapping``) n'est jamais jugée ici. Appelée par ``_transfert_expose``, qui ne lève jamais."""
+        if not outil_du_gabarit(tool):
+            return False
+        config = (getattr(tool, "definition", None) or {}).get("config") or {}
+        if config.get("destination_source", "static") != "static" or not str(config.get("destination") or "").strip():
+            return False  # rien d'écrit : le geste dira l'échec
+        rendue = _render_transfer_destination(
+            config.get("destination", ""),
+            getattr(self._engine, "_call_context_vars", None),
+            getattr(self._engine, "_gathered_context", None),
+        )
+        return not rendue
+
+    def _transfert_expose(self, tool: Any = None) -> bool:
         """[.mark] Lot 6 (K3, A7) : l'outil de transfert d'appel n'est montré au modèle que si
         l'entreprise est ouverte (ou sur rendez-vous) à cet appel et qu'aucun renvoi n'a déjà échoué
         (réglage « un seul renvoi »). Sans état d'ouverture dans l'appel (agent sans horaires) :
-        exposé comme avant. ⛔ Ne lève jamais."""
+        exposé comme avant. 10B-d0 (T-d1) : et que sa destination écrite se rend non vide (le gabarit
+        met ``{{numero_transfert}}`` : sans numéro réglé, l'outil n'existe pas, le fait ``transfert``
+        vaut ``impossible``). ⛔ Ne lève jamais."""
         try:
             if self._renvoi_deja_echoue():
+                return False
+            if tool is not None and self._destination_vide(tool):
                 return False
             variables = getattr(self._engine, "_call_context_vars", None) or {}
             etat = variables.get("etat_ouverture")

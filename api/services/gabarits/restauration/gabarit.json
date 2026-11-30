@@ -100,7 +100,8 @@
           "texte": "commande",
           "outils": [
             "fiche",
-            "lire"
+            "lire",
+            "transferer_au_restaurant"
           ],
           "passages": true
         }
@@ -205,6 +206,11 @@
     "remises_disponibles": {
       "connecteur": "service",
       "action": "remises_disponibles"
+    },
+    "transferer_au_restaurant": {
+      "natif": "transfer_call",
+      "destination": "{{numero_transfert}}",
+      "depuis_la_version": 7
     }
   },
   "outils_du_moteur": {

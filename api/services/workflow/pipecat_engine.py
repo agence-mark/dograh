@@ -159,6 +159,7 @@ from api.services.workflow.pipecat_engine_context_summarizer import (
 )
 from api.services.workflow.pipecat_engine_custom_tools import (
     CustomToolManager,
+    outil_du_gabarit,
 )
 from api.services.workflow.pipecat_engine_variable_extractor import (
     VariableExtractionManager,
@@ -1318,6 +1319,14 @@ class PipecatEngine:
             logger.warning("[transfert] une réponse est déjà attendue : pas d'attente")
             return None
 
+    def _outil_de_transfert_montre(self, outil, *, par_le_code: bool = False) -> bool:
+        """[.mark] 10B-d0 : l'outil de transfert est-il montré au modèle dans cet appel ? La MÊME porte que la liste des outils (``CustomToolManager._transfert_expose`` : numéro
+        réglé, ouverture, un seul renvoi) : le code ne lance ni ne dit rien d'un outil que le modèle ne voit pas. ``par_le_code`` (transfert garanti, mise en relation figée) :
+        l'outil posé par le gabarit n'est lancé que par le modèle, le code l'ignore (sinon une commande ordinaire transférait dès l'arrivée)."""
+        if par_le_code and outil_du_gabarit(outil):
+            return False
+        return (self._custom_tool_manager or CustomToolManager(self))._transfert_expose(outil)
+
     async def _outil_de_transfert(self, noeud) -> Optional[str]:
         """Le nom de fonction du premier outil de transfert d'appel de l'étape qui se lance
         sans paramètre (destination fixe) ; ``None`` sinon."""
@@ -1328,7 +1337,7 @@ class PipecatEngine:
             return None
         outils = await self.lire_outils(list(noeud.tool_uuids), organisation)
         for outil in outils:
-            if outil.category != ToolCategory.TRANSFER_CALL.value:
+            if outil.category != ToolCategory.TRANSFER_CALL.value or not self._outil_de_transfert_montre(outil, par_le_code=True):
                 continue
             fonction = tool_to_function_schema(outil)["function"]
             if (fonction.get("parameters") or {}).get("required"):
@@ -2200,7 +2209,7 @@ class PipecatEngine:
             if not organisation:
                 return False
             for outil in await self.lire_outils(list(noeud.tool_uuids), organisation):
-                if outil.category != ToolCategory.TRANSFER_CALL.value:
+                if outil.category != ToolCategory.TRANSFER_CALL.value or not self._outil_de_transfert_montre(outil, par_le_code=True):
                     continue
                 config = (outil.definition or {}).get("config") or {}
                 genre = config.get("messageType", "none")

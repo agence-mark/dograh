@@ -218,5 +218,25 @@
    },
    "ou": "case garder_la_commande de la fiche de la commande, seulement tant que cet appel a demandé l'annulation d'une commande d'un autre appel (panier vidé) ; le banc n'a pas joué cet état (tranche 10B-c, audit de Pierre point 12 : « finalement, gardez-la » retire la demande d'annulation ; version 7 seulement)"
   }
+ ],
+ "outils_ajoutes": [
+  {
+   "n": "10B-d0-transfert",
+   "etape": "commande",
+   "apres": "lire",
+   "outil": {
+    "type": "function",
+    "function": {
+     "name": "transferer_au_restaurant",
+     "description": "Passe la personne qui appelle au restaurant. Quand le retour de la fiche ou de lire dit transfert possible et qu'elle veut parler à quelqu'un, ou qu'une commande déjà prête ne peut plus être changée : tu lui dis d'abord que tu la passes au restaurant, puis tu appelles cet outil. Sans transfert possible, ou après un renvoi sans réponse, tu ne l'appelles pas.",
+     "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+     }
+    }
+   },
+   "ou": "outil transferer_au_restaurant de l'étape commande (tranche 10B-d0, T-d1 = A : un outil natif transfer_call sans paramètre, vers {{numero_transfert}} ; le code le cache sans numéro réglé, hors ouverture ou après un renvoi raté ; version 7 seulement)"
+  }
  ]
 }

@@ -98,6 +98,23 @@ def _avec_les_etats_ajoutes(valeur: dict, ajouts: list[dict]) -> dict:
     return {**valeur, "cartes": cartes}
 
 
+def _avec_les_outils_ajoutes(valeur: dict, ajouts: list[dict]) -> dict:
+    """10B-d0 (T-d1 = A) : les outils que la version 7 ajoute à une étape (``outils_ajoutes`` d'``ecarts_v7.json``) : dans chaque état de l'étape, sur chaque carte, l'outil placé juste
+    après l'outil ``apres`` (jamais deux fois). Le code décide de le montrer ou non à l'appel, jamais l'état ; le banc ne l'a pas joué (``rendus.json`` jamais réécrit)."""
+    cartes: dict[str, list] = {}
+    for carte, etats in valeur["cartes"].items():
+        sortie: list[dict] = []
+        for e in etats:
+            e = json.loads(json.dumps(e))
+            for a in ajouts:
+                noms = [o["function"]["name"] for o in e["outils"]]
+                if e["etape"] == a["etape"] and a["apres"] in noms and a["outil"]["function"]["name"] not in noms:
+                    e["outils"].insert(noms.index(a["apres"]) + 1, json.loads(json.dumps(a["outil"])))
+            sortie.append(e)
+        cartes[carte] = sortie
+    return {**valeur, "cartes": cartes}
+
+
 @lru_cache(maxsize=8)
 def rendus_du_banc(version: str = TEMOIN) -> dict:
     """``banc/rendus.json`` tel que le banc l'a produit : gelé (son empreinte est celle de la version 6, commit ``609437c5``)."""
@@ -107,10 +124,11 @@ def rendus_du_banc(version: str = TEMOIN) -> dict:
 @lru_cache(maxsize=8)
 def rendus(version: str = TEMOIN) -> dict:
     """Les rendus du banc de la version 7 : ceux du banc, plus les écarts déclarés (``ecarts_v7.json``), les cases que la v7 ajoute (``cases_ajoutees``, ex. ``second_numero``) et
-    celles qu'elle décrit (``cases_decrites``, ex. ``a_eviter``), puis les états qu'elle ajoute (``etats_ajoutes``, ex. l'annulation demandée et sa case ``garder_la_commande``)."""
+    celles qu'elle décrit (``cases_decrites``, ex. ``a_eviter``), puis les états qu'elle ajoute (``etats_ajoutes``, ex. l'annulation demandée et sa case ``garder_la_commande``), puis les outils qu'elle ajoute (``outils_ajoutes``, ex. le transfert)."""
     ecarts = json.loads((DOSSIER / TEMOIN / "banc" / "ecarts_v7.json").read_text(encoding="utf-8"))
     ajoutees = _avec_les_cases_ajoutees(_ecarts_de_la_v7(rendus_du_banc(version)), ecarts.get("cases_ajoutees") or [])
-    return _avec_les_etats_ajoutes(_avec_les_cases_decrites(ajoutees, ecarts.get("cases_decrites") or []), ecarts.get("etats_ajoutes") or [])
+    avec_etats = _avec_les_etats_ajoutes(_avec_les_cases_decrites(ajoutees, ecarts.get("cases_decrites") or []), ecarts.get("etats_ajoutes") or [])
+    return _avec_les_outils_ajoutes(avec_etats, ecarts.get("outils_ajoutes") or [])
 
 
 def rendu(etape: str, etat: str, carte: str = CARTE_TEMOIN, version: str = TEMOIN) -> list[dict]:

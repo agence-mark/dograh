@@ -226,6 +226,36 @@ async def _outil_d_action(organization_id: int, user_id: int, connecteur: str, a
     return cree.tool_uuid
 
 
+async def _outil_de_transfert(organization_id: int, user_id: int, destination: str, nom: str, description: str) -> str:
+    """10B-d0 (T-d1 = A) : l'outil NATIF ``transfer_call`` du restaurant dans l'organisation : repris s'il existe (même nom, même destination écrite), créé sinon. Sans paramètre
+    (le modèle ne donne rien), destination écrite ``{{numero_transfert}}`` (rendue à l'appel ; vide, l'outil n'est pas montré), marqueur ``pose_par`` ``gabarit`` (lancé par le modèle seulement, jamais par le code), aucune phrase du code (``messageType`` ``none`` :
+    le modèle dit « je vous passe le restaurant » lui-même). La description est celle du contrat de la version, jamais un texte écrit ici."""
+    from api.enums import ToolCategory
+    from api.services.workflow.pipecat_engine_custom_tools import POSE_PAR_LE_GABARIT
+
+    for o in await db_client.get_tools_for_organization(organization_id, status="active", category=ToolCategory.TRANSFER_CALL.value):
+        config = ((o.definition or {}).get("config")) or {}
+        if o.name == nom and config.get("destination") == destination:
+            if config.get("pose_par") != POSE_PAR_LE_GABARIT:
+                # Un outil posé avant le marqueur : repris, marqué (jamais un second outil de même nom).
+                await db_client.update_tool(
+                    tool_uuid=o.tool_uuid,
+                    organization_id=organization_id,
+                    definition={**o.definition, "config": {**config, "pose_par": POSE_PAR_LE_GABARIT}},
+                    user_id=user_id,
+                )
+            return o.tool_uuid
+    cree = await db_client.create_tool(
+        organization_id=organization_id,
+        user_id=user_id,
+        name=nom,
+        description=description,
+        category=ToolCategory.TRANSFER_CALL.value,
+        definition={"schema_version": 1, "type": "transfer_call", "config": {"destination_source": "static", "destination": destination, "messageType": "none", "pose_par": POSE_PAR_LE_GABARIT}},
+    )
+    return cree.tool_uuid
+
+
 def _noeud(i: str, type_: str, nom: str, prompt: str, *, x: int = 0, y: int = 0, outils=(), global_: bool = True, **plus) -> dict:
     data = {"name": nom, "prompt": prompt, "allow_interrupt": type_ == "startCall", "add_global_prompt": global_}
     if type_ == "startCall":
@@ -247,6 +277,20 @@ def _sortie(a: str, b: str, nom: str, condition: str, *, fermee_si_action_ouvert
     return {"id": f"{a}-{b}", "source": a, "target": b, "data": data}
 
 
+async def _outils_du_noeud(g: G.Gabarit, etape: str, noms: list[str], organization_id: int, user_id: int) -> list[str]:
+    """Les outils posés sur un nœud, dans l'ordre du gabarit : une action du catalogue, ou l'outil natif de transfert (10B-d0, de la version 7 seulement : jamais sur un agent
+    reconstruit à la 6) ; une capacité manquante est dite au résultat de l'installation et dans a-trancher.md, jamais remplacée par un autre outil."""
+    outils: list[str] = []
+    for nom in noms:
+        d = G.outil(g, nom, etape)
+        if "natif" in d:
+            if g.version >= d["depuis_la_version"]:
+                outils.append(await _outil_de_transfert(organization_id, user_id, d["destination"], nom, g.outil(etape, nom)["description"]))
+        elif "capacite_manquante" not in d:
+            outils.append(await _outil_d_action(organization_id, user_id, d["connecteur"], d["action"], nom))
+    return outils
+
+
 async def definition_de_l_etape(
     g: G.Gabarit, etape: str, valeurs: dict[str, str], organization_id: int, user_id: int, passages: list[tuple[str, str]]
 ) -> dict[str, Any]:
@@ -260,12 +304,7 @@ async def definition_de_l_etape(
     for rang, n in enumerate(e["noeuds"]):
         general, mission = G.prompts_de_l_etape(g, n["texte"], valeurs)
         general_commun = general_commun or general
-        outils: list[str] = []
-        for nom in n.get("outils", []):
-            d = G.outil(g, nom, etape)
-            if "capacite_manquante" in d:
-                continue  # dit au résultat de l'installation et dans a-trancher.md, jamais remplacé par un autre outil
-            outils.append(await _outil_d_action(organization_id, user_id, d["connecteur"], d["action"], nom))
+        outils = await _outils_du_noeud(g, etape, n.get("outils", []), organization_id, user_id)
         if n.get("passages"):
             # B13 : les passages en tête. Clôture, lot B4 (M8, audit des textes § 3) : chaque agent qui les porte reçoit le passage vers chacun de ses
             # collègues, jamais vers lui-même : une liste fermée par construction, routée par le code (plus de détour par la reprise de l'accueil)
