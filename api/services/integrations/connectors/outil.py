@@ -273,8 +273,7 @@ def creer_gestionnaire(manager: Any, tool: Any, nom_de_fonction: str):
             if trouve is None:
                 raise ActionInconnue(str(config))
             _, action = trouve
-            version = version_du_gabarit(manager._agent)  # T49 : la version de l'agent dont c'est l'outil, celle que son modèle a reçue
-            arguments = arguments_permis(action, params.arguments, version)
+            arguments = arguments_permis(action, params.arguments, version_du_gabarit(manager._agent))  # T49 : la version de l'agent dont c'est l'outil
             # Lot D : les champs que l'action lit, cherchés avant elle (fiche, traces, greffier).
             complements, absents = await resoudre(engine, config)
             if absents:
@@ -296,8 +295,7 @@ def creer_gestionnaire(manager: Any, tool: Any, nom_de_fonction: str):
             if isinstance(fiche, dict):
                 a = anticipation.pour_la_fiche(fiche, creer=False)
                 anticipee = a.prendre(nom_de_fonction, arguments, fiche) if a else None
-            # T49 : la copie du contexte de CET appel porte la version de l'agent ; le contexte partagé n'est pas touché
-            appel = {**(getattr(engine, "_call_context_vars", None) or {}), CLE_VERSION_DU_GABARIT: version}
+            appel = {**(getattr(engine, "_call_context_vars", None) or {}), CLE_VERSION_DU_GABARIT: version_du_gabarit(manager._agent)}  # T49 : la copie de CET appel
             numero = appel.get("caller_number")
             resultat = await executer(
                 organization_id,
