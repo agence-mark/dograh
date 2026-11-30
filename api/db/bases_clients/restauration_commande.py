@@ -757,6 +757,20 @@ def heure_gardee(remplacee: asyncpg.Record | None, heure_voulue: datetime | None
     return remplacee is not None and heure_voulue is not None and heure_voulue == remplacee["heure_voulue"] and mode == remplacee["mode"]
 
 
+async def _ne_prepare_rien_de_plus(
+    connexion: asyncpg.Connection, etablissement_id: int, brouillon: dict, remplacee: asyncpg.Record | None, heure_voulue: datetime | None, mode: str | None
+) -> bool:
+    """Reprise 5 (relecteur 3) : un changement d'une commande SANS heure voulue, au même mode, qui n'ajoute rien à préparer plus tard (une allergie, une note, un retrait) n'est
+    jamais refusé pour l'heure (fermé, délai) ; seul l'ajouté passe le contrôle, comme la rupture (second audit de Pierre, point 9)."""
+    if remplacee is None or heure_voulue is not None or mode != remplacee["mode"]:
+        return False
+    deja = await deja_commandees(connexion, etablissement_id, brouillon.get("remplace"))
+    voulu: dict[str, int] = {}
+    for l in brouillon.get("lignes") or []:
+        voulu[l.get("code_caisse")] = voulu.get(l.get("code_caisse"), 0) + int(l.get("quantite", 1) or 1)
+    return all(n <= deja.get(code, 0) for code, n in voulu.items())
+
+
 def _manques_de_la_demande(brouillon: dict, jeton_relecture: str | None, maintenant_: datetime, *, gardee: bool = False) -> Resultat | None:
     """Les manques, un à la fois, dans l'ordre où on les demande : le premier refus, ou ``None`` quand la demande est complète. ``gardee`` (point 11) : l'heure voulue est
     celle de la commande remplacée, jamais « passée »."""
@@ -841,6 +855,8 @@ async def _heure_annoncee(
     if remplacee is not None and remplacee["mode"] == mode and remplacee["heure_annoncee"] is not None and remplacee["heure_annoncee"] > maintenant_:
         return None, remplacee["heure_annoncee"]
     annonce = await annonce_pour(connexion, etablissement_id, mode, maintenant_, zone["id"] if zone else None, etat=etat, sans=sans)
+    if remplacee is not None and remplacee["mode"] == mode and remplacee["heure_annoncee"] is not None:
+        annonce = {**annonce, "promesse_passee": True}  # reprise 5 : la promesse entendue est passée : le délai repart de maintenant, et le modèle le sait (``_enregistree``)
     return annonce, annonce["annonce"].prete
 
 
@@ -868,6 +884,8 @@ def _enregistree(faits: dict, annonce: dict | None, mode: str, maintenant_: date
     faits["mode"] = mode
     if faits["heure_annoncee"] < maintenant_:
         faits["heure_annoncee_passee"] = True  # 10B-c (audit de Pierre, point 11) : l'heure gardée d'une commande changée est déjà passée ; le modèle le sait
+    if annonce is not None and annonce.get("promesse_passee"):
+        faits["heure_annoncee_passee"] = True
     if annonce is None:
         # Chantier Partie 1, lot 6 (L06-41, ``banc-b2/guichet_candidat.py`` ``_enregistrer``) : la même forme que l'annonce d'un délai.
         faits["quand_dit"] = f"pour {quand_dit(faits['heure_annoncee'], maintenant_, fuseau)}"
@@ -1162,8 +1180,9 @@ async def _controler_la_commande(
     mode = brouillon.get("mode")
     heure_voulue = brouillon.get("heure_voulue")
     remplacee = await commande_remplacee(connexion, etablissement_id, brouillon.get("remplace"))  # point 11 : l'heure gardée n'est jamais contrôlée
+    sans_ajout = await _ne_prepare_rien_de_plus(connexion, etablissement_id, brouillon, remplacee, heure_voulue, mode)
     refus = (_manques_de_la_demande(brouillon, jeton_relecture, maintenant_, gardee=heure_gardee(remplacee, heure_voulue, mode))
-             or await creneau_refuse(connexion, etablissement_id, mode, heure_voulue, maintenant_, fuseau, remplacee=remplacee))
+             or (None if sans_ajout else await creneau_refuse(connexion, etablissement_id, mode, heure_voulue, maintenant_, fuseau, remplacee=remplacee)))
     if refus is not None:
         return refus, None, None
     moment = heure_voulue or maintenant_  # l'ouverture au moment de la commande (l'heure voulue si elle est planifiée)
