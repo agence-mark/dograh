@@ -370,6 +370,15 @@ async def garder_l_annulation_a_dire(connexion: asyncpg.Connection, etablissemen
     )
 
 
+async def annulation_en_attente(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> bool:
+    """10B-e (C3) : l'annulation de CETTE commande est encore à dire à la caisse (``annulation_a_dire_le`` posé) : la caisse ne l'a pas reçue, le client n'est pas encore prévenu."""
+    return bool(
+        await connexion.fetchval(
+            "SELECT annulation_a_dire_le IS NOT NULL FROM mark.resto_commande WHERE numero = $1 AND site_id = $2", uuid.UUID(str(numero)), etablissement_id
+        )
+    )
+
+
 async def annulation_dite_a_la_caisse(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> None:
     """La caisse a reçu l'annulation : plus rien à dire."""
     await connexion.execute(

@@ -18,6 +18,7 @@ from loguru import logger
 
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commun import Connexion
+from api.db.bases_clients.restauration_remise_ecran import texte_de_l_envoi
 from api.services.restauration.envois_et_sms import sms_restauration as sms_resto
 from api.services.restauration.envois_et_sms.sms_restauration import Envoi
 
@@ -27,8 +28,15 @@ RESERVATION_MODIFIEE = "reservation_modifiee"
 RESERVATION_ANNULEE = "reservation_annulee"
 CARTE = "carte"
 AVIS = "avis"
+# Tranche 10B-e : les SMS d'une commande changée (la neuve qui en remplace une) ou annulée par un autre appel. Aucun bouton de plus (D) : ils suivent l'interrupteur de la confirmation.
+COMMANDE_MODIFIEE = "commande_modifiee"
+COMMANDE_ANNULEE = "commande_annulee"
 # La liste fermée des déclencheurs de ce module (le portail n'en propose pas d'autres) ; ``heure_changee`` est celui du lot 10 (``heure_caisse.py``).
-DECLENCHEURS = (COMMANDE_ENREGISTREE, RESERVATION_ENREGISTREE, RESERVATION_MODIFIEE, RESERVATION_ANNULEE, CARTE, AVIS, "heure_changee")
+DECLENCHEURS = (
+    COMMANDE_ENREGISTREE, RESERVATION_ENREGISTREE, RESERVATION_MODIFIEE, RESERVATION_ANNULEE, CARTE, AVIS, "heure_changee", COMMANDE_MODIFIEE, COMMANDE_ANNULEE,
+)
+# Ceux qui n'ont pas d'interrupteur à eux : ils suivent celui d'un autre (leur texte est lu à part, ``texte_de_l_envoi`` : celui du restaurant, sinon celui du catalogue).
+SUIT = {COMMANDE_MODIFIEE: COMMANDE_ENREGISTREE, COMMANDE_ANNULEE: COMMANDE_ENREGISTREE}
 # Ceux que l'appelant peut demander lui-même par l'outil ``envoyer_un_message``.
 A_LA_DEMANDE = (CARTE, AVIS)
 
@@ -41,10 +49,11 @@ async def envoyer_et_dire_pourquoi(
     if declencheur not in DECLENCHEURS or organisation_id is None or not telephone:
         return Envoi.REFUSEE
     try:
-        envoi = await liaison_db.envoi_actif(connexion, etablissement_id, "sms", declencheur)
+        envoi = await liaison_db.envoi_actif(connexion, etablissement_id, "sms", SUIT.get(declencheur, declencheur))
         if envoi is None:
             return Envoi.REFUSEE
-        return await sms_resto.envoyer_un_sms(organisation_id, telephone, envoi["texte"], fiche, f"{declencheur}:{etablissement_id}:{cle_unique}")
+        texte = await texte_de_l_envoi(connexion, etablissement_id, declencheur) if declencheur in SUIT else envoi["texte"]
+        return await sms_resto.envoyer_un_sms(organisation_id, telephone, texte, fiche, f"{declencheur}:{etablissement_id}:{cle_unique}")
     except Exception as erreur:  # noqa: BLE001 -- ne défait jamais l'action : dit au journal
         logger.error(f"[.mark] Message '{declencheur}' not sent: {type(erreur).__name__}")
         return Envoi.PANNE

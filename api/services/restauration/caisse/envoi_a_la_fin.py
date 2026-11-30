@@ -26,6 +26,7 @@ from api.db.bases_clients import restauration
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import accorder_la_retenue, commande_complete
 from api.db.bases_clients.restauration_commun import fuseau_de
+from api.services.actions_communes.euros import en_euros
 from api.services.base_client import rattachement
 from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
@@ -230,8 +231,40 @@ async def regler_les_annulations_demandees(
         if etat is None:
             continue
         ou_en_est = await ou_en_est_chez_la_caisse(prise, etat)
-        if await annuler_en_caisse(c, organization_id, etablissement_id, prise, numero, secours or secours_par_defaut) and ou_en_est in ("prete", "finie"):
+        if not await annuler_en_caisse(c, organization_id, etablissement_id, prise, numero, secours or secours_par_defaut):
+            continue
+        if ou_en_est in ("prete", "finie"):
             await alerter(c, organization_id, etablissement_id, numero, secours or secours_par_defaut, RAISON_PRETE_ANNULEE)
+        elif not await liaison_db.annulation_en_attente(c, etablissement_id, numero):
+            await _dire_la_commande_annulee(c, organization_id, etablissement_id, numero)  # 10B-e (C3, C4) : jamais « annulée » sur une prête ni quand la caisse n'a pas reçu
+
+
+async def _dire_la_commande_annulee(c: Any, organization_id: int | None, etablissement_id: int, numero: str) -> None:
+    """10B-e (C3, C4) : le client apprend que SA commande, annulée par un autre appel, l'est (SMS ``commande_annulee``, au téléphone de la commande annulée), si la confirmation est
+    allumée. Une fois (clé ``{numero}:annulee``). La seule porte de ce SMS : la boucle de ``regler_les_annulations_demandees``, jamais ``annuler_en_caisse`` (trois appelants)."""
+    if organization_id is None or await liaison_db.envoi_actif(c, etablissement_id, "sms", envois.COMMANDE_ENREGISTREE) is None:
+        return
+    commande = await commande_complete(c, etablissement_id, numero)
+    if commande is None:
+        return
+    client = commande.get("client") or {}
+    await envois.envoyer_apres(
+        c, organization_id, etablissement_id, envois.COMMANDE_ANNULEE, client.get("telephone"),
+        {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"]}, f"{commande['numero']}:annulee",
+    )
+
+
+async def _dire_la_commande_modifiee(c: Any, organization_id: int, etablissement_id: int, commande: dict, heure: str) -> None:
+    """10B-e (C5, C8) : la neuve qui remplace une commande. Le SMS part au téléphone de la commande REMPLACÉE (le propriétaire), jamais à celui de la neuve (un numéro redit pendant
+    l'appel ne reçoit rien), seulement si la confirmation est allumée et que l'heure est connue (« prête à . » n'est jamais dit)."""
+    if not heure or await liaison_db.envoi_actif(c, etablissement_id, "sms", envois.COMMANDE_ENREGISTREE) is None:
+        return
+    ancienne = await commande_complete(c, etablissement_id, str(commande["remplace"]))
+    client = (ancienne or commande).get("client") or {}
+    await envois.envoyer_apres(
+        c, organization_id, etablissement_id, envois.COMMANDE_MODIFIEE, client.get("telephone"),
+        {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"], "total": en_euros(commande["total"]), "heure": heure}, str(commande["numero"]),
+    )
 
 
 async def _dire_la_commande_creee(c: Any, organization_id: int, etablissement_id: int, commande: dict) -> None:
@@ -243,6 +276,9 @@ async def _dire_la_commande_creee(c: Any, organization_id: int, etablissement_id
     )
     client = commande.get("client") or {}
     heure = heure_annoncee.astimezone(ZoneInfo(await fuseau_de(c, etablissement_id))).strftime("%H:%M") if isinstance(heure_annoncee, datetime) else ""
+    if commande.get("remplace"):
+        await _dire_la_commande_modifiee(c, organization_id, etablissement_id, commande, heure)  # 10B-e : une neuve qui remplace dit « modifiée », jamais « enregistrée »
+        return
     await envois.envoyer_apres(
         c, organization_id, etablissement_id, envois.COMMANDE_ENREGISTREE, client.get("telephone"),
         {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"], "heure": heure, "quand": heure}, str(commande["numero"]),
