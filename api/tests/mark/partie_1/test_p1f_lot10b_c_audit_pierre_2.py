@@ -148,6 +148,27 @@ async def test_remise_qui_ne_s_applique_plus_est_un_fait(essai_de):
     assert un_fait(r, "remise_ne_s_applique_plus") == ["Deux euros"], r
 
 
+async def test_remise_qui_tombe_apres_une_allergie_est_dite_a_la_relecture(essai_de):
+    """Cas voisin : « Ma fille est allergique aux noix. » puis « une seule margherita finalement » : la relecture qui repart porte la remise tombée (jamais oubliée
+    parce que l'allergie a fait repartir l'accord)."""
+    e1, ancienne = await _premiere_avec_remise(
+        essai_de, "casa-italia", ("SEUIL", "Deux euros", "seuil_panier", '{"minimum": 2000}', '{"montant": 200}'),
+        _geste("deux margherita normales", ajouter=[{"article": "margherita", "quantite": 2, "variante": "Normale"}]))
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+
+    async def rattraper(delai: float) -> bool:
+        e2.fiche_de_l_appel["allergie"] = "noix"
+        return True
+
+    e2.ctx.rattraper = rattraper
+    await e2.tour("ma fille est allergique aux noix")
+    reprise = e2.p["lignes"][0]
+    await e2.tour("une seule margherita finalement", changer_quantite=[{"ligne": reprise["n"], "quantite": 1}])
+    await AC.jusqu_au_recapitulatif(e2)
+    assert un_fait(e2.retours[-1], "remise_ne_s_applique_plus") == ["Deux euros"], e2.retours[-1]
+
+
 # --------------------------------------------------------------------------- point 8
 
 
