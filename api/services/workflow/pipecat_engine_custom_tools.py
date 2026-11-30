@@ -93,6 +93,17 @@ _TRANSFER_EXTERNAL_PBX_API_TIMEOUT_SECS = 30.0
 _TRANSFER_POST_HANDOFF_DELAY_SECS = 4.0
 
 
+POSE_PAR_LE_GABARIT = "gabarit"
+DESTINATION_DU_GABARIT = "{{numero_transfert}}"
+
+
+def outil_du_gabarit(tool: Any) -> bool:
+    """[.mark] 10B-d0 : l'outil de transfert posé par le gabarit (marqueur ``config.pose_par`` = ``gabarit``, ou, pour un outil posé avant le marqueur, la destination ``{{numero_transfert}}``).
+    Il est lancé par le MODÈLE seulement : le code (transfert garanti, mise en relation figée) l'ignore ; sans numéro réglé il n'est pas montré."""
+    config = (getattr(tool, "definition", None) or {}).get("config") or {}
+    return config.get("pose_par") == POSE_PAR_LE_GABARIT or str(config.get("destination") or "").strip() == DESTINATION_DU_GABARIT
+
+
 def _render_transfer_destination(
     destination_template: Any,
     call_context_vars: Optional[Dict[str, Any]],
@@ -1523,11 +1534,14 @@ class CustomToolManager:
         )
 
     def _destination_vide(self, tool: Any) -> bool:
-        """[.mark] 10B-d0 (T-d1) : la destination ÉCRITE de l'outil (statique ou modèle ``{{numero_transfert}}``) se rend vide dans cet appel : aucun numéro réglé.
-        Une destination résolue à l'appel (``dynamic``, ``context_mapping``) n'est jamais jugée ici : elle se règle au geste. Appelée par ``_transfert_expose``, qui ne lève jamais."""
+        """[.mark] 10B-d0 (T-d1) : la destination ÉCRITE de l'outil DU GABARIT (``outil_du_gabarit``) se rend vide dans cet appel : aucun numéro réglé.
+        Tout autre outil garde son comportement d'avant la tranche, y compris une destination modèle encore vide (``{{gathered_context.num}}`` pas encore dit) : exposé, le geste dira l'échec.
+        Une destination résolue à l'appel (``dynamic``, ``context_mapping``) n'est jamais jugée ici. Appelée par ``_transfert_expose``, qui ne lève jamais."""
+        if not outil_du_gabarit(tool):
+            return False
         config = (getattr(tool, "definition", None) or {}).get("config") or {}
         if config.get("destination_source", "static") != "static" or not str(config.get("destination") or "").strip():
-            return False  # rien d'écrit : l'outil d'avant, exposé comme avant (le geste dira l'échec) ; seul un modèle écrit qui se rend vide cache l'outil
+            return False  # rien d'écrit : le geste dira l'échec
         rendue = _render_transfer_destination(
             config.get("destination", ""),
             getattr(self._engine, "_call_context_vars", None),
