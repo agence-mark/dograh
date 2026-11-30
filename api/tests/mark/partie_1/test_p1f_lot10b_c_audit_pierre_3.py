@@ -761,3 +761,13 @@ def test_inventaire_une_seule_porte_pour_recharger_une_commande_retrouvee():
                     appels_sans_origine.append(f"{chemin.name}:{appel.lineno}")
     assert set(lecteurs) <= {"reprendre_la_commande_visee", "commande_pour_le_panier"}, lecteurs  # la définition de la source n'est pas un appel
     assert not appels_sans_origine, appels_sans_origine
+
+
+async def test_note_libre_offert_n_est_pas_une_ligne_offerte(essai_de):
+    """Le client a mis « offert » en note libre sur sa pizza (« c'est pour offrir ») / avant : la ligne était prise pour un article offert par la remise et jamais rechargée (la
+    commande retrouvée perdait sa pizza) / après : l'article offert est une donnée de la ligne (``offerte``), la note libre n'y change rien : la pizza est rechargée."""
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    await e1.monde.c.execute("UPDATE mark.resto_commande_ligne SET note = 'offert' WHERE numero = $1", uuid.UUID(ancienne))
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    assert (e2.p.get("enregistree") or {}).get("numero") == ancienne and len(e2.p["lignes"]) == 1, e2.retours[-1]
