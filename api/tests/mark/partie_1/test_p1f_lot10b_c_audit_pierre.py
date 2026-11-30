@@ -277,6 +277,30 @@ async def test_annulation_perdue_base_coupee_au_oui_et_a_la_fin(essai_de, monkey
         assert len([t for _, t in alertes if court in t and FIN.RAISON_PRETE_ANNULEE in t]) == 1, alertes
 
 
+async def test_demande_retentee_refusee_parce_que_remise_alerte_a_la_fin(essai_de, monkeypatch):
+    """Audit de la grille (retour ignoré, suite du point 5) : base coupée au « oui », la commande est remise avant la retente du tour suivant / avant : la retente refusée
+    oubliait le numéro, le client avait entendu « c'est noté » et personne n'était prévenu / après : la fin de l'appel alerte le restaurant une fois."""
+    alertes = _alertes(monkeypatch)
+    e1, ancienne, court = await premiere_commande(essai_de)
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    await e2.tour("j'annule ma commande", **{CASE_ANNULER: True})
+    vraie_demande = liaison_db.demander_l_annulation
+
+    async def coupure(*_a, **_k):
+        raise ConnectionError("base indisponible")
+
+    monkeypatch.setattr(liaison_db, "demander_l_annulation", coupure)
+    await _oui(e2)
+    monkeypatch.setattr(liaison_db, "demander_l_annulation", vraie_demande)
+    await e2.monde.c.execute("UPDATE mark.resto_commande SET statut = 'terminee' WHERE numero = $1", uuid.UUID(ancienne))
+    from api.services.commande.moteur import changement as CH
+
+    await CH.refaire_l_annulation(e2.source, e2.p, str(e2.ctx.run_id))  # la retente du tour suivant (le crochet de l'appel) : refusée par la base, la commande est remise
+    await e2.finir_l_appel()
+    assert len([t for _, t in alertes if court in t and FIN.RAISON_PRETE_ANNULEE in t]) == 1, alertes
+
+
 # --------------------------------------------------------------------------- point 7
 
 
