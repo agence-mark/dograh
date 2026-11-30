@@ -237,6 +237,19 @@ def _rep(p, sens: str, **plus) -> dict | None:
 
 
 _CASES_QUI_CHANGENT_LE_PANIER = ("vider_le_panier", "annuler_la_commande", "annuler_une_commande_enregistree", "retirer_article", "changer_quantite")  # T34, écrites ici à la main
+_CASES_QUI_SUIVENT_UNE_ANNULATION = ("ajouter", "retirer_article", "changer_quantite", "mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", "moyen_de_paiement", "rendu_sur", "part",
+                                     "moyen_reste", "telephone", "second_numero", "prenom", "note_generale", "code_de_remise", "reduction_annoncee")  # T32, écrites ici à la main (jamais ``vider_le_panier``, ``reponse``, ``c_est_tout``)
+
+
+_CASES_DE_FIN = ("moyen_de_paiement", "rendu_sur", "part", "moyen_reste", "telephone", "second_numero", "prenom")  # T32, écrites ici à la main : ouvertes seulement à la relecture
+
+
+def _annulation_ambigue(fiche: dict[str, Any] | None, p: dict[str, Any]) -> bool:
+    """T32 (Evan, 29/11 20 h 53) : la fiche annule ET dit un article, une valeur, une ligne changée ou un règlement : le code n'exécute rien (``annulation_ou_suite``), avant tout le reste.
+    Les cases de la fin (règlement, numéro, prénom) n'ont d'objet qu'à partir de la relecture : avant, le code les écarte seules (B4) et elles ne rendent pas l'annulation ambiguë."""
+    f = fiche or {}
+    fin_ouverte = bool(p.get("relecture")) or p.get("etape") in ("accordee", "enregistree")
+    return f.get("annuler_la_commande") is True and any(f.get(c) not in (None, "", [], False) for c in _CASES_QUI_SUIVENT_UNE_ANNULATION if fin_ouverte or c not in _CASES_DE_FIN)
 
 
 def _reponse_vivante(fiche: dict[str, Any], avant: dict[str, Any]) -> bool:
@@ -410,7 +423,7 @@ class Partie:
         (paiement, prénom, mode, réponse), est la même fiche ; sauf la fiche qui change aussi le panier (vider, annuler, retirer, changer une ligne), comparée mot pour mot.
         T34 R1 (audit du 27/11, aligné sur ``porte._articles_completes_par_la_reponse``) : seule la fiche dont la réponse complète TOUS ses articles est dispensée (D01 les refuse,
         ``_ajouts_deja_repondus`` : des valeurs ou ``accepte``) ; une réponse ``autre`` sans valeur ne dispense rien, un autre article redit à côté reste jugé sur les articles."""
-        if not fiche or not fiche.get("ajouter"):
+        if not fiche or not fiche.get("ajouter") or _annulation_ambigue(fiche, avant):  # T32 : la garde de l'annulation ambiguë passe avant « article déjà noté »
             return False
         if sum(_ajouts_deja_repondus(fiche, avant).values()) == sum(int(a.get("quantite") or 1) for a in fiche["ajouter"]):
             return False  # la regina redite avec sa taille : la réponse la complète, rien n'entre deux fois
@@ -584,6 +597,8 @@ class Partie:
         def effet(avant: Counter, p) -> Counter | None:
             # L'ordre du CODE (``porte.ORDRE_DES_CASES``, jamais celui de la personne) : vider et annuler d'abord, puis le reste. § 17 l.407 (DC5 est tombé) : annuler = vider le panier,
             # ce que la même fiche dit ensuite entre dans le panier vidé.
+            if _annulation_ambigue(fiche, p):
+                return FicheRefuseeEntiere(avant)  # T32 : « une regina, et annulez tout » : rien n'est exécuté, ni l'annulation ni le reste ; le panier d'avant revient
             annule_ici = bool({"G13", "G14"} & set(codes)) or ("G23" in codes and question(p).get("type") == "annulation_enregistree")  # DC4 : le « oui » de la fiche confirme l'annulation
             if isinstance(fiche.get("reponse"), dict) and "sens" in fiche["reponse"] and question(p).get("type") == "etape":
                 return FicheRefuseeEntiere(avant)  # B4 (M9) : à une étape de formule la réponse se dit dans ``valeurs`` ; ``reponse.sens`` n'est pas montré : une sous-case sans objet refuse la fiche entière

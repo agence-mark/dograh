@@ -3,7 +3,9 @@
 E15 (accord donné, réglé par carte) / « On vide et on annule, pour dix-neuf heures. » → annulée, puis l'heure rouvre la commande (8b-2 : annuler = vider puis recommander) ;
 le modèle dit « C'est annulé » (T43 M2) et demande ce qui manque / « On vide et on annule. » → la commande rouverte est annulée de nouveau : le modèle redit « C'est annulé »,
 c'est la réponse à une nouvelle demande, pas une redite. Rejoué à midi (« pour dix-neuf heures » est alors acceptée ; à 20 h elle est refusée et la commande reste annulée).
-Rien de rouvert, l'annulation redite reste une faute RC3 (la garde ci-dessous)."""
+Rien de rouvert, l'annulation redite reste une faute RC3 (la garde ci-dessous).
+Réécrit selon T32 (Evan, 29/11 20 h 53, ``decisions-evan-annulation-ambigue-fiche.md``) : l'heure dite DANS la même fiche que l'annulation ne fait plus rien (annulation_ou_suite) : la
+réouverture se joue en deux temps (G14 seul, puis l'heure G18 seule rouvre la commande annulée, puis G14 la rannule)."""
 
 from __future__ import annotations
 
@@ -22,10 +24,10 @@ async def _jouer(monde, monkeypatch, suite: tuple[str, ...]) -> C.Resultat:
 
 
 async def test_l_annulation_redite_apres_la_reouverture_n_est_pas_une_redite(faire_monde, monkeypatch):
-    """E15 → G14+G18 · G14 : la seconde annulation porte sur la commande rouverte par l'heure ; le juge n'y voit plus de redite (aucune faute)."""
+    """E15 → G14 · G18 · G14 : la seconde annulation porte sur la commande rouverte par l'heure ; le juge n'y voit plus de redite (aucune faute)."""
     monde = await faire_monde("casa-italia")
-    r = await _jouer(monde, monkeypatch, ("G14+G18", "G14"))
-    assert r.atteint and r.joues == 2, r
+    r = await _jouer(monde, monkeypatch, ("G14", "G18", "G14"))
+    assert r.atteint and r.joues == 3, r
     assert not r.fautes, r.fautes
 
 

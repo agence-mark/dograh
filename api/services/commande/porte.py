@@ -968,8 +968,8 @@ def _prenom_qui_change(p: dict[str, Any], case: str, valeur: Any) -> bool:
 
 
 def _garder_l_annulation_voulue(f: LaFiche, refusees_en_propre: set[str]) -> None:
-    """RC4 : le refus d'une autre case (le règlement avant l'accord de la relecture) n'écarte pas l'annulation que la personne a demandée : « annuler » reste dans ``cases_ecartees``
-    seulement quand elle est refusée pour elle-même. Le reste de la fiche suit l'ordre des cases : vider, puis ajouter (§ 17 l.407, plus de refus après l'annulation)."""
+    """RC4 : le refus d'une autre case n'écarte pas l'annulation que la personne a demandée : « annuler » reste dans ``cases_ecartees`` seulement quand elle est refusée pour elle-même.
+    T32 : une fiche qui annule ne porte plus d'article ni de valeur (``_annulation_ou_suite`` la refuse en entier avant) ; restent ``vider_le_panier``, la réponse et « c'est tout »."""
     if f.fiche.get("annuler_la_commande") is True and ETAPE.courante(f.p) != ETAPE.ANNULEE and "*" not in f.ecartees and "annuler_la_commande" not in refusees_en_propre:
         f.ecartees.discard("annuler_la_commande")
 
@@ -1021,6 +1021,26 @@ def _fiche_dite(du_modele: dict[str, Any], lue: dict[str, Any], reponse_ecartee:
 
 CLE_DES_FICHES_AJOUTEES = "fiches_ajoutees"  # les clés des fiches, et des cases ``ajouter`` du tour, dont un article a été pris (le tour d'avant en fait partie) ; un article refusé n'y entre pas
 CASES_QUI_CHANGENT_LE_PANIER = tuple(c for c in ORDRE_DES_CASES[:ORDRE_DES_CASES.index("ajouter")] if c != "reponse")  # T34 : avec l'une d'elles, l'article redit n'est pas « le même »
+
+
+CASES_QUI_SUIVENT_UNE_ANNULATION = tuple(c for c in ORDRE_DES_CASES if (c in contrat.CASES_QUI_CHANGENT_LA_COMMANDE or c in INFORMATIONS) and c != "vider_le_panier")  # T32 : ce qui, dit avec « annuler », la rend ambiguë
+
+
+def _annulation_ou_suite(fiche_du_modele: dict[str, Any], fiche: dict[str, Any]) -> dict[str, Any] | None:
+    """T32 (Evan, 29/11) : « Une regina, et annulez tout » : la fiche annule ET dit autre chose (un article, une valeur, une ligne changée, un règlement). On ne sait pas s'il garde la
+    regina ou s'il annule : rien n'est exécuté, ni l'annulation ni les autres cases, aucun état ne bouge, et le fait brut (les cases en conflit) revient au modèle, qui demande au client.
+    Les conflits se mesurent sur la fiche lue (cases sans objet déjà écartées), jamais sur ses mots ; l'annulation, sur la fiche du modèle : écartée parce que la commande est déjà
+    enregistrée, elle a été DITE et l'ambiguïté reste. ``vider_le_panier``, la réponse et « c'est tout » ne sont pas un conflit. Rend l'enveloppe du refus, ou ``None``."""
+    if fiche_du_modele.get("annuler_la_commande") is not True:
+        return None
+    en_conflit = [c for c in CASES_QUI_SUIVENT_UNE_ANNULATION if fiche.get(c) not in (None, "", [], {}, False)]
+    if not en_conflit:
+        return None
+    refus = B.refus("annulation_ou_suite", en_conflit, a_faire=(
+        "rien n'est exécuté, ni l'annulation ni les cases de faits.cases : demande-lui avec tes mots ce qu'il veut, annuler la commande ou la suite, "
+        "puis refais la fiche avec ce qu'il a choisi"))
+    return Enveloppe("REJETEE", faits={"cases": en_conflit}, raison=refus["raison"], a_faire=refus["a_faire"],
+                     plus={"refus": [refus], "cases_refusees": refus["cases"], "fiche_appliquee": False}).vers_json()
 
 
 def _fiche_redite(p: dict[str, Any], tour: Any, fiche: dict[str, Any]) -> bool:
@@ -1096,6 +1116,9 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
     if entier is not None:
         return Enveloppe("REJETEE", raison=entier["raison"], a_faire=entier["a_faire"], plus={"refus": [entier], "cases_refusees": entier["cases"],
                                                                                               "fiche_appliquee": False}).vers_json()
+    ambigue = _annulation_ou_suite(fiche_du_modele, fiche)  # T32 : AVANT « article déjà noté » et toute question : une fiche « annule + regina » redite n'est pas une fiche identique
+    if ambigue is not None:
+        return ambigue
     tour = (ctx.fiche or {}).get(contrat.CLE_DU_TOUR, 0)
     dite = _fiche_dite(fiche_du_modele, fiche, reponse_ecartee, case_ecartee)
     cle = _cle_de_la_fiche(tour, dite)

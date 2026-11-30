@@ -297,7 +297,7 @@
         },
         "annuler_la_commande": {
          "type": "boolean",
-         "description": "Vrai si elle ne veut plus de sa commande."
+         "description": "Vrai si elle ne veut plus de sa commande et ne demande rien d'autre. Tout recommencer avec d'autres articles : vider_le_panier."
         },
         "changer_quantite": {
          "type": "array",
