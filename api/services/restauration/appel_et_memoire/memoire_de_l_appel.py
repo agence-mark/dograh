@@ -378,7 +378,21 @@ class FicheFinie:
 async def fiches_aux_notes_en_base(organization_id: int, depuis: datetime) -> list[FicheFinie] | None:
     """Voir ``FicheFinie`` : les appels de l'organisation commencés depuis ``depuis`` dont la fiche porte des notes du greffier, en deux lectures de la base principale (filtrées par
     ``organization_id`` dans la requête). Illisible : ``None`` (au journal ; le filet ne décide rien sur une lecture ratée)."""
-    return []
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from api.db import db_client
+    from api.services.commande.moteur import CLE_NOTES_DU_GREFFIER
+
+    try:
+        candidats = await db_client.get_workflow_runs_with_context_value(
+            organization_id=organization_id, depuis=depuis, cle_de_la_fiche=P.CLE, cle_de_la_valeur=CLE_NOTES_DU_GREFFIER)
+        etats = await etats_des_appels_en_base([str(i) for i, *_ in candidats], organization_id)
+    except (SQLAlchemyError, OSError):
+        logging.exception("[.mark] Catch-up net: the calls' sheets with notes could not be read")  # le journal standard : l'erreur y est écrite avec sa pile
+        return None
+    if etats is None:
+        return None
+    return [FicheFinie(appel_id=str(i), etat=etats[str(i)], cree_le=cree_le) for i, _fini, _mode, cree_le, _notes in candidats if str(i) in etats]
 
 
 async def annulations_a_poser_en_base(organization_id: int, depuis: datetime) -> list[AnnulationAPoser] | None:

@@ -43,6 +43,8 @@ from api.services.restauration.appel_et_memoire.memoire_de_l_appel import (
     etats_des_appels_en_base,
 )
 from api.services.restauration.caisse.envoi_a_la_fin import (
+    allergie_non_transmise,
+    alerter_l_allergie_de_l_appel,
     envoyer_la_commande_retenue,
     numero_accorde,
     poser_l_annulation_restee,
@@ -94,6 +96,7 @@ async def rattrapage_des_envois(
     async def travail(connexion, organization_id: int, nom_base: str) -> int:
         envoyees = 0
         await _poser_les_annulations_restees(connexion, organization_id, nom_base, annulations_a_poser, secours or secours_par_defaut)
+        await _alerter_les_allergies_restees(connexion, organization_id, fiches_aux_notes, secours or secours_par_defaut)
         for etablissement_id in await liaison_db.ids_des_sites(connexion):
             envoyees += await _partir_les_retenues_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
             await _regler_les_annulations_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
@@ -118,6 +121,17 @@ async def _poser_les_annulations_restees(connexion, organization_id: int, nom_ba
             continue
         if (etablissement_id := await poser_l_annulation_restee(connexion, organization_id, a.appel_id, a.numero, secours)) is not None:
             await regler_les_annulations_demandees(connexion, organization_id, nom_base, etablissement_id, [a.appel_id], secours=secours)
+
+
+async def _alerter_les_allergies_restees(connexion, organization_id: int, fiches_aux_notes: FichesAuxNotes, secours: Secours) -> None:
+    """Second audit de Pierre (point 2, reprise 5) : une allergie dite en rappelant sur une commande déjà chez la caisse, que l'appel a quittée sans la réécrire (appel coupé, fin
+    jamais jouée) : le filet relit la fiche finale des appels finis et applique la règle de la fin d'appel (``allergie_non_transmise``) ; l'alerte part UNE fois par appel et par
+    commande (``alerter_l_allergie_de_l_appel``). Une lecture ratée ne décide rien (rejouée au passage suivant)."""
+    moment = await maintenant(connexion)
+    for fiche in await fiches_aux_notes(organization_id, moment - FENETRE_DES_ANNULATIONS_RESTEES) or []:
+        if not appel_fini(fiche.etat, fiche.cree_le or moment, moment) or (dite := allergie_non_transmise({P.CLE: fiche.etat.commande})) is None:
+            continue
+        await alerter_l_allergie_de_l_appel(connexion, organization_id, fiche.appel_id, dite[0], dite[1], secours)
 
 
 async def _partir_les_retenues_des_appels_finis(

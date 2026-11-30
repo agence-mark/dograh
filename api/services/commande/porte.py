@@ -1891,7 +1891,10 @@ def _prendre_les_notes_du_greffier(p: dict[str, Any], source: Any, fiche_de_l_ap
     champs = source.champs_du_greffier.get("note") or ()
     if isinstance(fiche_de_l_appel, dict) and champs:
         notes = {c: str(fiche_de_l_appel[c]) for c in champs if isinstance(fiche_de_l_appel.get(c), str) and fiche_de_l_appel[c].strip()}
-        p[moteur.CLE_NOTES_DU_GREFFIER] = notes
+        if notes:  # rien noté : pas de clé (le filet ne relit que les fiches qui portent des notes)
+            p[moteur.CLE_NOTES_DU_GREFFIER] = notes
+        else:
+            p.pop(moteur.CLE_NOTES_DU_GREFFIER, None)
 
 
 def _la_fiche_peut_enregistrer(p: dict[str, Any], arguments: dict[str, Any]) -> bool:

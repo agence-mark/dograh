@@ -467,6 +467,18 @@ async def marquer_l_alerte_d_une_commande_partie(connexion: asyncpg.Connection, 
     return bool(pose)
 
 
+async def marquer_l_allergie_alertee(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str) -> bool:
+    """Second audit de Pierre (point 2, reprise 5) : note que l'appel ``appel_id`` a alerté le restaurant d'une allergie dite au rappel sur cette commande ; ``True`` pour la SEULE
+    requête qui l'y ajoute (une alerte par appel et par commande, que la fin de l'appel ou le filet la joue). Sans identifiant d'appel : ``False``, rien n'est noté."""
+    if not appel_id:
+        return False
+    pose = await connexion.fetchval(
+        "UPDATE mark.resto_commande SET allergies_alertees_par = array_append(allergies_alertees_par, $3) WHERE site_id = $1 AND numero = $2 AND NOT ($3 = ANY(allergies_alertees_par)) RETURNING 1",
+        etablissement_id, uuid.UUID(str(numero)), appel_id,
+    )
+    return bool(pose)
+
+
 # 10B-c (C3) : les statuts où une annulation demandée n'a plus rien à régler (déjà finie, ou jamais passée)
 _FINAUX_DE_L_ANNULATION = ("annulee", "refusee", "terminee", "echec")
 
