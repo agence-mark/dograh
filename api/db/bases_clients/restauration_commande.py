@@ -1184,6 +1184,29 @@ async def changer_statut(
     return Resultat("DEJA_FAIT" if actuel == vers else "INTERDIT", {"statut_actuel": actuel, "de": de, "vers": vers})
 
 
+async def accorder_la_retenue(
+    connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, source: str, *, ancienne: tuple[str, str] | None = None
+) -> Resultat:
+    """La retenue accordée part (``retenue → nouvelle``). 10B-c (audit de Pierre, point 3) : ``ancienne`` = ``(numéro, statut)`` d'une commande jamais envoyée qu'elle
+    remplace ; elle passe ``annulee`` dans la MÊME transaction : une coupure entre les deux ne laisse ni l'ancienne annulée sans la neuve, ni l'inverse. Un refus pour
+    l'ancienne (l'envoi vient de la prendre) n'empêche rien : elle est retirée après l'envoi de la neuve. Rend le résultat du pas de la neuve ; tout autre que ``OK``
+    défait l'ensemble."""
+    transaction = connexion.transaction()
+    await transaction.start()
+    try:
+        if ancienne is not None:
+            await changer_statut(connexion, etablissement_id, ancienne[0], ancienne[1], "annulee", source)
+        resultat = await changer_statut(connexion, etablissement_id, numero, "retenue", "nouvelle", source)
+    except BaseException:
+        await transaction.rollback()
+        raise
+    if resultat.statut == "OK":
+        await transaction.commit()
+    else:
+        await transaction.rollback()
+    return resultat
+
+
 def _commande(r: asyncpg.Record) -> dict:
     return {
         "numero": str(r["numero"]), "numero_court": r["numero_court"], "mode": r["mode"], "statut": r["statut"],

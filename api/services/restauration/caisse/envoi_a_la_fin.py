@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 from api.db.bases_clients import connexion as base_client
 from api.db.bases_clients import restauration
 from api.db.bases_clients import restauration_liaison as liaison_db
-from api.db.bases_clients.restauration_commande import commande_complete
+from api.db.bases_clients.restauration_commande import accorder_la_retenue, commande_complete
 from api.db.bases_clients.restauration_commun import fuseau_de
 from api.services.base_client import rattachement
 from api.services.commande import etape as ETAPE
@@ -113,10 +113,13 @@ async def envoyer_la_commande_retenue(
     etat = await liaison_db.etat_de_la_commande(c, etablissement_id, numero)
     if etat is None or etat["statut"] != "retenue":
         return  # une autre fin l'a déjà fait passer : un seul geste
-    if etat["remplace"] and not await _remplacement_permis(c, organization_id, nom_base, etablissement_id, numero, etat["remplace"], secours or secours_par_defaut):
-        return
-    if (await restauration.changer_statut(c, etablissement_id, numero, "retenue", "nouvelle", "agent")).statut != "OK":
-        return  # une autre fin l'a déjà fait passer : un seul geste
+    ancienne = None
+    if etat["remplace"]:
+        permis, ancienne = await _remplacement_permis(c, organization_id, nom_base, etablissement_id, numero, etat["remplace"], secours or secours_par_defaut)
+        if not permis:
+            return
+    if (await accorder_la_retenue(c, etablissement_id, numero, "agent", ancienne=ancienne)).statut != "OK":
+        return  # une autre fin l'a déjà fait passer : un seul geste (l'ancienne n'est pas touchée)
     commande = await commande_complete(c, etablissement_id, numero)
     if commande is not None and organization_id is not None:
         await _dire_la_commande_creee(c, organization_id, etablissement_id, commande)
@@ -127,20 +130,21 @@ async def _prise(c: Any, organization_id: int | None, nom_base: str, etablisseme
     return await prise_de_l_etablissement(ContexteDePrise(c, organization_id, etablissement_id, nom_base, None))
 
 
-async def _remplacement_permis(c: Any, organization_id: int | None, nom_base: str, etablissement_id: int, numero: str, remplace: str, secours: Secours) -> bool:
+async def _remplacement_permis(
+    c: Any, organization_id: int | None, nom_base: str, etablissement_id: int, numero: str, remplace: str, secours: Secours
+) -> tuple[bool, tuple[str, str] | None]:
     """10B-c (E6, X6, X15) : l'ancienne est relue chez la caisse (sinon d'après la base). Prête ou finie : la neuve ne part pas (``retenue → annulee``) et le restaurant
     est alerté (``RAISON_PRETE_CHANGEE``). Jamais envoyée : elle est annulée en base seule et la neuve part sans marque ; un refus (l'envoi vient de la prendre) mène au cas
-    suivant. Sinon la neuve part marquée et l'ancienne est retirée après son envoi réussi (``envoi_caisse.envoyer_la_commande``). ``True`` : la neuve part."""
+    suivant. Sinon la neuve part marquée et l'ancienne est retirée après son envoi réussi (``envoi_caisse.envoyer_la_commande``). Rend ``(la neuve part, l'ancienne à annuler
+    avec son accord)`` : audit de Pierre (point 3), l'annulation d'une ancienne jamais envoyée et l'accord de la neuve vont dans UNE transaction (``accorder_la_retenue``)."""
     ancienne = await liaison_db.etat_de_la_commande(c, etablissement_id, remplace)
     if ancienne is None:
-        return True
+        return True, None
     if await ou_en_est_chez_la_caisse(await _prise(c, organization_id, nom_base, etablissement_id), ancienne) in ("prete", "finie"):
         if (await restauration.changer_statut(c, etablissement_id, numero, "retenue", "annulee", "agent")).statut == "OK":
             await alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_CHANGEE)
-        return False
-    if jamais_envoyee(ancienne):
-        await restauration.changer_statut(c, etablissement_id, remplace, ancienne["statut"], "annulee", "agent")  # refusé : l'envoi l'a prise, elle sera retirée après la neuve
-    return True
+        return False, None
+    return True, ((str(remplace), ancienne["statut"]) if jamais_envoyee(ancienne) else None)
 
 
 async def regler_les_annulations_demandees(
