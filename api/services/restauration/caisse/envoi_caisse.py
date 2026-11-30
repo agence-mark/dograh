@@ -112,7 +112,7 @@ async def envoyer_la_commande(
             # 10B-c (C3) : un appel a demandé son annulation ; sa fin (ou le filet) la règle : elle ne part plus
             logger.info(f"[.mark] Order {numero_s}: its cancellation was asked during a call, it is not sent")
             return None
-        prise =await prise_de_l_etablissement(ContexteDePrise(c, organization_id, etablissement_id, nom_base, transport))
+        prise = await prise_de_l_etablissement(ContexteDePrise(c, organization_id, etablissement_id, nom_base, transport))
         issue = await envoyer_une_commande(c, etablissement_id, prise, numero_s)
         apres = await liaison_db.etat_de_la_commande(c, etablissement_id, numero_s)
         await _dire(c, organization_id, etablissement_id, numero_s, avant["statut"], apres["statut"] if apres else None)
@@ -121,13 +121,7 @@ async def envoyer_la_commande(
             if organization_id is not None:
                 await flux.emettre(organization_id, etablissement_id, "commande.heure", {"numero": numero_s, "heure_annoncee": apres["heure_annoncee"]})
             await prevenir_l_appelant(c, organization_id, etablissement_id, numero_s, apres["heure_annoncee"])
-        if issue.issue == "envoyee" and avant["remplace"]:
-            # 10B-c (X8) : la neuve est en caisse, ALORS l'ancienne est retirée (créer puis annuler ; un envoi raté la laisse intacte)
-            await annuler_en_caisse(c, organization_id, etablissement_id, prise, avant["remplace"], secours)
-        if issue.ecart_de_total is not None:
-            await _prevenir_d_un_ecart_de_total(c, organization_id, etablissement_id, numero_s, secours, *issue.ecart_de_total)
-        if issue.total_non_relu:
-            await _prevenir_d_un_total_non_relu(c, organization_id, etablissement_id, numero_s, secours)
+        await _suites_de_l_envoi(c, organization_id, etablissement_id, prise, numero_s, avant, issue, secours)
         if issue.issue == "refusee":
             await alerter(c, organization_id, etablissement_id, numero_s, secours, f"refus de la caisse : {issue.resultat.raison if issue.resultat else 'autre'}")
         elif issue.issue == "echec_code":
@@ -158,6 +152,18 @@ async def envoyer_la_commande(
     finally:
         if propre:
             await c.close()
+
+
+async def _suites_de_l_envoi(connexion, organization_id: int | None, etablissement_id: int, prise: Prise, numero: str, avant: dict, issue: EnvoiApplique,
+                             secours: Secours) -> None:
+    """Ce qui suit l'envoi, quelle qu'en soit l'issue : 10B-c (X8) la neuve est en caisse, ALORS l'ancienne qu'elle remplace est retirée (créer puis annuler ; un envoi raté
+    la laisse intacte) ; puis le restaurant est prévenu d'un écart de total ou d'un total que la caisse n'a pas relu."""
+    if issue.issue == "envoyee" and avant["remplace"]:
+        await annuler_en_caisse(connexion, organization_id, etablissement_id, prise, avant["remplace"], secours)
+    if issue.ecart_de_total is not None:
+        await _prevenir_d_un_ecart_de_total(connexion, organization_id, etablissement_id, numero, secours, *issue.ecart_de_total)
+    if issue.total_non_relu:
+        await _prevenir_d_un_total_non_relu(connexion, organization_id, etablissement_id, numero, secours)
 
 
 def jamais_envoyee(etat: dict) -> bool:

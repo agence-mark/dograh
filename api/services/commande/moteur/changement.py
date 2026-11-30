@@ -185,11 +185,7 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
     if refus is not None:
         return remettre(refus)
     visee = {k: commande[k] for k in ("remplace", "ou_en_est") if commande.get(k)}  # 10B-c : la commande d'un autre appel que celle-ci remplace
-    if visee.get("remplace") and commande.get("numero") == visee["remplace"]:
-        # 10B-c (E4, C1) : le premier changement de la commande retrouvée écrit une NOUVELLE commande de cet appel, qui la remplace ; l'ancienne n'est touchée qu'à l'envoi
-        r = await enregistrer(source, p, regles, appelant, chiffre, paiement, remplace=str(visee["remplace"]), garder=visee)
-    else:
-        r = await reecrire(source, p, regles, appelant, chiffre, paiement, str(commande.get("numero")), garder=visee or None)
+    r = await _ecrire_la_nouvelle_version(source, p, regles, appelant, chiffre, paiement, commande, visee)
     if r.statut != "ENREGISTREE":
         logger.error(f"[.mark] commande {commande.get('numero_court')} : la nouvelle version n'est pas écrite ({r.statut}), la commande d'avant est gardée")
         # la commande d'avant reste celle de l'appel, telle quelle (étape, empreinte et accord d'avant, sans nouvelle relecture) ; le modèle reçoit le fait et le dit
@@ -202,6 +198,15 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
     if p.get("adresse") and p.get("adresse") != avant.get("adresse"):
         faits["adresse"] = P.voie_de_l_adresse(p["adresse"])  # E-2 : le modèle dit la nouvelle adresse (exigée de sa phrase)
     return Resultat(r.statut, faits, r.suggestion, r.manque)
+
+
+async def _ecrire_la_nouvelle_version(source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, chiffre: Resultat, paiement: dict[str, Any],
+                                      commande: dict[str, Any], visee: dict[str, Any]) -> Resultat:
+    """La nouvelle version de la commande de cet appel, écrite en base. 10B-c (E4, C1) : le premier changement de la commande retrouvée (``numero == remplace``) écrit une
+    NOUVELLE commande de cet appel, qui la remplace ; l'ancienne n'est touchée qu'à l'envoi. Sinon la ligne de cet appel est réécrite à sa place."""
+    if visee.get("remplace") and commande.get("numero") == visee["remplace"]:
+        return await enregistrer(source, p, regles, appelant, chiffre, paiement, remplace=str(visee["remplace"]), garder=visee)
+    return await reecrire(source, p, regles, appelant, chiffre, paiement, str(commande.get("numero")), garder=visee or None)
 
 
 def _ce_qui_est_note(avant: dict[str, Any], p: dict[str, Any], ou_en_est: str) -> dict[str, Any]:
