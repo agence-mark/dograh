@@ -17,6 +17,7 @@ import uuid
 from typing import Any
 
 from api.services.commande import contrat as K
+from api.services.commande import etape as ETAPE
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
 from api.tests.mark.partie_1.porte_essai import Essai
 from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_fable import _alertes
@@ -218,3 +219,26 @@ async def test_allergie_puis_annulation_puis_commande_neuve_sans_lien(essai_de):
     await AC.jusqu_a_l_enregistrement(e2)
     neuve = await lignes_de_l_appel(e2)
     assert len(neuve) == 1 and neuve[0]["remplace"] is None, neuve
+
+
+# --------------------------------------------------------------------------- point 10
+
+
+async def test_annulation_d_une_commande_trouvee_par_deux_donnees_remet_tout_a_zero(essai_de):
+    """Un inconnu retrouve L12 par son prénom et son numéro, l'annule (« oui »), puis commande / avant : la neuve porte le téléphone, l'adresse et la note du client de L12 /
+    après : client, adresse, note et consigne repartent à zéro, le numéro est redemandé ; « gardez-la » recharge tout."""
+    from api.services.actions_communes import conversation as CONV
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import CASE_ANNULER
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    await e1.monde.c.execute("UPDATE mark.resto_commande SET note = 'sans oignon', consigne_livreur = 'code 1234' WHERE numero = $1", uuid.UUID(ancienne))
+    e2 = await _un_inconnu_retrouve_par_deux_donnees(e1, ancienne)
+    assert e2.p["client"].get("telephone") and e2.p.get("note") == "sans oignon", e2.p
+    await e2.tour("annulez-la", **{CASE_ANNULER: True})
+    q = CONV.question_de(e2.p)
+    await e2.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
+    p = e2.p
+    assert not p["client"] and p["adresse"] is None and p["zone"] is None and not p.get("note") and not p.get("consigne_livreur"), p
+    assert not p.get("numero_dicte_accepte") and not p.get(ETAPE.CLE_DONNEES_GARDEES_AU_CODE), p
+    r = await e2.tour("non, finalement gardez-la", **{K.CASE_GARDER: True})
+    assert e2.p["client"].get("telephone") and e2.p.get("note") == "sans oignon", (r, e2.p)
