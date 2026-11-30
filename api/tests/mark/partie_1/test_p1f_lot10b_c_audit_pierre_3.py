@@ -354,3 +354,25 @@ def test_tete_du_ticket_dit_mode_heure_adresse_et_note_de_ligne():
     assert "livraison" in tete_de_la_modification({**base, **changements["mode"]}) and "Lilas" in tete_de_la_modification({**base, **changements["mode"]})
     assert "20:30" in tete_de_la_modification({**base, **changements["heure"]}) or "19:30" in tete_de_la_modification({**base, **changements["heure"]})
     assert "bien cuite" in tete_de_la_modification({**base, **changements["ligne"]})
+
+
+# --------------------------------------------------------------------------- point 16
+
+
+async def test_changement_de_mode_prend_le_prefixe_du_nouveau_mode(essai_de):
+    """Réglage « numéro préfixé par le type » ; L12 était à emporter (E12) / « Finalement sur place. » / avant : la neuve garde « E12 » pour une commande sur place / après : la
+    neuve est « L12 », la marque dit « remplace E12 », le modèle reçoit le nouveau numéro en fait."""
+    from api.db.bases_clients.restauration_commande import commande_complete
+
+    e1, ancienne, court = await premiere_commande(essai_de)
+    c, site = e1.monde.c, e1.monde.a
+    await c.execute("UPDATE mark.resto_reglage SET numero_mode = 'type' WHERE site_id = $1", site)
+    await c.execute("UPDATE mark.resto_commande SET numero_court = 'E' || $2 WHERE numero = $1", uuid.UUID(ancienne), court)
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    await e2.tour("finalement en livraison", mode_de_retrait="livraison")
+    r = await e2.tour("au 12 rue de la République à Senlis", adresse="12 rue de la République", commune="Senlis")
+    neuve = (await lignes_de_l_appel(e2))[0]
+    assert neuve["numero_court"] == f"L{court}", (neuve["numero_court"], r)
+    assert (await commande_complete(c, site, str(neuve["numero"])))["modification"]["remplace"] == f"E{court}"
+    assert un_fait(r, "numero_court") == f"L{court}" and un_fait(r, "remplace") == f"E{court}", r
