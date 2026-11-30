@@ -73,6 +73,7 @@ from api.services.commande.moteur.enregistrement import (
 from api.services.commande.moteur.changement import (
     annuler_commande_enregistree,
     changer_commande_enregistree,
+    garder_la_commande,
     manque_pour_remplacer,
 )
 from api.services.commande.moteur.lecture import (
@@ -98,6 +99,7 @@ __all__ = [
     "ajouter_un_article",
     "annuler_commande_enregistree",
     "changer_commande_enregistree",
+    "garder_la_commande",
     "manque_pour_remplacer",
     "chercher_l_article",
     "chiffrer_le_panier",

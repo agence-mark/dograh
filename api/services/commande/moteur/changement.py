@@ -34,17 +34,19 @@ CLE_ANNULATION_A_REFAIRE = "annulation_a_refaire"  # le numéro de la ligne dont
 CLE_ANNULATION_DEMANDEE_A_REFAIRE = "annulation_demandee_a_refaire"
 
 
-async def tenter_la_demande_d_annulation(source: Source, p: dict[str, Any], numero: str, appel_id: str) -> None:
+async def tenter_la_demande_d_annulation(source: Source, p: dict[str, Any], numero: str, appel_id: str) -> bool | None:
     """10B-c (C3) : la marque « annulation demandée par cet appel » sur la commande ``numero`` d'un autre appel ; rien n'est dit à la caisse (la fin de l'appel ou le filet
-    la règle). Une panne de base garde le numéro dans ``CLE_ANNULATION_DEMANDEE_A_REFAIRE`` : la retente de chaque tour la rejoue, sinon la fin de l'appel la pose d'après
-    la fiche finale ; journalisée avec sa trace, jamais le numéro."""
+    la règle). ``True`` : la marque de cet appel est posée ; ``False`` : la base la refuse (commande déjà remise, annulée, ou demandée par un autre appel). Une panne de base
+    rend ``None`` et garde le numéro dans ``CLE_ANNULATION_DEMANDEE_A_REFAIRE`` : la retente de chaque tour la rejoue, sinon la fin de l'appel la pose d'après la fiche
+    finale ; journalisée avec sa trace, jamais le numéro."""
     try:
-        await source.demander_l_annulation(numero, appel_id)
+        posee = await source.demander_l_annulation(numero, appel_id)
     except PANNES_DE_BASE:
         logger.exception("[.mark] la base est en panne à la demande d'annulation d'une commande d'un autre appel : elle est retentée aux tours suivants, sinon à la fin de l'appel")
         p[CLE_ANNULATION_DEMANDEE_A_REFAIRE] = numero
-        return
+        return None
     p.pop(CLE_ANNULATION_DEMANDEE_A_REFAIRE, None)
+    return bool(posee)
 
 
 async def tenter_l_annulation(source: Source, p: dict[str, Any], numero: str, **options: bool) -> Resultat | None:
@@ -104,6 +106,20 @@ async def annuler_commande_enregistree(source: Source, p: dict[str, Any], regles
     return avec_le_panier(_r("OK", {"commande_annulee": commande.get("numero_court")}, ""), p)
 
 
+async def garder_la_commande(source: Source, p: dict[str, Any], appel_id: str | None) -> Resultat:
+    """10B-c (audit de Pierre, point 12) : « finalement, gardez-la » après le « oui » d'une annulation d'une commande d'un autre appel : la marque de cet appel est retirée en
+    base (la fin de l'appel et le filet n'ont plus rien à régler), la demande restée à poser après une panne n'est plus retentée. Le fait rendu est ``annulation_retiree``.
+    Sans demande dans cet appel : ``case_sans_objet``. Une panne de base lève (la porte dit l'indisponibilité, jamais « retirée ») ; rien n'est retiré du panier avant."""
+    numero = p.get(ETAPE.CLE_ANNULATION_DEMANDEE)
+    if not numero:
+        return avec_le_panier(_r("INTERDIT", {"raison": "case_sans_objet"}, ""), p)
+    if p.get(CLE_ANNULATION_DEMANDEE_A_REFAIRE) == numero:
+        p.pop(CLE_ANNULATION_DEMANDEE_A_REFAIRE)  # jamais posée (panne au « oui ») : elle n'est plus retentée
+    await source.retirer_la_demande_d_annulation(str(numero), str(appel_id or ""))
+    p.pop(ETAPE.CLE_ANNULATION_DEMANDEE)
+    return avec_le_panier(_r("OK", {"annulation_retiree": True}, ""), p)
+
+
 OU_EN_EST_A_REPRENDRE = ("pas_encore_partie", "en_caisse")  # 10B-c (E3) : une commande retrouvée qui se change ou s'annule encore (prête : 10B-d ; finie : jamais)
 _REPRISES_DE_LA_COMMANDE = ("mode", "zone", "adresse", "heure_voulue", "client", "paiement", "note", "consigne_livreur")
 
@@ -132,13 +148,18 @@ async def _annuler_la_commande_visee(source: Source, p: dict[str, Any], regles: 
     """10B-c (E5, C3) : au « oui », la commande d'un autre appel reprise dans celui-ci est marquée « annulation demandée par cet appel » (jamais dite à la caisse pendant
     l'appel) ; la nouvelle version que cet appel a pu écrire (``numero`` différent de ``remplace``) est annulée comme une ligne de l'appel (T38). Le fait rendu est
     ``annulation_notee`` : une panne ne change rien pour le modèle (T37), la demande est retentée en silence. Le panier est vidé ; aucune ligne de la base n'est gardée
-    pour être rouverte (une commande dite ensuite est une commande neuve, jamais celle de l'autre appel)."""
+    pour être rouverte (une commande dite ensuite est une commande neuve, jamais celle de l'autre appel) ; le numéro demandé est gardé (``ETAPE.CLE_ANNULATION_DEMANDEE``)
+    pour « finalement, gardez-la ».
+    Audit de Pierre (point 12) : la base REFUSE la marque (commande remise entre la recherche et le « oui ») : jamais « annulation notée » ; le refus
+    ``annulation_impossible`` est rendu, le panier et la nouvelle version restent tels quels."""
     remplace = str(commande["remplace"])
-    await tenter_la_demande_d_annulation(source, p, remplace, str(appel_id or ""))
+    if await tenter_la_demande_d_annulation(source, p, remplace, str(appel_id or "")) is False:
+        logger.warning(f"[.mark] commande {commande.get('numero_court')} : la demande d'annulation est refusée par la base (déjà remise, annulée ou demandée par un autre appel)")
+        return avec_le_panier(_r("INTERDIT", {"raison": "annulation_impossible", "numero_court": commande.get("numero_court")}, ""), p)
     if str(commande["numero"]) != remplace:
         await tenter_l_annulation(source, p, str(commande["numero"]))  # la neuve est une ligne ``retenue`` de cet appel : une panne est retentée (T38)
     await vider_commande(source, p, regles)
-    ETAPE.transition(p, ETAPE.ANNULEE_APRES_ENREGISTREMENT, numero_court=commande.get("numero_court"), numero=None)
+    ETAPE.transition(p, ETAPE.ANNULEE_APRES_ENREGISTREMENT, numero_court=commande.get("numero_court"), numero=None, demandee=remplace)
     CONV.poser_question(p, None)
     return avec_le_panier(_r("OK", {"annulation_notee": True, "commande_annulee": commande.get("numero_court")}, ""), p)
 

@@ -478,6 +478,19 @@ async def demander_l_annulation(connexion: asyncpg.Connection, etablissement_id:
     return any(r["annulation_demandee_par"] == appel_id for r in poses)
 
 
+async def retirer_la_demande_d_annulation(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str) -> bool:
+    """10B-c (audit de Pierre, point 12) : « finalement, gardez-la » : la marque « annulation demandée par cet appel » retirée de la commande ``numero`` de CET établissement
+    et de sa racine (``remplace``, marquée avec elle par ``demander_l_annulation``), en UNE requête ; une marque d'un autre appel n'est jamais touchée. ``True`` si une
+    marque est retirée."""
+    retirees = await connexion.fetch(
+        "UPDATE mark.resto_commande SET annulation_demandee_par = NULL, maj_le = $4 WHERE site_id = $2 AND annulation_demandee_par = $3 "
+        "AND numero IN (SELECT numero FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 "
+        "UNION SELECT remplace FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 AND remplace IS NOT NULL) RETURNING numero",
+        uuid.UUID(str(numero)), etablissement_id, appel_id, await maintenant(connexion),
+    )
+    return bool(retirees)
+
+
 async def annulations_demandees(connexion: asyncpg.Connection, etablissement_id: int, appels: list[str]) -> list[str]:
     """10B-c (C3) : les commandes de CET établissement dont l'annulation a été demandée par l'un de ces appels et reste à régler (numéros longs, les plus anciennes d'abord)."""
     lignes = await connexion.fetch(

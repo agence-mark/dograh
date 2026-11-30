@@ -141,6 +141,10 @@ class Source(Protocol):
         """Tranche 10B-c (C3) : au « oui », la commande ``numero`` de CE lieu, prise d'un autre appel, reçoit la marque « annulation demandée par l'appel ``appel_id`` » ;
         rien n'est dit à la destination pendant l'appel (la fin de l'appel ou le filet la règle). ``True`` si la marque de cet appel est posée. Une panne de base lève."""
 
+    async def retirer_la_demande_d_annulation(self, numero: str, appel_id: str) -> bool:
+        """10B-c (audit de Pierre, point 12) : « finalement, gardez-la » : la marque « annulation demandée par l'appel ``appel_id`` » est retirée de la commande ``numero`` de
+        CE lieu (et de celle qu'elle remplace, marquée avec elle) ; une marque d'un autre appel n'est jamais touchée. ``True`` si une marque est retirée. Une panne de base lève."""
+
     def statut_de_l_enregistrement(self) -> str:
         """``ENREGISTREE``, ou ``TRANSMISE`` quand la destination ne sait pas dire « acceptée »."""
 

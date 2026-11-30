@@ -754,6 +754,11 @@ class SourceClasseur:
         ni la caisse ni le portail n'en savent rien pendant l'appel. Une panne de base lève."""
         return await liaison_db.demander_l_annulation(self.c, self.lieu.etablissement_id, numero, appel_id)
 
+    async def retirer_la_demande_d_annulation(self, numero: str, appel_id: str) -> bool:
+        """10B-c (audit de Pierre, point 12) : la marque de cet appel retirée de la commande ``numero`` de CET établissement (contrat
+        ``Source.retirer_la_demande_d_annulation``). Une panne de base lève."""
+        return await liaison_db.retirer_la_demande_d_annulation(self.c, self.lieu.etablissement_id, numero, appel_id)
+
     def statut_de_l_enregistrement(self) -> str:
         """Toujours ``ENREGISTREE`` : au « oui », la commande est en base, la caisse ne l'a pas encore (§ 17) ; ce qu'elle sait dire ne change rien ici."""
         return "ENREGISTREE"

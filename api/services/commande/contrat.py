@@ -71,6 +71,7 @@ class VueDeLaCommande:
     ligne_de_formule: bool = False
     objets_de_la_carte: dict[str, bool] = field(default_factory=dict)
     commande_visee: bool = False  # une commande déjà passée a été retrouvée dans cet appel (tranche 10B-b)
+    annulation_demandee: bool = False  # cet appel a demandé l'annulation d'une commande d'un autre appel (10B-c, audit de Pierre, point 12)
 
     @classmethod
     def depuis_un_dict(cls, d: dict[str, Any]) -> VueDeLaCommande:
@@ -82,6 +83,7 @@ CLE_DU_TOUR = "tour_de_la_personne"
 CLE_COMMANDE_VISEE = "commande_visee"  # dans la fiche de l'appel (jamais dans le panier) : ``{numero_court, numero}`` de la commande retrouvée par ``retrouver_une_commande_enregistree``
 CLE_ESSAIS_DE_RETROUVER = "retrouver_essais"  # dans la fiche de l'appel : combien de recherches d'une commande déjà passée n'ont rien retrouvé (la base qui tombe ne compte pas)
 CASE_RETROUVER = "retrouver_une_commande_enregistree"
+CASE_GARDER = "garder_la_commande"  # 10B-c (audit de Pierre, point 12) : « finalement, gardez-la », offerte seulement tant que la demande d'annulation tient
 
 
 def question_posee(question: dict | None, tour: int) -> bool:
@@ -108,6 +110,7 @@ def vue_de_l_appel(fiche: dict) -> VueDeLaCommande:
         ligne_de_formule=any(l.get("formule_id") or l.get("etapes") for l in p.get("lignes") or []),
         objets_de_la_carte=dict((fiche or {}).get(CLE_DES_OBJETS) or {}),
         commande_visee=bool((fiche or {}).get(CLE_COMMANDE_VISEE)),
+        annulation_demandee=bool(p.get(ETAPE.CLE_ANNULATION_DEMANDEE)),
     )
 
 
@@ -221,6 +224,8 @@ def cases_cachees(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> set[s
     cachees = set(cases_de_la_carte(vue))
     if retrouver_cachee(vue):
         cachees.add(CASE_RETROUVER)
+    if not vue.annulation_demandee:
+        cachees.add(CASE_GARDER)
     if not cases_de_fin_ouvertes(vue):
         cachees |= set(CASES_DE_FIN)
     elif not billet_visible(vue):

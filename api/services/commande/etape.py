@@ -22,6 +22,9 @@ CLE_DE_LA_LIGNE_ANNULEE = "numero_de_la_ligne_annulee"  # le numéro (identifian
 # 10B-c (audit de Pierre, point 1) : la commande d'un autre appel que celle de cet appel remplace (``remplace``, ``ou_en_est``), gardée quand une allergie retire l'accord ;
 # le nouveau « oui » écrit la commande changée à sa place (``enregistrement.enregistrer``). Une donnée, jamais un drapeau
 CLE_DE_LA_REPRISE = "commande_reprise"
+# 10B-c (audit de Pierre, point 12) : le numéro long de la commande d'un autre appel dont cet appel a demandé l'annulation au « oui » ; tant qu'il est là, « finalement,
+# gardez-la » peut retirer la demande (case ``garder_la_commande``). Une donnée, jamais un drapeau
+CLE_ANNULATION_DEMANDEE = "annulation_demandee"
 ANNULEE_EN_COURS = "annulee"
 ANNULEE_APRES_ENREGISTREMENT = "annulee_apres_enregistrement"
 EVENEMENTS = (C_EST_TOUT_DIT, PANIER_TOUCHE, RELECTURE_POSEE, ACCORD_DONNE, ACCORD_RETIRE, ALLERGIE_A_DONNER, ENREGISTREE_EN_BASE, ENREGISTREMENT_DEFAIT, ANNULEE_EN_COURS,
@@ -130,6 +133,8 @@ def _annulee_apres_enregistrement(p: dict[str, Any], d: dict[str, Any]) -> None:
     p["numero_de_la_commande_annulee"] = d.get("numero_court")
     p[CLE_DE_LA_LIGNE_ANNULEE] = d.get("numero")  # la ligne de la base, rouverte si le client recommande dans cet appel (8b-2) ; la copie de ce que la base avait reçu n'a plus d'objet
     p["empreinte_enregistree"] = p["commande_enregistree"] = None
+    if d.get("demandee"):
+        p[CLE_ANNULATION_DEMANDEE] = d["demandee"]  # l'annulation d'une commande d'un autre appel : elle se retire tant que l'appel dure (point 12)
 
 
 def _annulee_en_cours(p: dict[str, Any], d: dict[str, Any]) -> None:

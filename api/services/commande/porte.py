@@ -95,7 +95,7 @@ def regles_de_la_commande(ctx: Any):
 # L'ordre d'exécution des cases (``banc-b5/contrat_b5.py`` ``fiche_vers_items``, aux noms de la version finale ; vérifié contre le guichet de
 # ``banc-b13/commande_b13.py`` ``executer_fiche``) : vider et annuler, réponse, retraits, changements, ajouts, informations, c'est tout.
 ORDRE_DES_CASES = (
-    "vider_le_panier", "annuler_la_commande", contrat.CASE_RETROUVER, "annuler_une_commande_enregistree", "reponse", "retirer_article", "changer_quantite", "ajouter",
+    "vider_le_panier", "annuler_la_commande", contrat.CASE_RETROUVER, "annuler_une_commande_enregistree", contrat.CASE_GARDER, "reponse", "retirer_article", "changer_quantite", "ajouter",
     "mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", *contrat.CASES_DE_FIN, "note_generale",  # les cases de fin viennent du contrat, dans son ordre
     "code_de_remise", "reduction_annoncee", "c_est_tout",
 )
@@ -1375,6 +1375,8 @@ async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | Non
         return await _case_annuler_enregistree(f)
     if case == contrat.CASE_RETROUVER:
         return await _case_retrouver(f)
+    if case == contrat.CASE_GARDER:
+        return await moteur.garder_la_commande(f.source, f.p, f.appelant.appel_id), case
     if case == "reponse":
         return None if f.reponse_sans_objet else await _case_reponse(f)
     cases = {"retirer_article": _case_retirer, "changer_quantite": _case_changer_quantite, "ajouter": _case_ajouter, "c_est_tout": _case_c_est_tout}
