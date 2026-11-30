@@ -1,7 +1,7 @@
 {
  "lot": "10b-c",
  "mode": "rapide",
- "commit_teste": "03bbf112b2c3db97d11964231967a870b3a69e38",
+ "commit_teste": "48ef64acc0ab7a997e35de4bc4507efb98f46cf4",
  "base_de_comparaison": "4cad629b58bac177a0fb2080c6ad1af33a7def3d",
  "poste": "sa12",
  "vert": true,
@@ -9,7 +9,7 @@
   "ruff": {
    "vert": true,
    "ecarts": [],
-   "fichiers_de_la_zone": 35
+   "fichiers_de_la_zone": 36
   },
   "linter": {
    "vert": true,
@@ -26,7 +26,7 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 14.61s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.42s ========================"
   },
   "noqa": {
    "vert": true,
@@ -35,17 +35,16 @@
   "donnes": {
    "vert": true,
    "tests": [
-    "tests/mark/partie_1/test_p1f_lot10b_c_annuler.py",
-    "tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre.py",
-    "tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_2.py",
-    "tests/mark/partie_1/test_p1f_lot10b_c_base.py",
-    "tests/mark/partie_1/test_p1f_lot10b_c_changer.py",
-    "tests/mark/partie_1/test_p1f_lot10b_c_fin_et_filet.py",
-    "tests/mark/partie_1/test_p1f_lot10b_c_heure_du_changement.py",
-    "tests/mark/partie_1/test_l02_contrat.py",
+    "tests/mark/partie_1/test_p1f_lot1_allergie_panne.py",
+    "tests/mark/partie_1/test_p1f_lot7_allergie.py",
+    "tests/mark/partie_1/test_p1f_lot8_a1_allergie_a_la_relecture.py",
+    "tests/mark/partie_1/test_p1f_lot8_a1_allergie_apres_le_oui.py",
+    "tests/mark/partie_1/test_p1f_lot7c6_remise_et_poids_avec_la_relecture.py",
+    "tests/mark/partie_1/test_p1f_lot7b_heure_avant_la_relecture.py",
+    "tests/mark/partie_1/test_p1f_lot9_heure_refuse_une_duree.py",
     "tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py"
    ],
-   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_lire_de_la_commande_porte_les_quatre_cases_apres_a_eviter\nPASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_les_cases_ajoutees_sont_declarees_dans_les_ecarts_de_la_v7\nPASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_le_connecteur_declare_les_memes_cases_toutes_facultatives\nPASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_le_lire_de_la_reservation_est_inchange\nPASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_le_contrat_6_ne_porte_aucune_des_cases\n================= 101 passed, 1 warning in 114.89s (0:01:54) =================="
+   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_lire_de_la_commande_porte_les_quatre_cases_apres_a_eviter\nPASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_les_cases_ajoutees_sont_declarees_dans_les_ecarts_de_la_v7\nPASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_le_connecteur_declare_les_memes_cases_toutes_facultatives\nPASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_le_lire_de_la_reservation_est_inchange\nPASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_le_contrat_6_ne_porte_aucune_des_cases\n======================= 50 passed, 1 warning in 19.54s ========================"
   }
  }
 }
