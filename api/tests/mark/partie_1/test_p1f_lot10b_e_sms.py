@@ -567,3 +567,28 @@ async def test_sms_fuseau_en_panne_ne_coupe_pas_l_envoi_en_caisse(essai_de, envo
         assert len(e1.source.prise.recues) == 1, e1.source.prise.recues
         assert (await ligne(e1, numero))["statut"] == "acceptee"
         assert _de(envoyes, ENREGISTREE) == [], envoyes
+
+
+@pytest.mark.parametrize("panne", ["sain", ConnectionError, ValueError])
+async def test_sms_heure_changee_aucune_lecture_ne_coupe_la_reprise_de_l_heure(essai_de, envoyes, monkeypatch, panne):
+    """Le SMS « heure changée » : l'interrupteur et la commande se lisent dans la porte ; une panne de lecture ne lève jamais (la reprise de l'heure de la caisse continue) ; le témoin sain envoie."""
+    from datetime import datetime, timezone
+
+    from api.db.bases_clients import restauration_liaison as liaison_db
+    from api.services.restauration.caisse import heure_caisse
+
+    e1, numero, _ = await premiere_commande(essai_de)
+    c, site = e1.monde.c, e1.monde.a
+    await _poser(c, site, "heure_changee", "Bonjour {{prenom}}, c'est prêt à {{heure}}.")
+    reel = liaison_db.envoi_actif
+
+    async def en_panne(c_, etablissement_id, type_, declencheur):
+        if panne != "sain":
+            raise panne("base tombée")
+        return await reel(c_, etablissement_id, type_, declencheur)
+
+    monkeypatch.setattr(liaison_db, "envoi_actif", en_panne)
+    envoyes.clear()
+    parti = await heure_caisse.prevenir_l_appelant(c, 990001, site, numero, datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc))
+    assert parti is (panne == "sain"), (panne, envoyes)
+    assert len(_de(envoyes, "heure_changee")) == (1 if panne == "sain" else 0), (panne, envoyes)
