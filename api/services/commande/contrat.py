@@ -189,10 +189,12 @@ def billet_visible(vue: VueDeLaCommande) -> bool:
     return vue.moyen == "especes" or recapitulatif_en_attente(vue)
 
 
-def cases_d_annulation(vue: VueDeLaCommande) -> set[str]:
-    """Les cases d'annulation qui ont un objet : jamais les deux d'un même objet ensemble (méthode § 3, règle 2)."""
+def cases_d_annulation(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> set[str]:
+    """Les cases d'annulation qui ont un objet : jamais les deux d'un même objet ensemble (méthode § 3, règle 2). 10B-c (C4) : l'annulation d'une commande enregistrée
+    se montre aussi tant que retrouver une commande d'un autre appel est offerte (``retrouver_offerte`` : la case est dans cette version du gabarit), pour « retrouvez ma
+    commande et annulez-la » dans une fiche."""
     en_cours = bool((vue.lignes or vue.mode) and not vue.enregistree and not vue.annulee)
-    enregistree = vue.enregistree and not vue.annulee
+    enregistree = bool(vue.enregistree and not vue.annulee) or (retrouver_offerte and not retrouver_cachee(vue))
     return ({"annuler_la_commande"} if en_cours else set()) | ({"annuler_une_commande_enregistree"} if enregistree else set())
 
 
@@ -215,7 +217,7 @@ def retrouver_cachee(vue: VueDeLaCommande) -> bool:
     return bool(vue.lignes or vue.mode or vue.enregistree or vue.commande_visee or vue.question)
 
 
-def cases_cachees(vue: VueDeLaCommande) -> set[str]:
+def cases_cachees(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> set[str]:
     cachees = set(cases_de_la_carte(vue))
     if retrouver_cachee(vue):
         cachees.add(CASE_RETROUVER)
@@ -225,7 +227,7 @@ def cases_cachees(vue: VueDeLaCommande) -> set[str]:
         cachees.add("rendu_sur")
     if not vue.lignes:
         cachees |= set(CASES_DES_LIGNES)
-    cachees |= {"annuler_la_commande", "annuler_une_commande_enregistree"} - cases_d_annulation(vue)
+    cachees |= {"annuler_la_commande", "annuler_une_commande_enregistree"} - cases_d_annulation(vue, retrouver_offerte)
     if reponse_selon_la_question(vue) == "absente":
         cachees.add("reponse")
     elif vue.question and vue.question.get("type") == TYPE_ETAPE:
@@ -234,8 +236,9 @@ def cases_cachees(vue: VueDeLaCommande) -> set[str]:
 
 
 def cases_visibles_de_la_vue(vue: VueDeLaCommande, gabarit_version: int | None = None) -> frozenset[str]:
-    cachees = cases_cachees(vue)
-    return frozenset(c for c in tous_les_chemins(gabarit_version) if not any(c == h or c.startswith((h + ".", h + "[]")) for h in cachees))
+    chemins = tous_les_chemins(gabarit_version)
+    cachees = cases_cachees(vue, retrouver_offerte=CASE_RETROUVER in chemins)
+    return frozenset(c for c in chemins if not any(c == h or c.startswith((h + ".", h + "[]")) for h in cachees))
 
 
 def forme_de_la_vue(vue: VueDeLaCommande, gabarit_version: int | None = None) -> dict[str, Any]:

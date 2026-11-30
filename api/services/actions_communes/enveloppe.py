@@ -45,6 +45,7 @@ RAISONS_DU_METIER = frozenset({
     "groupe_trop_grand", "plafond_d_operations", "quantite_inferieure_a_un", "deja_fait", "message_deja_laisse_dans_cet_appel", "numero_masque",
     "numero_incomplet", "numero_de_commande_exige",
     "deja_demande",  # tranche 10B-b : deux recherches d'une commande passée n'ont rien retrouvé ; la suite est l'équipe, jamais une troisième recherche dans l'appel
+    "commande_pas_modifiable",  # tranche 10B-c : la commande cherchée n'est pas reprise (prête, finie, introuvable, base en panne) : rien du reste de la fiche ne s'exécute
     "conflit_sur_une_ligne",  # clôture, lot B4 (M6, C8) : deux choses dites sur la même ligne dans une fiche
     # Chantier Partie 1, lot 7 : les refus de la réservation (détail du classeur : ``db/bases_clients/capacite.py``, ``restauration_reservation.py``)
     "passe", "trop_tot", "trop_loin", "hors_service", "ferme", "type_ferme", "passee", "plus_modifiable", "annulation_a_confirmer", "choix_non_compris", "choix_non_compris_deux_fois", "choix_manquant",

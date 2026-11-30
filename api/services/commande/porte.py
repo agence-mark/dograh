@@ -95,7 +95,7 @@ def regles_de_la_commande(ctx: Any):
 # L'ordre d'exécution des cases (``banc-b5/contrat_b5.py`` ``fiche_vers_items``, aux noms de la version finale ; vérifié contre le guichet de
 # ``banc-b13/commande_b13.py`` ``executer_fiche``) : vider et annuler, réponse, retraits, changements, ajouts, informations, c'est tout.
 ORDRE_DES_CASES = (
-    "vider_le_panier", "annuler_la_commande", "annuler_une_commande_enregistree", contrat.CASE_RETROUVER, "reponse", "retirer_article", "changer_quantite", "ajouter",
+    "vider_le_panier", "annuler_la_commande", contrat.CASE_RETROUVER, "annuler_une_commande_enregistree", "reponse", "retirer_article", "changer_quantite", "ajouter",
     "mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", *contrat.CASES_DE_FIN, "note_generale",  # les cases de fin viennent du contrat, dans son ordre
     "code_de_remise", "reduction_annoncee", "c_est_tout",
 )
@@ -1053,8 +1053,9 @@ def _annulation_ou_suite(fiche_du_modele: dict[str, Any], fiche: dict[str, Any])
     """T32 (Evan, 29/11) : « Une regina, et annulez tout » : la fiche annule ET dit autre chose (un article, une valeur, une ligne changée, un règlement). On ne sait pas s'il garde la
     regina ou s'il annule : rien n'est exécuté, ni l'annulation ni les autres cases, aucun état ne bouge, et le fait brut (les cases en conflit) revient au modèle, qui demande au client.
     Les conflits se mesurent sur la fiche lue (cases sans objet déjà écartées), jamais sur ses mots ; l'annulation, sur la fiche du modèle : écartée parce que la commande est déjà
-    enregistrée, elle a été DITE et l'ambiguïté reste. ``vider_le_panier``, la réponse et « c'est tout » ne sont pas un conflit. Rend l'enveloppe du refus, ou ``None``."""
-    if fiche_du_modele.get("annuler_la_commande") is not True:
+    enregistrée, elle a été DITE et l'ambiguïté reste. ``vider_le_panier``, la réponse et « c'est tout » ne sont pas un conflit. Rend l'enveloppe du refus, ou ``None``.
+    10B-c (C4) : de même pour l'annulation d'une commande enregistrée (celle de cet appel ou la commande retrouvée) : « annulez ma commande et ajoutez un coca »."""
+    if fiche_du_modele.get("annuler_la_commande") is not True and fiche_du_modele.get("annuler_une_commande_enregistree") is not True:
         return None
     en_conflit = [c for c in CASES_QUI_SUIVENT_UNE_ANNULATION if fiche.get(c) not in (None, "", [], {}, False)]
     if not en_conflit:
@@ -1403,6 +1404,22 @@ async def _appliquer(f: LaFiche) -> None:
             f.dernier = r
             f.bruts.append(r)
         f.ex.executees.append(case)
+        if case == contrat.CASE_RETROUVER and moteur.commande_de_l_appel(f.p) is None and _refuser_la_suite_de_retrouver(f):
+            return
+
+
+def _refuser_la_suite_de_retrouver(f: LaFiche) -> bool:
+    """10B-c (E7) : retrouver n'a rien repris dans le panier (commande prête, finie, introuvable, base en panne) : les cases qui suivent dans la même fiche (le panier,
+    l'annulation, les informations) ne s'exécutent pas, jamais sur une commande neuve que la personne n'a pas demandée ; le refus ``commande_pas_modifiable`` les rend au
+    modèle, avec les faits de la recherche. ``True`` : il reste des cases, elles sont refusées."""
+    ordre = ordre_des_cases(f.fiche)
+    restantes = [c for c in ordre[ordre.index(contrat.CASE_RETROUVER) + 1:] if c not in f.ecartees and c not in f.deja_faites]
+    if not restantes:
+        return False
+    f.refus.append(B.refus("commande_pas_modifiable", restantes, a_faire=(
+        "rien n'est exécuté des cases refusées : la commande cherchée n'est pas reprise (faits de retrouver_une_commande_enregistree) ; "
+        "dis-lui avec tes mots où elle en est, puis demande-lui ce qu'elle veut")))
+    return True
 
 
 # --------------------------------------------------------------------------- 3. conclure
