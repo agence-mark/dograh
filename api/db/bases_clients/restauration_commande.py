@@ -1266,11 +1266,13 @@ async def commande_complete(connexion: asyncpg.Connection, etablissement_id: int
 async def produits_des_codes(connexion: asyncpg.Connection, etablissement_id: int, codes: list[str]) -> dict[str, dict]:
     """10B-c (E3 ; audit B2) : pour chaque code de caisse d'une déclinaison, ce qu'une ligne reprise doit porter comme à l'ajout, lu à la carte de CET établissement en UNE
     requête : la référence du produit (``ref``), son lot de vente, sa vente au poids (``unite``, ``prix_par_unite``, ``arrondi``) et son accord écrit en surcouche
-    (``genre``, ``nom_commun``). La ligne propre à l'établissement passe avant celle de la carte commune, table par table. Un code inconnu n'est pas rendu."""
+    (``genre``, ``nom_commun``), et le nom de la déclinaison quand le produit en a plusieurs (``declinaison``, audit de Pierre R4 : la déclinaison dite). La ligne propre à
+    l'établissement passe avant celle de la carte commune, table par table. Un code inconnu n'est pas rendu."""
     if not codes:
         return {}
     lignes = await connexion.fetch(
-        "SELECT d.code_caisse, d.produit_ref, p.lot_de_vente, p.unite, p.prix_par_unite, p.arrondi, s.genre, s.nom_commun "
+        "SELECT d.code_caisse, d.produit_ref, d.nom, p.lot_de_vente, p.unite, p.prix_par_unite, p.arrondi, s.genre, s.nom_commun, "
+        "(SELECT count(*) FROM mark.resto_declinaison a WHERE a.produit_ref = d.produit_ref AND (a.site_id IS NULL OR a.site_id = $1)) AS declinaisons "
         "FROM mark.resto_declinaison d "
         "LEFT JOIN mark.resto_produit p ON p.ref = d.produit_ref AND (p.site_id IS NULL OR p.site_id = $1) "
         "LEFT JOIN mark.resto_surcouche s ON s.objet = 'produit' AND s.ref = d.produit_ref AND (s.site_id IS NULL OR s.site_id = $1) "
@@ -1278,7 +1280,7 @@ async def produits_des_codes(connexion: asyncpg.Connection, etablissement_id: in
         "ORDER BY d.site_id NULLS FIRST, p.site_id NULLS FIRST, s.site_id NULLS FIRST", etablissement_id, list(codes))
     return {
         r["code_caisse"]: {"ref": str(r["produit_ref"]), "lot_de_vente": r["lot_de_vente"], "unite": r["unite"], "prix_par_unite": r["prix_par_unite"], "arrondi": r["arrondi"],
-                           "genre": r["genre"], "nom_commun": r["nom_commun"]}
+                           "genre": r["genre"], "nom_commun": r["nom_commun"], "declinaison": r["nom"] if r["declinaisons"] > 1 else None}
         for r in lignes
     }
 

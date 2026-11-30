@@ -296,13 +296,15 @@ def _choix_pour_le_panier(choix: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _ligne_pour_le_panier(ligne: dict[str, Any], produit: dict[str, Any] | None) -> dict[str, Any]:
     """10B-c (E3 ; audit B2) : une ligne enregistrée remise au panier avec ce que l'ajout y pose (``articles``) : le lot de vente (la ligne compte des lots, elle se dit et
     se corrige en pièces), le prix d'UNE portion au poids (l'état dit le prix de la ligne), l'accord de ce que l'agent dit. ``produit`` : ce que la carte dit du code
-    (``produits_des_codes``) ; ``None`` pour une formule ou un code que la carte n'a plus (la ligne garde ce qu'elle a)."""
+    (``produits_des_codes``) ; ``None`` pour une formule ou un code que la carte n'a plus (la ligne garde ce qu'elle a). La déclinaison dite (audit de Pierre, R4) : celle
+    de la ligne quand le produit en a plusieurs, comme à l'ajout (« une margherita normale »)."""
     produit = produit or {}
     poids = ligne["poids_g"]
     genre, commun = accord_du_produit(produit)
     return {
         "ref": ligne["formule_id"] or produit.get("ref"), "code": ligne["code_caisse"], "nom": ligne["nom"], "quantite": ligne["quantite"],
         "choix": _choix_pour_le_panier(ligne["choix"]), "retires": list(ligne["retires"]), "note": ligne["note"], "poids_g": poids,
+        "declinaison_dite": produit.get("declinaison"),
         **({"formule_id": ligne["formule_id"]} if ligne["formule_id"] else {"genre": genre, "commun": commun}),
         **({"prix_du_poids": prix_de_la_portion(produit, poids)} if poids and est_vendu_au_poids(produit) else {}),
         **({"lot_de_vente": int(produit["lot_de_vente"])} if produit.get("lot_de_vente") else {}),
