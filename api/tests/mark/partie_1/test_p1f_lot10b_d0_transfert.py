@@ -68,3 +68,148 @@ def test_un_agent_ordinaire_garde_son_comportement():
     assert g._transfert_expose(_transfert("", source="dynamic")) is True
     assert g._transfert_expose(_transfert("", source="context_mapping")) is True
     assert g._transfert_expose() is True
+
+
+# --------------------------------------------------------------------------- l'outil au gabarit : posé en v7 sur la commande, absent en v6
+
+import hashlib  # noqa: E402
+import json  # noqa: E402
+
+from api.services.gabarits import formulaire as F  # noqa: E402
+from api.services.gabarits import gabarit as G  # noqa: E402
+from api.services.gabarits import installation as I  # noqa: E402
+from api.services.gabarits import styles as ST  # noqa: E402
+from api.services.gabarits import trous as T  # noqa: E402
+from api.services.gabarits.restauration import textes as TX  # noqa: E402
+from api.services.gabarits.restauration.textes import banc as B  # noqa: E402
+from api.tests.mark.partie_1.test_l17_gabarit import FORMULAIRE_COMPLET  # noqa: E402
+
+NOM_DE_L_OUTIL = "transferer_au_restaurant"
+FICHE_DE_LA_COMMANDE_V7 = "36cb68ecde7c944949d51343419420797a4e2e454ff51f6595eecbad90fd1c64"  # le contrat 7 d'avant la tranche : la fiche d'une commande ordinaire n'a pas bougé
+
+
+async def _noeuds_de_chaque_etape(monkeypatch, version: int) -> dict[str, list[str]]:
+    """Les outils posés sur le nœud de chaque étape, d'après la définition construite par l'installation (aucun outil créé en base)."""
+    async def action(*_a, **_k):
+        return "outil-action"
+
+    async def transfert(*_a, **_k):
+        return "outil-transfert"
+
+    monkeypatch.setattr(I, "_outil_d_action", action)
+    monkeypatch.setattr(I, "_outil_de_transfert", transfert)
+    g = G.charger()
+    g = G.Gabarit(g.nom, version, g.definition, g.textes, g.reglages, "x")
+    valeurs = T.valeurs_des_trous(g.trous, F.completer(FORMULAIRE_COMPLET), ST.textes())
+    sortie: dict[str, list[str]] = {}
+    for etape in g.definition["etapes"]:
+        definition = await I.definition_de_l_etape(g, etape, valeurs, 1, 1, [])
+        sortie[etape] = [u for n in definition["nodes"] for u in (n["data"].get("tool_uuids") or [])]
+    return sortie
+
+
+async def test_l_outil_est_pose_en_version_7_sur_la_commande_seulement(monkeypatch):
+    poses = await _noeuds_de_chaque_etape(monkeypatch, 7)
+    assert "outil-transfert" in poses["commande"]
+    assert [e for e, u in poses.items() if "outil-transfert" in u] == ["commande"]
+
+
+async def test_l_outil_est_absent_en_version_6(monkeypatch):
+    """Un agent installé en version 6 (ou reconstruit à cette version) n'a jamais l'outil : la version figée n'est jamais réécrite."""
+    poses = await _noeuds_de_chaque_etape(monkeypatch, 6)
+    assert not any("outil-transfert" in u for u in poses.values())
+    assert poses["commande"] == ["outil-action", "outil-action"]  # fiche, lire : comme avant
+
+
+class _Base:
+    """La base d'outils d'une organisation, en mémoire."""
+
+    def __init__(self):
+        self.outils: list[SimpleNamespace] = []
+
+    async def get_tools_for_organization(self, organization_id, status=None, category=None):
+        return [o for o in self.outils if o.organization_id == organization_id and (category is None or o.category == category)]
+
+    async def create_tool(self, *, organization_id, user_id, name, description, category, definition, **_):
+        o = SimpleNamespace(organization_id=organization_id, name=name, description=description, category=category, definition=definition, tool_uuid=f"u{len(self.outils) + 1}")
+        self.outils.append(o)
+        return o
+
+
+async def test_l_installation_est_idempotente_deux_installations_un_outil(monkeypatch):
+    base = _Base()
+    monkeypatch.setattr(I, "db_client", base)
+    premier = await I._outil_de_transfert(1, 7, "{{numero_transfert}}", NOM_DE_L_OUTIL, "Passe l'appelant au restaurant.")
+    second = await I._outil_de_transfert(1, 7, "{{numero_transfert}}", NOM_DE_L_OUTIL, "Passe l'appelant au restaurant.")
+    assert premier == second and len(base.outils) == 1
+    # une autre organisation a le sien ; un outil de transfert d'un autre nom ou d'une autre destination n'est jamais repris
+    autre = await I._outil_de_transfert(2, 7, "{{numero_transfert}}", NOM_DE_L_OUTIL, "x")
+    assert autre != premier and len(base.outils) == 2
+    base.outils.append(SimpleNamespace(organization_id=3, name="un_autre", description="", category="transfer_call", definition={"config": {"destination": "{{numero_transfert}}"}}, tool_uuid="ua"))
+    base.outils.append(SimpleNamespace(organization_id=3, name=NOM_DE_L_OUTIL, description="", category="transfer_call", definition={"config": {"destination": "+33600000000"}}, tool_uuid="ub"))
+    neuf = await I._outil_de_transfert(3, 7, "{{numero_transfert}}", NOM_DE_L_OUTIL, "x")
+    assert neuf not in ("ua", "ub") and len(base.outils) == 5
+
+
+async def test_l_outil_cree_est_un_transfert_natif_sans_parametre_vers_le_numero_du_restaurant(monkeypatch):
+    from api.schemas.tool import TransferCallToolDefinition
+
+    base = _Base()
+    monkeypatch.setattr(I, "db_client", base)
+    await I._outil_de_transfert(1, 7, "{{numero_transfert}}", NOM_DE_L_OUTIL, "Passe l'appelant au restaurant.")
+    cree = base.outils[0]
+    assert cree.category == "transfer_call" and cree.name == NOM_DE_L_OUTIL and cree.description == "Passe l'appelant au restaurant."
+    definition = TransferCallToolDefinition.model_validate(cree.definition)
+    assert definition.config.destination == "{{numero_transfert}}" and definition.config.destination_source == "static"
+    assert definition.config.messageType == "none"  # le modèle parle, jamais le code
+    assert not definition.config.parameters  # aucun paramètre : l'outil ne reçoit rien du modèle
+
+
+def test_le_gabarit_declare_l_outil_natif_depuis_la_version_7_sur_la_commande_seulement():
+    g = G.charger()
+    d = g.definition["outils"][NOM_DE_L_OUTIL]
+    assert d == {"natif": "transfer_call", "destination": "{{numero_transfert}}", "depuis_la_version": 7}
+    porteurs = [e for e, x in g.definition["etapes"].items() for n in x["noeuds"] if NOM_DE_L_OUTIL in n.get("outils", [])]
+    assert porteurs == ["commande"]
+    assert G.outils_sans_action(g) == {}  # un outil natif n'est pas une action de catalogue manquante
+
+
+# --------------------------------------------------------------------------- le contrat 7 porte l'outil, le 6 jamais ; le reste ne bouge pas
+
+
+def _fichier_du_contrat(n: int) -> dict:
+    return json.loads((TX.DOSSIER / TX.TEMOIN / "contrats" / f"{n}.json").read_text(encoding="utf-8"))
+
+
+def _noms(contrat: dict, etape: str) -> list[str]:
+    return [o["function"]["name"] for o in contrat["etapes"][etape]["outils"]]
+
+
+def test_le_contrat_7_porte_l_outil_sans_parametre_et_le_6_ne_l_a_jamais():
+    from api.services.commande.contrat import LISTES
+
+    listes = {"commande": set(LISTES)}
+    assert NOM_DE_L_OUTIL in _noms(_fichier_du_contrat(7), "commande")
+    assert not any(NOM_DE_L_OUTIL in _noms(_fichier_du_contrat(6), e) for e in _fichier_du_contrat(6)["etapes"])
+    assert not any(NOM_DE_L_OUTIL in _noms(_fichier_du_contrat(7), e) for e in ("accueil", "reservation", "service"))
+    outil = TX.outil("commande", NOM_DE_L_OUTIL, gabarit_version=7)
+    assert outil["parameters"] == {"type": "object", "properties": {}, "required": []}
+    assert "transfert" in outil["description"] and "possible" in outil["description"]
+    # chacun des deux contrats reste la dérivation exacte de ses rendus du banc (jamais l'un réécrit pour l'autre)
+    assert _fichier_du_contrat(6) == B.derivation_du_contrat(B.rendus_du_banc(), listes)
+    assert _fichier_du_contrat(7) == B.derivation_du_contrat(B.rendus(), listes)
+    # l'outil est montré dans CHAQUE état de la commande (caché par le code, jamais par l'état) et nulle part ailleurs
+    for carte, etats in B.rendus()["cartes"].items():
+        for e in etats:
+            assert (NOM_DE_L_OUTIL in [o["function"]["name"] for o in e["outils"]]) == (e["etape"] == "commande"), (carte, e["etape"], e["etat"])
+
+
+def test_une_commande_ordinaire_est_inchangee_par_l_outil():
+    """La fiche de la commande, les outils des autres étapes et l'ordre des outils de la commande restent ceux d'avant ; seul l'outil de transfert s'ajoute."""
+    c7 = _fichier_du_contrat(7)
+    fiche = next(o for o in c7["etapes"]["commande"]["outils"] if o["function"]["name"] == "fiche")
+    assert hashlib.sha256(json.dumps(fiche, sort_keys=True, ensure_ascii=False).encode()).hexdigest() == FICHE_DE_LA_COMMANDE_V7
+    assert [n for n in _noms(c7, "commande") if n != NOM_DE_L_OUTIL] == ["fiche", "lire", "rendre_la_main", "signaler_un_probleme", "fin"]
+    assert _noms(c7, "commande").index(NOM_DE_L_OUTIL) == 2  # après lire : l'ordre du nœud (fiche, lire, transfert), puis ceux du moteur
+    for etape in ("accueil", "reservation", "service"):
+        assert _noms(c7, etape) == _noms(_fichier_du_contrat(6), etape)
