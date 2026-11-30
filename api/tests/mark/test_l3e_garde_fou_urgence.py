@@ -125,6 +125,8 @@ async def test_eteint_par_defaut_meme_une_detresse_ne_declenche_rien_et_aucun_pr
     await _requete(moteur, _tour("Au secours, il ne respire plus"))
     assert dites == [] and marques.CLE not in moteur._gathered_context
     moteur.active_agent.llm = SimpleNamespace()
+    # T38 : la commande est allumée par défaut et déclare a_chaque_tour ; un agent vraiment tout éteint l'éteint aussi
+    moteur.active_agent.reglages = {**(moteur.active_agent.reglages or {}), "commande_sur_catalogue": False}
     assert avant_la_requete.autour_du_cerveau(moteur, moteur.active_agent) == (None, None)
 
 

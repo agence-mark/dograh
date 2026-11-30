@@ -159,7 +159,7 @@ def test_r2b_agent_sans_condition_a_le_crochet():
         reglages_appel: dict = {}
 
     avant, apres = autour_du_cerveau(Moteur(), Agent({}))  # le cas simple : un agent de commande, aucune étape qui réclame le code, aucune case
-    assert avant is not None and apres is not None
+    assert avant is not None and apres is not None  # l'autre sens : un agent par défaut (commande allumée) reçoit le processeur ; R3 prouve qu'il n'ouvre aucune connexion quand rien n'attend
     assert autour_du_cerveau(Moteur(), Agent({"commande_sur_catalogue": False})) == (None, None)  # aucun module allumé qui le déclare : le circuit de la base
 
 
