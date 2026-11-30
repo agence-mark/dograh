@@ -1,0 +1,72 @@
+"""[.mark] Tranche 10B-d, corrections de l'audit : la commande prête, l'annulation d'une prête, la commande à part, la clé des SMS d'alerte, l'alerte supprimée à tort.
+
+Sans modèle ni tiers : la vraie porte, la vraie base, la prise d'essai (mêmes aides que ``test_p1f_lot10b_d_prete``). Le code rend des FAITS ; le modèle dit les mots.
+
+Ex. Client « Mettez-la en livraison. » (sa commande L12 est prête) / le code refuse (``commande_pas_modifiable``) et note la demande / à la fin, le restaurant la lit.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import pathlib
+
+import pytest
+
+from api.services.commande import contrat as K
+from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, faits, ligne, lignes_de_l_appel, raisons, retrouver
+from api.tests.mark.partie_1.test_p1f_lot10b_d_prete import NUMERO_DU_RESTAURANT, _enregistreurs, _prete
+
+RACINE = pathlib.Path(__file__).resolve().parents[3]
+
+# --------------------------------------------------------------------------- D1 : une seule liste des cases qui changent la commande
+
+LES_8_CASES = {
+    "ajouter": [REGINA], "changer_quantite": [{"ligne": 1, "quantite": 2}], "retirer_article": [1], "vider_le_panier": True,
+    "mode_de_retrait": "livraison", "adresse": "12 rue des Lilas", "commune": "Beauvais", "heure": "dix-neuf heures",
+}
+
+
+def test_d1_les_8_cases_sont_celles_du_contrat():
+    assert set(LES_8_CASES) == set(K.CASES_QUI_CHANGENT_LA_COMMANDE), K.CASES_QUI_CHANGENT_LA_COMMANDE
+
+
+def test_d1_aucune_redefinition_de_la_liste_des_cases():
+    """Une seule constante : celle du contrat. Aucun module ne l'assigne ailleurs (la porte l'avait redéfinie avec 3 cases)."""
+    for chemin in (RACINE / "services").rglob("*.py"):
+        for noeud in ast.walk(ast.parse(chemin.read_text(encoding="utf-8"))):
+            cibles = noeud.targets if isinstance(noeud, ast.Assign) else [noeud.target] if isinstance(noeud, ast.AnnAssign) else []
+            for cible in cibles:
+                nom = cible.id if isinstance(cible, ast.Name) else getattr(cible, "attr", None)
+                assert nom != "CASES_QUI_CHANGENT_LA_COMMANDE" or chemin.name == "contrat.py", chemin
+
+
+PAROLES = {
+    "ajouter": "ajoutez une regina normale", "changer_quantite": "mettez la ligne 1 à 2 exemplaires", "retirer_article": "retirez la ligne 1", "vider_le_panier": "videz tout",
+    "mode_de_retrait": "mettez-la en livraison", "adresse": "c'est au 12 rue des Lilas", "commune": "à Beauvais", "heure": "pour dix-neuf heures",
+}
+
+
+@pytest.mark.parametrize("case", list(LES_8_CASES))
+async def test_d1_chaque_case_sur_une_prete_est_refusee_et_notee(essai_de, monkeypatch, case):
+    """Retrouvée prête (tour 1), puis (tour 2) une des 8 cases : refus ``commande_pas_modifiable``, demande notée, rien en base, aucune ligne dans le panier."""
+    courriels, _ = _enregistreurs(monkeypatch)
+    e, numero, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    avant = await ligne(e, numero)
+    await retrouver(e)
+    r = await e.tour(PAROLES[case], **{case: LES_8_CASES[case]})
+    assert "commande_pas_modifiable" in raisons(r), (case, r)
+    assert e.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]["raison"] == "prete_changement_demande", (case, e.fiche_de_l_appel)
+    assert e.p["lignes"] == [] and not e.p.get("mode") and await lignes_de_l_appel(e) == [] and await ligne(e, numero) == avant, (case, e.p)
+    await e.finir_l_appel()
+    assert len(courriels) == 1, (case, courriels)
+
+
+@pytest.mark.parametrize("case", ["mode_de_retrait", "heure"])
+async def test_d1_meme_fiche_que_la_recherche(essai_de, monkeypatch, case):
+    """Dans la même fiche que la recherche (E7), les cases du mode et de l'heure sont refusées ET notées aussi."""
+    _enregistreurs(monkeypatch)
+    e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    r = await retrouver(e, **{case: LES_8_CASES[case]}, _parole=PAROLES[case])
+    assert faits(r, K.CASE_RETROUVER)["ou_en_est"] == "prete" and "commande_pas_modifiable" in raisons(r), r
+    assert e.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]["raison"] == "prete_changement_demande", e.fiche_de_l_appel
