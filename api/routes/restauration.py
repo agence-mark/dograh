@@ -42,7 +42,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Requ
 from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from api.db.bases_clients.restauration_commande import TRANSITIONS
+from api.db.bases_clients.restauration_commande import STATUTS_DU_PORTAIL
 from api.db.bases_clients.restauration_commun import etablissements_existants
 from api.db.bases_clients.restauration_signalement_carte import signalements_de_la_carte
 from api.db.bases_clients.restauration_temps import PAS_DE_CHANGEMENT, ecrire_temps, fin_du_service, temps_par_type
@@ -203,8 +203,8 @@ async def get_panier(
 
 class ChangementDeStatut(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    de: Literal[tuple(sorted(TRANSITIONS))]  # type: ignore[valid-type]
-    vers: Literal[tuple(sorted(TRANSITIONS))]  # type: ignore[valid-type]
+    de: Literal[STATUTS_DU_PORTAIL]  # type: ignore[valid-type]
+    vers: Literal[STATUTS_DU_PORTAIL]  # type: ignore[valid-type]
 
 
 class StatutRendu(BaseModel):

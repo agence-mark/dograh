@@ -71,10 +71,13 @@ async def changer_le_statut(
     resolveur: ResolveurDePrise | None = None,
 ) -> tuple[Resultat, bool]:
     """Rend ``(resultat, caisse_informee)``. L'événement n'est émis que si le statut a réellement changé. Une commande ``retenue`` appartient à l'appel en cours
-    (§ 17, C-1) : elle part ou s'annule à la fin de l'appel, jamais par le portail."""
+    (§ 17, C-1) : elle part ou s'annule à la fin de l'appel, jamais par le portail, qui ne la connaît pas (décision d'Evan, 30/11) : pour lui elle est ``INTROUVABLE``,
+    jamais un refus qui dirait son statut."""
     if de == "retenue":
-        return Resultat("INTERDIT", {"raison": "appel_en_cours", "statut_actuel": de, "vers": vers}), False
+        return Resultat("INTROUVABLE", {"numero": str(numero)}), False
     resultat = await restauration.changer_statut(connexion, etablissement_id, numero, de, vers, SOURCE)
+    if resultat.statut in ("DEJA_FAIT", "INTERDIT") and resultat.faits.get("statut_actuel") == "retenue":
+        return Resultat("INTROUVABLE", {"numero": str(numero)}), False
     if resultat.statut != "OK":
         return resultat, False
     numero_s = str(resultat.faits["numero"])
