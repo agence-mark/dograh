@@ -175,12 +175,24 @@ async def reprendre_la_commande_visee(
     if trouvee_par == "deux_donnees":
         p[ETAPE.CLE_DONNEES_GARDEES_AU_CODE] = {"telephone": (lue["client"] or {}).get("telephone"), "voie": P.voie_de_l_adresse(lue["adresse"]),
                                                 "consigne_livreur": lue["consigne_livreur"], "note": lue["note"]}
+    _noter_les_numeros_recharges_comme_dits(p)
     P.toucher(p)  # les lignes reçoivent leur numéro à la suite (``prochaine_ligne``), la version avance
     enregistree = {"numero": lue["numero"], "numero_court": lue["numero_court"], "heure_annoncee": lue["heure_annoncee"], "total": lue["total"],
                    "remplace": remplace or lue["numero"], "ou_en_est": ou_en_est, "remises": lue["remises"]}
     ETAPE.transition(p, ETAPE.ENREGISTREE_EN_BASE, faits=enregistree, empreinte=P.empreinte(p), commande=P.commande_recue(p))
     p[ETAPE.CLE_ORIGINE_DE_LA_REPRISE] = {"numero": lue["numero"], "enregistree": copy.deepcopy(enregistree), "empreinte": P.empreinte(p), "commande": P.commande_recue(p)}
     return True
+
+
+def _noter_les_numeros_recharges_comme_dits(p: dict[str, Any]) -> None:
+    """10B-c (second audit de Pierre, point 1) : les numéros rechargés avec la commande n'ont pas été dictés dans cet appel : ils sont notés déjà dits et acceptés (``numero_dit``,
+    ``second_numero_dit``, ``numero_dicte_accepte``), jamais relus à une personne qui n'est peut-être pas leur titulaire (ni en question, ni en fait)."""
+    client = p.get("client") or {}
+    if client.get("telephone"):
+        client["numero_dit"] = client["telephone"]
+        p["numero_dicte_accepte"] = client["telephone"]
+    if (client.get("second_numero") or {}).get("numero"):
+        client["second_numero_dit"] = client["second_numero"]["numero"]
 
 
 async def _annuler_la_commande_visee(source: Source, p: dict[str, Any], regles: Reglages, commande: dict[str, Any], appel_id: str | None) -> Resultat:
