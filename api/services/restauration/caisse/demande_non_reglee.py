@@ -11,6 +11,7 @@ Ex. Client « Ajoutez un tiramisu à ma commande. » (L12 prête, le transfert n
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from loguru import logger
@@ -28,14 +29,20 @@ from api.services.commande.moteur.socle import allergie_de_la_commande
 from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
 from api.services.restauration.caisse.envoi_caisse import RAISONS_SANS_COMMANDE, alerter, alerter_sans_commande, sans_lever, secours_par_defaut
 from api.services.restauration.caisse.prises.modification import difference_des_lignes
-from api.services.restauration.envois_et_sms.une_fois import une_seule_fois
+from api.services.restauration.envois_et_sms.une_fois import oublier_une_fois, une_seule_fois
 
 RAISONS_DE_LA_DEMANDE = ("prete_changement_demande", "prete_annulation_demandee", "introuvable", "panne_de_base")
 
 
+def _vers_le_restaurant(cible: Any) -> bool:
+    """La cible d'un renvoi : le numéro de l'établissement (``numero:…``, et ``numero:***`` quand l'outil n'a rien dit, comme il le note par défaut), jamais une personne de l'équipe
+    (``personne:…``) ni une autre cible : celle-là n'a pas dit la demande au restaurant."""
+    return str(cible or "numero:***").startswith("numero:")
+
+
 def _un_transfert_a_decroche(fiche: dict) -> bool:
-    """Un renvoi vers le restaurant a décroché : le restaurant a eu la demande en direct, aucune alerte."""
-    return any(isinstance(e, dict) and e.get("issue") == "decroche" for e in fiche.get(CLE_TRANSFERTS) or [])
+    """Un renvoi vers le RESTAURANT a décroché : le restaurant a eu la demande en direct, aucune alerte. Décroché vers une autre cible : l'alerte part (audit, D5)."""
+    return any(isinstance(e, dict) and e.get("issue") == "decroche" and _vers_le_restaurant(e.get("cible")) for e in fiche.get(CLE_TRANSFERTS) or [])
 
 
 def _allergie_dite(fiche: dict) -> str:
@@ -68,13 +75,30 @@ async def _detail_de_la_demande(c: Any, etablissement_id: int, commande: dict, d
     return difference_des_lignes(avant, _lignes_apres_la_demande(avant, demande), reglages)
 
 
-async def _premiere_fois(demande: dict, run_id: Any) -> bool:
-    """Une fin rejouée n'alerte pas deux fois. La clé tombée (Redis) ne tait jamais une alerte : elle part, au pire deux fois (R1)."""
-    try:
-        return await une_seule_fois(f"alerte:{demande.get('etablissement_id')}:{run_id}:{demande['raison']}")
-    except (RedisError, OSError, TimeoutError) as erreur:
-        logger.error(f"[.mark] Call {run_id}: the once-only key is unavailable, the alert goes out anyway: {type(erreur).__name__}")
-        return True
+class _CleDeFin:
+    """La clé « une fin rejouée n'alerte pas deux fois » (``fin:…``, distincte de la clé des SMS). Elle n'est prise qu'au dernier moment, l'alerte composée et juste avant de partir
+    (``prendre``) ; une panne avant elle ne consomme rien, une panne après la rend (``rendre``) : la fin rejouée alerte (audit, D5)."""
+
+    def __init__(self, demande: dict, run_id: Any) -> None:
+        self.cle, self.run_id, self.prise = f"fin:{demande.get('etablissement_id')}:{run_id}:{demande['raison']}", run_id, False
+
+    async def prendre(self) -> bool:
+        """``True`` la première fois. La clé tombée (Redis) ne tait jamais une alerte : elle part, au pire deux fois (R1)."""
+        try:
+            premiere = await une_seule_fois(self.cle)
+        except (RedisError, OSError, TimeoutError) as erreur:
+            logger.error(f"[.mark] Call {self.run_id}: the once-only key is unavailable, the alert goes out anyway: {type(erreur).__name__}")
+            return True
+        self.prise = premiere
+        return premiere
+
+    async def rendre(self) -> None:
+        if not self.prise:
+            return
+        try:
+            await oublier_une_fois(self.cle)
+        except (RedisError, OSError, TimeoutError):
+            logger.error(f"[.mark] Call {self.run_id}: the once-only key could not be given back")
 
 
 async def _se_connecter(organization_id: int, run_id: Any) -> Any:
@@ -87,14 +111,14 @@ async def _se_connecter(organization_id: int, run_id: Any) -> Any:
         return None
 
 
-async def _alerter_sur_la_base(c: Any, organization_id: int, run_id: Any, demande: dict, allergie: str) -> None:
+async def _alerter_sur_la_base(c: Any, organization_id: int, run_id: Any, demande: dict, allergie: str, avant_l_envoi: Callable[[], Awaitable[bool]]) -> None:
     raison, etablissement_id = demande["raison"], demande.get("etablissement_id")
     if etablissement_id not in await liaison_db.ids_des_sites(c):  # cloisonnement : un établissement qui n'est pas un site de CETTE organisation n'est jamais lu
         logger.error(f"[.mark] Call {run_id}: its unsettled request names a place that is not one of its sites, not alerted")
         return
     if raison in RAISONS_SANS_COMMANDE:
         await alerter_sans_commande(c, organization_id, etablissement_id, raison, secours_par_defaut, telephone=str(demande.get("telephone") or ""),
-                                    cle=f"alerte:{etablissement_id}:{run_id}:{raison}")
+                                    cle=f"alerte:{etablissement_id}:{run_id}:{raison}", avant_l_envoi=avant_l_envoi)
         return
     numero = str(demande.get("numero") or "")
     commande = await commande_complete(c, etablissement_id, numero) if numero else None
@@ -102,7 +126,8 @@ async def _alerter_sur_la_base(c: Any, organization_id: int, run_id: Any, demand
         logger.error(f"[.mark] Call {run_id}: the order of its unsettled request is not one of this place's, not alerted")
         return
     detail = await _detail_de_la_demande(c, etablissement_id, commande, demande.get("demande") or {})
-    await alerter(c, organization_id, etablissement_id, numero, secours_par_defaut, raison, detail=detail, allergie=allergie, cle_d_appel=str(run_id))
+    await alerter(c, organization_id, etablissement_id, numero, secours_par_defaut, raison, detail=detail, allergie=allergie, cle_d_appel=str(run_id),
+                  avant_l_envoi=avant_l_envoi)
 
 
 async def _alerter(organization_id: int | None, run_id: Any, fiche: dict | None) -> None:
@@ -112,14 +137,16 @@ async def _alerter(organization_id: int | None, run_id: Any, fiche: dict | None)
     if not organization_id or not run_id:
         logger.error(f"[.mark] Call {run_id} ended without its organization or id: its unsettled request is not alerted")
         return
-    if not await _premiere_fois(demande, run_id):
-        return
+    cle = _CleDeFin(demande, run_id)
     c = await _se_connecter(organization_id, run_id)
     if c is None:  # la base ne répond pas : le courriel part seul, sans la commande
-        await alerter_sans_commande(None, organization_id, None, "panne_de_base", secours_par_defaut, telephone=str(demande.get("telephone") or ""), cle="")
+        await alerter_sans_commande(None, organization_id, None, "panne_de_base", secours_par_defaut, telephone=str(demande.get("telephone") or ""), cle="", avant_l_envoi=cle.prendre)
         return
     try:
-        await _alerter_sur_la_base(c, organization_id, run_id, demande, _allergie_dite(fiche))
+        await _alerter_sur_la_base(c, organization_id, run_id, demande, _allergie_dite(fiche), cle.prendre)
+    except BaseException:
+        await cle.rendre()  # une panne après la clé : la fin rejouée alerte
+        raise
     finally:
         await c.close()
 

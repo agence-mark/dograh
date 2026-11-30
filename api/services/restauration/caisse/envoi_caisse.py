@@ -413,10 +413,13 @@ async def alerter_l_allergie_non_transmise(connexion, organization_id: int | Non
 
 async def alerter_sans_commande(
     connexion, organization_id: int | None, etablissement_id: int | None, raison: str, secours: Secours, *, telephone: str, cle: str,
+    avant_l_envoi: Callable[[], Awaitable[bool]] | None = None,
 ) -> None:
     """Une raison sans commande (``RAISONS_SANS_COMMANDE`` : un client qui n'a pas retrouvé la sienne, ou que la base n'a pas pu lire) : le courriel dit le téléphone du client, le SMS
     aussi. Sans connexion (la base ne répond pas) ou sans établissement : le courriel part seul. Rien de levé."""
     sujet, texte = texte_du_secours(None, raison, telephone=telephone)
+    if avant_l_envoi is not None and not await avant_l_envoi():  # l'alerte est composée : la clé « une seule fois » se prend ici, jamais avant
+        return
     if connexion is not None and etablissement_id is not None:
         bilan = await secours_de_la_commande(
             connexion, organization_id, etablissement_id, {"numero": None, "numero_court": "", "lignes": [], "client": {"telephone": telephone}}, raison,
@@ -448,6 +451,7 @@ def cle_de_l_alerte(etablissement_id: int, numero: str, raison: str, *, cle_d_ap
 async def alerter(
     connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, raison: str, *, nouvelle_depuis_min: int | None = None,
     delai_min: int | None = None, detail: str = "", allergie: str = "", cle_d_appel: str = "",
+    avant_l_envoi: Callable[[], Awaitable[bool]] | None = None,
 ) -> None:
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None:
@@ -458,6 +462,8 @@ async def alerter(
         if commande.get("heure_annoncee") is not None:  # le restaurant lit l'heure promise à SON heure, pas celle de la base
             commande = {**commande, "heure_annoncee": commande["heure_annoncee"].astimezone(ZoneInfo(await fuseau_de(connexion, etablissement_id)))}
         sujet, texte = texte_de_la_commande_restee_nouvelle(commande, nouvelle_depuis_min, delai_min)
+    if avant_l_envoi is not None and not await avant_l_envoi():  # composée : la clé « une seule fois » de la fin d'un appel se prend ici, juste avant l'envoi
+        return
     # L'échelle de Pierre (note HubRise § 10) : ticket sur l'imprimante liée, SMS au gérant, (appel : non fait) ; le mail ci-dessous part en plus.
     # Une raison de la table dit son SMS et ne pose pas de ticket, sous sa clé (jamais ``secours:`` : un secours d'envoi de la même commande la prendrait) ; une commande restée
     # nouvelle est déjà en caisse : pas de ticket non plus ; l'envoi raté garde l'échelle d'avant.
