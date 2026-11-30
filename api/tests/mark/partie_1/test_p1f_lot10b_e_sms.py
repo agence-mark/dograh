@@ -556,7 +556,7 @@ async def test_sms_fuseau_en_panne_ne_coupe_pas_l_envoi_en_caisse(essai_de, envo
         await changer(e2)
         await e2.finir_l_appel()
         assert len(e2.source.prise.recues) == 2, e2.source.prise.recues  # la première, puis la neuve
-        assert (await lignes_de_l_appel(e2))[0]["statut"] == "nouvelle"
+        assert (await lignes_de_l_appel(e2))[0]["statut"] == "acceptee"
         assert _de(envoyes, MODIFIEE) == [], envoyes
     else:
         e1, numero, _ = await premiere_commande(essai_de, envoyer=False)
@@ -565,5 +565,5 @@ async def test_sms_fuseau_en_panne_ne_coupe_pas_l_envoi_en_caisse(essai_de, envo
         envoyes.clear()
         await e1.finir_l_appel()
         assert len(e1.source.prise.recues) == 1, e1.source.prise.recues
-        assert (await ligne(e1, numero))["statut"] == "nouvelle"
+        assert (await ligne(e1, numero))["statut"] == "acceptee"
         assert _de(envoyes, ENREGISTREE) == [], envoyes
