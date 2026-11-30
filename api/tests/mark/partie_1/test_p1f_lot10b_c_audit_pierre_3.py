@@ -170,3 +170,26 @@ async def test_article_offert_jamais_repris_comme_paye(essai_de):
     neuve = await commande_complete(e2.monde.c, e2.monde.a, str((await lignes_de_l_appel(e2))[0]["numero"]))
     assert [(l["code_caisse"], l["quantite"]) for l in neuve["lignes"]] == [("PIZ-REGINA-NORMALE", 3), (coca, 1)], neuve["lignes"]
     assert neuve["total"] == 3 * 1290, neuve["total"]
+
+
+# --------------------------------------------------------------------------- point 9
+
+
+async def test_rupture_ne_bloque_que_ce_qui_est_ajoute(essai_de):
+    """L12 porte une margherita ; elle passe en rupture avant le rappel / avant : tout changement refusé, même « ajoutez un Coca » / après : le Coca est accepté (la neuve garde la
+    margherita déjà commandée), une margherita de plus est refusée."""
+    from api.db.bases_clients.restauration_commun import maintenant
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    code = (await e1.monde.c.fetchval("SELECT code_caisse FROM mark.resto_commande_ligne WHERE numero = $1 ORDER BY rang LIMIT 1", uuid.UUID(ancienne)))
+    await e1.monde.c.execute("INSERT INTO mark.resto_rupture (site_id, code_caisse, disponible, debut) VALUES ($1, $2, false, $3)", e1.monde.a, code, await maintenant(e1.monde.c))
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    reprise = e2.p["lignes"][0]
+    r = await e2.tour("une margherita de plus", changer_quantite=[{"ligne": reprise["n"], "quantite": reprise["quantite"] + 1}])
+    assert not await lignes_de_l_appel(e2) and "rupture" in dans_le_retour(r).lower(), r
+    await e2.tour("et un coca", ajouter=[{"article": "coca", "quantite": 1}])
+    neuve = await lignes_de_l_appel(e2)
+    assert len(neuve) == 1, neuve
+    lignes = await e2.monde.c.fetch("SELECT code_caisse, quantite FROM mark.resto_commande_ligne WHERE numero = $1 ORDER BY rang", neuve[0]["numero"])
+    assert [(l["code_caisse"], l["quantite"]) for l in lignes] == [(code, reprise["quantite"]), ("BOI-COCA-COLA-33-CL", 1)], lignes
