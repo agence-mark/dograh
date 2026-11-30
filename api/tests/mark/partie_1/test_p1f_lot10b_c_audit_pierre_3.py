@@ -1,0 +1,123 @@
+"""[.mark] Tranche 10B-c, reprise 4 : le second audit de Pierre (``propositions-pierre/2026-11-30-note-audit-10b-c-2.md``), ses points 1 à 3, 5 à 11 et 13 à 16 et ses petits.
+
+Sans modèle ni tiers : la vraie porte, la vraie base, la prise d'essai. Chaque test rejoue le scénario de la note avec de fausses données. (Les points 4 et 12 sont dans
+``test_p1f_lot10b_c_audit_fable.py``.)
+
+| Point | Test | Ce qu'il prouve |
+|---|---|---|
+| 1 | ``test_numero_recharge_jamais_lu_a_un_inconnu`` | retrouvée par deux données, allergie puis relecture : aucun chiffre du numéro dans un fait ou une question |
+| 2 | ``test_allergie_au_rappel_puis_raccroche_alerte_une_fois`` | allergie dite au rappel, l'appel coupe sans « oui » : le restaurant est alerté une fois, avec l'allergie |
+| 3, 8 | ``test_allergie_de_la_commande_reprise_ouvre_toujours_la_note`` | la note d'une commande reprise garde l'allergie en tête et la lit (``allergie_connue``) |
+| 5 | ``test_panne_a_l_ecriture_jamais_commande_enregistree`` | reprise, changement, écriture qui lève : jamais ``commande_enregistree`` |
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from api.services.commande import contrat as K
+from api.tests.mark.partie_1 import aides_de_la_commande as AC
+from api.tests.mark.partie_1.porte_essai import Essai
+from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_fable import _alertes
+from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import (
+    REGINA,
+    dans_le_retour,
+    ligne,
+    lignes_de_l_appel,
+    premiere_commande,
+    retrouver,
+    second_appel,
+    un_fait,
+)
+
+
+def _allergie_dite_au_rappel(e: Essai, allergie: str = "noix") -> None:
+    """Le greffier note l'allergie dans la fiche de l'appel à chaque tour (``ctx.rattraper``), comme en production."""
+
+    async def rattraper(delai: float) -> bool:
+        e.fiche_de_l_appel["allergie"] = allergie
+        return True
+
+    e.ctx.rattraper = rattraper
+
+
+async def _un_inconnu_retrouve_par_deux_donnees(e1: Essai, ancienne: str) -> Essai:
+    commande = await ligne(e1, ancienne)
+    e2 = Essai(e1.monde, e1.monkeypatch, appelant="+33699999999")
+    e2.source.prise = e1.source.prise
+    demande = {"telephone": "0612345678", "prenom": commande["prenom"]}
+    await e2.tour(f"c'est {commande['prenom']}, mon numéro c'est le zéro six douze trente-quatre cinquante-six soixante-dix-huit", **{K.CASE_RETROUVER: demande})
+    assert (e2.p.get("enregistree") or {}).get("numero") == ancienne, e2.retours[-1]
+    return e2
+
+
+# --------------------------------------------------------------------------- point 1
+
+
+async def test_numero_recharge_jamais_lu_a_un_inconnu(essai_de):
+    """Un inconnu, d'un autre téléphone, retrouve la commande par son prénom et son numéro, dit une allergie, la relecture repart / avant : « Je note le zéro six… » lu à un
+    inconnu (ou ``numero_retenu_dit``) / après : le numéro rechargé est noté déjà dit et accepté, aucun chiffre dans un fait ni une question."""
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    e2 = await _un_inconnu_retrouve_par_deux_donnees(e1, ancienne)
+    _allergie_dite_au_rappel(e2)
+    await e2.tour("ma fille est allergique aux noix")
+    await AC.jusqu_a_l_enregistrement(e2)  # la relecture repart, son « oui », jusqu'à l'écriture de la commande changée
+    tout = "".join(dans_le_retour(r) for r in e2.retours)
+    for interdit in ("zéro six", "numero_retenu_dit", "612345678"):
+        assert interdit not in tout.replace("0 6", "06"), (interdit, tout[-1500:])
+
+
+# --------------------------------------------------------------------------- point 2
+
+
+async def test_allergie_au_rappel_puis_raccroche_alerte_une_fois(essai_de, monkeypatch):
+    """Client « Ma fille est allergique à l'arachide », puis il raccroche sans « oui » / avant : L12 part sans l'allergie, aucune alerte / après : L12 inchangée, le
+    restaurant est alerté une fois avec l'allergie."""
+    alertes = _alertes(monkeypatch)
+    e1, ancienne, court = await premiere_commande(essai_de)
+    statut = (await ligne(e1, ancienne))["statut"]
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    _allergie_dite_au_rappel(e2, "arachide")
+    await e2.tour("ma fille est allergique à l'arachide")
+    await e2.finir_l_appel()
+    assert (await ligne(e2, ancienne))["statut"] == statut and await lignes_de_l_appel(e2) == []
+    assert len(alertes) == 1 and "arachide" in alertes[0][0] + alertes[0][1] and court in alertes[0][0] + alertes[0][1], alertes
+
+
+# --------------------------------------------------------------------------- points 3 et 8
+
+
+async def test_allergie_de_la_commande_reprise_ouvre_toujours_la_note(essai_de):
+    """L12 porte « Allergie : noix ; bien cuite » ; au rappel : « Ajoutez : sans couverts » / avant : la neuve part avec « sans couverts » seul, l'allergie est perdue, et le
+    code ne la connaît pas (aucun fait) / après : l'allergie ouvre la note, la note libre suit, et ``allergie_connue`` la lit."""
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    await e1.monde.c.execute("UPDATE mark.resto_commande SET note = 'Allergie : noix ; bien cuite' WHERE numero = $1", uuid.UUID(ancienne))
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+    r = await e2.tour("et une regina, sans couverts", ajouter=[REGINA], note_generale="sans couverts")
+    assert un_fait(r, "allergie") == "noix", r  # point 8 : l'allergie du premier appel est connue au rappel
+    await e2.tour("d'accord, mettez-la")
+    await e2.finir_l_appel()
+    neuve = (await lignes_de_l_appel(e2))[0]
+    assert neuve["note"].startswith("Allergie : noix") and "sans couverts" in neuve["note"] and "bien cuite" in neuve["note"], neuve["note"]
+
+
+# --------------------------------------------------------------------------- point 5
+
+
+async def test_panne_a_l_ecriture_jamais_commande_enregistree(essai_de, monkeypatch):
+    """« Mettez-en deux » sur une commande reprise, la base coupe à l'écriture / avant : l'agent reçoit « commande enregistrée » / après : l'indisponibilité."""
+    from api.services.commande.moteur import changement
+
+    e1, _, _ = await premiere_commande(essai_de)
+    e2 = await second_appel(e1)
+    await retrouver(e2)
+
+    async def panne(*_a: Any, **_k: Any):
+        raise ConnectionError("base coupée")
+
+    monkeypatch.setattr(changement, "enregistrer", panne)
+    r = await e2.tour("et une regina en plus", ajouter=[REGINA])
+    assert "commande_enregistree" not in dans_le_retour(r) and "indisponible" in dans_le_retour(r), r
