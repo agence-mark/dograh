@@ -228,3 +228,17 @@ async def test_d5b_une_panne_avant_l_envoi_ne_consomme_pas_la_cle(essai_de, monk
     assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)
     await e.finir_l_appel()
     assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)
+
+
+# --------------------------------------------------------------------------- juste après : se raviser
+
+async def test_retrouver_de_nouveau_ne_perd_pas_la_demande_notee_sur_la_prete(essai_de, monkeypatch):
+    """Demande notée sur la prête (« ajoutez une regina »), puis « elle est bien prête ? » (la recherche rejouée) : la demande reste, l'alerte part. Seule une commande enfin
+    retrouvée efface ce qui était « introuvable » ou « base en panne »."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
+    await retrouver(e, _parole="elle est bien prête ?")
+    assert e.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]["raison"] == "prete_changement_demande", e.fiche_de_l_appel
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)
