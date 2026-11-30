@@ -87,7 +87,7 @@ GLOSSAIRE: dict[str, tuple[frozenset[str], str]] = {
     'changer_quantite': (frozenset(['case']), "Une ligne dont elle change la quantité (1 au moins), la variante ou le contenu ; la valeur remplace l'ancienne."),
     'choix': (frozenset(['case', 'cle_retour', 'type_question']), 'Les choix que le code propose.'),
     'choix_de_plusieurs_etapes': (frozenset(['cle_retour']), 'Raison : un mot est le choix de deux étapes ; le code ne choisit pas.'),
-    'choix_manquant': (frozenset(['cle_retour']), 'Raison : une réponse à une étape sans valeur.'),
+    'choix_manquant': (frozenset(['cle_retour']), "Raison : une réponse à une question à plusieurs choix qui n'en nomme aucun (étape, taille)."),
     'choix_pris': (frozenset(['cle_retour']), "Le choix rangé sur l'étape."),
     'cible': (frozenset(['case']), 'Le collègue à qui confier la personne : commande, reservation ou service.'),
     'code_de_remise': (frozenset(['case']), "Le code de remise lui-même, tel qu'elle le dit ou l'épelle ; absente tant qu'elle ne l'a pas dit ; le code le vérifie."),

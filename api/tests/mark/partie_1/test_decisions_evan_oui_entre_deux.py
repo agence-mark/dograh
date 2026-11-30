@@ -49,6 +49,12 @@ def _la_reponse(retour: dict) -> dict:
     return next(r for r in retour["resultats"] if r.get("operation") == "reponse")
 
 
+def _le_fait(retour: dict) -> dict:
+    """Le fait brut rendu par la réponse (la raison, la question, ses choix) ; ``question_gardee`` que le registre y ajoute n'est pas ce que ces tests regardent."""
+    faits = _la_reponse(retour)["faits"]
+    return {cle: faits.get(cle) for cle in ("raison", "question", "choix")}
+
+
 def _doute_sans_article_dit(e, candidats: list[str]) -> dict:
     """Un doute à candidats SANS article dit, né par ``_question_de`` (comme le retour d'un moteur qui ne garde pas l'article), posé et ouvert au registre."""
     tour = int(e.fiche_de_l_appel.get(CS.CLE_DU_TOUR) or 0)
@@ -66,7 +72,7 @@ async def test_oui_entre_deux_rien_ajoute(essai_de):
     r = await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
     reponse = _la_reponse(r)
     assert reponse["statut_du_module"] == "HORS_CARTE", reponse
-    assert reponse["faits"] == {"raison": "choix_manquant", "question": q["id"], "choix": TAILLES}, reponse
+    assert _le_fait(r) == {"raison": "choix_manquant", "question": q["id"], "choix": TAILLES}, reponse
     assert e.p["lignes"] == avant, e.p["lignes"]
 
 
@@ -130,7 +136,7 @@ async def test_deux_oui_de_suite_rien_ne_bouge(essai_de):
     avant = copy.deepcopy(e.p["lignes"])
     for _ in range(2):
         r = await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
-        assert _la_reponse(r)["faits"] == {"raison": "choix_manquant", "question": q["id"], "choix": TAILLES}, r
+        assert _le_fait(r) == {"raison": "choix_manquant", "question": q["id"], "choix": TAILLES}, r
         assert e.p["lignes"] == avant and question_posee(e).get("id") == q["id"]
 
 
@@ -150,5 +156,5 @@ async def test_oui_entre_deux_candidats(essai_de):
     q = _doute_sans_article_dit(e, ["Margherita", "Regina"])
     r = await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
     assert e.p["lignes"] == [], e.p["lignes"]
-    assert _la_reponse(r)["faits"] == {"raison": "choix_manquant", "question": q["id"], "choix": ["Margherita", "Regina"]}, r
-    assert question_posee(e).get("id") == q["id"], question_posee(e)
+    assert _le_fait(r) == {"raison": "choix_manquant", "question": q["id"], "choix": ["Margherita", "Regina"]}, r
+    assert (question_posee(e).get("type"), question_posee(e).get("choix")) == ("ambiguite", q["choix"]), question_posee(e)  # le registre la renumérote en la reposant

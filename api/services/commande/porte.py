@@ -347,6 +347,9 @@ def _question_de(r: Resultat, numero: int, tour: int, p_de_la_question: dict[str
         q["jeton"] = (p_de_la_question.get("relecture") or {}).get("jeton")  # C6 : l'identité de la relecture, dont le texte n'est plus au registre (le modèle la dit)
     if isinstance((r.faits or {}).get("candidats"), list):
         q["choix"] = [str(c) for c in r.faits["candidats"]][:4]
+    options = ((r.faits or {}).get("question") or {}).get("options")
+    if type_ == "variante" and isinstance(options, list):
+        q["choix"] = [str(o) for o in options]  # T41 : les tailles proposées, que le « oui » sans mot ne choisit pas entre elles (``repondre_a_la_question``)
     if type_ in ("variante", formule_a_etapes.TYPE_DE_LA_QUESTION):
         q.update(_objet_du_choix(r))
     if type_ == "heure_proposee" and (r.faits or {}).get("heure_proposee"):
@@ -432,7 +435,12 @@ async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: mote
     article_dit = question.get(CLE_ARTICLE_DIT) if question["type"] == "ambiguite" else None
     if isinstance(article_dit, dict):
         return await _repondre_a_l_hesitation(source, p, regles, question, article_dit, sens, texte)
-    choix = texte or (question.get("choix") or [None])[0] if sens == "accepte" else texte
+    choix = texte
+    if not texte and sens == "accepte":
+        proposes = question.get("choix") or []
+        if len(proposes) > 1:
+            return _choix_manquant(question)  # T41 : un « oui » ne choisit pas entre deux choix ; rien n'est ajouté, la question reste posée
+        choix = proposes[0] if proposes else None
     return await moteur.repondre_a_un_choix(source, p, regles, choix=choix, sans=None, note=None, moities=None)
 
 
@@ -499,12 +507,17 @@ async def _repondre_a_l_heure_proposee(source: Source, p: dict[str, Any], regles
     return Resultat("OK", {"heure_voulue": p.get("heure_voulue")}, "")  # la commande va à sa relecture à la fin de la fiche (``_mener_a_la_fin_de_la_fiche``)
 
 
+def _choix_manquant(question: dict) -> Resultat:
+    """Le fait brut d'une réponse sans choix nommé à une question qui en propose plusieurs (étape, taille, candidats) : la question et ses choix ; le modèle la repose."""
+    return Resultat("HORS_CARTE", {"raison": "choix_manquant", "question": question["id"], "choix": question.get("choix") or []}, "")
+
+
 async def repondre_a_l_etape(source: Source, p: dict[str, Any], regles: moteur.Reglages, question: dict, valeurs: list[str] | None) -> Resultat:
     """FOR2 (B10) : la réponse à une question d'étape, dans ``valeurs`` : une seule valeur (``plusieurs_choix`` sinon, ``choix_manquant`` sans valeur), rangée sur
     l'étape de la question et sur elle seule ; la question reste posée sur un refus."""
     dites = [str(v).strip() for v in valeurs or [] if str(v).strip()]
     if not dites:
-        return Resultat("HORS_CARTE", {"raison": "choix_manquant", "question": question["id"], "choix": question.get("choix") or []}, "")
+        return _choix_manquant(question)
     if len(dites) > 1:
         return Resultat("HORS_CARTE", {"raison": "plusieurs_choix", "question": question["id"], "valeurs": dites}, "")
     return await moteur.repondre_a_un_choix(source, p, regles, choix=dites[0], sans=None, note=None, moities=None)
@@ -557,11 +570,11 @@ async def garde_article_deja_en_question(source: Source, p: dict[str, Any], regl
     if not valeurs and reponse.get("sens") != "accepte":
         return None, set()  # une réponse qui ne choisit rien (« autre ») ne complète rien : l'article nommé est un article de plus, jamais un doublon
     choix = [str(c).strip() for c in question.get("choix") or [] if str(c).strip()]
-    # B4 (M6, point 2 ; C9, trace 515) : ce que la réponse complète est CONSTATÉ, jamais supposé : le choix qu'elle nomme (ou le premier, sur un
+    # B4 (M6, point 2 ; C9, trace 515) : ce que la réponse complète est CONSTATÉ, jamais supposé : le choix qu'elle nomme (ou l'unique, sur un
     # « oui » sans mot) ; une réponse dont les mots ne nomment aucun choix ne complète rien, l'article remis n'est pas refusé
     nommes = {c.casefold() for c in choix if any(v.casefold() == c.casefold() for v in valeurs)}
-    if not valeurs and choix:
-        nommes = {choix[0].casefold()}
+    if not valeurs and len(choix) == 1:
+        nommes = {choix[0].casefold()}  # T41 : un « oui » sans mot ne vaut un choix que s'il n'y en a qu'un
     propose = str(question.get("article_propose") or "").casefold()
     premier: dict[str, Any] | None = None
     doubles: set[int] = set()
