@@ -1054,7 +1054,7 @@ def _annulation_ou_suite(fiche_du_modele: dict[str, Any], fiche: dict[str, Any])
     regina ou s'il annule : rien n'est exécuté, ni l'annulation ni les autres cases, aucun état ne bouge, et le fait brut (les cases en conflit) revient au modèle, qui demande au client.
     Les conflits se mesurent sur la fiche lue (cases sans objet déjà écartées), jamais sur ses mots ; l'annulation, sur la fiche du modèle : écartée parce que la commande est déjà
     enregistrée, elle a été DITE et l'ambiguïté reste. ``vider_le_panier``, la réponse et « c'est tout » ne sont pas un conflit. Rend l'enveloppe du refus, ou ``None``.
-    10B-c (C4) : de même pour l'annulation d'une commande enregistrée (celle de cet appel ou la commande retrouvée) : « annulez ma commande et ajoutez un coca »."""
+    10B-c (C4) : de même pour l'annulation d'une commande enregistrée (celle de cet appel ou la commande retrouvée) : « annulez ma commande et ajoutez un article »."""
     if fiche_du_modele.get("annuler_la_commande") is not True and fiche_du_modele.get("annuler_une_commande_enregistree") is not True:
         return None
     en_conflit = [c for c in CASES_QUI_SUIVENT_UNE_ANNULATION if fiche.get(c) not in (None, "", [], {}, False)]
@@ -1335,7 +1335,7 @@ async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
     """``retrouver_une_commande_enregistree`` (version 7) : la commande du jour d'un appel d'avant, par le numéro qui appelle ou par deux données. Retrouvée : elle est « visée »
     dans la fiche de l'appel (la case se cache) ; introuvable : la recherche est comptée ; base indisponible : rien n'est compté, rien n'est dit de faux.
     10B-c (E3) : retrouvée et encore modifiable, elle devient la commande de cet appel (``reprendre_la_commande_visee``) ; le panier d'avant la fiche est alors celui-là,
-    pour qu'un ajout dit dans la même fiche soit un changement (« ajoutez une regina à ma commande »)."""
+    pour qu'un ajout dit dans la même fiche soit un changement (« ajoutez un article à ma commande »)."""
     fiche_de_l_appel = f.ctx.fiche
     demande = {k: v for k, v in f.fiche[contrat.CASE_RETROUVER].items() if v not in (None, "", [])}
     essais = int(fiche_de_l_appel.get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0)
