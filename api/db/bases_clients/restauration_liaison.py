@@ -475,15 +475,15 @@ async def demander_l_annulation(connexion: asyncpg.Connection, etablissement_id:
     """10B-c (C3) : au « oui » d'une annulation d'une commande d'un AUTRE appel, la marque « annulation demandée par cet appel » ; rien n'est dit à la caisse pendant l'appel,
     la fin de l'appel (ou le filet) la règle. ``True`` si la commande de CET établissement porte la marque de cet appel (posée ici, ou déjà) ; une marque d'un autre appel est
     gardée (la première demande règle). ``maj_le`` suit : le filet compte depuis la demande, comme depuis le dernier « oui » d'une retenue.
-    Audit de Pierre (point 4) : la commande visée est une neuve jamais partie (aucune tentative, aucune référence) qui en remplace une autre : la marque se pose AUSSI sur
-    sa racine, celle qui est en caisse ; ``True`` dès qu'une des deux porte la marque de cet appel. Second audit de Pierre : sans identifiant d'appel (``""``), aucune marque n'est posée
+    Audit de Pierre (point 4) : la commande visée est une neuve qui en remplace une autre : la marque se pose AUSSI sur sa racine (jamais sur une commande déjà finale, la requête
+    les écarte) ; second audit : même quand la neuve est partie, tant que l'appel qui l'a écrite n'a pas retiré son origine (coupure avant la fin) ; ``True`` dès qu'une des deux porte
+    la marque de cet appel. Second audit de Pierre : sans identifiant d'appel (``""``), aucune marque n'est posée
     (une marque vide ne serait réglée par aucune fin d'appel ni aucun filet) : ``False``."""
     if not appel_id:
         return False
     poses = await connexion.fetch(
         "WITH visee AS (SELECT numero, remplace, statut, tentatives, ref_fournisseur FROM mark.resto_commande WHERE numero = $1 AND site_id = $2), "
-        "cibles AS (SELECT numero FROM visee UNION SELECT remplace FROM visee WHERE remplace IS NOT NULL AND coalesce(tentatives, 0) = 0 AND ref_fournisseur IS NULL "
-        "AND statut IN ('retenue', 'nouvelle', 'annulee')) "
+        "cibles AS (SELECT numero FROM visee UNION SELECT remplace FROM visee WHERE remplace IS NOT NULL) "
         "UPDATE mark.resto_commande SET annulation_demandee_par = coalesce(annulation_demandee_par, $3), maj_le = $4 WHERE site_id = $2 "
         "AND numero IN (SELECT numero FROM cibles) AND statut <> ALL($5::text[]) RETURNING annulation_demandee_par",
         uuid.UUID(str(numero)), etablissement_id, appel_id, await maintenant(connexion), list(_FINAUX_DE_L_ANNULATION),
