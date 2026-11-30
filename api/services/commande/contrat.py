@@ -72,6 +72,7 @@ class VueDeLaCommande:
     objets_de_la_carte: dict[str, bool] = field(default_factory=dict)
     commande_visee: bool = False  # une commande déjà passée a été retrouvée dans cet appel (tranche 10B-b)
     annulation_demandee: bool = False  # cet appel a demandé l'annulation d'une commande d'un autre appel (10B-c, audit de Pierre, point 12)
+    reprise_gardee: bool = False  # une allergie a retiré l'accord d'une commande d'un autre appel reprise ici : elle reste la commande visée (10B-c, audit de Pierre, R1)
 
     @classmethod
     def depuis_un_dict(cls, d: dict[str, Any]) -> VueDeLaCommande:
@@ -111,6 +112,7 @@ def vue_de_l_appel(fiche: dict) -> VueDeLaCommande:
         objets_de_la_carte=dict((fiche or {}).get(CLE_DES_OBJETS) or {}),
         commande_visee=bool((fiche or {}).get(CLE_COMMANDE_VISEE)),
         annulation_demandee=bool(p.get(ETAPE.CLE_ANNULATION_DEMANDEE)),
+        reprise_gardee=ETAPE.reprise_gardee(p) is not None,
     )
 
 
@@ -195,9 +197,10 @@ def billet_visible(vue: VueDeLaCommande) -> bool:
 def cases_d_annulation(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> set[str]:
     """Les cases d'annulation qui ont un objet : jamais les deux d'un même objet ensemble (méthode § 3, règle 2). 10B-c (C4) : l'annulation d'une commande enregistrée
     se montre aussi tant que retrouver une commande d'un autre appel est offerte (``retrouver_offerte`` : la case est dans cette version du gabarit), pour « retrouvez ma
-    commande et annulez-la » dans une fiche."""
-    en_cours = bool((vue.lignes or vue.mode) and not vue.enregistree and not vue.annulee)
-    enregistree = bool(vue.enregistree and not vue.annulee) or (retrouver_offerte and not retrouver_cachee(vue))
+    commande et annulez-la » dans une fiche. Audit de Pierre (R1) : une commande d'un autre appel reprise ici, dont une allergie a retiré l'accord, reste une commande
+    enregistrée (celle de la caisse) : son annulation est celle d'une commande enregistrée, jamais un panier vidé qui la laisserait partir."""
+    en_cours = bool((vue.lignes or vue.mode) and not vue.enregistree and not vue.annulee and not vue.reprise_gardee)
+    enregistree = bool(vue.enregistree and not vue.annulee) or vue.reprise_gardee or (retrouver_offerte and not retrouver_cachee(vue))
     return ({"annuler_la_commande"} if en_cours else set()) | ({"annuler_une_commande_enregistree"} if enregistree else set())
 
 

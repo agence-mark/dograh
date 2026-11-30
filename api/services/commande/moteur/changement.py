@@ -93,13 +93,20 @@ async def refaire_l_annulation(source: Source, p: dict[str, Any], appel_id: str 
         logger.warning(f"[.mark] la ligne à annuler n'est plus annulable ({r.statut}) : elle n'est plus retentée")
 
 
+def commande_visee_par_l_annulation(p: dict[str, Any]) -> dict[str, Any] | None:
+    """La commande que « annulez-la » vise : celle de l'appel (``commande_de_l_appel``), ou celle qu'une allergie a gardée (``ETAPE.reprise_gardee``, audit de Pierre,
+    R1). ``None`` sinon."""
+    commande = commande_de_l_appel(p)
+    return commande if commande is not None else ETAPE.reprise_gardee(p)
+
+
 async def annuler_commande_enregistree(source: Source, p: dict[str, Any], regles: Reglages, appel_id: str | None = None) -> Resultat:
     """Elle annule la commande de CET appel, déjà enregistrée (lot 8b-1b, E6 ; § 17 l.404) : sa ligne ``retenue`` passe à « annulée » en base au tour même (le filet
     du rattrapage ne peut jamais l'envoyer) ; la caisse n'en a jamais rien reçu, elle n'est ni lue ni informée (A8 tombe : plus de statut de caisse pendant l'appel). Refusée
     avec la raison quand la commande est introuvable ou que la base refuse (la ligne n'est plus ``retenue``). T37 : une base en panne au « oui » ne change rien pour le client ni
     pour le modèle : l'annulation vaut dans le panier (le fait est ``commande_annulee``) ; la retente de chaque tour (T38), sinon la fin de l'appel ou le filet qui relit la fiche
     finale, annule la ligne : elle ne part jamais en caisse (T35)."""
-    commande = commande_de_l_appel(p)
+    commande = commande_visee_par_l_annulation(p)
     if commande is None:
         return avec_le_panier(_r("INTROUVABLE", {"raison": "commande_introuvable"}, ""), p)
     if commande.get("remplace"):

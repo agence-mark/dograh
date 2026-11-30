@@ -19,11 +19,11 @@ ALLERGIE_A_DONNER = "allergie_a_donner"  # les faits d'une allergie passent avan
 ENREGISTREE_EN_BASE = "enregistree"  # E9 (§ 17) : la commande est écrite EN BASE au « oui » ; la caisse la reçoit à la fin de l'appel. La valeur stockée ne change pas : les paniers existants restent lisibles
 ENREGISTREMENT_DEFAIT = "enregistrement_defait"  # une commande enregistrée est annulée pour être changée : elle redevient ce qu'elle était avant
 CLE_DE_LA_LIGNE_ANNULEE = "numero_de_la_ligne_annulee"  # le numéro (identifiant) de la ligne de la base que cet appel a annulée ; une donnée, jamais un drapeau
-# 10B-c (audit de Pierre, point 1) : la commande d'un autre appel que celle de cet appel remplace (``remplace``, ``ou_en_est``), gardée quand une allergie retire l'accord ;
-# le nouveau « oui » écrit la commande changée à sa place (``enregistrement.enregistrer``). Une donnée, jamais un drapeau
+# 10B-c (audit de Pierre, point 1) : la commande d'un autre appel que celle de cet appel remplace (``remplace``, ``ou_en_est``, ``numero_court``, ``total``), gardée quand une allergie
+# retire l'accord ; le nouveau « oui » écrit la commande changée à sa place (``enregistrement.enregistrer``), « annulez-la » la vise (R1). Une donnée, jamais un drapeau
 CLE_DE_LA_REPRISE = "commande_reprise"
-# 10B-c (audit de Pierre, point 12) : le numéro long de la commande d'un autre appel dont cet appel a demandé l'annulation au « oui » ; tant qu'il est là, « finalement,
-# gardez-la » peut retirer la demande (case ``garder_la_commande``). Une donnée, jamais un drapeau
+# 10B-c (audit de Pierre, point 12) : la commande d'un autre appel dont cet appel a demandé l'annulation au « oui » (``numero`` long, ``ou_en_est`` lu à sa recherche) ;
+# tant qu'elle est là, « finalement, gardez-la » retire la demande et la recharge (case ``garder_la_commande``, R2). Une donnée, jamais un drapeau
 CLE_ANNULATION_DEMANDEE = "annulation_demandee"
 # 10B-c (audit de Pierre, point 13) : une commande retrouvée d'un AUTRE téléphone par deux données : ce qu'elle portait de personnel (téléphone, rue, consigne, note),
 # tel que rechargé. Ces valeurs restent au code (la commande changée les garde) et ne sont jamais écrites dans l'état donné au modèle. Une donnée, jamais un drapeau
@@ -102,6 +102,15 @@ def ecrite_par_cet_appel(enregistree: dict[str, Any] | None) -> bool:
     return bool(enregistree) and enregistree.get("numero") != enregistree.get("remplace")
 
 
+def reprise_gardee(p: dict[str, Any]) -> dict[str, Any] | None:
+    """Audit de Pierre (R1) : la commande d'un autre appel reprise ici dont une allergie a retiré l'accord, tant que rien n'est réécrit ni annulé : elle reste en caisse,
+    c'est elle que « annulez-la » vise (la ligne que cet appel avait déjà écrite, ``CLE_DE_LA_LIGNE_ANNULEE``, ou sinon celle de l'autre appel). ``None`` sinon."""
+    reprise = p.get(CLE_DE_LA_REPRISE)
+    if not reprise or p.get("enregistree") or p.get("annulee") or courante(p) == ANNULEE:
+        return None
+    return {**reprise, "numero": p.get(CLE_DE_LA_LIGNE_ANNULEE) or reprise["remplace"]}
+
+
 def finie(p: dict[str, Any]) -> bool:
     return courante(p) in FINIES
 
@@ -129,7 +138,7 @@ def _allergie(p: dict[str, Any], d: dict[str, Any]) -> None:
         enregistree = p["enregistree"] or {}
         # 10B-c (audit de Pierre, point 1) : une commande reprise d'un autre appel garde son lien ; tant que rien n'est écrit (``numero == remplace``), aucune ligne de cet appel
         if enregistree.get("remplace"):
-            p[CLE_DE_LA_REPRISE] = {k: enregistree[k] for k in ("remplace", "ou_en_est") if enregistree.get(k)}
+            p[CLE_DE_LA_REPRISE] = {k: enregistree[k] for k in ("remplace", "ou_en_est", "numero_court", "total") if enregistree.get(k)}
         if ecrite_par_cet_appel(enregistree):
             # accordée puis une allergie : la ligne ``retenue`` de cet appel est gardée sous son numéro pour le nouvel accord (``CLE_DE_LA_LIGNE_ANNULEE``, réécrite à sa place) ;
             # sans lui, la fin de l'appel l'annule (E3)
