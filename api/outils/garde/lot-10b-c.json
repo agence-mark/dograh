@@ -1,7 +1,7 @@
 {
  "lot": "10b-c",
  "mode": "rapide",
- "commit_teste": "b09e3f952c54b4b4f311e159f3fa287b5b3e094a",
+ "commit_teste": "b0381675afcc2fa5de242a48de8994a605e19df0",
  "base_de_comparaison": "4cad629b58bac177a0fb2080c6ad1af33a7def3d",
  "poste": "sa12",
  "vert": true,
@@ -26,7 +26,7 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 17.18s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 13.25s ========================"
   },
   "noqa": {
    "vert": true,
@@ -37,7 +37,7 @@
    "tests": [
     "tests/mark/partie_1/test_l17_gabarit.py"
    ],
-   "sortie": "PASSED tests/mark/partie_1/test_l17_gabarit.py::test_porte_forcable_par_mark_seulement\nPASSED tests/mark/partie_1/test_l17_gabarit.py::test_routes_du_gabarit_cloisonnees\nPASSED tests/mark/partie_1/test_l17_gabarit.py::test_trois_styles_testes\nPASSED tests/mark/partie_1/test_l17_gabarit.py::test_conversations_jouees_jugees_sur_la_commande_arrivee\nPASSED tests/mark/partie_1/test_l17_gabarit.py::test_un_agent_archive_ne_recoit_ni_ne_bloque_une_diffusion\n================= 42 passed, 27 warnings in 187.36s (0:03:07) ================="
+   "sortie": "PASSED tests/mark/partie_1/test_l17_gabarit.py::test_porte_forcable_par_mark_seulement\nPASSED tests/mark/partie_1/test_l17_gabarit.py::test_routes_du_gabarit_cloisonnees\nPASSED tests/mark/partie_1/test_l17_gabarit.py::test_trois_styles_testes\nPASSED tests/mark/partie_1/test_l17_gabarit.py::test_conversations_jouees_jugees_sur_la_commande_arrivee\nPASSED tests/mark/partie_1/test_l17_gabarit.py::test_un_agent_archive_ne_recoit_ni_ne_bloque_une_diffusion\n================= 42 passed, 27 warnings in 134.70s (0:02:14) ================="
   }
  }
 }
