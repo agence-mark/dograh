@@ -819,3 +819,23 @@ async def test_annule_apres_changement_serveur_mort_la_neuve_ne_part_pas(essai_d
         await _le_filet(e2)
     assert _recues(e2, neuve) == [], "la commande annulée est partie en cuisine"
     assert (await ligne(e2, ancienne))["statut"] == "annulee"
+
+
+async def test_deux_appels_changent_la_meme_commande_une_seule_neuve_part(essai_de, monkeypatch):
+    """Deux appels retrouvent la même commande L12 ; l'un ajoute une regina, l'autre une autre pizza ; les deux finissent / avant : les deux neuves étaient acceptées et reçues en
+    caisse, deux tickets pour un repas / après : la base ne laisse partir qu'une neuve par commande remplacée ; l'autre est annulée, sans ticket, et le restaurant est alerté."""
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_pierre import _recues
+    alertes = _alertes(monkeypatch)
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    e2, e3 = await second_appel(e1), await second_appel(e1)
+    await retrouver(e2)
+    await retrouver(e3)  # les deux ont retrouvé la même commande AVANT que l'un des deux ait fini
+    await e2.tour("et une regina normale en plus", ajouter=[REGINA])
+    await e3.tour("et une regina normale aussi", ajouter=[REGINA])
+    await e2.finir_l_appel()
+    await e3.finir_l_appel()
+    neuves = [l for l in await lignes_de_l_appel(e2) + await lignes_de_l_appel(e3) if str(l["remplace"] or "") == ancienne]
+    assert len(neuves) == 2, neuves
+    parties = [l for l in neuves if _recues(e2, str(l["numero"]))]
+    assert len(parties) == 1 and sorted(l["statut"] for l in neuves if l not in parties) == ["annulee"], [(l["statut"], len(_recues(e2, str(l["numero"])))) for l in neuves]
+    assert len(alertes) == 1, alertes
