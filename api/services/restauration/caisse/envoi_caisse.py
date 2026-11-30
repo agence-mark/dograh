@@ -163,7 +163,7 @@ def detail_du_changement_perdu(commande: dict) -> str:
     return difference_des_lignes(modification.get("lignes_avant") or [], commande.get("lignes") or [], modification) if modification else ""
 
 
-def texte_du_secours(commande: dict | None, raison: str, detail: str = "", telephone: str = "") -> tuple[str, str]:
+def texte_du_secours(commande: dict | None, raison: str, detail: str = "", telephone: str = "", allergie: str = "") -> tuple[str, str]:
     """Le sujet et le texte du secours. Une raison de ``TEXTES_D_ALERTE`` a son texte (la commande n'est pas à saisir) ; toute autre est un envoi raté : la commande est jointe pour
     qu'une personne la saisisse à la main (texte d'avant, à l'octet). ``commande`` est ``None`` pour une raison sans commande (``RAISONS_SANS_COMMANDE``)."""
     entree = TEXTES_D_ALERTE.get(raison)
@@ -183,6 +183,8 @@ def texte_du_secours(commande: dict | None, raison: str, detail: str = "", telep
         detail = detail or detail_du_changement_perdu(commande)
     valeurs = {"court": court, "telephone": tel, "detail": detail}
     corps = f"{entree.fr.format(**valeurs)}\n{entree.en.format(**valeurs)}\n"
+    if allergie:  # l'allergie dite dans l'appel (``allergie_de_la_commande``) part avec l'alerte : la cuisine doit la savoir
+        corps += f"Allergie dite : {allergie} / Allergy said: {allergie}\n"
     if commande:
         corps += f"\n{_fiche_de_la_commande(commande)}"
     return entree.sujet.format(**valeurs), corps
@@ -428,13 +430,13 @@ async def alerter_sans_commande(
 
 async def alerter(
     connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, raison: str, *, nouvelle_depuis_min: int | None = None,
-    delai_min: int | None = None, detail: str = "",
+    delai_min: int | None = None, detail: str = "", allergie: str = "",
 ) -> None:
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None:
         return
     if nouvelle_depuis_min is None:
-        sujet, texte = texte_du_secours(commande, raison, detail)
+        sujet, texte = texte_du_secours(commande, raison, detail, allergie=allergie)
     else:
         if commande.get("heure_annoncee") is not None:  # le restaurant lit l'heure promise à SON heure, pas celle de la base
             commande = {**commande, "heure_annoncee": commande["heure_annoncee"].astimezone(ZoneInfo(await fuseau_de(connexion, etablissement_id)))}

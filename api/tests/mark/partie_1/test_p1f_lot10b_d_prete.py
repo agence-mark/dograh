@@ -10,6 +10,7 @@ Le fait ``transfert`` suit EXACTEMENT ce que l'outil montre (la porte ``CustomTo
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any
 
@@ -17,6 +18,7 @@ import pytest
 
 from api.services.annonce.constantes import FERME, OUVERT, SUR_RENDEZ_VOUS
 from api.services.commande import contrat as K
+from api.services.commande import moteur
 from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
 from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, faits, ligne, lignes_de_l_appel, premiere_commande, raisons, retrouver, second_appel
 
@@ -114,3 +116,78 @@ async def test_prete_transfert_puis_alerte(essai_de, monkeypatch, entrees, alert
     assert (len(courriels), len(textos)) == (alertes, alertes), (courriels, textos)
     if alertes:
         assert court in courriels[0][1] and "regina" in courriels[0][1].lower() and "regina" in textos[0].lower(), (courriels, textos)
+
+
+@pytest.mark.parametrize("appel,entrees", [({}, []), ({"numero_transfert": NUMERO_DU_RESTAURANT, "etat_ouverture": FERME}, []), ({"numero_transfert": NUMERO_DU_RESTAURANT}, [{"issue": "sans_reponse"}])])
+async def test_prete_sans_numero_de_transfert(essai_de, monkeypatch, appel, entrees):
+    """Sans numéro réglé, restaurant fermé, ou un renvoi déjà raté (réglage « un seul renvoi ») : ``transfert = impossible`` ; l'annulation demandée sur une commande prête ne part
+    jamais (ni ``commande_annulee`` ni ``changement_note``) ; à la fin, l'alerte dit l'annulation demandée."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, numero, court = await _prete(essai_de, **appel)
+    e.ctx.configurations = {"agents_specialises": [1]}
+    e.fiche_de_l_appel[CLE_TRANSFERTS] = list(entrees)
+    avant = await ligne(e, numero)
+    r = await retrouver(e, annuler_une_commande_enregistree=True, _parole="annulez ma commande")
+    f = faits(r, K.CASE_RETROUVER)
+    assert f["ou_en_est"] == "prete" and f["transfert"] == "impossible", f
+    assert "commande_pas_modifiable" in raisons(r) and "commande_annulee" not in json.dumps(r, default=str) and "changement_note" not in json.dumps(r, default=str), r
+    assert await ligne(e, numero) == avant
+    assert e.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]["raison"] == "prete_annulation_demandee", e.fiche_de_l_appel
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (1, 1) and court in courriels[0][1] and "annuler" in courriels[0][1], (courriels, textos)
+
+
+async def test_prete_sans_demande_aucune_alerte(essai_de, monkeypatch):
+    """Retrouvée prête sans qu'on veuille la changer (« elle est prête ? ») : rien n'est noté, aucune alerte. Une étape du service : aucune demande non plus."""
+    courriels, textos = _enregistreurs(monkeypatch)
+    e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    r = await retrouver(e)
+    assert faits(r, K.CASE_RETROUVER)["ou_en_est"] == "prete", r
+    assert K.CLE_DEMANDE_NON_REGLEE not in e.fiche_de_l_appel, e.fiche_de_l_appel
+    await e.finir_l_appel()
+    assert (courriels, textos) == ([], [])
+
+
+async def test_introuvable_et_panne_alertent(essai_de, monkeypatch):
+    """Une commande introuvable : à la fin, le restaurant lit le téléphone du client. La base qui ne répond pas : le courriel part quand même (sans SMS)."""
+    from api.db.bases_clients import connexion as base_client
+
+    courriels, textos = _enregistreurs(monkeypatch)
+    e = await essai_de()
+    await _introuvable_deux_fois(e, numero_transfert=NUMERO_DU_RESTAURANT)
+    assert e.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]["raison"] == "introuvable", e.fiche_de_l_appel
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (1, 1) and e.ctx.appel["caller_number"] in courriels[0][1], (courriels, textos)
+    e.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]["raison"] = "panne_de_base"
+    e.ctx.run_id = f"{e.ctx.run_id}-panne"
+
+    async def base_coupee(_nom):
+        raise ConnectionError("base coupée")
+
+    e.monkeypatch.setattr(base_client, "connecter", base_coupee)
+    await e.finir_l_appel()
+    assert (len(courriels), len(textos)) == (2, 1), (courriels, textos)
+
+
+async def test_prete_et_allergie_dite_part_dans_l_alerte(essai_de, monkeypatch):
+    """L'allergie que le greffier a notée dans cet appel part avec l'alerte d'une commande prête (une seule lecture : celle de la commande)."""
+    courriels, _ = _enregistreurs(monkeypatch)
+    e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
+    e.p[moteur.CLE_NOTES_DU_GREFFIER] = {"allergie": "arachide"}
+    await e.finir_l_appel()
+    assert "arachide" in courriels[0][1], courriels
+
+
+async def test_ajout_au_tour_suivant_sur_prete_refuse(essai_de):
+    """Commande prête, retrouvée : un ajout dit au tour d'après est refusé (aucune commande neuve ne s'ouvre à côté). Une commande finie (remise) ou pas passée : l'ajout reste permis."""
+    e, numero, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    await retrouver(e)
+    r = await e.tour("et une regina normale en plus", ajouter=[REGINA])
+    assert "commande_pas_modifiable" in raisons(r) and await lignes_de_l_appel(e) == [], r
+    for statut in ("terminee", "refusee"):
+        e2, n2, _ = await _prete(essai_de)
+        await e2.monde.c.execute("UPDATE mark.resto_commande SET statut = $2 WHERE numero = $1", uuid.UUID(n2), statut)
+        await retrouver(e2)
+        r2 = await e2.tour("et une regina normale en plus", ajouter=[REGINA])
+        assert "commande_pas_modifiable" not in raisons(r2), (statut, r2)

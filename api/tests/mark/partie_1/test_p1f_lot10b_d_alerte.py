@@ -176,13 +176,17 @@ async def test_alerte_d_une_raison_neuve_part_sur_une_commande_deja_secourue(mon
 
 
 async def test_alerte_cloisonnee(essai_de, monkeypatch):
-    """La demande dit un établissement qui n'est pas un site de l'organisation : rien ne part, la commande n'est jamais relue sous le mauvais site."""
+    """La demande dit un AUTRE établissement de la base que celui de la commande : rien ne part, la commande n'est jamais relue sous le mauvais site. Un établissement qui n'est pas
+    un site du tout : rien ne part non plus."""
     courriels, textos = _enregistreurs(monkeypatch)
     e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
     await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
-    e.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]["etablissement_id"] = 987654321
-    await e.finir_l_appel()
-    assert courriels == [] and textos == [], (courriels, textos)
+    autre = await e.monde.c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'autre', 'autre', 'Europe/Paris' FROM mark.entreprise LIMIT 1 RETURNING id")
+    for etablissement in (autre, 987654321):
+        e.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]["etablissement_id"] = etablissement
+        e.ctx.run_id = f"{e.ctx.run_id}-{etablissement}"
+        await e.finir_l_appel()
+        assert courriels == [] and textos == [], (etablissement, courriels, textos)
 
 
 # --------------------------------------------------------------------------- les inventaires
