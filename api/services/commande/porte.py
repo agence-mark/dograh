@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field, is_dataclass, replace
 from types import SimpleNamespace
 from typing import Any
@@ -1353,7 +1354,38 @@ def _transfert_de_l_appel(ctx: Any) -> str:
     return "possible" if CustomToolManager(moteur, agent=SimpleNamespace())._transfert_expose(outil) else "impossible"
 
 
-CASES_DU_PANIER_REFUSEES_SANS_COMMANDE = frozenset({"ajouter", "retirer_article", "changer_quantite"})
+CASES_QUI_CHANGENT_LA_COMMANDE = frozenset({"ajouter", "retirer_article", "changer_quantite"})
+CASES_QUI_ANNULENT_LA_COMMANDE = frozenset({"annuler_une_commande_enregistree"})
+
+
+def _la_visee_est_prete(fiche_de_l_appel: dict[str, Any]) -> bool:
+    visee = fiche_de_l_appel.get(contrat.CLE_COMMANDE_VISEE)
+    return isinstance(visee, dict) and visee.get("ou_en_est") == "prete"
+
+
+def _noter_la_demande_non_reglee(f: LaFiche, raison: str, cases: Iterable[str] = ()) -> None:
+    """10B-d (X10) : ce que la personne a demandé et que personne n'a réglé (commande prête, introuvable, base en panne) est noté dans la fiche de l'appel, jamais en base :
+    la fin de l'appel en alerte le restaurant si aucun transfert n'a décroché. ``cases`` : les cases de la fiche refusées, dont ce qui était demandé est gardé (l'alerte dit
+    la différence demandée). Le lieu servi est celui de la source ; le numéro long de la commande visée reste une donnée du code."""
+    visee = f.ctx.fiche.get(contrat.CLE_COMMANDE_VISEE)
+    lieu = getattr(f.source, "lieu", None)
+    avant = f.ctx.fiche.get(contrat.CLE_DEMANDE_NON_REGLEE) or {}
+    demande = {**(avant.get("demande") or {} if avant.get("raison") == raison else {}), **{c: copy.deepcopy(f.fiche[c]) for c in cases if c in CASES_QUI_CHANGENT_LA_COMMANDE and c in f.fiche}}
+    f.ctx.fiche[contrat.CLE_DEMANDE_NON_REGLEE] = {
+        "raison": raison,
+        **({"etablissement_id": lieu.etablissement_id} if lieu is not None else {}),
+        **({"numero": visee["numero"]} if isinstance(visee, dict) and raison.startswith("prete_") else {}),
+        **({"demande": demande} if demande else {}),
+    }
+
+
+def _noter_la_demande_sur_une_prete(f: LaFiche, cases: Iterable[str]) -> None:
+    """La commande visée est prête et la fiche voulait la changer ou l'annuler : annulation si une des cases annule, sinon changement ; les autres cases (les informations)
+    ne sont pas une demande."""
+    cases = [c for c in cases if c in CASES_QUI_CHANGENT_LA_COMMANDE | CASES_QUI_ANNULENT_LA_COMMANDE]
+    if cases and _la_visee_est_prete(f.ctx.fiche):
+        annule = any(c in CASES_QUI_ANNULENT_LA_COMMANDE for c in cases)
+        _noter_la_demande_non_reglee(f, "prete_annulation_demandee" if annule else "prete_changement_demande", cases)
 
 
 async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
@@ -1378,35 +1410,51 @@ async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
             fiche_de_l_appel[contrat.CLE_RETROUVEE_NON_RECHARGEE] = numero
             return Resultat("INDISPONIBLE", {"lecture_impossible": True, "commande_pas_rechargee": True}, ""), contrat.CASE_RETROUVER
         fiche_de_l_appel.pop(contrat.CLE_RETROUVEE_NON_RECHARGEE, None)
-        fiche_de_l_appel[contrat.CLE_COMMANDE_VISEE] = {"numero_court": r.faits["commande"]["numero_court"], "numero": numero}
+        fiche_de_l_appel.pop(contrat.CLE_DEMANDE_NON_REGLEE, None)  # retrouvée : ce qui n'était pas réglé (introuvable, base en panne) l'est
+        fiche_de_l_appel[contrat.CLE_COMMANDE_VISEE] = {"numero_court": r.faits["commande"]["numero_court"], "numero": numero, "ou_en_est": r.faits["ou_en_est"]}
         if reprise:
             f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)
     elif r.statut == "INTROUVABLE":
         fiche_de_l_appel[contrat.CLE_ESSAIS_DE_RETROUVER] = essais + 1
+        if r.faits.get("il_manque") == "rien":
+            _noter_la_demande_non_reglee(f, "introuvable")
+    elif r.statut == "INDISPONIBLE":
+        _noter_la_demande_non_reglee(f, "panne_de_base")
     return r, contrat.CASE_RETROUVER
 
 
-def _refuse_faute_de_commande_rechargee(f: LaFiche, case: str) -> bool:
-    """Second audit de Pierre (petits) : la commande cherchée est retrouvée mais ne s'est pas rechargée (base en panne) : une case du panier qui la changerait est refusée
-    (``commande_pas_modifiable``), jamais faite sur un panier vide qui deviendrait une commande neuve. ``True`` : refusée."""
-    if case not in CASES_DU_PANIER_REFUSEES_SANS_COMMANDE or not f.ctx.fiche.get(contrat.CLE_RETROUVEE_NON_RECHARGEE) or moteur.commande_de_l_appel(f.p) is not None:
+def _refuse_faute_de_commande_modifiable(f: LaFiche, case: str) -> bool:
+    """La porte unique d'une case qui changerait ou annulerait une commande que cet appel n'a pas : second audit de Pierre (petits), la commande retrouvée ne s'est pas rechargée
+    (base en panne) ; 10B-d (C8), la commande retrouvée est PRÊTE (jamais ``finie`` : une commande ``pas_passee`` se refait). Refus ``commande_pas_modifiable``, jamais faite sur un panier
+    vide qui deviendrait une commande neuve à côté d'une commande qui part ou qui est partie. Prête : la demande est notée et le refus porte les faits ``ou_en_est`` et
+    ``transfert``. ``True`` : refusée."""
+    fiche_de_l_appel = f.ctx.fiche
+    if moteur.commande_de_l_appel(f.p) is not None:
         return False
-    f.refus.append(B.refus("commande_pas_modifiable", [case], a_faire=(
-        "la commande qu'elle cherche est retrouvée mais ne se recharge pas (base indisponible) : rien n'est ajouté ni changé ; dis-lui avec tes mots que tu la rouvres, "
-        "et refais la recherche")))
+    prete = _la_visee_est_prete(fiche_de_l_appel)
+    if case in CASES_QUI_CHANGENT_LA_COMMANDE and fiche_de_l_appel.get(contrat.CLE_RETROUVEE_NON_RECHARGEE):
+        f.refus.append(B.refus("commande_pas_modifiable", [case], a_faire=(
+            "la commande qu'elle cherche est retrouvée mais ne se recharge pas (base indisponible) : rien n'est ajouté ni changé ; dis-lui avec tes mots que tu la rouvres, "
+            "et refais la recherche")))
+        return True
+    if not (prete and case in CASES_QUI_CHANGENT_LA_COMMANDE | CASES_QUI_ANNULENT_LA_COMMANDE):
+        return False
+    _noter_la_demande_sur_une_prete(f, [case])
+    f.refus.append(B.refus("commande_pas_modifiable", [case], ou_en_est="prete", transfert=_transfert_de_l_appel(f.ctx), a_faire=(
+        "la commande qu'elle a retrouvée est prête : rien n'est ajouté, changé ni annulé ; dis-lui avec tes mots où elle en est, puis ce que le fait transfert permet")))
     return True
 
 
 async def _case_du_panier(f: LaFiche, case: str) -> tuple[Resultat, str | None] | None:
     """Les cases qui changent les lignes du panier (``None`` : la case n'en est pas une, ou elle est refusée faute de commande rechargée)."""
-    if _refuse_faute_de_commande_rechargee(f, case):
-        return None
     cases = {"retirer_article": _case_retirer, "changer_quantite": _case_changer_quantite, "ajouter": _case_ajouter, "c_est_tout": _case_c_est_tout}
     return await cases[case](f) if case in cases else None
 
 
 async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | None] | None:
     """Une case, par son opération nommée. ``None`` : rien n'est exécuté. Sinon ``(résultat, opération)`` ; sans opération, la case a déjà rangé ses résultats."""
+    if _refuse_faute_de_commande_modifiable(f, case):
+        return None
     if case in INFORMATIONS:
         if f.informations_faites:
             return None
@@ -1474,6 +1522,7 @@ def _refuser_la_suite_de_retrouver(f: LaFiche) -> bool:
     restantes = [c for c in ordre[ordre.index(contrat.CASE_RETROUVER) + 1:] if c not in f.ecartees and c not in f.deja_faites]
     if not restantes:
         return False
+    _noter_la_demande_sur_une_prete(f, restantes)
     f.refus.append(B.refus("commande_pas_modifiable", restantes, a_faire=(
         "rien n'est exécuté des cases refusées : la commande cherchée n'est pas reprise (faits de retrouver_une_commande_enregistree) ; "
         "dis-lui avec tes mots où elle en est, puis demande-lui ce qu'elle veut")))

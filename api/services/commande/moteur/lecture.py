@@ -184,12 +184,13 @@ async def retrouver_commande(source: Source, p: dict[str, Any], regles: Reglages
 CLE_NUMERO_RETROUVE = "numero_retrouve"  # 10B-c (E3) : le numéro long de la commande retrouvée, pour le code seul (la porte le cache au modèle)
 
 
-def _commande_retrouvee(c: dict[str, Any], trouvee_par: str) -> dict[str, Any]:
+def _commande_retrouvee(c: dict[str, Any], trouvee_par: str, transfert: str) -> dict[str, Any]:
     """Les faits d'une commande retrouvée : où elle en est (quatre mots fermés), ce qu'elle contient, quand. L'étape brute et le numéro long restent au code (``statut_lu``,
-    ``numero_retrouve``). 10B-c (X11) : une commande finie porte ``raison_finie`` (dit par la source), le modèle dit pourquoi elle ne se change plus."""
+    ``numero_retrouve``). 10B-c (X11) : une commande finie porte ``raison_finie`` (dit par la source), le modèle dit pourquoi elle ne se change plus.
+    10B-d (X10) : une commande prête ne se change plus non plus ; le fait ``transfert`` (``possible`` / ``impossible``) dit si le restaurant peut être passé au client."""
     return {
         "trouvee_par": trouvee_par, "ou_en_est": c["ou_en_est"], "mode": c["mode"], CLE_STATUT_LU: c["statut"], CLE_NUMERO_RETROUVE: c["numero"],
-        **({"raison_finie": c["raison_finie"]} if c.get("raison_finie") else {}),
+        **({"raison_finie": c["raison_finie"]} if c.get("raison_finie") else {}), **({"transfert": transfert} if c["ou_en_est"] == "prete" else {}),
         "commande": {"numero_court": c["numero_court"], "quand_dit": c.get("quand_dit"), "contenu": c["contenu"], "total": c["total"]},
     }
 
@@ -222,9 +223,9 @@ async def _retrouver_d_un_appel_a_l_autre(source: Source, p: dict[str, Any], app
         candidats = [{"numero_court": c["numero_court"], "quand_dit": c.get("quand_dit"), "contenu": c["contenu"]} for c in du_numero]
         return avec_le_panier(_r("AMBIGU", {"trouvee_par": "numero_qui_appelle", "candidats": candidats}, "", "reference"), p)
     if du_numero:
-        return avec_le_panier(_r("OK", _commande_retrouvee(du_numero[0], "numero_qui_appelle"), ""), p)
+        return avec_le_panier(_r("OK", _commande_retrouvee(du_numero[0], "numero_qui_appelle", transfert), ""), p)
     par_concordance = lu.faits["par_concordance"]
     if len(par_concordance) == 1:
-        return avec_le_panier(_r("OK", _commande_retrouvee(par_concordance[0], "deux_donnees"), ""), p)
+        return avec_le_panier(_r("OK", _commande_retrouvee(par_concordance[0], "deux_donnees", transfert), ""), p)
     faits = {"il_manque": "une_donnee"} if essais < 1 else {"il_manque": "rien", "transfert": transfert}
     return avec_le_panier(_r("INTROUVABLE", faits, ""), p)
