@@ -197,7 +197,8 @@ async def annuler_en_caisse(connexion, organization_id: int | None, etablissemen
         return False
     if (await restauration.changer_statut(connexion, etablissement_id, numero, etat["statut"], "annulee", "agent")).statut != "OK":
         return False
-    await _dire(connexion, organization_id, etablissement_id, numero, etat["statut"], "annulee")
+    if etat["statut"] != "retenue":  # audit de Pierre (point 4) : une retenue n'a jamais été dite au portail (``commande.creee`` part avec l'envoi) : aucun événement
+        await _dire(connexion, organization_id, etablissement_id, numero, etat["statut"], "annulee")
     if jamais_envoyee(etat):
         return True
     if prise is not None and prise.capacites.annulation:

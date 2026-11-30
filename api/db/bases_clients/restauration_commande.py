@@ -890,10 +890,13 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
         )
         if remplace is not None:
             # 10B-c (C1) : la neuve garde le numéro court que le client a entendu ; l'ancienne est lue dans CET établissement, sinon rien n'est écrit
-            numero_court = await connexion.fetchval(
-                "SELECT numero_court FROM mark.resto_commande WHERE site_id = $1 AND numero = $2 FOR UPDATE", etablissement_id, remplace)
-            if numero_court is None:
+            visee = await connexion.fetchrow(
+                "SELECT numero_court, statut, remplace, tentatives, ref_fournisseur FROM mark.resto_commande WHERE site_id = $1 AND numero = $2 FOR UPDATE",
+                etablissement_id, remplace)
+            if visee is None:
                 return Resultat("INTROUVABLE", {"numero": str(remplace)}), numero, ""
+            numero_court = visee["numero_court"]
+            remplace = await _racine_du_remplacement(connexion, etablissement_id, remplace, visee, cree_par if cree_par in SOURCES else "agent")
         else:
             compteur = await prendre_le_numero_du_jour(connexion, etablissement_id, a.maintenant)
             numero_court = f"{prefixe}{compteur}"
@@ -927,6 +930,17 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
         oublier(connexion, ("nb_commandes_du_client", etablissement_id, client["telephone"]))
         await _noter_les_offres_acceptees(connexion, a, numero)
     return None, numero, numero_court
+
+
+async def _racine_du_remplacement(connexion: asyncpg.Connection, etablissement_id: int, remplace: uuid.UUID, visee: asyncpg.Record, source: str) -> uuid.UUID:
+    """10B-c (audit de Pierre, point 4) : la commande que la neuve remplace est elle-même une neuve jamais partie (``retenue`` ou ``nouvelle``, aucune tentative, aucune
+    référence de la caisse) d'un appel planté ou pas fini : elle est annulée dans la transaction de l'écriture et la neuve remplace SA racine (celle qui est en caisse) ;
+    sinon L12 resterait en cuisine. Un refus (l'envoi vient de la prendre, sous le verrou c'est impossible) garde la visée : elle est partie, la neuve la remplace."""
+    if visee["remplace"] is None or visee["statut"] not in ("retenue", "nouvelle") or visee["tentatives"] or visee["ref_fournisseur"] is not None:
+        return remplace
+    if (await changer_statut(connexion, etablissement_id, remplace, visee["statut"], "annulee", source)).statut != "OK":
+        return remplace
+    return visee["remplace"]
 
 
 def _numero_remplace(brouillon: dict) -> uuid.UUID | None:
