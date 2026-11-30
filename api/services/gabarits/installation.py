@@ -226,6 +226,27 @@ async def _outil_d_action(organization_id: int, user_id: int, connecteur: str, a
     return cree.tool_uuid
 
 
+async def _outil_de_transfert(organization_id: int, user_id: int, destination: str, nom: str, description: str) -> str:
+    """10B-d0 (T-d1 = A) : l'outil NATIF ``transfer_call`` du restaurant dans l'organisation : repris s'il existe (même nom, même destination écrite), créé sinon. Sans paramètre
+    (le modèle ne donne rien), destination écrite ``{{numero_transfert}}`` (rendue à l'appel ; vide, l'outil n'est pas montré), aucune phrase du code (``messageType`` ``none`` :
+    le modèle dit « je vous passe le restaurant » lui-même). La description est celle du contrat de la version, jamais un texte écrit ici."""
+    from api.enums import ToolCategory
+
+    for o in await db_client.get_tools_for_organization(organization_id, status="active", category=ToolCategory.TRANSFER_CALL.value):
+        config = ((o.definition or {}).get("config")) or {}
+        if o.name == nom and config.get("destination") == destination:
+            return o.tool_uuid
+    cree = await db_client.create_tool(
+        organization_id=organization_id,
+        user_id=user_id,
+        name=nom,
+        description=description,
+        category=ToolCategory.TRANSFER_CALL.value,
+        definition={"schema_version": 1, "type": "transfer_call", "config": {"destination_source": "static", "destination": destination, "messageType": "none"}},
+    )
+    return cree.tool_uuid
+
+
 def _noeud(i: str, type_: str, nom: str, prompt: str, *, x: int = 0, y: int = 0, outils=(), global_: bool = True, **plus) -> dict:
     data = {"name": nom, "prompt": prompt, "allow_interrupt": type_ == "startCall", "add_global_prompt": global_}
     if type_ == "startCall":
@@ -263,6 +284,10 @@ async def definition_de_l_etape(
         outils: list[str] = []
         for nom in n.get("outils", []):
             d = G.outil(g, nom, etape)
+            if "natif" in d:
+                if g.version >= d["depuis_la_version"]:  # un outil de la version 7 n'est jamais posé sur un agent reconstruit à la 6
+                    outils.append(await _outil_de_transfert(organization_id, user_id, d["destination"], nom, g.outil(etape, nom)["description"]))
+                continue
             if "capacite_manquante" in d:
                 continue  # dit au résultat de l'installation et dans a-trancher.md, jamais remplacé par un autre outil
             outils.append(await _outil_d_action(organization_id, user_id, d["connecteur"], d["action"], nom))

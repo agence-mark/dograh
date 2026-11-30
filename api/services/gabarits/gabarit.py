@@ -168,7 +168,7 @@ def prompts_de_l_etape(g: Gabarit, fichier: str, valeurs: dict[str, str]) -> tup
 
 
 def outil(g: Gabarit, nom: str, etape: str) -> dict[str, Any]:
-    """La définition d'un outil du gabarit dans une étape : ``{connecteur, action}`` ou ``{capacite_manquante}``."""
+    """La définition d'un outil du gabarit dans une étape : ``{connecteur, action}``, ``{capacite_manquante}`` ou, pour un outil natif du moteur (10B-d0), ``{natif, destination, depuis_la_version}``."""
     d = dict(g.definition["outils"][nom])
     if d.pop("connecteur_de_l_etape", False):
         d["connecteur"] = g.definition["etapes"][etape]["connecteur"]
@@ -186,6 +186,8 @@ def outils_sans_action(g: Gabarit) -> dict[str, str]:
         for n in e["noeuds"]:
             for nom in n.get("outils", []):
                 d = outil(g, nom, etape)
+                if "natif" in d:
+                    continue  # un outil natif du moteur (transfert d'appel) n'est pas une action du catalogue
                 if "capacite_manquante" in d:
                     manquants[nom] = d["capacite_manquante"]
                     continue
