@@ -1,7 +1,7 @@
 {
  "lot": "10b-c",
  "mode": "rapide",
- "commit_teste": "601c1cf428e863039f4f11870f4b86641bb14e09",
+ "commit_teste": "aa76af595ea6413a098e568f4f61fef03428e39f",
  "base_de_comparaison": "4cad629b58bac177a0fb2080c6ad1af33a7def3d",
  "poste": "sa12",
  "vert": true,
@@ -26,7 +26,7 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 21.17s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.45s ========================"
   },
   "noqa": {
    "vert": true,
@@ -35,17 +35,17 @@
   "donnes": {
    "vert": true,
    "tests": [
-    "tests/mark/partie_1/test_p1f_lot8_envoi_fin_d_appel.py",
-    "tests/mark/partie_1/test_p1f_lot8_filet_alerte_migration.py",
-    "tests/mark/partie_1/test_p1f_lot8_filet_appel_jamais_termine.py",
-    "tests/mark/partie_1/test_p1f_lot8_filet_reglage_visible.py",
-    "tests/mark/partie_1/test_p1f_lot8_filet_retenue.py",
-    "tests/mark/partie_1/test_p1f_lot8_t35_filet_relit_l_accord.py",
-    "tests/mark/partie_1/test_p1f_t37b_filet_lit_la_fiche_finale.py",
-    "tests/mark/partie_1/test_decisions_evan_retenue_portail.py",
-    "tests/mark/partie_1/test_p1f_lot7b_envoi_refuse_dit_par_le_modele.py"
+    "tests/mark/partie_1/test_p1f_lot1_allergie_panne.py",
+    "tests/mark/partie_1/test_p1f_lot7_allergie.py",
+    "tests/mark/partie_1/test_p1f_lot8_a1_allergie_a_la_relecture.py",
+    "tests/mark/partie_1/test_p1f_lot8_a1_allergie_apres_le_oui.py",
+    "tests/mark/partie_1/test_p1f_lot7c6_remise_et_poids_avec_la_relecture.py",
+    "tests/mark/partie_1/test_p1f_lot7b_heure_avant_la_relecture.py",
+    "tests/mark/partie_1/test_p1f_lot9_heure_refuse_une_duree.py",
+    "tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py",
+    "tests/mark/partie_1/test_l02_contrat.py"
    ],
-   "sortie": "PASSED tests/mark/partie_1/test_decisions_evan_retenue_portail.py::test_journal_portail_sans_retenue\nPASSED tests/mark/partie_1/test_decisions_evan_retenue_portail.py::test_migration_057_reversible\nPASSED tests/mark/partie_1/test_p1f_lot7b_envoi_refuse_dit_par_le_modele.py::test_l_envoi_refuse_est_dit_par_le_modele_d_apres_les_faits[refuse]\nPASSED tests/mark/partie_1/test_p1f_lot7b_envoi_refuse_dit_par_le_modele.py::test_l_envoi_refuse_est_dit_par_le_modele_d_apres_les_faits[deja_parti]\nPASSED tests/mark/partie_1/test_p1f_lot7b_envoi_refuse_dit_par_le_modele.py::test_r1_l_envoi_refuse_ne_change_pas_la_commande\n================== 52 passed, 6 warnings in 87.46s (0:01:27) =================="
+   "sortie": "PASSED tests/mark/partie_1/test_l02_contrat.py::test_textes_gabarit_egaux_au_banc\nPASSED tests/mark/partie_1/test_l02_contrat.py::test_passer_a_cible_fermee\nPASSED tests/mark/partie_1/test_l02_contrat.py::test_accueil_sans_voir_produit\nPASSED tests/mark/partie_1/test_l02_contrat.py::test_service_fiche_schema\nPASSED tests/mark/partie_1/test_l02_contrat.py::test_retrouver_par_telephone_dicte_exige_le_numero\n======================= 85 passed, 1 warning in 25.64s ========================"
   }
  }
 }
