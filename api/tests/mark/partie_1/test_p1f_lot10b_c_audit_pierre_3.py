@@ -461,3 +461,26 @@ async def test_commande_d_origine_toujours_lue_quand_la_neuve_est_celle_de_cet_a
     await c.execute("INSERT INTO mark.resto_commande SELECT * FROM neuve_de_l_appel")
     vues = await commandes_du_jour_de_service(c, site, "appel-en-cours")
     assert [v["numero_court"] for v in vues] == [court], vues
+
+
+# --------------------------------------------------------------------------- petits rejoués : « ajouter » après une panne au rechargement
+
+
+async def test_ajout_refuse_apres_une_panne_au_rechargement(essai_de, monkeypatch):
+    """La commande est trouvée mais ne se recharge pas (base coupée), puis « ajoutez une regina » sans refaire la recherche / avant : le panier vide prend l'ajout, une commande
+    NEUVE s'ouvre à côté de L12 / après : l'ajout est refusé (la commande cherchée n'est pas reprise), rien n'est ouvert."""
+    from api.services.restauration.source_commande import SourceClasseur
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    e2 = await second_appel(e1)
+    vraie = SourceClasseur.commande_pour_le_panier
+
+    async def coupure(*_a, **_k):
+        raise ConnectionError("base indisponible")
+
+    monkeypatch.setattr(SourceClasseur, "commande_pour_le_panier", coupure)
+    await retrouver(e2)
+    monkeypatch.setattr(SourceClasseur, "commande_pour_le_panier", vraie)
+    r = await e2.tour("ajoutez une regina normale", ajouter=[REGINA])
+    assert not e2.p.get("lignes"), e2.p.get("lignes")
+    assert any(x.get("raison") == "commande_pas_modifiable" for x in r.get("refus") or []), r
