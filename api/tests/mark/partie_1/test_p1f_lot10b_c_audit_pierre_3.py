@@ -121,3 +121,28 @@ async def test_panne_a_l_ecriture_jamais_commande_enregistree(essai_de, monkeypa
     monkeypatch.setattr(changement, "enregistrer", panne)
     r = await e2.tour("et une regina en plus", ajouter=[REGINA])
     assert "commande_enregistree" not in dans_le_retour(r) and "indisponible" in dans_le_retour(r), r
+
+
+# --------------------------------------------------------------------------- point 6
+
+
+async def test_heure_gardee_seulement_pour_le_meme_mode(essai_de):
+    """« À emporter pour 19 h », puis « en livraison finalement » : l'heure gardée ne vaut que pour le mode de la commande remplacée / avant : la livraison (fermée, ou sans
+    commande planifiée) était acceptée à 19 h sans contrôle / après : refusée comme pour une commande neuve ; le même mode reste accepté."""
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+
+    from api.db.bases_clients import restauration_commande as COMMANDE_DB
+    from api.db.bases_clients.restauration_commun import fuseau_de, maintenant
+
+    e1, ancienne, _ = await premiere_commande(essai_de)
+    c, site = e1.monde.c, e1.monde.a
+    maintenant_ = await maintenant(c)
+    heure = maintenant_ + timedelta(hours=3)
+    await c.execute("UPDATE mark.resto_commande SET heure_voulue = $2, mode = 'emporter' WHERE numero = $1", uuid.UUID(ancienne), heure)
+    await c.execute("UPDATE mark.resto_reglage_type SET planifiee_permise = true WHERE site_id = $1 AND type = 'emporter'", site)
+    await c.execute("UPDATE mark.resto_reglage_type SET planifiee_permise = false WHERE site_id = $1 AND type = 'livraison'", site)
+    remplacee = await COMMANDE_DB.commande_remplacee(c, site, ancienne)
+    fuseau = ZoneInfo(await fuseau_de(c, site))
+    assert await COMMANDE_DB.creneau_refuse(c, site, "emporter", heure, maintenant_, fuseau, remplacee=remplacee) is None
+    assert await COMMANDE_DB.creneau_refuse(c, site, "livraison", heure, maintenant_, fuseau, remplacee=remplacee) is not None
