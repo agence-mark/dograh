@@ -21,6 +21,7 @@ ENREGISTREMENT_DEFAIT = "enregistrement_defait"  # une commande enregistrée est
 CLE_DE_LA_LIGNE_ANNULEE = "numero_de_la_ligne_annulee"  # le numéro (identifiant) de la ligne de la base que cet appel a annulée ; une donnée, jamais un drapeau
 # 10B-c (audit de Pierre, point 1) : la commande d'un autre appel que celle de cet appel remplace (``remplace``, ``ou_en_est``, ``numero_court``, ``total``, ``remises``), gardée quand une allergie
 # retire l'accord ; le nouveau « oui » écrit la commande changée à sa place (``enregistrement.enregistrer``), « annulez-la » la vise (R1), la relecture dit une remise qui tombe (point 6). Une donnée, jamais un drapeau
+CLE_ALLERGIE_DE_LA_REPRISE = "allergie_de_la_reprise"  # l'allergie que portait la commande d'un autre appel reprise ici, séparée de sa note (second audit de Pierre, points 3 et 8)
 CLE_DE_LA_REPRISE = "commande_reprise"
 # 10B-c (second audit de Pierre, point 12) : la commande d'un autre appel telle qu'elle a été reprise (``numero``, ``enregistree``, ``empreinte``, ``commande``) : un changement qui
 # redevient identique y revient, sans rien écrire ni rechiffrer. Une donnée ; elle n'est lue que pour la commande qu'elle nomme (``numero`` = ``remplace`` de l'étape).
@@ -154,6 +155,7 @@ def _annulee_apres_enregistrement(p: dict[str, Any], d: dict[str, Any]) -> None:
     p["numero_de_la_commande_annulee"] = d.get("numero_court")
     p[CLE_DE_LA_LIGNE_ANNULEE] = d.get("numero")  # la ligne de la base, rouverte si le client recommande dans cet appel (8b-2) ; la copie de ce que la base avait reçu n'a plus d'objet
     p["empreinte_enregistree"] = p["commande_enregistree"] = None
+    p.pop(CLE_ALLERGIE_DE_LA_REPRISE, None)  # une commande dite ensuite est une commande neuve : l'allergie de l'autre ne la suit pas (« gardez-la » la recharge)
     if d.get("demandee"):
         p[CLE_ANNULATION_DEMANDEE] = d["demandee"]  # l'annulation d'une commande d'un autre appel : elle se retire tant que l'appel dure (point 12)
 
@@ -161,6 +163,7 @@ def _annulee_apres_enregistrement(p: dict[str, Any], d: dict[str, Any]) -> None:
 def _annulee_en_cours(p: dict[str, Any], d: dict[str, Any]) -> None:
     p["annulee"] = True
     p.pop(CLE_DE_LA_REPRISE, None)  # le panier est vidé : une commande dite ensuite est une commande neuve, jamais celle de l'autre appel
+    p.pop(CLE_ALLERGIE_DE_LA_REPRISE, None)
 
 
 def _enregistree_en_base(p: dict[str, Any], d: dict[str, Any]) -> None:

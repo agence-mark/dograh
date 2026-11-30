@@ -14,7 +14,9 @@ from loguru import logger
 from api.db.bases_clients.restauration_commun import PANNES_DE_BASE
 from api.services.actions_communes import conversation as CONV
 from api.services.commande import etape as ETAPE
+from api.services.commande.etape import CLE_ALLERGIE_DE_LA_REPRISE
 from api.services.commande import panier as P
+from api.services.commande.note import separer_l_allergie
 from api.services.commande.moteur.articles import etat_apres_ajout, vider_commande
 from api.services.commande.moteur.enregistrement import enregistrer, reecrire
 from api.services.commande.moteur.prealables import chiffrer_le_panier
@@ -176,6 +178,7 @@ async def reprendre_la_commande_visee(
         p[ETAPE.CLE_DONNEES_GARDEES_AU_CODE] = {"telephone": (lue["client"] or {}).get("telephone"), "voie": P.voie_de_l_adresse(lue["adresse"]),
                                                 "consigne_livreur": lue["consigne_livreur"], "note": lue["note"]}
     _noter_les_numeros_recharges_comme_dits(p)
+    p[CLE_ALLERGIE_DE_LA_REPRISE], p["note"] = separer_l_allergie(lue["note"])  # points 3 et 8 : l'allergie est une donnée du code, toujours remise en tête ; la note libre est le reste
     P.toucher(p)  # les lignes reçoivent leur numéro à la suite (``prochaine_ligne``), la version avance
     enregistree = {"numero": lue["numero"], "numero_court": lue["numero_court"], "heure_annoncee": lue["heure_annoncee"], "total": lue["total"],
                    "remplace": remplace or lue["numero"], "ou_en_est": ou_en_est, "remises": lue["remises"]}

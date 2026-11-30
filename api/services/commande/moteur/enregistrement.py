@@ -16,7 +16,7 @@ from api.services.commande.source import Source
 from api.services.actions_communes import journal_du_dit as J
 from api.services.commande.etat_pour_le_modele import manque_de_l_identite
 from api.services.commande.phrases_du_manque import Manque
-from api.services.commande.moteur.socle import prealable_du_metier, Appelant, CLE_NOTES_DU_GREFFIER, Reglages, avec_le_panier, _r
+from api.services.commande.moteur.socle import prealable_du_metier, Appelant, CLE_NOTES_DU_GREFFIER, Reglages, allergie_de_la_commande, avec_le_panier, _r
 from api.services.commande.moteur.prealables import CLES_DE_L_ETAT, chiffrer_le_panier, _prealables, _zone_id, noter_la_fermeture, verifier_le_creneau
 from api.services.commande.moteur.articles import _reprendre_les_dits, choix_obligatoire
 
@@ -158,7 +158,7 @@ def _note_de_la_commande(p: dict[str, Any]) -> str | None:
     # 10B-c (E3) : la note d'une commande reprise d'un autre appel porte déjà la consigne : elle n'est jamais écrite deux fois
     if consigne and consigne.casefold() != CONSIGNE_AUCUNE and all(consigne != m["texte"] and livreur not in m["texte"] for m in morceaux):
         morceaux.append({"texte": livreur})
-    note = composer_la_note_de_commande(morceaux, p.get(CLE_NOTES_DU_GREFFIER))
+    note = composer_la_note_de_commande(morceaux, {**(p.get(CLE_NOTES_DU_GREFFIER) or {}), "allergie": allergie_de_la_commande(p)})  # 10B-c : l'allergie d'une commande reprise s'y joint
     return note  # la taille est tenue par la composition : l'allergie n'est jamais coupée (D23)
 
 

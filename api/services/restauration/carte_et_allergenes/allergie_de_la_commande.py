@@ -20,7 +20,7 @@ from api.services.commande.briques import allergenes_du_produit, allergenes_d_un
 from api.services.commande.briques import formule as FO
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
-from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, Reglages, articles_de_la_rubrique, avec_le_panier
+from api.services.commande.moteur.socle import Reglages, allergie_de_la_commande, articles_de_la_rubrique, avec_le_panier
 from api.services.commande.moteur.articles import groupes_a_remplir
 from api.services.commande.moteur.changement import tenter_l_annulation
 from api.services.restauration.carte_et_allergenes.signalements import CODE_DU_REGIME, codes_des_signalements
@@ -28,9 +28,9 @@ from api.services.restauration.carte_et_allergenes.signalements import CODE_DU_R
 RAISON_ALLERGIE = "allergie_sans_reponse"  # un préalable manquant (statut INCOMPLETE, comme les autres) : pas d'enregistrement tant que les faits de l'allergie n'ont pas été donnés au modèle dans un tour dont la phrase a été dite
 
 def allergie_connue(p: dict[str, Any]) -> str | None:
-    """L'allergie que le greffier a notée dans l'appel (la donnée structurée, ``CLE_NOTES_DU_GREFFIER``) : jamais lue dans les mots de la personne (D1)."""
-    texte = str((p.get(CLE_NOTES_DU_GREFFIER) or {}).get("allergie") or "").strip()
-    return texte or None
+    """L'allergie de la commande (la donnée structurée : celle que le greffier a notée dans l'appel, avec celle de la commande d'un autre appel reprise ici, ``allergie_de_la_commande``) :
+    jamais lue dans les mots de la personne (D1)."""
+    return allergie_de_la_commande(p)
 
 
 def _options_de_la_fiche(groupes: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -14,6 +14,7 @@ from api.services.actions_communes import phrases_d_information as INFO
 from api.schemas.workflow_configurations import DEFAULT_COMMANDE_FOIS_AVANT_LA_SORTIE
 from api.services.actions_communes.petits_mots import ARTICLES
 from api.services.commande import panier as P
+from api.services.commande.etape import CLE_ALLERGIE_DE_LA_REPRISE
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
 from api.services.phrases.catalogue import APRES_ENREGISTREMENT, MOTIFS as MOTIFS_DES_PHRASES, NUMERO_DICTE_RELU
@@ -232,3 +233,9 @@ def noter_les_faits_donnes(p: dict[str, Any]) -> None:
     if METIER.noter_les_faits_donnes:
         METIER.noter_les_faits_donnes(p)
 
+
+def allergie_de_la_commande(p: dict[str, Any]) -> str | None:
+    """L'allergie de la commande : celle que le greffier a notée dans cet appel, avec celle de la commande d'un autre appel reprise ici (``None`` : aucune)."""
+    from api.services.commande.note import reunir_les_allergies
+
+    return reunir_les_allergies((p.get(CLE_NOTES_DU_GREFFIER) or {}).get("allergie"), p.get(CLE_ALLERGIE_DE_LA_REPRISE))

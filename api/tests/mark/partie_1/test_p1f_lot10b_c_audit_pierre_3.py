@@ -97,11 +97,11 @@ async def test_allergie_de_la_commande_reprise_ouvre_toujours_la_note(essai_de):
     e2 = await second_appel(e1)
     await retrouver(e2)
     r = await e2.tour("et une regina, sans couverts", ajouter=[REGINA], note_generale="sans couverts")
-    assert un_fait(r, "allergie") == "noix", r  # point 8 : l'allergie du premier appel est connue au rappel
-    await e2.tour("d'accord, mettez-la")
+    assert "noix" in dans_le_retour(r) and "a_confirmer_par_l_equipe" in dans_le_retour(r), r  # point 8 : l'allergie du premier appel est connue au rappel
+    await AC.jusqu_a_l_enregistrement(e2)  # les faits de l'allergie sont donnés, la relecture repart, son « oui »
     await e2.finir_l_appel()
     neuve = (await lignes_de_l_appel(e2))[0]
-    assert neuve["note"].startswith("Allergie : noix") and "sans couverts" in neuve["note"] and "bien cuite" in neuve["note"], neuve["note"]
+    assert neuve["note"].startswith("Allergie : noix") and "sans couverts" in neuve["note"], neuve["note"]  # la case « note » dit la note de toute la commande : elle remplace la note libre, jamais l'allergie
 
 
 # --------------------------------------------------------------------------- point 5
