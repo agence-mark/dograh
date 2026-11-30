@@ -743,12 +743,12 @@ async def creneau_refuse(
 
 
 async def commande_remplacee(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID | None) -> asyncpg.Record | None:
-    """10B-c (audit de Pierre, point 11) : la commande ``numero`` de CET établissement qu'une neuve remplace, ``{heure_voulue, mode, racine}`` (``racine`` : celle qui est en caisse,
+    """10B-c (audit de Pierre, point 11) : la commande ``numero`` de CET établissement qu'une neuve remplace, ``{heure_voulue, heure_annoncee, mode, racine}`` (``racine`` : celle qui est en caisse,
     la première de la chaîne) ; ``None`` sans remplacement ou pour une commande inconnue ici. Une requête."""
     if not numero:
         return None
     return await connexion.fetchrow(
-        "SELECT heure_voulue, mode, COALESCE(remplace, numero) AS racine FROM mark.resto_commande WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
+        "SELECT heure_voulue, heure_annoncee, mode, COALESCE(remplace, numero) AS racine FROM mark.resto_commande WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
 
 
 def heure_gardee(remplacee: asyncpg.Record | None, heure_voulue: datetime | None, mode: str | None) -> bool:
@@ -831,12 +831,15 @@ async def _zone_et_frais(connexion: asyncpg.Connection, etablissement_id: int, m
 
 async def _heure_annoncee(
     connexion: asyncpg.Connection, etablissement_id: int, mode: str, heure_voulue: datetime | None, maintenant_: datetime, zone: dict | None, etat: Any,
-    sans: uuid.UUID | None = None,
+    sans: uuid.UUID | None = None, remplacee: asyncpg.Record | None = None,
 ) -> tuple[dict | None, datetime]:
     """``(annonce, heure annoncée)`` : l'heure voulue quand il y en a une, sinon l'annonce du délai (type, zone, attente de capacité) dans le format réglé ; ``sans`` : la
-    racine d'une commande remplacée, qui ne prend pas la place de sa neuve (point 11)."""
+    racine d'une commande remplacée, qui ne prend pas la place de sa neuve (point 11). Second audit de Pierre (petits lus) : sans heure voulue, une commande changée garde l'heure
+    annoncée de la remplacée (le client l'a entendue, la cuisine travaille dessus) tant que le mode est le même et qu'elle n'est pas passée."""
     if heure_voulue is not None:
         return None, heure_voulue
+    if remplacee is not None and remplacee["mode"] == mode and remplacee["heure_annoncee"] is not None and remplacee["heure_annoncee"] > maintenant_:
+        return None, remplacee["heure_annoncee"]
     annonce = await annonce_pour(connexion, etablissement_id, mode, maintenant_, zone["id"] if zone else None, etat=etat, sans=sans)
     return annonce, annonce["annonce"].prete
 
@@ -1182,7 +1185,7 @@ async def _controler_la_commande(
     if erreur:
         return erreur, None, None
     paiement, moyens, reste = _reglement_du_brouillon(brouillon)
-    annonce, heure_annoncee = await _heure_annoncee(connexion, etablissement_id, mode, heure_voulue, maintenant_, zone, etat, remplacee["racine"] if remplacee else None)  # écrite ici, sur la demande : la puce ne la touche plus
+    annonce, heure_annoncee = await _heure_annoncee(connexion, etablissement_id, mode, heure_voulue, maintenant_, zone, etat, remplacee["racine"] if remplacee else None, remplacee)  # écrite ici, sur la demande : la puce ne la touche plus
     a = _ACommande(
         etablissement_id, brouillon, mode, brouillon.get("client") or {}, brouillon.get("cree_par", "agent"), heure_voulue, heure_annoncee, zone, retenues, calculees,
         sous_total, frais, total, paiement, moyens, reste, _cle_doublon(brouillon, calculees), maintenant_, fuseau, reglages, statut,
