@@ -191,6 +191,10 @@ class PrisePortail(Prise):
     async def faire_envoyer(self, commande: dict[str, Any]) -> ResultatEnvoi:
         return ResultatEnvoi("ENVOYEE", etape="recue")
 
+    async def faire_annuler(self, numero: str, ref_fournisseur: str | None = None) -> ResultatEnvoi:
+        """10B-c (audit de Pierre, point 10) : rien à dire à une caisse, le classeur porte déjà l'annulation ; jamais d'essai en boucle ni d'alerte au restaurant."""
+        return ResultatEnvoi("ENVOYEE", etape="annulee")
+
 
 # ---- le registre ------------------------------------------------------------------------------------------------------
 

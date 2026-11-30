@@ -94,7 +94,7 @@ async def derniere_commande_du_client(connexion: asyncpg.Connection, etablisseme
         "SELECT l.nom, l.quantite, l.retires, (SELECT c.nom FROM mark.resto_declinaison d JOIN mark.resto_produit p ON p.ref = d.produit_ref "
         "AND p.site_id IS NOT DISTINCT FROM d.site_id JOIN mark.resto_categorie c ON c.ref = p.categorie_ref AND (c.site_id IS NULL OR c.site_id = $1) "
         "WHERE d.code_caisse = l.code_caisse AND (d.site_id IS NULL OR d.site_id = $1) ORDER BY d.site_id NULLS LAST LIMIT 1) AS categorie "
-        "FROM mark.resto_commande_ligne l WHERE l.site_id = $1 AND l.numero = $2 AND l.note IS DISTINCT FROM 'offert' ORDER BY l.rang",
+        "FROM mark.resto_commande_ligne l WHERE l.site_id = $1 AND l.numero = $2 AND NOT l.offerte ORDER BY l.rang",
         etablissement_id, commande["numero"],
     )
     if not lignes:

@@ -31,3 +31,26 @@ def composer_la_note_de_commande(notes_fiche: list[dict[str, Any]], notes_greffi
     if tete is None:
         return reste[:TAILLE] or None
     return (tete + (" ; " + reste if reste else ""))[: max(TAILLE, len(tete))]
+
+
+def separer_l_allergie(note: str | None) -> tuple[str | None, str | None]:
+    """10B-c (second audit de Pierre, points 3 et 8) : la note d'une commande déjà écrite, séparée en ``(l'allergie, le reste)`` : l'allergie ouvre la note (``ENTETES``) et va
+    jusqu'au premier « ; ». Rien d'une allergie : ``(None, la note)``."""
+    texte = str(note or "").strip()
+    avant, entete, suite = texte.partition(ENTETES["allergie"])
+    if avant or not entete:  # l'en-tête écrit par le code ouvre la note, ou il n'y a pas d'allergie
+        return None, texte or None
+    allergie, _, reste = suite.partition(" ; ")
+    return allergie.strip() or None, reste.strip() or None
+
+
+def reunir_les_allergies(dite: str | None, reprise: str | None) -> str | None:
+    """L'allergie notée dans cet appel et celle que la commande reprise portait : jamais l'une à la place de l'autre ; une allergie qui contient déjà l'autre est seule gardée."""
+    nouvelle, ancienne = str(dite or "").strip(), str(reprise or "").strip()
+    if norm(nouvelle) == AUCUNE:
+        nouvelle = ""
+    if not nouvelle or (ancienne and norm(nouvelle) in norm(ancienne)):
+        return ancienne or None
+    if not ancienne or norm(ancienne) in norm(nouvelle):
+        return nouvelle
+    return f"{ancienne}, {nouvelle}"

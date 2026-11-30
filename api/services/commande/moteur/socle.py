@@ -14,6 +14,7 @@ from api.services.actions_communes import phrases_d_information as INFO
 from api.schemas.workflow_configurations import DEFAULT_COMMANDE_FOIS_AVANT_LA_SORTIE
 from api.services.actions_communes.petits_mots import ARTICLES
 from api.services.commande import panier as P
+from api.services.commande.etape import CLE_ALLERGIE_DE_LA_REPRISE
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
 from api.services.phrases.catalogue import APRES_ENREGISTREMENT, MOTIFS as MOTIFS_DES_PHRASES, NUMERO_DICTE_RELU
@@ -82,6 +83,12 @@ def remise_dite(remise: dict[str, Any]) -> dict[str, Any]:
     from api.services.mots_dits import montant_en_lettres
 
     return {"nom": remise["nom"], "montant": remise["montant"], "montant_dit": montant_en_lettres(remise["montant"]), **texte_de_l_offre(remise)}
+
+
+def remises_tombees(avant: list[dict[str, Any]] | None, chiffre: Resultat) -> list[str]:
+    """10B-c (audit de Pierre, point 6) : les noms des remises de la commande d'avant (``{ref, nom}``) que le panier chiffré n'a plus ; le modèle le dit avec ses mots."""
+    gardees = {x["ref"] for x in chiffre.faits.get("remises") or []}
+    return [x["nom"] for x in avant or [] if x.get("ref") not in gardees]
 
 
 def _le(nom: str, genre: str | None) -> str:
@@ -226,3 +233,9 @@ def noter_les_faits_donnes(p: dict[str, Any]) -> None:
     if METIER.noter_les_faits_donnes:
         METIER.noter_les_faits_donnes(p)
 
+
+def allergie_de_la_commande(p: dict[str, Any]) -> str | None:
+    """L'allergie de la commande : celle que le greffier a notée dans cet appel, avec celle de la commande d'un autre appel reprise ici (``None`` : aucune)."""
+    from api.services.commande.note import reunir_les_allergies
+
+    return reunir_les_allergies((p.get(CLE_NOTES_DU_GREFFIER) or {}).get("allergie"), p.get(CLE_ALLERGIE_DE_LA_REPRISE))

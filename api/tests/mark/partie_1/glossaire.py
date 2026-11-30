@@ -335,6 +335,7 @@ GLOSSAIRE: dict[str, tuple[frozenset[str], str]] = {
     'fiche_identique_au_tour_d_avant': (frozenset(['raison']), "Raison (fiche, lot 8 PE-1) : la fiche qui ajoute, identique à celle du tour d'avant, n'est pas appliquée ; le modèle demande si c'est un de plus ou le même."),
     'annulation_ou_suite': (frozenset(['raison']), "Raison (fiche, T32) : annuler et dire autre chose dans la même fiche : rien n'est exécuté, le modèle demande ce que veut le client."),
     'deja_demande': (frozenset(['raison']), "Raison (métier, 10B-b) : deux recherches d'une commande passée n'ont rien retrouvé dans cet appel ; une troisième n'est pas faite."),
+    'commande_pas_modifiable': (frozenset(['raison']), "Raison (métier, 10B-c) : la commande cherchée n'est pas reprise (prête, finie, introuvable, base en panne) ; les autres cases de la fiche ne s'exécutent pas."),
     'deja_fait': (frozenset(['raison']), 'Raison (métier, E30) : déjà fait dans cet appel (un enregistrement, un message).'),
     'numero_masque': (frozenset(['raison']), 'Raison (métier) : le numéro qui appelle est masqué.'),
     'message_deja_laisse_dans_cet_appel': (frozenset(['raison']), 'Raison (métier) : un message est déjà laissé dans cet appel.'),

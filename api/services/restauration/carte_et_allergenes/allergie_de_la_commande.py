@@ -20,7 +20,7 @@ from api.services.commande.briques import allergenes_du_produit, allergenes_d_un
 from api.services.commande.briques import formule as FO
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
-from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, Reglages, articles_de_la_rubrique, avec_le_panier
+from api.services.commande.moteur.socle import Reglages, allergie_de_la_commande, articles_de_la_rubrique, avec_le_panier
 from api.services.commande.moteur.articles import groupes_a_remplir
 from api.services.commande.moteur.changement import tenter_l_annulation
 from api.services.restauration.carte_et_allergenes.signalements import CODE_DU_REGIME, codes_des_signalements
@@ -28,9 +28,9 @@ from api.services.restauration.carte_et_allergenes.signalements import CODE_DU_R
 RAISON_ALLERGIE = "allergie_sans_reponse"  # un préalable manquant (statut INCOMPLETE, comme les autres) : pas d'enregistrement tant que les faits de l'allergie n'ont pas été donnés au modèle dans un tour dont la phrase a été dite
 
 def allergie_connue(p: dict[str, Any]) -> str | None:
-    """L'allergie que le greffier a notée dans l'appel (la donnée structurée, ``CLE_NOTES_DU_GREFFIER``) : jamais lue dans les mots de la personne (D1)."""
-    texte = str((p.get(CLE_NOTES_DU_GREFFIER) or {}).get("allergie") or "").strip()
-    return texte or None
+    """L'allergie de la commande (la donnée structurée : celle que le greffier a notée dans l'appel, avec celle de la commande d'un autre appel reprise ici, ``allergie_de_la_commande``) :
+    jamais lue dans les mots de la personne (D1)."""
+    return allergie_de_la_commande(p)
 
 
 def _options_de_la_fiche(groupes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -191,11 +191,14 @@ async def faits_a_redonner_pour_les_lignes_nouvelles(source: Source, p: dict[str
 async def _annuler_la_ligne_retenue(source: Source, p: dict[str, Any]) -> None:
     """8b-3 R1-bis : une allergie dite après le « oui » (commande enregistrée) retire l'accord ; la ligne ``retenue`` de la base passe à « annulée » au tour même, sans envoi (comme l'annulation
     après le « oui »). Le nouveau « oui » la rouvre sous le même numéro (``rouvrir``). Un refus de la base (la ligne n'est plus ``retenue`` : déjà partie ou annulée) ne change rien de plus : le filet ne la prend pas.
-    T35, T38 : une panne de base (marque ou annulation) garde le numéro à refaire (``changement.tenter_l_annulation``) : la retente de chaque tour (``restauration/crochets.a_chaque_tour``) le rejoue."""
-    numero = (p.get("enregistree") or {}).get("numero") if ETAPE.enregistree(p) else None
-    if numero is None:
+    T35, T38 : une panne de base (marque ou annulation) garde le numéro à refaire (``changement.tenter_l_annulation``) : la retente de chaque tour (``restauration/crochets.a_chaque_tour``) le rejoue.
+    10B-c (audit de Pierre, point 1) : seule une ligne encore ``retenue`` s'annule (``seulement_si_retenue``) ; une commande reprise d'un autre appel et pas encore changée
+    (``numero == remplace``) n'est pas de cet appel : la base n'est pas touchée, l'accord est retiré dans le panier seulement (le lien est gardé, ``etape._allergie``)."""
+    enregistree = (p.get("enregistree") or {}) if ETAPE.enregistree(p) else {}
+    numero = enregistree.get("numero")
+    if numero is None or numero == enregistree.get("remplace"):
         return
-    r = await tenter_l_annulation(source, p, str(numero))
+    r = await tenter_l_annulation(source, p, str(numero), seulement_si_retenue=True)
     if r is not None and r.statut not in ("OK", "DEJA_FAIT"):
         logger.error(f"[.mark] commande {numero} : l'annulation après l'allergie est refusée par la base ({r.statut})")
 

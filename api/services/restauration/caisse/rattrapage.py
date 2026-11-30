@@ -7,7 +7,8 @@ Chaque tâche parcourt les bases clientes rattachées, une par une, puis les ét
   ``envoyer_la_commande`` : la prise cherche par NOTRE numéro avant de renvoyer ; filet (lot 8b-1a, E11 ; lot 8b-1b, T24) : une commande ``retenue`` dont la fin de
   l'appel n'a pas été jouée (serveur redémarré) part comme à la fin de l'appel, après le délai réglé du module (``filet_retenue_min``), dès que son appel est noté terminé
   OU ne peut plus être en cours (un appel planté n'est jamais noté terminé) ; il relit la fiche finale de l'appel (base principale) et applique la règle de la fin d'appel : une
-  ligne que la fiche ne finit pas « enregistrée » sous son numéro ne part pas (T37) ; une ligne qui ne peut vraiment pas partir alerte le restaurant une fois ;
+  ligne que la fiche ne finit pas « enregistrée » sous son numéro ne part pas (T37) ; une ligne qui ne peut vraiment pas partir alerte le restaurant une fois ; 10B-c (C3) :
+  une annulation demandée par un appel fini sans sa fin est réglée par la même fonction que la fin de l'appel (``regler_les_annulations_demandees``) ;
 - ``alerte_des_commandes_sans_reponse`` (chaque minute) : une commande que la caisse a reçue mais pas prise en charge depuis ``alerte_sans_reponse_min`` minutes
   (réglable, T-09), ou dès l'heure promise moins la marge ``MARGE_AVANT_L_HEURE`` si elle vient avant, prévient une personne, UNE fois par commande ;
 - ``relecture_de_nuit`` (la nuit) : relecture complète de la carte, des ruptures et de l'état de chaque caisse (filet de tout ce qu'un message aurait manqué) ; une
@@ -33,9 +34,23 @@ from api.services.base_client.rattachement import organisations_rattachees
 from api.services.commande import panier as P
 from api.constants import TEXT_CHAT_INACTIVITY_SWEEP_LOOKBACK_SECONDS
 from api.schemas.workflow_configurations import MAX_CALL_DURATION_SECONDS
-from api.services.restauration.appel_et_memoire.memoire_de_l_appel import EtatDeLAppel, etats_des_appels_en_base
-from api.services.restauration.caisse.envoi_a_la_fin import envoyer_la_commande_retenue, numero_accorde
-from api.services.restauration.caisse.envoi_caisse import Secours, alerter, secours_par_defaut, envoyer_la_commande
+from api.services.restauration.appel_et_memoire.memoire_de_l_appel import (
+    AnnulationAPoser,
+    FicheFinie,
+    EtatDeLAppel,
+    annulations_a_poser_en_base,
+    fiches_aux_notes_en_base,
+    etats_des_appels_en_base,
+)
+from api.services.restauration.caisse.envoi_a_la_fin import (
+    allergie_non_transmise,
+    alerter_l_allergie_de_l_appel,
+    envoyer_la_commande_retenue,
+    numero_accorde,
+    poser_l_annulation_restee,
+    regler_les_annulations_demandees,
+)
+from api.services.restauration.caisse.envoi_caisse import Secours, alerter, envoyer_la_commande, retirer_l_ancienne, secours_par_defaut
 from api.services.restauration.caisse.prises.prise import ContexteDePrise, capacites_de, prise_de_l_etablissement
 from api.services.restauration.caisse.synchro_caisse import importer_la_caisse
 
@@ -47,6 +62,10 @@ LIMITE_DU_FILET = timedelta(seconds=TEXT_CHAT_INACTIVITY_SWEEP_LOOKBACK_SECONDS)
 RAISON_ACCORD_RETIRE = "commande retenue dont l'accord a été retiré après le oui (allergie ou annulation du client) : elle n'est pas envoyée, à vérifier avec le client"
 RAISON_DU_FILET = "commande retenue d'un appel qui n'a jamais fini : à vérifier, à saisir à la main si le client l'attend"
 EtatsDesAppels = Callable[[list[str], int], Awaitable["dict[str, EtatDeLAppel] | None"]]
+# 10B-c (audit de Pierre, point 5) : les fiches finales relues pour une annulation restée à poser ; au-delà d'un jour, la commande est servie (ou alertée) depuis longtemps
+FENETRE_DES_ANNULATIONS_RESTEES = timedelta(days=1)
+AnnulationsAPoser = Callable[[int, datetime], Awaitable["list[AnnulationAPoser] | None"]]
+FichesAuxNotes = Callable[[int, datetime], Awaitable["list[FicheFinie] | None"]]
 
 
 async def par_base(bases: list[tuple[int, str]] | None, travail: Callable[[Any, int, str], Awaitable[Any]]) -> dict[str, Any]:
@@ -71,19 +90,48 @@ async def par_base(bases: list[tuple[int, str]] | None, travail: Callable[[Any, 
 
 async def rattrapage_des_envois(
     _ctx=None, bases: list[tuple[int, str]] | None = None, *, transport: Any = None, secours: Secours | None = None,
-    etats_des_appels: EtatsDesAppels = etats_des_appels_en_base,
+    etats_des_appels: EtatsDesAppels = etats_des_appels_en_base, annulations_a_poser: AnnulationsAPoser = annulations_a_poser_en_base,
+    fiches_aux_notes: FichesAuxNotes = fiches_aux_notes_en_base,
 ) -> dict[str, Any]:
     async def travail(connexion, organization_id: int, nom_base: str) -> int:
         envoyees = 0
+        await _poser_les_annulations_restees(connexion, organization_id, nom_base, annulations_a_poser, secours or secours_par_defaut)
+        await _alerter_les_allergies_restees(connexion, organization_id, fiches_aux_notes, secours or secours_par_defaut)
         for etablissement_id in await liaison_db.ids_des_sites(connexion):
             envoyees += await _partir_les_retenues_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
+            await _regler_les_annulations_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
             for numero in await liaison_db.commandes_a_reprendre(connexion, etablissement_id):
                 await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, transport=transport, secours=secours, connexion=connexion)
                 envoyees += 1
+            await _retirer_les_anciennes(connexion, organization_id, nom_base, etablissement_id, transport, secours or secours_par_defaut)
             await _reprendre_les_annulations(connexion, organization_id, nom_base, etablissement_id, transport, secours)
         return envoyees
 
     return await par_base(bases, travail)
+
+
+async def _poser_les_annulations_restees(connexion, organization_id: int, nom_base: str, annulations_a_poser: AnnulationsAPoser, secours: Secours) -> None:
+    """10B-c (audit de Pierre, point 5) : une annulation dite « notée » au client dont la marque n'a pu être posée ni au « oui » ni à la fin (base coupée) vit seulement dans la
+    fiche finale de l'appel : le filet la relit (comme T37 pour les retenues), pour les appels finis seulement, pose la marque par la règle de la fin d'appel
+    (``poser_l_annulation_restee`` : une commande déjà remise alerte une fois) et règle l'annulation aussitôt. Une lecture ratée ne décide rien (rejouée au passage suivant)."""
+    moment = await maintenant(connexion)
+    restees = await annulations_a_poser(organization_id, moment - FENETRE_DES_ANNULATIONS_RESTEES)
+    for a in restees or []:
+        if not appel_fini(a.etat, a.cree_le or moment, moment):
+            continue
+        if (etablissement_id := await poser_l_annulation_restee(connexion, organization_id, a.appel_id, a.numero, secours)) is not None:
+            await regler_les_annulations_demandees(connexion, organization_id, nom_base, etablissement_id, [a.appel_id], secours=secours)
+
+
+async def _alerter_les_allergies_restees(connexion, organization_id: int, fiches_aux_notes: FichesAuxNotes, secours: Secours) -> None:
+    """Second audit de Pierre (point 2, reprise 5) : une allergie dite en rappelant sur une commande déjà chez la caisse, que l'appel a quittée sans la réécrire (appel coupé, fin
+    jamais jouée) : le filet relit la fiche finale des appels finis et applique la règle de la fin d'appel (``allergie_non_transmise``) ; l'alerte part UNE fois par appel et par
+    commande (``alerter_l_allergie_de_l_appel``). Une lecture ratée ne décide rien (rejouée au passage suivant)."""
+    moment = await maintenant(connexion)
+    for fiche in await fiches_aux_notes(organization_id, moment - FENETRE_DES_ANNULATIONS_RESTEES) or []:
+        if not appel_fini(fiche.etat, fiche.cree_le or moment, moment) or (dite := allergie_non_transmise({P.CLE: fiche.etat.commande})) is None:
+            continue
+        await alerter_l_allergie_de_l_appel(connexion, organization_id, fiche.appel_id, dite[0], dite[1], secours)
 
 
 async def _partir_les_retenues_des_appels_finis(
@@ -103,6 +151,23 @@ async def _partir_les_retenues_des_appels_finis(
             parties += await _une_retenue(connexion, organization_id, nom_base, etablissement_id, numero, maj_le, etats.get(appel_id), moment, secours)
         apres = (page[-1][2], page[-1][0])
     return parties
+
+
+async def _regler_les_annulations_des_appels_finis(
+    connexion, organization_id: int, nom_base: str, etablissement_id: int, etats_des_appels: EtatsDesAppels, secours: Secours
+) -> None:
+    """10B-c (C3, garde 7) : les annulations demandées par un appel fini sans sa fin (même ``appel_fini`` que les retenues, depuis la demande) sont réglées par la fonction de
+    la fin d'appel ; un appel peut-être encore en cours ne règle rien. L'état des appels de chaque page se lit en UNE requête ; une lecture ratée ne décide rien."""
+    moment = await maintenant(connexion)
+    apres = None
+    while page := await liaison_db.annulations_demandees_a_reprendre(connexion, etablissement_id, apres=apres):
+        etats = await etats_des_appels(sorted({appel_id for _, appel_id, _ in page}), organization_id)
+        if etats is None:
+            break
+        finis = sorted({appel_id for _, appel_id, maj_le in page if appel_fini(etats.get(appel_id), maj_le, moment)})
+        if finis:
+            await regler_les_annulations_demandees(connexion, organization_id, nom_base, etablissement_id, finis, secours=secours)
+        apres = (page[-1][2], page[-1][0])
 
 
 def appel_fini(etat: EtatDeLAppel | None, dernier_oui: datetime, moment: datetime) -> bool:
@@ -126,7 +191,7 @@ async def _une_retenue(
         if sans_accord:
             return await _ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id, etablissement_id, numero, secours)
         logger.warning(f"[.mark] Order {numero}: its call ended without its end hook, the catch-up sends it")
-        await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero)
+        await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero, secours=secours)
         return 1
     if maj_le > moment - LIMITE_DU_FILET:
         return 0
@@ -151,6 +216,17 @@ async def _ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id: in
     except PANNES_DE_BASE:  # R1 : jamais envoyée ; la marque et l'alerte la gardent hors d'envoi
         logger.exception(f"[.mark] Order {numero}: the catch-up could not cancel a line whose agreement was withdrawn")
     return 0
+
+
+async def _retirer_les_anciennes(connexion, organization_id: int, nom_base: str, etablissement_id: int, transport: Any, secours: Secours) -> None:
+    """10B-c (audit de Pierre, point 2) : une ancienne encore vivante dont la neuve est partie (coupure entre l'envoi et le retrait) est retirée par la règle de la fin d'appel
+    (``retirer_l_ancienne`` : un seul geste passe, une ancienne plus annulable alerte une fois). La prise n'est construite que s'il y a une ancienne à retirer."""
+    numeros = await liaison_db.anciennes_a_retirer(connexion, etablissement_id)
+    if not numeros:
+        return
+    prise = await prise_de_l_etablissement(ContexteDePrise(connexion, organization_id, etablissement_id, nom_base, transport))
+    for numero in numeros:
+        await retirer_l_ancienne(connexion, organization_id, etablissement_id, prise, numero, secours)
 
 
 async def _reprendre_les_annulations(connexion, organization_id: int, nom_base: str, etablissement_id: int, transport: Any, secours: Secours | None) -> None:

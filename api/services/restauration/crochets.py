@@ -6,7 +6,8 @@ Le moteur (voix et clavier) ne nomme plus la restauration : il joue les crochets
   du classeur (commande, réservation) ;
 - ``au_decroche`` : ``CONTEXTE`` l'ouverture lue (horaires et état de la caisse) ; ``CANAL`` le direct des appels (lot 21) ; ``MONTAGE`` le chargement de l'appel
   (lot 5 : jamais attendu à la voix, la phrase d'accueil ne l'attend pas ; attendu, borné, au clavier qui n'a pas de phrase d'accueil) ;
-- ``a_chaque_tour`` (T38) : une annulation que la panne de la base a laissée à refaire (``changement.CLE_ANNULATION_A_REFAIRE``) est retentée en tâche, en silence,
+- ``a_chaque_tour`` (T38) : une annulation que la panne de la base a laissée à refaire (``changement.CLE_ANNULATION_A_REFAIRE``, ou la demande d'annulation d'une
+  commande d'un autre appel, ``CLE_ANNULATION_DEMANDEE_A_REFAIRE``, 10B-c) est retentée en tâche, en silence,
   une tentative à la fois, bornée à ``DELAI_DE_LA_RETENTE_S`` et à ``RETENTES_PAR_APPEL`` ; rien n'attend : aucune requête ;
 - ``fin_du_tour`` (clavier) : l'appel gardé entre deux tours, fermé à la fin de la partie ;
 - ``fin_de_l_appel`` : la retente coupée d'abord, puis la commande de l'appel envoyée en caisse si elle a été accordée (§ 17, ``caisse/envoi_a_la_fin``), le direct fermé
@@ -25,6 +26,7 @@ from api.db.bases_clients.restauration_commun import PANNES_DE_BASE
 from api.services.commande import panier as P
 from api.services.commande.moteur.changement import (
     CLE_ANNULATION_A_REFAIRE,
+    CLE_ANNULATION_DEMANDEE_A_REFAIRE,
     refaire_l_annulation,
 )
 from api.services.modules.crochets import (
@@ -103,8 +105,9 @@ RETENTES_PAR_APPEL = 10  # T38 : au-delà, la ligne reste à la fin de l'appel e
 
 
 def _a_refaire(fiche: dict | None) -> dict[str, Any] | None:
+    """Le panier quand une annulation reste à refaire : une ligne de l'appel (T38), ou la demande d'annulation d'une commande d'un autre appel (10B-c, C3)."""
     p = (fiche or {}).get(P.CLE)
-    return p if isinstance(p, dict) and p.get(CLE_ANNULATION_A_REFAIRE) else None
+    return p if isinstance(p, dict) and (p.get(CLE_ANNULATION_A_REFAIRE) or p.get(CLE_ANNULATION_DEMANDEE_A_REFAIRE)) else None
 
 
 async def a_chaque_tour(t: TourDeParole) -> None:
@@ -117,7 +120,7 @@ async def a_chaque_tour(t: TourDeParole) -> None:
         return
     if appel.retente is not None and not appel.retente.done():
         return
-    appel.retente = asyncio.create_task(_retenter(appel, t.fiche))
+    appel.retente = asyncio.create_task(_retenter(appel, t.fiche, str(t.run_id)))
     appel.retente.add_done_callback(_erreur_imprevue_de_la_retente)
 
 
@@ -128,19 +131,19 @@ def _erreur_imprevue_de_la_retente(tache: asyncio.Task) -> None:
     logger.error(f"[.mark] Cancellation retry failed unexpectedly ({type(erreur).__name__}): retried at the next turn")
 
 
-async def _une_tentative(appel: memoire_de_l_appel.AppelOuvert, fiche: dict | None) -> None:
+async def _une_tentative(appel: memoire_de_l_appel.AppelOuvert, fiche: dict | None, appel_id: str) -> None:
     async with memoire_de_l_appel.geste_sans_attendre(appel) as prise:
         p = _a_refaire(fiche)  # relue sous le verrou : l'action qui vient de le rendre a pu redonner l'accord ou finir l'annulation
         if prise is None or p is None:
             return
         connexion, lieu = prise
         appel.retentes += 1
-        await refaire_l_annulation(SourceClasseur(connexion, lieu), p)
+        await refaire_l_annulation(SourceClasseur(connexion, lieu), p, appel_id)
 
 
-async def _retenter(appel: memoire_de_l_appel.AppelOuvert, fiche: dict | None) -> None:
+async def _retenter(appel: memoire_de_l_appel.AppelOuvert, fiche: dict | None, appel_id: str) -> None:
     try:
-        await asyncio.wait_for(_une_tentative(appel, fiche), DELAI_DE_LA_RETENTE_S)
+        await asyncio.wait_for(_une_tentative(appel, fiche, appel_id), DELAI_DE_LA_RETENTE_S)
     except TimeoutError:
         logger.warning("[.mark] Cancellation retry timed out: retried at the next turn")
     except (BaseClientIndisponible, *PANNES_DE_BASE):

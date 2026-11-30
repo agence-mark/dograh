@@ -74,6 +74,10 @@ PAR_DEFAUT_DU_MODULE: dict = {
     "consigne_allergie": None, "halal_restaurant": False, "allergies_renvoyees_au_restaurant": False,
     # Lot 8b-1a (E11) : le délai du filet du rattrapage pour une commande « retenue » d'un appel terminé sans fin jouée ; le même défaut que la migration 054
     "filet_retenue_min": 2,
+    # Tranche 10B-c : les textes du ticket d'une commande modifiée (la marque en tête de la note, le mot du remplacement devant le numéro remplacé, le texte quand
+    # aucun article ne change, le mot d'un ingrédient retiré), et le changement d'une commande d'un autre appel ; les mêmes défauts que la migration 058
+    "marque_modification": "MODIFICATION COMMANDE EN COURS", "mot_du_remplacement": "remplace", "aucun_article_change": "aucun article changé", "mot_du_retrait": "sans",
+    "changer_d_un_appel_a_l_autre": True,
 }
 
 

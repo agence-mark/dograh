@@ -27,6 +27,8 @@ from api.db.bases_clients.annonce_heure import dite
 from api.db.bases_clients.recherche_liste_moteur import Reglages as ReglagesDeRecherche
 from api.db.bases_clients.restauration_commande import (
     OU_EN_EST,
+    RAISON_FINIE,
+    produits_des_codes,
     commandes_du_jour_de_service,
     quand_dit,
     article_de_la_carte,
@@ -34,6 +36,7 @@ from api.db.bases_clients.restauration_commande import (
     formules_de_la_carte,
     reecrire_la_commande,
     chiffrer_panier,
+    commande_remplacee,
     creneau_refuse,
     statut_de_fermeture,
 )
@@ -51,12 +54,15 @@ from api.db.bases_clients.restauration_remise_offre import noter_une_offre_dite_
 from api.db.bases_clients.restauration_temps import annonce_pour
 from api.db.bases_clients.restauration_zone import (
     verifier_adresse as verifier_l_adresse,
+    zone_de_l_etablissement,
 )
 from api.services.actions_communes.moyens_de_paiement import LIBELLES_DITS, MOYEN_DE_BASE_SELON_LA_FICHE, RESERVES_AU_MODE
 from api.db.bases_clients.recherche_liste import Element
 from api.db.bases_clients.recherche_liste_moteur import chercher_dans_l_index, index_de
 from api.services.actions_communes.forme import lire_un_nombre, norm
+from api.services.commande.briques.consigne_et_emballage import LISTE_DES_FRAIS
 from api.services.commande.briques.formule import declinaisons_de_la_formule
+from api.services.commande.briques.produit_au_poids import est_vendu_au_poids, prix_de_la_portion
 from api.services.commande.lecture import en_chiffres, une_quantite
 from api.services.commande.parole import heure_en_lettres
 from api.services.commande.resultat import Resultat
@@ -278,6 +284,52 @@ def retrouvee_par_concordance(concordants: frozenset[str]) -> bool:
     return len(concordants) >= 2 and bool(concordants & CHAMPS_PROPRES)
 
 
+def _choix_pour_le_panier(choix: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """10B-c (E3) : les choix rendus par le chiffrage (prix, groupe) ramenés à ce que le panier pose (``option_code``, ``nom``, ``quantite``, ``choix``, l'étape d'une formule et
+    ses retraits) ; ce que le chiffrage ajoute lui-même (un retrait facturé, des frais) n'est pas repris : il le rajoute."""
+    return [
+        {"option_code": c["option_code"], "nom": c.get("nom"), "quantite": int(c.get("quantite") or 1), "choix": _choix_pour_le_panier(c.get("choix") or []),
+         **({"retires": list(c["retires"])} if "retires" in c else {}), **({"etape": c["etape"]} if c.get("etape") else {})}
+        for c in choix if not c.get("retire") and c.get("groupe") != LISTE_DES_FRAIS
+    ]
+
+
+def _ligne_pour_le_panier(ligne: dict[str, Any], produit: dict[str, Any] | None) -> dict[str, Any]:
+    """10B-c (E3 ; audit B2) : une ligne enregistrée remise au panier avec ce que l'ajout y pose (``articles``) : le lot de vente (la ligne compte des lots, elle se dit et
+    se corrige en pièces), le prix d'UNE portion au poids (l'état dit le prix de la ligne), l'accord de ce que l'agent dit. ``produit`` : ce que la carte dit du code
+    (``produits_des_codes``) ; ``None`` pour une formule ou un code que la carte n'a plus (la ligne garde ce qu'elle a). La déclinaison dite (audit de Pierre, R4) : celle
+    de la ligne quand le produit en a plusieurs, comme à l'ajout (« une margherita normale »)."""
+    produit = produit or {}
+    poids = ligne["poids_g"]
+    genre, commun = accord_du_produit(produit)
+    return {
+        "ref": ligne["formule_id"] or produit.get("ref"), "code": ligne["code_caisse"], "nom": ligne["nom"], "quantite": ligne["quantite"],
+        "choix": _choix_pour_le_panier(ligne["choix"]), "retires": list(ligne["retires"]), "note": ligne["note"], "poids_g": poids,
+        "declinaison_dite": produit.get("declinaison"),
+        **({"formule_id": ligne["formule_id"]} if ligne["formule_id"] else {"genre": genre, "commun": commun}),
+        **({"prix_du_poids": prix_de_la_portion(produit, poids)} if poids and est_vendu_au_poids(produit) else {}),
+        **({"lot_de_vente": int(produit["lot_de_vente"])} if produit.get("lot_de_vente") else {}),
+    }
+
+
+def _reglement_dit(paiement: dict[str, Any]) -> dict[str, Any] | None:
+    """10B-c (E3) : le règlement écrit (``moyens`` et leurs montants) remis tel que la personne l'a dit (``moyen``, la ``part`` et le ``moyen_reste``, le billet) : le
+    code recalcule le reste et la monnaie sur le nouveau total."""
+    moyens = paiement.get("moyens") or []
+    if not moyens:
+        return None
+    dit: dict[str, Any] = {"moyen": moyens[0]["moyen"]}
+    if len(moyens) > 1:
+        dit.update(part=moyens[0]["montant"], moyen_reste=moyens[1]["moyen"])
+    if paiement.get("rendu_sur"):
+        dit["rendu_sur"] = paiement["rendu_sur"]
+    return dit
+
+
+def _iso(moment: datetime | None) -> str | None:
+    return moment.isoformat() if moment is not None else None
+
+
 class SourceClasseur:
     # Agent B (17/11) : le champ de la fiche du restaurant que la commande joint à sa note (le ticket en cuisine est complet).
     champs_du_greffier = {"note": ("allergie", "consigne_livreur")}  # Evan (18/11) : la consigne pour le livreur part dans la note de la commande
@@ -382,11 +434,14 @@ class SourceClasseur:
         local = quand.astimezone(ZoneInfo(await fuseau_de(self.c, self.lieu.etablissement_id)))
         return heure_en_lettres(local.hour, local.minute)
 
-    async def verifier_un_creneau(self, mode: str, voulue: datetime) -> Resultat | None:
+    async def verifier_un_creneau(self, mode: str, voulue: datetime, remplace: str | None = None) -> Resultat | None:
         """D15 : l'heure voulue tient-elle (réglage du type, jours à l'avance, délai minimal, ouvert à cette heure, place) ? ``None`` si oui,
-        sinon le refus (statut, phrase qui dit quand on rouvre ou le premier créneau libre, ``manque = heure_voulue``). Lecture seule."""
-        fuseau = ZoneInfo(await fuseau_de(self.c, self.lieu.etablissement_id))
-        return await creneau_refuse(self.c, self.lieu.etablissement_id, mode, voulue, await maintenant(self.c), fuseau)
+        sinon le refus (statut, phrase qui dit quand on rouvre ou le premier créneau libre, ``manque = heure_voulue``). Lecture seule. ``remplace`` (point 11) : comme
+        ``Source.verifier_un_creneau``."""
+        etablissement = self.lieu.etablissement_id
+        fuseau = ZoneInfo(await fuseau_de(self.c, etablissement))
+        remplacee = await commande_remplacee(self.c, etablissement, remplace)
+        return await creneau_refuse(self.c, etablissement, mode, voulue, await maintenant(self.c), fuseau, remplacee=remplacee)
 
     async def quand_dit(self, voulue: datetime) -> str:
         """« dix-neuf heures trente » le jour même, « vendredi treize novembre à dix-neuf heures trente » un autre jour. (Appelle la fonction du même nom de ``restauration_commande``.)"""
@@ -482,7 +537,7 @@ class SourceClasseur:
     async def chiffrer(self, mode: str, lignes: list[dict[str, Any]], zone_id: int | None, regles: dict[str, Any]) -> Resultat:
         return await chiffrer_panier(
             self.c, self.lieu.etablissement_id, mode, _vers_le_classeur(lignes), zone_id,
-            client=regles.get("client"), servi_le=regles.get("servi_le"), codes=regles.get("codes") or (),
+            client=regles.get("client"), servi_le=regles.get("servi_le"), codes=regles.get("codes") or (), remplace=regles.get("remplace"),
         )
 
     async def codes_de_remise(self) -> list[dict[str, Any]]:
@@ -526,9 +581,35 @@ class SourceClasseur:
                 "numero": str(c["numero"]), "numero_court": c["numero_court"], "statut": c["statut"], "ou_en_est": OU_EN_EST[c["statut"]], "mode": c["mode"], "total": c["total"],
                 "concordants": sorted(concordants[c["numero"]]),
                 "quand_dit": quand_dit(heure, maintenant_, fuseau) if heure else None, "contenu": [{"nom": ligne["nom"], "quantite": ligne["quantite"]} for ligne in c["lignes"]],
+                **({"raison_finie": RAISON_FINIE[c["statut"]]} if c["statut"] in RAISON_FINIE else {}),  # 10B-c (X11) : pourquoi elle ne se change plus
             }
 
         return Resultat("OK", {"du_numero_qui_appelle": [_vue(c) for c in du_numero], "par_concordance": [_vue(c) for c in par_concordance]})
+
+    async def commande_pour_le_panier(self, numero: str) -> dict[str, Any] | None:
+        """10B-c (E3) : la commande de CET établissement, lue entière (``commande_complete``), au format du panier (contrat ``Source.commande_pour_le_panier``). Le produit de
+        chaque ligne est relu à la carte d'après son code (une requête : sa référence, son lot, son poids, son accord), la zone parmi celles de l'établissement. Une panne de
+        base lève."""
+        etablissement = self.lieu.etablissement_id
+        commande = await commande_complete(self.c, etablissement, numero)
+        if commande is None:
+            return None
+        produits = await produits_des_codes(self.c, etablissement, [l["code_caisse"] for l in commande["lignes"] if not l["formule_id"]])
+        zone = await zone_de_l_etablissement(self.c, etablissement, commande["zone_id"])
+        # second audit de Pierre (point 7) : l'article offert a été ajouté par la remise, jamais commandé : il ne revient pas comme une ligne payée (la remise le rajoute à l'écriture)
+        lignes = [_ligne_pour_le_panier(l, produits.get(l["code_caisse"])) for l in commande["lignes"] if not l.get("offerte")]
+        client = commande["client"]
+        # Audit de Pierre (point 6) : ses remises (par référence) et le code dit qui en a ouvert une, s'il vaut encore (une remise à code active de CET établissement)
+        refs = [r["ref"] for r in commande["remises"] if r.get("ref")]
+        a_code = {r["ref"]: r["code"] for r in await remises_a_code(self.c, etablissement, await maintenant(self.c)) if r["ref"] in refs} if refs else {}
+        return {
+            "numero": commande["numero"], "numero_court": commande["numero_court"], "heure_annoncee": _iso(commande["heure_annoncee"]), "total": commande["total"],
+            "mode": commande["mode"], "zone": {"id": zone["id"], "nom": zone["nom"]} if zone else None, "adresse": commande["adresse"],
+            "heure_voulue": _iso(commande["heure_voulue"]), "paiement": _reglement_dit(commande["paiement"]), "note": commande["note"],
+            "consigne_livreur": commande["consigne_livreur"], "lignes": lignes,
+            "remises": [{"ref": r.get("ref"), "nom": r["nom"]} for r in commande["remises"]], "codes_dits": list(dict.fromkeys(a_code.values())), "remises_du_code": list(a_code),
+            "client": {k: v for k, v in (("telephone", client["telephone"]), ("prenom", client["prenom"]), ("second_numero", client["second_numero"])) if v},
+        }
 
     async def envoyer(self, quoi: str, telephone: str | None, cle_unique: str, organisation: int | None) -> Resultat:
         """Un message demandé par l'appelant (la carte, le lien d'avis) : ``OK`` s'il est parti, ``DEJA_FAIT`` s'il l'a déjà été dans cet appel, ``REFUSEE`` s'il ne peut
@@ -678,6 +759,21 @@ class SourceClasseur:
             await flux.emettre(self.lieu.organisation_id, self.lieu.etablissement_id, "commande.statut",
                                {"numero": numero, "de": commande["statut"], "vers": "annulee", "source": "agent"})
         return r
+
+    async def demander_l_annulation(self, numero: str, appel_id: str) -> bool:
+        """10B-c (C3) : la marque « annulation demandée par cet appel » sur la commande ``numero`` de CET établissement (contrat ``Source.demander_l_annulation``) ;
+        ni la caisse ni le portail n'en savent rien pendant l'appel. Une panne de base lève."""
+        return await liaison_db.demander_l_annulation(self.c, self.lieu.etablissement_id, numero, appel_id)
+
+    async def annulation_demandee_par_un_autre_appel(self, numero: str, appel_id: str) -> bool:
+        """10B-c (audit de Pierre, R3) : la marque d'un autre appel sur la commande ``numero`` de CET établissement ou sur sa racine (contrat
+        ``Source.annulation_demandee_par_un_autre_appel``). Une panne de base lève."""
+        return await liaison_db.annulation_demandee_par_un_autre_appel(self.c, self.lieu.etablissement_id, numero, appel_id)
+
+    async def retirer_la_demande_d_annulation(self, numero: str, appel_id: str) -> bool:
+        """10B-c (audit de Pierre, point 12) : la marque de cet appel retirée de la commande ``numero`` de CET établissement (contrat
+        ``Source.retirer_la_demande_d_annulation``). Une panne de base lève."""
+        return await liaison_db.retirer_la_demande_d_annulation(self.c, self.lieu.etablissement_id, numero, appel_id)
 
     def statut_de_l_enregistrement(self) -> str:
         """Toujours ``ENREGISTREE`` : au « oui », la commande est en base, la caisse ne l'a pas encore (§ 17) ; ce qu'elle sait dire ne change rien ici."""

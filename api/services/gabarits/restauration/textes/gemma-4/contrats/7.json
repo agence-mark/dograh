@@ -297,6 +297,14 @@
           }
          }
         },
+        "annuler_une_commande_enregistree": {
+         "type": "boolean",
+         "description": "Vrai si elle veut annuler la commande de cet appel déjà enregistrée, ou la commande retrouvée dans cet appel."
+        },
+        "garder_la_commande": {
+         "type": "boolean",
+         "description": "Vrai si elle revient sur l'annulation qu'elle vient d'accepter et veut finalement garder sa commande."
+        },
         "mode_de_retrait": {
          "type": "string",
          "description": "Le mode de retrait."
@@ -448,10 +456,6 @@
         "second_numero": {
          "type": "string",
          "description": "Un second numéro de téléphone qu'elle donne pour qu'on la joigne si elle ne répond pas au premier, en chiffres."
-        },
-        "annuler_une_commande_enregistree": {
-         "type": "boolean",
-         "description": "Vrai si elle veut annuler la commande de cet appel déjà enregistrée."
         },
         "code_de_remise": {
          "type": "string",

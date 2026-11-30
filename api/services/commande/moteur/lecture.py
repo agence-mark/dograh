@@ -181,10 +181,15 @@ async def retrouver_commande(source: Source, p: dict[str, Any], regles: Reglages
     return avec_le_panier(_r("OK", faits, ""), p)
 
 
+CLE_NUMERO_RETROUVE = "numero_retrouve"  # 10B-c (E3) : le numéro long de la commande retrouvée, pour le code seul (la porte le cache au modèle)
+
+
 def _commande_retrouvee(c: dict[str, Any], trouvee_par: str) -> dict[str, Any]:
-    """Les faits d'une commande retrouvée : où elle en est (quatre mots fermés), ce qu'elle contient, quand. L'étape brute reste au code (``statut_lu``)."""
+    """Les faits d'une commande retrouvée : où elle en est (quatre mots fermés), ce qu'elle contient, quand. L'étape brute et le numéro long restent au code (``statut_lu``,
+    ``numero_retrouve``). 10B-c (X11) : une commande finie porte ``raison_finie`` (dit par la source), le modèle dit pourquoi elle ne se change plus."""
     return {
-        "trouvee_par": trouvee_par, "ou_en_est": c["ou_en_est"], "mode": c["mode"], CLE_STATUT_LU: c["statut"],
+        "trouvee_par": trouvee_par, "ou_en_est": c["ou_en_est"], "mode": c["mode"], CLE_STATUT_LU: c["statut"], CLE_NUMERO_RETROUVE: c["numero"],
+        **({"raison_finie": c["raison_finie"]} if c.get("raison_finie") else {}),
         "commande": {"numero_court": c["numero_court"], "quand_dit": c.get("quand_dit"), "contenu": c["contenu"], "total": c["total"]},
     }
 

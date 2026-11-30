@@ -45,7 +45,7 @@ def montant_enregistre_dit(p: dict[str, Any]) -> str | None:
     """Le total de la commande enregistrée (en centimes), en lettres ; ``None`` s'il n'est pas connu."""
     from api.services.mots_dits import montant_en_lettres
 
-    total = (p.get("enregistree") or {}).get("total")
+    total = (p.get("enregistree") or ETAPE.reprise_gardee(p) or {}).get("total")  # R1 : la commande gardée après une allergie a aussi son total
     try:
         return montant_en_lettres(int(total)) if total not in (None, "") else None
     except (TypeError, ValueError):
@@ -113,7 +113,7 @@ def numero(p: dict[str, Any], cle: str) -> str:
 def condition(p: dict[str, Any], q: dict[str, Any]) -> bool:
     """La question existe tant que ceci est vrai DANS L'ÉTAT (audit du code M1, tableau des quatre propriétés)."""
     if q.get("type") == TYPE_ANNULATION:
-        return ETAPE.courante(p) == ENREGISTREE
+        return ETAPE.courante(p) == ENREGISTREE or ETAPE.reprise_gardee(p) is not None  # R1 : la commande gardée après une allergie se confirme aussi
     t = q.get("type")
     if ETAPE.courante(p) == ANNULEE or (ETAPE.courante(p) == ENREGISTREE and t not in ("variante", "ambiguite", TYPE_DE_L_ETAPE)):
         # enregistrée, la commande se change encore (E10) : la question d'une ligne changée se pose ; les autres sont closes

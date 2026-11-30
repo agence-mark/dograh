@@ -277,6 +277,22 @@ class WorkflowRunClient(BaseDBClient):
             )
             return [(int(r[0]), bool(r[1]), str(r[2]), r[3]) for r in result.all()]
 
+    async def get_workflow_runs_with_context_value(
+        self, *, organization_id: int, depuis: Any, cle_de_la_fiche: str, cle_de_la_valeur: str
+    ) -> list[tuple[int, bool, str, Any, str]]:
+        """[.mark] 10B-c (Pierre's audit, point 5): ``(id, is_completed, mode, created_at, value)`` of the runs of ONE organization (filter in the query) created since
+        ``depuis`` whose final sheet holds a value at ``gathered_context[cle_de_la_fiche][cle_de_la_valeur]`` (JSON null or absent: skipped), oldest first, in ONE query.
+        The keys are arguments: this layer knows no business word."""
+        valeur = WorkflowRunModel.gathered_context[(cle_de_la_fiche, cle_de_la_valeur)].as_string()
+        async with self.async_session() as session:
+            result = await session.execute(
+                select(WorkflowRunModel.id, WorkflowRunModel.is_completed, WorkflowRunModel.mode, WorkflowRunModel.created_at, valeur)
+                .join(WorkflowModel, WorkflowModel.id == WorkflowRunModel.workflow_id)
+                .where(WorkflowModel.organization_id == organization_id, WorkflowRunModel.created_at >= depuis, valeur.isnot(None))
+                .order_by(WorkflowRunModel.created_at, WorkflowRunModel.id)
+            )
+            return [(int(r[0]), bool(r[1]), str(r[2]), r[3], str(r[4])) for r in result.all()]
+
     async def get_workflow_run_configurations(
         self, run_id: int, organization_id: int
     ) -> dict:

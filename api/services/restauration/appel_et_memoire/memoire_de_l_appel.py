@@ -20,6 +20,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from loguru import logger
@@ -351,6 +352,68 @@ async def etats_des_appels_en_base(cles: list[str], organization_id: int) -> dic
         str(i): EtatDeLAppel(termine=fini, au_clavier=mode == WorkflowRunMode.TEXTCHAT.value, commande=commande if isinstance(commande, dict) else None)
         for i, fini, mode, commande in lignes
     }
+
+
+@dataclass(frozen=True)
+class AnnulationAPoser:
+    """10B-c (audit de Pierre, point 5) : une annulation que l'appel ``appel_id`` a demandée et dont la marque n'a pas pu être posée (panne de base au « oui » et à la fin) :
+    le numéro long gardé dans sa fiche finale, l'état de l'appel et l'heure de son début (``cree_le`` ; ``None`` : seul « terminé » le dit fini)."""
+
+    appel_id: str
+    numero: str
+    etat: EtatDeLAppel
+    cree_le: datetime | None = None
+
+
+@dataclass(frozen=True)
+class FicheFinie:
+    """Reprise 5 (second audit de Pierre, point 2) : la fiche finale d'un appel qui a noté quelque chose pour la commande (``notes_du_greffier``) : l'appel, son état avec
+    la fiche de la commande (``etat.commande``) et l'heure de son début (``cree_le`` ; ``None`` : seul « terminé » le dit fini)."""
+
+    appel_id: str
+    etat: EtatDeLAppel
+    cree_le: datetime | None = None
+
+
+async def fiches_aux_notes_en_base(organization_id: int, depuis: datetime) -> list[FicheFinie] | None:
+    """Voir ``FicheFinie`` : les appels de l'organisation commencés depuis ``depuis`` dont la fiche porte des notes du greffier, en deux lectures de la base principale (filtrées par
+    ``organization_id`` dans la requête). Illisible : ``None`` (au journal ; le filet ne décide rien sur une lecture ratée)."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from api.db import db_client
+    from api.services.commande.moteur import CLE_NOTES_DU_GREFFIER
+
+    try:
+        candidats = await db_client.get_workflow_runs_with_context_value(
+            organization_id=organization_id, depuis=depuis, cle_de_la_fiche=P.CLE, cle_de_la_valeur=CLE_NOTES_DU_GREFFIER)
+        etats = await etats_des_appels_en_base([str(i) for i, *_ in candidats], organization_id)
+    except (SQLAlchemyError, OSError):
+        logging.exception("[.mark] Catch-up net: the calls' sheets with notes could not be read")  # le journal standard : l'erreur y est écrite avec sa pile
+        return None
+    if etats is None:
+        return None
+    return [FicheFinie(appel_id=str(i), etat=etats[str(i)], cree_le=cree_le) for i, _fini, _mode, cree_le, _notes in candidats if str(i) in etats]
+
+
+async def annulations_a_poser_en_base(organization_id: int, depuis: datetime) -> list[AnnulationAPoser] | None:
+    """Les annulations restées à poser dans les fiches finales des appels de l'organisation commencés depuis ``depuis``, en UNE lecture de la base principale (filtrée par
+    ``organization_id`` dans la requête). Illisible : ``None`` (au journal ; le filet ne décide rien sur une lecture ratée)."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from api.db import db_client
+    from api.enums import WorkflowRunMode
+    from api.services.commande.moteur.changement import CLE_ANNULATION_DEMANDEE_A_REFAIRE
+
+    try:
+        lignes = await db_client.get_workflow_runs_with_context_value(
+            organization_id=organization_id, depuis=depuis, cle_de_la_fiche=P.CLE, cle_de_la_valeur=CLE_ANNULATION_DEMANDEE_A_REFAIRE)
+    except (SQLAlchemyError, OSError):
+        logging.exception("[.mark] Catch-up net: the cancellations left to mark could not be read")  # le journal standard : l'erreur y est écrite avec sa pile
+        return None
+    return [
+        AnnulationAPoser(appel_id=str(i), numero=numero, etat=EtatDeLAppel(termine=fini, au_clavier=mode == WorkflowRunMode.TEXTCHAT.value), cree_le=cree_le)
+        for i, fini, mode, cree_le, numero in lignes
+    ]
 
 
 async def fermer_les_appels_inactifs(sauf: str | None = None, *, appel_termine: Callable[[str], Awaitable[bool]] = appel_termine_en_base) -> int:

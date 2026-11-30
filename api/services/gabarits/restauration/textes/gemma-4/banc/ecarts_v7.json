@@ -36,6 +36,12 @@
    "de": "Vrai si elle ne veut plus de sa commande.",
    "vers": "Vrai si elle ne veut plus de sa commande et ne demande rien d'autre. Tout recommencer avec d'autres articles : vider_le_panier.",
    "ou": "case annuler_la_commande de la fiche de la commande (T32, Evan 29/11 20 h 53 : annuler + un article ou une valeur dans la même fiche, le code n'exécute rien et le modèle demande ; tout recommencer = vider_le_panier)"
+  },
+  {
+   "n": "10B-c",
+   "de": "Vrai si elle veut annuler la commande de cet appel déjà enregistrée.",
+   "vers": "Vrai si elle veut annuler la commande de cet appel déjà enregistrée, ou la commande retrouvée dans cet appel.",
+   "ou": "case annuler_une_commande_enregistree de la fiche de la commande (tranche 10B-c : annuler une commande d'un autre appel, retrouvée dans la même fiche ou avant)"
   }
  ],
  "cases_ajoutees": [
@@ -163,6 +169,22 @@
     }
    },
    "ou": "case retrouver_une_commande_enregistree de la fiche de la commande (tranche 10B-b : retrouver la commande d'un appel à l'autre ; version 7 seulement, le service garde sa case)"
+  },
+  {
+   "n": "10B-c-annuler-avec-retrouver",
+   "apres": "retrouver_une_commande_enregistree",
+   "quand": [
+    "retrouver_une_commande_enregistree",
+    "ajouter",
+    "mode_de_retrait",
+    "c_est_tout"
+   ],
+   "case": "annuler_une_commande_enregistree",
+   "schema": {
+    "type": "boolean",
+    "description": "Vrai si elle veut annuler la commande de cet appel déjà enregistrée, ou la commande retrouvée dans cet appel."
+   },
+   "ou": "case annuler_une_commande_enregistree de la fiche de la commande, montrée avec retrouver (tranche 10B-c, C4 : « retrouvez ma commande et annulez-la » dans une fiche ; version 7 seulement)"
   }
  ],
  "cases_decrites": [
@@ -176,6 +198,25 @@
    "case": "a_eviter",
    "description": "Ce qu'elle veut éviter : un ingrédient ou un allergène, avec ses mots. Un régime de la liste de regime va dans regime, jamais ici.",
    "ou": "case a_eviter de l'outil lire de la commande (lot 9b, audit de 9a point a : elle n'avait aucune description ; « intention au modèle, valeurs au code »)"
+  }
+ ],
+ "etats_ajoutes": [
+  {
+   "n": "10B-c-garder",
+   "etape": "commande",
+   "de": "vide",
+   "etat": "annulation demandée",
+   "vue": {
+    "annulee": true,
+    "annulation_demandee": true
+   },
+   "apres": "annuler_une_commande_enregistree",
+   "case": "garder_la_commande",
+   "schema": {
+    "type": "boolean",
+    "description": "Vrai si elle revient sur l'annulation qu'elle vient d'accepter et veut finalement garder sa commande."
+   },
+   "ou": "case garder_la_commande de la fiche de la commande, seulement tant que cet appel a demandé l'annulation d'une commande d'un autre appel (panier vidé) ; le banc n'a pas joué cet état (tranche 10B-c, audit de Pierre point 12 : « finalement, gardez-la » retire la demande d'annulation ; version 7 seulement)"
   }
  ]
 }

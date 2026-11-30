@@ -230,7 +230,7 @@ class SourceDePieces:
     def signalements_dits(self, texte):
         return [], False
 
-    async def verifier_un_creneau(self, mode, voulue):
+    async def verifier_un_creneau(self, mode, voulue, remplace=None):
         return None
 
     async def quand_dit(self, voulue):

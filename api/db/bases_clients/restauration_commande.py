@@ -43,6 +43,7 @@ from api.db.bases_clients.restauration_carte import (
 )
 from api.db.bases_clients.restauration_commun import (
     MODES,
+    MORTS_EN_SQL,
     SOURCES,
     Resultat,
     cle_du_client,
@@ -88,6 +89,8 @@ OU_EN_EST: dict[str, str] = {
     "prete": "prete",
     "terminee": "finie", "annulee": "finie", "refusee": "finie", "echec": "finie",
 }
+# 10B-c (X11) : pourquoi une commande « finie » ne se change plus, en trois mots fermés (remise, annulée, jamais passée)
+RAISON_FINIE: dict[str, str] = {"terminee": "remise", "annulee": "annulee", "refusee": "pas_passee", "echec": "pas_passee"}
 LIMITE_DES_COMMANDES_DU_JOUR = 500  # la recherche par concordance lit au plus ces commandes (les plus récentes), jamais toute la table
 # Décision d'Evan, 30/11 : le portail ne connaît pas ``retenue`` (la commande n'existe pour lui qu'à la fin de l'appel) ; la route du statut ne publie que ces statuts.
 STATUTS_DU_PORTAIL = tuple(sorted(statut for statut in TRANSITIONS if statut != "retenue"))
@@ -342,7 +345,7 @@ def _formule(panier: _Panier, f: dict, code: str, choisis: list[dict]) -> tuple[
             taux = _taux_de_la_carte(produit, panier.mode)
             if taux is not None:
                 parts_de_taux.append({"taux_tva": taux, "prix_unitaire": panier.prix(d), "quantite": c["quantite"]})
-            rendu.append({"option_code": c["option_code"], "quantite": c["quantite"], "choix": sous, "nom": _nom_de_la_declinaison(panier, c["option_code"]),
+            rendu.append({"option_code": c["option_code"], "quantite": c["quantite"], "choix": sous, "nom": _nom_de_la_declinaison(panier, c["option_code"]), "etape": ligne["nom"],
                           "prix": prix_ligne, "groupe": ligne["nom"], "retires": list(c.get("retires") or []), "produit_nom": produit["nom"],
                           "alcool": bool(produit.get("alcool")), "taux_tva": taux, **({"a_volonte": True} if ligne["a_volonte"] else {})})
     return rendu, supplement, alcool, taux_majoritaire(parts_de_taux), None
@@ -374,7 +377,21 @@ def _ligne_calculee(l: dict, code: str, n: int, nom: str, unitaire: int, note: s
     }
 
 
-def _lignes(panier: _Panier, brouillon_lignes: list[dict]) -> tuple[list[dict], int, Resultat | None]:
+async def deja_commandees(connexion: asyncpg.Connection, etablissement_id: int, remplace: str | uuid.UUID | None) -> dict[str, int]:
+    """Second audit de Pierre (point 9) : ``{code_caisse: quantité}`` de ce que la commande remplacée de CET établissement porte déjà (hors article offert) ; vide sans
+    remplacement. Une requête."""
+    if not remplace:
+        return {}
+    lignes = await connexion.fetch(
+        "SELECT code_caisse, SUM(quantite)::int AS quantite FROM mark.resto_commande_ligne WHERE site_id = $1 AND numero = $2 AND NOT offerte GROUP BY code_caisse",
+        etablissement_id, uuid.UUID(str(remplace)))
+    return {l["code_caisse"]: l["quantite"] for l in lignes}
+
+
+def _lignes(panier: _Panier, brouillon_lignes: list[dict], deja: dict[str, int] | None = None) -> tuple[list[dict], int, Resultat | None]:
+    """``deja`` (second audit de Pierre, point 9) : ce que la commande remplacée porte déjà par code ; la rupture et les conditions de vente ne contrôlent que ce qu'on y ajoute
+    (une ligne qui ne dépasse pas sa quantité d'avant est gardée telle quelle)."""
+    deja = deja or {}
     calculees: list[dict] = []
     sous_total = 0
     pris_du_produit: dict[str, int] = {}
@@ -410,12 +427,13 @@ def _lignes(panier: _Panier, brouillon_lignes: list[dict]) -> tuple[list[dict], 
             rendu_f, supplement_f, alcool, taux, erreur_f = _formule(panier, formule, code, l.get("choix") or [])
         else:
             return [], 0, _refus("HORS_CARTE", code=code)
-        if code in panier.ruptures:
+        ajoutee = n > deja.get(code, 0)  # la commande remplacée est déjà chez le restaurant : seul ce qu'on y ajoute se contrôle
+        if code in panier.ruptures and ajoutee:
             return [], 0, _refus("RUPTURE", code=code, nom=nom)
         # Lot 12 (PRX1, PRX3, PRX8, PRX9) : la plage, le mode, le maximum par commande et le délai minimal ; les quantités du même produit s'additionnent d'une ligne à l'autre
         objet = produit if code in panier.decl else formule
         refus = conditions_de_vente.refus_de_la_ligne(objet, d if code in panier.decl else None, panier.mode, n, pris_du_produit.get(objet["id"], 0), panier.maintenant, panier.servi_le)
-        if refus is not None:
+        if refus is not None and ajoutee:
             return [], 0, _refus("INTERDIT", **refus)
         pris_du_produit[objet["id"]] = pris_du_produit.get(objet["id"], 0) + n
         if l.get("prix_unitaire") is not None and l["prix_unitaire"] != base:
@@ -461,6 +479,9 @@ async def _zone_de_livraison(connexion: asyncpg.Connection, etablissement_id: in
     return zone, livraison_offerte.brique_off4_frais_retires(zone, sous_total)["frais"], None  # lot 14 (OFF4) : la règle nommée
 
 
+NOTE_DE_L_ARTICLE_OFFERT = "offert"  # second audit de Pierre (point 7) : la marque de la ligne offerte, écrite avec la commande ; une commande reprise ne la reprend pas (la remise la rajoute)
+
+
 async def _remises_du_panier(
     connexion: asyncpg.Connection, etablissement_id: int, panier: _Panier, mode: str, calculees: list[dict], sous_total: int,
     moment: datetime, client: dict | None, demandees: list[dict] | None, codes: Iterable[str] = (),
@@ -475,7 +496,7 @@ async def _remises_du_panier(
     offertes: dict[str, list[dict]] = {}
     for c in candidates:
         if c["ajout"] and c["montant"]:
-            lignes, _, erreur = _lignes(panier, [{"code_caisse": code, "quantite": q, "note": "offert"} for code, q in c["ajout"]])
+            lignes, _, erreur = _lignes(panier, [{"code_caisse": code, "quantite": q, "note": NOTE_DE_L_ARTICLE_OFFERT} for code, q in c["ajout"]])
             if erreur:
                 c["montant"] = None  # l'article offert n'est pas vendable à cet instant (rupture, choix obligatoire) : la remise ne s'applique pas
             else:
@@ -488,13 +509,13 @@ async def _remises_du_panier(
         retenues, motif = retenir(demandees, candidates, plafond)
     if motif:
         return [], [], motif
-    lignes_offertes = [l for r in retenues for l in offertes.get(r["ref"], [])]
+    lignes_offertes = [{**l, "offerte": True} for r in retenues for l in offertes.get(r["ref"], [])]  # reprise 5 : la donnée de la ligne, la note n'est que l'affichage
     return retenues, lignes_offertes, None
 
 
 async def chiffrer_panier(
     connexion: asyncpg.Connection, etablissement_id: int, mode: str, lignes: list[dict], zone_id: int | None = None,
-    moment: datetime | None = None, client: dict | None = None, servi_le: datetime | None = None, codes: Iterable[str] = (),
+    moment: datetime | None = None, client: dict | None = None, servi_le: datetime | None = None, codes: Iterable[str] = (), remplace: str | None = None,
 ) -> Resultat:
     """[.mark] Lot 5 : le panier chiffré DEPUIS LA CARTE, comme le fera ``enregistrer_commande`` (mêmes fonctions), sans rien écrire.
     ``OK`` (``lignes`` avec leur prix de carte et leurs suppléments, ``sous_total``, ``frais``, ``total``, ``delai_zone``) ou le refus
@@ -506,7 +527,7 @@ async def chiffrer_panier(
     carte = await carte_du_restaurant(connexion, etablissement_id, servi_le or moment)  # lot 12 (PRX1) : la carte à l'heure voulue d'une précommande
     ruptures = {r["code_caisse"] for r in await ruptures_du_restaurant(connexion, etablissement_id, moment)}
     panier = _Panier(carte, mode, ruptures, (await reglages_du_module(connexion, etablissement_id))["moities_prix"], moment.astimezone(ZoneInfo(await fuseau_de(connexion, etablissement_id))), servi_le)  # RET6 : la règle de l'établissement
-    calculees, sous_total, erreur = _lignes(panier, lignes)
+    calculees, sous_total, erreur = _lignes(panier, lignes, await deja_commandees(connexion, etablissement_id, remplace))
     if erreur:
         return erreur
     frais, delai_zone, offerte = 0, 0, False
@@ -679,10 +700,15 @@ def quand_dit(heure: datetime, maintenant_: datetime, fuseau: ZoneInfo) -> str:
 
 async def creneau_refuse(
     connexion: asyncpg.Connection, etablissement_id: int, mode: str, heure_voulue: datetime | None, maintenant_: datetime, fuseau: ZoneInfo,
+    *, remplacee: asyncpg.Record | None = None,
 ) -> Resultat | None:
     """D15 : ce que l'heure voulue (ou le moment même, sans heure) a de refusable, sinon ``None``. Dans l'ordre : l'attente plus tard permise par le
     réglage du type, les jours à l'avance, le délai minimal, l'ouverture AU MOMENT VOULU (le refus dit alors quand on rouvre), la place du quart
-    d'heure (le premier libre est proposé). Lecture seule : sert à l'enregistrement et à l'agent, avant la relecture."""
+    d'heure (le premier libre est proposé). Lecture seule : sert à l'enregistrement et à l'agent, avant la relecture. 10B-c (audit de Pierre, point 11) : ``remplacee``
+    (``commande_remplacee``) : l'heure gardée de la commande qu'on remplace n'est jamais contrôlée (le restaurant l'a déjà acceptée) ; une heure changée l'est comme pour
+    une commande neuve, sans que la commande remplacée (ni ses versions) ne prenne sa place dans le quart d'heure."""
+    if heure_gardee(remplacee, heure_voulue, mode):
+        return None
     plus_tard = heure_voulue is not None and heure_voulue > maintenant_ + timedelta(minutes=1)
     reglage = await connexion.fetchrow("SELECT * FROM mark.resto_reglage_type WHERE site_id = $1 AND type = $2", etablissement_id, mode)
     if plus_tard:
@@ -707,7 +733,7 @@ async def creneau_refuse(
             faits["heure_demandee_dite"] = quand_dit(heure_voulue, maintenant_, fuseau)  # idem : une autre heure demandée est un autre refus
         return _refus(statut_de_fermeture(raison), "heure_voulue" if plus_tard else None, **faits)
     if plus_tard:
-        libre = await creneau_complet(connexion, etablissement_id, mode, heure_voulue)
+        libre = await creneau_complet(connexion, etablissement_id, mode, heure_voulue, remplacee["racine"] if remplacee else None)
         if libre is not None:
             return _refus(
                 "ARGUMENT_INVALIDE", "heure_voulue",
@@ -716,8 +742,38 @@ async def creneau_refuse(
     return None
 
 
-def _manques_de_la_demande(brouillon: dict, jeton_relecture: str | None, maintenant_: datetime) -> Resultat | None:
-    """Les manques, un à la fois, dans l'ordre où on les demande : le premier refus, ou ``None`` quand la demande est complète."""
+async def commande_remplacee(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID | None) -> asyncpg.Record | None:
+    """10B-c (audit de Pierre, point 11) : la commande ``numero`` de CET établissement qu'une neuve remplace, ``{heure_voulue, heure_annoncee, mode, racine}`` (``racine`` : celle qui est en caisse,
+    la première de la chaîne) ; ``None`` sans remplacement ou pour une commande inconnue ici. Une requête."""
+    if not numero:
+        return None
+    return await connexion.fetchrow(
+        "SELECT heure_voulue, heure_annoncee, mode, COALESCE(remplace, numero) AS racine FROM mark.resto_commande WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
+
+
+def heure_gardee(remplacee: asyncpg.Record | None, heure_voulue: datetime | None, mode: str | None) -> bool:
+    """L'heure voulue ET le mode sont ceux de la commande remplacée : le client n'a changé ni l'un ni l'autre (audit de Pierre, point 11 ; second audit, point 6 : l'heure
+    acceptée pour « à emporter » ne vaut pas pour la livraison, qui a ses horaires et ses règles)."""
+    return remplacee is not None and heure_voulue is not None and heure_voulue == remplacee["heure_voulue"] and mode == remplacee["mode"]
+
+
+async def _ne_prepare_rien_de_plus(
+    connexion: asyncpg.Connection, etablissement_id: int, brouillon: dict, remplacee: asyncpg.Record | None, heure_voulue: datetime | None, mode: str | None
+) -> bool:
+    """Reprise 5 (relecteur 3) : un changement d'une commande SANS heure voulue, au même mode, qui n'ajoute rien à préparer plus tard (une allergie, une note, un retrait) n'est
+    jamais refusé pour l'heure (fermé, délai) ; seul l'ajouté passe le contrôle, comme la rupture (second audit de Pierre, point 9)."""
+    if remplacee is None or heure_voulue is not None or mode != remplacee["mode"]:
+        return False
+    deja = await deja_commandees(connexion, etablissement_id, brouillon.get("remplace"))
+    voulu: dict[str, int] = {}
+    for l in brouillon.get("lignes") or []:
+        voulu[l.get("code_caisse")] = voulu.get(l.get("code_caisse"), 0) + int(l.get("quantite", 1) or 1)
+    return all(n <= deja.get(code, 0) for code, n in voulu.items())
+
+
+def _manques_de_la_demande(brouillon: dict, jeton_relecture: str | None, maintenant_: datetime, *, gardee: bool = False) -> Resultat | None:
+    """Les manques, un à la fois, dans l'ordre où on les demande : le premier refus, ou ``None`` quand la demande est complète. ``gardee`` (point 11) : l'heure voulue est
+    celle de la commande remplacée, jamais « passée »."""
     mode = brouillon.get("mode")
     client = brouillon.get("client") or {}
     heure_voulue = brouillon.get("heure_voulue")
@@ -736,7 +792,7 @@ def _manques_de_la_demande(brouillon: dict, jeton_relecture: str | None, mainten
         return _refus("INCOMPLETE", "relecture")
     if cree_par not in ("agent", "portail", "caisse"):
         return _refus("ARGUMENT_INVALIDE", "cree_par")
-    if heure_voulue is not None and (heure_voulue.tzinfo is None or heure_voulue < maintenant_):
+    if heure_voulue is not None and (heure_voulue.tzinfo is None or (heure_voulue < maintenant_ and not gardee)):
         return _refus("ARGUMENT_INVALIDE", "heure_voulue")
     if len(str(client.get("prenom") or "")) > 60:
         return _refus("ARGUMENT_INVALIDE", "prenom")
@@ -788,12 +844,19 @@ async def _zone_et_frais(connexion: asyncpg.Connection, etablissement_id: int, m
 
 
 async def _heure_annoncee(
-    connexion: asyncpg.Connection, etablissement_id: int, mode: str, heure_voulue: datetime | None, maintenant_: datetime, zone: dict | None, etat: Any
+    connexion: asyncpg.Connection, etablissement_id: int, mode: str, heure_voulue: datetime | None, maintenant_: datetime, zone: dict | None, etat: Any,
+    sans: uuid.UUID | None = None, remplacee: asyncpg.Record | None = None,
 ) -> tuple[dict | None, datetime]:
-    """``(annonce, heure annoncée)`` : l'heure voulue quand il y en a une, sinon l'annonce du délai (type, zone, attente de capacité) dans le format réglé."""
+    """``(annonce, heure annoncée)`` : l'heure voulue quand il y en a une, sinon l'annonce du délai (type, zone, attente de capacité) dans le format réglé ; ``sans`` : la
+    racine d'une commande remplacée, qui ne prend pas la place de sa neuve (point 11). Second audit de Pierre (petits lus) : sans heure voulue, une commande changée garde l'heure
+    annoncée de la remplacée (le client l'a entendue, la cuisine travaille dessus) tant que le mode est le même et qu'elle n'est pas passée."""
     if heure_voulue is not None:
         return None, heure_voulue
-    annonce = await annonce_pour(connexion, etablissement_id, mode, maintenant_, zone["id"] if zone else None, etat=etat)
+    if remplacee is not None and remplacee["mode"] == mode and remplacee["heure_annoncee"] is not None and remplacee["heure_annoncee"] > maintenant_:
+        return None, remplacee["heure_annoncee"]
+    annonce = await annonce_pour(connexion, etablissement_id, mode, maintenant_, zone["id"] if zone else None, etat=etat, sans=sans)
+    if remplacee is not None and remplacee["mode"] == mode and remplacee["heure_annoncee"] is not None:
+        annonce = {**annonce, "promesse_passee": True}  # reprise 5 : la promesse entendue est passée : le délai repart de maintenant, et le modèle le sait (``_enregistree``)
     return annonce, annonce["annonce"].prete
 
 
@@ -805,7 +868,8 @@ async def _remises_et_total(
     offertes: list[dict] = []
     if brouillon.get("remises"):
         retenues, offertes, motif = await _remises_du_panier(
-            connexion, etablissement_id, panier, brouillon["mode"], calculees, sous_total, moment, brouillon.get("client") or {}, brouillon["remises"], brouillon.get("codes") or ()
+            connexion, etablissement_id, panier, brouillon["mode"], calculees, sous_total, moment,
+            {**(brouillon.get("client") or {}), "remplace": brouillon.get("remplace")}, brouillon["remises"], brouillon.get("codes") or (),  # point 6 : le rang de la remplacée
         )
         if motif:
             return _refus("REFUSEE", raison=motif), [], calculees, sous_total, 0
@@ -818,6 +882,10 @@ def _enregistree(faits: dict, annonce: dict | None, mode: str, maintenant_: date
     25/11 9 h 30) : le modèle dit la confirmation d'après ces faits ; aucune phrase."""
     # M121 : l'heure annoncée d'une livraison compte le délai de la zone en entier (E-42) : c'est son ARRIVÉE, pas l'heure où elle est prête.
     faits["mode"] = mode
+    if faits["heure_annoncee"] < maintenant_:
+        faits["heure_annoncee_passee"] = True  # 10B-c (audit de Pierre, point 11) : l'heure gardée d'une commande changée est déjà passée ; le modèle le sait
+    if annonce is not None and annonce.get("promesse_passee"):
+        faits["heure_annoncee_passee"] = True
     if annonce is None:
         # Chantier Partie 1, lot 6 (L06-41, ``banc-b2/guichet_candidat.py`` ``_enregistrer``) : la même forme que l'annonce d'un délai.
         faits["quand_dit"] = f"pour {quand_dit(faits['heure_annoncee'], maintenant_, fuseau)}"
@@ -866,15 +934,18 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
     # n'ont pas de taux propre : ils suivent celui de la plus grande part du panier.
     taux_du_panier = taux_majoritaire(calculees)
     numero = uuid.uuid4()
+    remplace = _numero_remplace(brouillon)
     async with connexion.transaction():
         await poser_session(connexion, cree_par if cree_par in SOURCES else "agent", f"commande:{cree_par}")
         # Le verrou anti-doublon : deux appels simultanés du même panier s'attendent ; le second rend le numéro du premier.
         await connexion.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"resto_commande:{etablissement_id}:{cle}")
         # Clôture, lot B4 (M2) : une commande ANNULÉE n'est jamais « déjà faite » : changée après l'enregistrement (l'heure, même panier), l'ancienne est
         # annulée puis la nouvelle enregistrée ; avant, l'anti-doublon rendait l'ancienne annulée comme enregistrée et la commande était perdue
+        # 10B-c : la neuve qui remplace une commande n'est jamais « déjà faite » par celle qu'elle remplace
         existante = await connexion.fetchrow(
-            "SELECT numero, numero_court, heure_annoncee, total FROM mark.resto_commande WHERE site_id = $1 AND cle_doublon = $2 AND statut <> 'annulee'",
-            etablissement_id, cle)
+            "SELECT numero, numero_court, heure_annoncee, total FROM mark.resto_commande WHERE site_id = $1 AND cle_doublon = $2 AND statut <> 'annulee' "
+            "AND ($3::uuid IS NULL OR numero <> $3)",
+            etablissement_id, cle, remplace)
         if existante is not None:
             deja = {"numero": str(existante["numero"]), "numero_court": existante["numero_court"], "heure_annoncee": existante["heure_annoncee"], "total": existante["total"],
                     "quand_dit": heure_dite(existante["heure_annoncee"], fuseau) if existante["heure_annoncee"] else None}
@@ -883,13 +954,23 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
             module["numero_mode"], module["prefixe_mixte"], mode, moyens, reste,
             reglages["prefixe_numero_court"],
         )
-        compteur = await prendre_le_numero_du_jour(connexion, etablissement_id, a.maintenant)
-        numero_court = f"{prefixe}{compteur}"
+        if remplace is not None:
+            # 10B-c (C1) : la neuve garde le numéro court que le client a entendu ; l'ancienne est lue dans CET établissement, sinon rien n'est écrit
+            visee = await connexion.fetchrow(
+                "SELECT numero_court, mode, paiement, statut, remplace, tentatives, ref_fournisseur FROM mark.resto_commande WHERE site_id = $1 AND numero = $2 FOR UPDATE",
+                etablissement_id, remplace)
+            if visee is None:
+                return Resultat("INTROUVABLE", {"numero": str(remplace)}), numero, ""
+            numero_court = _numero_court_du_remplacement(a, visee, prefixe)
+            remplace = await _racine_du_remplacement(connexion, etablissement_id, remplace, visee, cree_par if cree_par in SOURCES else "agent")
+        else:
+            compteur = await prendre_le_numero_du_jour(connexion, etablissement_id, a.maintenant)
+            numero_court = f"{prefixe}{compteur}"
         await connexion.execute(
             "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, heure_voulue, heure_annoncee, telephone, prenom, "
             "second_numero, adresse, zone_id, remises, sous_total, frais, total, paiement, note, statut, cree_par, appel_id, "
-            "cle_doublon, cree_le, maj_le, taux_tva_frais, consigne_livreur) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, $15, "
-            "$16::jsonb, $17, $24, $18, $19, $20, $21, $21, $22, $23)",
+            "cle_doublon, cree_le, maj_le, taux_tva_frais, consigne_livreur, remplace) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, $15, "
+            "$16::jsonb, $17, $24, $18, $19, $20, $21, $21, $22, $23, $25)",
             numero, numero_court, etablissement_id, mode, heure_voulue, heure_annoncee, client["telephone"], client.get("prenom"),
             json.dumps(client["second_numero"]) if client.get("second_numero") else None,
             json.dumps(brouillon["adresse"]) if brouillon.get("adresse") else None,
@@ -899,16 +980,16 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
             json.dumps({"moyens": moyens, "rendu_sur": paiement.get("rendu_sur"), "reste_par_moyen": reste}),
             brouillon.get("note"), cree_par, brouillon.get("appel_id"), cle, maintenant_, taux_du_panier if frais else None,
             (brouillon.get("consigne_livreur") or None),  # lot 16 : la consigne pour le livreur, envoyée à la caisse dans ``customer.delivery_notes``
-            a.statut,
+            a.statut, remplace,
         )
         await _ecrire_les_lignes(connexion, numero, etablissement_id, calculees)
-        # La fiche du client : créée ou mise à jour (consignes et adresses gardées).
+        # La fiche du client : créée ou mise à jour (consignes et adresses gardées). 10B-c (X20) : la neuve qui en remplace une n'est pas une commande de plus.
         await connexion.execute(
             "INSERT INTO mark.resto_client (site_id, telephone, prenom, derniere_commande_id, derniere_commande_le, nb_commandes, cree_le, maj_le) "
-            "VALUES ($1, $2, $3, $4, $5, 1, $5, $5) ON CONFLICT (site_id, telephone) DO UPDATE SET "
+            "VALUES ($1, $2, $3, $4, $5, $6, $5, $5) ON CONFLICT (site_id, telephone) DO UPDATE SET "
             "prenom = coalesce(EXCLUDED.prenom, mark.resto_client.prenom), derniere_commande_id = EXCLUDED.derniere_commande_id, "
-            "derniere_commande_le = EXCLUDED.derniere_commande_le, nb_commandes = mark.resto_client.nb_commandes + 1, maj_le = EXCLUDED.maj_le",
-            etablissement_id, client["telephone"], client.get("prenom"), numero, maintenant_,
+            "derniere_commande_le = EXCLUDED.derniere_commande_le, nb_commandes = mark.resto_client.nb_commandes + $6, maj_le = EXCLUDED.maj_le",
+            etablissement_id, client["telephone"], client.get("prenom"), numero, maintenant_, 0 if remplace is not None else 1,
         )
         # Lot 5 : la fiche du client et son nombre de commandes viennent de changer : relues à leur prochaine lecture dans cet appel
         oublier(connexion, cle_du_client(etablissement_id, client["telephone"]))
@@ -917,18 +998,37 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
     return None, numero, numero_court
 
 
+async def _racine_du_remplacement(connexion: asyncpg.Connection, etablissement_id: int, remplace: uuid.UUID, visee: asyncpg.Record, source: str) -> uuid.UUID:
+    """10B-c (audit de Pierre, point 4) : la commande que la neuve remplace est elle-même une neuve jamais partie (``retenue`` ou ``nouvelle``, aucune tentative, aucune
+    référence de la caisse) d'un appel planté ou pas fini : elle est annulée dans la transaction de l'écriture et la neuve remplace SA racine (celle qui est en caisse) ;
+    sinon L12 resterait en cuisine. Un refus (l'envoi vient de la prendre, sous le verrou c'est impossible) garde la visée : elle est partie, la neuve la remplace."""
+    if visee["remplace"] is None or visee["statut"] not in ("retenue", "nouvelle") or visee["tentatives"] or visee["ref_fournisseur"] is not None:
+        return remplace
+    if (await changer_statut(connexion, etablissement_id, remplace, visee["statut"], "annulee", source)).statut != "OK":
+        return remplace
+    return visee["remplace"]
+
+
+def _numero_remplace(brouillon: dict) -> uuid.UUID | None:
+    """10B-c : le numéro long de la commande que la neuve remplace (``brouillon["remplace"]``), ``None`` sans remplacement. Un numéro mal formé lève (``ValueError``) :
+    c'est le code qui le pose, jamais une saisie."""
+    remplace = brouillon.get("remplace")
+    return uuid.UUID(str(remplace)) if remplace else None
+
+
 async def _ecrire_les_lignes(connexion: asyncpg.Connection, numero: uuid.UUID, etablissement_id: int, calculees: list[dict]) -> None:
     for rang, l in enumerate(calculees, start=1):
         await connexion.execute(
-            "INSERT INTO mark.resto_commande_ligne (numero, site_id, rang, code_caisse, nom, prix_unitaire, quantite, note, choix, retires, formule_ref, taux_tva, poids_g) "
-            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13)",
+            "INSERT INTO mark.resto_commande_ligne (numero, site_id, rang, code_caisse, nom, prix_unitaire, quantite, note, choix, retires, formule_ref, taux_tva, poids_g, offerte) "
+            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14)",
             numero, etablissement_id, rang, l["code_caisse"], l["nom"], l["prix_unitaire"], l["quantite"], l["note"],
-            json.dumps(l["choix"]), l["retires"], l["formule_id"], l["taux_tva"], l.get("poids_g"),
+            json.dumps(l["choix"]), l["retires"], l["formule_id"], l["taux_tva"], l.get("poids_g"), bool(l.get("offerte")),
         )
 
 
 def _remises_en_json(retenues: list[dict], taux_du_panier: Any) -> str:
-    return json.dumps([{"nom": r["nom"], "montant": r["montant"], "ref_caisse": r["ref_caisse"], "taux_tva": taux_du_panier} for r in retenues])
+    """Les remises écrites avec la commande ; ``ref`` (10B-c, audit de Pierre, point 6) : une commande reprise retrouve ses remises (et le code dit) par leur référence."""
+    return json.dumps([{"ref": r["ref"], "nom": r["nom"], "montant": r["montant"], "ref_caisse": r["ref_caisse"], "taux_tva": taux_du_panier} for r in retenues])
 
 
 async def _noter_les_offres_acceptees(connexion: asyncpg.Connection, a: _ACommande, numero: uuid.UUID) -> None:
@@ -995,6 +1095,18 @@ async def reecrire_la_commande(
     return _enregistree(faits, annonce, a.mode, a.maintenant, a.fuseau)
 
 
+def _numero_court_du_remplacement(a: _ACommande, remplacee: asyncpg.Record, prefixe: str) -> str:
+    """Second audit de Pierre (point 16) : la neuve garde le compteur du numéro que le client a entendu, mais prend le préfixe de SON mode (E12 devient L12 quand il passe en
+    livraison) ; le préfixe de la remplacée est recalculé comme à la réécriture, et le numéro est gardé tel quel s'il ne le porte pas (réglages changés entre-temps)."""
+    ancien_numero = str(remplacee["numero_court"] or "")
+    paiement = remplacee["paiement"]
+    paiement = (json.loads(paiement) if isinstance(paiement, str) else paiement) or {}
+    module = a.reglages["module"]
+    ancien = _prefixe_du_numero(module["numero_mode"], module["prefixe_mixte"], remplacee["mode"], paiement.get("moyens") or [], paiement.get("reste_par_moyen") or {},
+                                a.reglages["prefixe_numero_court"])
+    return prefixe + ancien_numero[len(ancien):] if ancien_numero.startswith(ancien) else ancien_numero
+
+
 def _numero_court_reecrit(a: _ACommande, ancienne: asyncpg.Record) -> str:
     """Reprise R1 de l'audit de 8b-1b : le préfixe suit le mode de numéro (``type`` : L, E, S ; ``moyen`` : le règlement), le compteur du jour reste celui de la commande.
     Le préfixe d'avant est recalculé sur la ligne d'avant avec les mêmes réglages ; s'il ne la précède pas (réglages changés pendant l'appel), le numéro est gardé tel quel."""
@@ -1013,7 +1125,7 @@ def _numero_court_reecrit(a: _ACommande, ancienne: asyncpg.Record) -> str:
 
 # Les lignes qu'une réécriture peut prendre : la ``retenue`` de l'appel ; avec ``rouvrir``, aussi celle que cet appel a annulée sans qu'elle soit jamais partie (§ 17 l.407)
 _LIRE_LA_LIGNE_A_REECRIRE = (
-    "SELECT numero_court, mode, paiement, statut FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 AND "
+    "SELECT numero_court, mode, paiement, statut, remplace FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 AND "
     "(statut = 'retenue' OR ($3::boolean AND statut = 'annulee' AND envoyee_le IS NULL AND appel_id IS NOT DISTINCT FROM $4)) FOR UPDATE"
 )
 
@@ -1049,7 +1161,8 @@ async def _reecrire_la_ligne(connexion: asyncpg.Connection, a: _ACommande, numer
         await _ecrire_les_lignes(connexion, numero, a.etablissement_id, a.calculees)
         await connexion.execute(
             "UPDATE mark.resto_client SET prenom = coalesce($3, prenom), nb_commandes = nb_commandes + $5, maj_le = $4 WHERE site_id = $1 AND telephone = $2",
-            a.etablissement_id, client["telephone"], client.get("prenom"), a.maintenant, 1 if ancienne["statut"] == "annulee" else 0,  # rouverte : l'annulation l'avait retirée du compte
+            # rouverte : l'annulation l'avait retirée du compte ; une neuve qui en remplace une (10B-c) n'y est jamais entrée
+            a.etablissement_id, client["telephone"], client.get("prenom"), a.maintenant, 1 if ancienne["statut"] == "annulee" and ancienne["remplace"] is None else 0,
         )
         oublier(connexion, ("nb_commandes_du_client", a.etablissement_id, client["telephone"]))
         oublier(connexion, cle_du_client(a.etablissement_id, client["telephone"]))
@@ -1066,7 +1179,10 @@ async def _controler_la_commande(
     fuseau = ZoneInfo(await fuseau_de(connexion, etablissement_id))
     mode = brouillon.get("mode")
     heure_voulue = brouillon.get("heure_voulue")
-    refus = _manques_de_la_demande(brouillon, jeton_relecture, maintenant_) or await creneau_refuse(connexion, etablissement_id, mode, heure_voulue, maintenant_, fuseau)
+    remplacee = await commande_remplacee(connexion, etablissement_id, brouillon.get("remplace"))  # point 11 : l'heure gardée n'est jamais contrôlée
+    sans_ajout = await _ne_prepare_rien_de_plus(connexion, etablissement_id, brouillon, remplacee, heure_voulue, mode)
+    refus = (_manques_de_la_demande(brouillon, jeton_relecture, maintenant_, gardee=heure_gardee(remplacee, heure_voulue, mode))
+             or (None if sans_ajout else await creneau_refuse(connexion, etablissement_id, mode, heure_voulue, maintenant_, fuseau, remplacee=remplacee)))
     if refus is not None:
         return refus, None, None
     moment = heure_voulue or maintenant_  # l'ouverture au moment de la commande (l'heure voulue si elle est planifiée)
@@ -1076,7 +1192,7 @@ async def _controler_la_commande(
     ruptures = {r["code_caisse"] for r in await ruptures_du_restaurant(connexion, etablissement_id, moment, relire=True)}
     reglages = await reglages_de_l_enregistrement(connexion, etablissement_id, relire=True)  # UNE lecture, relue à la base : moyens, plafond, module, préfixe du numéro
     panier = _Panier(carte, mode, ruptures, reglages["module"]["moities_prix"], maintenant_.astimezone(fuseau), heure_voulue)  # RET6 : la règle de l'établissement
-    calculees, sous_total, erreur = _lignes(panier, brouillon["lignes"])
+    calculees, sous_total, erreur = _lignes(panier, brouillon["lignes"], await deja_commandees(connexion, etablissement_id, brouillon.get("remplace")))
     if erreur:
         return erreur, None, None
     zone, frais, erreur = await _zone_et_frais(connexion, etablissement_id, mode, brouillon.get("zone_id"), sous_total)  # livraison : la zone de CET établissement
@@ -1088,7 +1204,7 @@ async def _controler_la_commande(
     if erreur:
         return erreur, None, None
     paiement, moyens, reste = _reglement_du_brouillon(brouillon)
-    annonce, heure_annoncee = await _heure_annoncee(connexion, etablissement_id, mode, heure_voulue, maintenant_, zone, etat)  # écrite ici, sur la demande : la puce ne la touche plus
+    annonce, heure_annoncee = await _heure_annoncee(connexion, etablissement_id, mode, heure_voulue, maintenant_, zone, etat, remplacee["racine"] if remplacee else None, remplacee)  # écrite ici, sur la demande : la puce ne la touche plus
     a = _ACommande(
         etablissement_id, brouillon, mode, brouillon.get("client") or {}, brouillon.get("cree_par", "agent"), heure_voulue, heure_annoncee, zone, retenues, calculees,
         sous_total, frais, total, paiement, moyens, reste, _cle_doublon(brouillon, calculees), maintenant_, fuseau, reglages, statut,
@@ -1114,6 +1230,15 @@ async def _retirer_du_compte_du_client(connexion: asyncpg.Connection, etablissem
         "UPDATE mark.resto_client SET nb_commandes = GREATEST(nb_commandes - 1, 0), maj_le = $3 WHERE site_id = $1 AND telephone = $2", etablissement_id, telephone, maintenant_)
     oublier(connexion, cle_du_client(etablissement_id, telephone))
     oublier(connexion, ("nb_commandes_du_client", etablissement_id, telephone))
+
+
+# 10B-c (X20) : une commande remplacée et sa neuve comptent pour UNE. La neuve n'entre pas au compte à son écriture : elle n'en sort pas tant que l'ancienne est tenue ;
+# l'ancienne n'en sort pas quand une neuve tenue la remplace. Lu par la requête du changement de statut, dans sa transaction.
+_HORS_DU_COMPTE = (
+    "((mark.resto_commande.remplace IS NOT NULL AND NOT EXISTS (SELECT 1 FROM mark.resto_commande a WHERE a.site_id = $2 AND a.numero = mark.resto_commande.remplace "
+    "AND a.statut IN ('annulee', 'refusee'))) "
+    "OR EXISTS (SELECT 1 FROM mark.resto_commande n WHERE n.site_id = $2 AND n.remplace = $1 AND n.statut NOT IN ('annulee', 'refusee'))) AS hors_du_compte"
+)
 
 
 async def changer_statut(
@@ -1142,10 +1267,10 @@ async def changer_statut(
             "UPDATE mark.resto_commande SET statut = $4, maj_le = $5, tentatives = tentatives + CASE WHEN $4 = 'envoyee' THEN 1 ELSE 0 END, "
             # Lot 16 : l'heure de l'envoi (la montre du suivi « restée nouvelle ») et celle de l'acceptation, posées par la couche d'accès, de l'heure de la source d'heure (D6)
             "envoyee_le = CASE WHEN $4 = 'envoyee' THEN $5 ELSE envoyee_le END, acceptee_le = CASE WHEN $4 = 'acceptee' AND acceptee_le IS NULL THEN $5 ELSE acceptee_le END "
-            "WHERE numero = $1 AND site_id = $2 AND statut = $3 RETURNING telephone",
+            "WHERE numero = $1 AND site_id = $2 AND statut = $3 RETURNING telephone, " + _HORS_DU_COMPTE,
             numero, etablissement_id, de, vers, maintenant_,
         )
-        if passee is not None and vers in SORTIES_DU_COMPTE:
+        if passee is not None and vers in SORTIES_DU_COMPTE and not passee["hors_du_compte"]:
             await _retirer_du_compte_du_client(connexion, etablissement_id, passee["telephone"], maintenant_)
     if passee is not None:
         return Resultat("OK", {"numero": str(numero), "de": de, "vers": vers})
@@ -1153,6 +1278,45 @@ async def changer_statut(
     if actuel is None:
         return Resultat("INTROUVABLE", {"numero": str(numero)})
     return Resultat("DEJA_FAIT" if actuel == vers else "INTERDIT", {"statut_actuel": actuel, "de": de, "vers": vers})
+
+
+async def accorder_la_retenue(
+    connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, source: str, *, ancienne: tuple[str, str] | None = None
+) -> Resultat:
+    """La retenue accordée part (``retenue → nouvelle``). 10B-c (audit de Pierre, point 3) : ``ancienne`` = ``(numéro, statut)`` d'une commande jamais envoyée qu'elle
+    remplace ; elle passe ``annulee`` dans la MÊME transaction : une coupure entre les deux ne laisse ni l'ancienne annulée sans la neuve, ni l'inverse. Un refus pour
+    l'ancienne (l'envoi vient de la prendre) n'empêche rien : elle est retirée après l'envoi de la neuve. Rend le résultat du pas de la neuve ; tout autre que ``OK``
+    défait l'ensemble.
+    Reprise 5 (relecteur 2, G2) : une commande ne peut être remplacée qu'UNE fois. La commande remplacée est verrouillée (``FOR UPDATE``) : deux accords concurrents passent l'un après
+    l'autre, et le second voit la neuve déjà partie ; il n'accorde rien et rend ``REFUSEE`` (``raison: deja_remplacee``), c'est à l'appelant d'annuler la neuve et d'alerter."""
+    transaction = connexion.transaction()
+    await transaction.start()
+    try:
+        if await _deja_remplacee_par_une_autre(connexion, etablissement_id, uuid.UUID(str(numero))):
+            await transaction.rollback()
+            return Resultat("REFUSEE", {"raison": "deja_remplacee"}, "")
+        if ancienne is not None:
+            await changer_statut(connexion, etablissement_id, ancienne[0], ancienne[1], "annulee", source)
+        resultat = await changer_statut(connexion, etablissement_id, numero, "retenue", "nouvelle", source)
+    except BaseException:
+        await transaction.rollback()
+        raise
+    if resultat.statut == "OK":
+        await transaction.commit()
+    else:
+        await transaction.rollback()
+    return resultat
+
+
+async def _deja_remplacee_par_une_autre(connexion: asyncpg.Connection, etablissement_id: int, numero: uuid.UUID) -> bool:
+    """La commande que ``numero`` remplace l'est-elle déjà par une AUTRE neuve partie (ni retenue ni morte) ? La remplacée est verrouillée avant la lecture."""
+    remplace = await connexion.fetchval("SELECT remplace FROM mark.resto_commande WHERE site_id = $1 AND numero = $2", etablissement_id, numero)
+    if remplace is None:
+        return False
+    await connexion.execute("SELECT 1 FROM mark.resto_commande WHERE site_id = $1 AND numero = $2 FOR UPDATE", etablissement_id, remplace)
+    return bool(await connexion.fetchval(
+        f"SELECT EXISTS (SELECT 1 FROM mark.resto_commande WHERE site_id = $1 AND remplace = $2 AND numero <> $3 AND statut <> 'retenue' AND statut NOT IN {MORTS_EN_SQL})",
+        etablissement_id, remplace, numero))
 
 
 def _commande(r: asyncpg.Record) -> dict:
@@ -1188,10 +1352,59 @@ async def commande_complete(connexion: asyncpg.Connection, etablissement_id: int
         "consigne_livreur": r["consigne_livreur"], "cause_echec": r["cause_echec"], "envoyee_le": r["envoyee_le"], "acceptee_le": r["acceptee_le"],
         "lignes": [
             {"code_caisse": l["code_caisse"], "nom": l["nom"], "prix_unitaire": l["prix_unitaire"], "quantite": l["quantite"], "note": l["note"],
-             "choix": json_(l["choix"]) or [], "retires": list(l["retires"] or []), "formule_id": l["formule_ref"], "poids_g": l["poids_g"]}
+             "choix": json_(l["choix"]) or [], "retires": list(l["retires"] or []), "formule_id": l["formule_ref"], "poids_g": l["poids_g"], "offerte": l["offerte"]}
             for l in lignes
         ],
+        "remplace": str(r["remplace"]) if r["remplace"] else None, "modification": await _modification(connexion, etablissement_id, r["remplace"]),
     }
+
+
+async def produits_des_codes(connexion: asyncpg.Connection, etablissement_id: int, codes: list[str]) -> dict[str, dict]:
+    """10B-c (E3 ; audit B2) : pour chaque code de caisse d'une déclinaison, ce qu'une ligne reprise doit porter comme à l'ajout, lu à la carte de CET établissement en UNE
+    requête : la référence du produit (``ref``), son lot de vente, sa vente au poids (``unite``, ``prix_par_unite``, ``arrondi``) et son accord écrit en surcouche
+    (``genre``, ``nom_commun``), et le nom de la déclinaison quand le produit en a plusieurs (``declinaison``, audit de Pierre R4 : la déclinaison dite). La ligne propre à
+    l'établissement passe avant celle de la carte commune, table par table. Un code inconnu n'est pas rendu."""
+    if not codes:
+        return {}
+    lignes = await connexion.fetch(
+        "SELECT d.code_caisse, d.produit_ref, d.nom, p.lot_de_vente, p.unite, p.prix_par_unite, p.arrondi, s.genre, s.nom_commun, "
+        "(SELECT count(*) FROM mark.resto_declinaison a WHERE a.produit_ref = d.produit_ref AND (a.site_id IS NULL OR a.site_id = $1)) AS declinaisons "
+        "FROM mark.resto_declinaison d "
+        "LEFT JOIN mark.resto_produit p ON p.ref = d.produit_ref AND (p.site_id IS NULL OR p.site_id = $1) "
+        "LEFT JOIN mark.resto_surcouche s ON s.objet = 'produit' AND s.ref = d.produit_ref AND (s.site_id IS NULL OR s.site_id = $1) "
+        "WHERE (d.site_id IS NULL OR d.site_id = $1) AND d.code_caisse = ANY($2::text[]) "
+        "ORDER BY d.site_id NULLS FIRST, p.site_id NULLS FIRST, s.site_id NULLS FIRST", etablissement_id, list(codes))
+    return {
+        r["code_caisse"]: {"ref": str(r["produit_ref"]), "lot_de_vente": r["lot_de_vente"], "unite": r["unite"], "prix_par_unite": r["prix_par_unite"], "arrondi": r["arrondi"],
+                           "genre": r["genre"], "nom_commun": r["nom_commun"], "declinaison": r["nom"] if r["declinaisons"] > 1 else None}
+        for r in lignes
+    }
+
+
+async def _modification(connexion: asyncpg.Connection, etablissement_id: int, remplace: uuid.UUID | None) -> dict | None:
+    """10B-c (X9) : ce que la caisse doit savoir d'une neuve qui remplace une commande DÉJÀ partie (``envoyee_le`` ou ``ref_fournisseur``) : les textes du ticket
+    réglés (la marque, ``mot_du_remplacement``, ``aucun_article_change``, ``mot_du_retrait`` ; audit M4, audit de Pierre R4), le numéro court remplacé et les lignes d'avant, leurs choix et retraits compris (la
+    différence s'écrit à la traduction). ``None`` sans remplacement, ou quand l'ancienne n'est jamais partie (une seule version
+    existe chez la caisse : la neuve, sans marque). L'ancienne et ses lignes en UNE requête, dans CET établissement."""
+    if remplace is None:
+        return None
+    r = await connexion.fetchrow(
+        "SELECT c.numero_court, c.envoyee_le, c.ref_fournisseur, c.note, c.mode, c.heure_voulue, c.adresse, "
+        "COALESCE(json_agg(json_build_object('code_caisse', l.code_caisse, 'nom', l.nom, 'quantite', l.quantite, 'choix', l.choix, 'retires', l.retires, 'note', l.note) ORDER BY l.rang) "
+        "FILTER (WHERE l.numero IS NOT NULL), '[]'::json) AS lignes "
+        "FROM mark.resto_commande c LEFT JOIN mark.resto_commande_ligne l ON l.numero = c.numero AND l.site_id = c.site_id "
+        "WHERE c.site_id = $1 AND c.numero = $2 GROUP BY c.numero", etablissement_id, remplace)
+    if r is None or (r["envoyee_le"] is None and not r["ref_fournisseur"]):
+        return None
+    lignes = json.loads(r["lignes"]) if isinstance(r["lignes"], str) else r["lignes"]
+    reglages = await reglages_du_module(connexion, etablissement_id)
+    fuseau = await fuseau_de(connexion, etablissement_id)
+    heure = r["heure_voulue"]  # l'heure demandée seulement : l'heure annoncée se recalcule à chaque version, elle n'est pas un changement
+    adresse = json.loads(r["adresse"]) if isinstance(r["adresse"], str) else r["adresse"]
+    return {"marque": reglages["marque_modification"], "mot_du_remplacement": reglages["mot_du_remplacement"], "aucun_article_change": reglages["aucun_article_change"],
+            "mot_du_retrait": reglages["mot_du_retrait"], "remplace": r["numero_court"], "lignes_avant": lignes, "fuseau": fuseau,
+            # second audit de Pierre (point 15) : le reste que la neuve peut changer, comparé à elle pour la tête du ticket (``modification.autres_changements``)
+            "avant": {"note": r["note"], "mode": r["mode"], "heure": heure.astimezone(ZoneInfo(fuseau)).strftime("%H:%M") if heure else None, "adresse": adresse or None}}
 
 
 async def statut_commande(
@@ -1226,18 +1439,33 @@ async def statut_commande(
     return Resultat("OK", {"commandes": [_commande(r) for r in lignes]})
 
 
+# 10B-c (audit de Fable, D1) : UNE commande par famille (la racine et tout ce qui la remplace, de maillon en maillon), lue sur le jour de service ($1 l'établissement, $2 et $3 ses
+# bornes) : la vivante la plus avancée dans la chaîne ($4, l'appel en cours, est écarté avant ce choix) (``pas`` : la distance à la racine, l'heure de création ne départage que deux neuves du même rang) ; si aucune ne vit, la dernière. Une commande remplacée par une neuve vivante, même à plusieurs maillons, n'est jamais rendue : un numéro
+# court, une commande. Le cloisonnement par établissement est dans chaque lecture de la requête.
+_UNE_PAR_FAMILLE = (
+    "WITH RECURSIVE montee AS ("
+    "SELECT numero AS depart, numero, remplace, 0 AS pas FROM mark.resto_commande WHERE site_id = $1 AND cree_le >= $2 AND cree_le < $3 "
+    "UNION ALL SELECT m.depart, p.numero, p.remplace, m.pas + 1 FROM montee m JOIN mark.resto_commande p ON p.site_id = $1 AND p.numero = m.remplace), "
+    "famille AS (SELECT depart AS numero, numero AS racine, pas FROM montee WHERE remplace IS NULL), "
+    "retenue_de_la_famille AS (SELECT DISTINCT ON (f.racine) c.numero FROM famille f JOIN mark.resto_commande c ON c.site_id = $1 AND c.numero = f.numero "
+    "AND ($4::text IS NULL OR c.appel_id IS DISTINCT FROM $4) "  # second audit de Pierre : la neuve de CET appel est écartée AVANT le choix, sinon elle emporte sa famille et L12 n'est plus lue
+    f"ORDER BY f.racine, (c.statut IN {MORTS_EN_SQL}), f.pas DESC, c.cree_le DESC)"
+)
+
+
 async def commandes_du_jour_de_service(
     connexion: asyncpg.Connection, etablissement_id: int, exclure_appel: str | None = None, jour: date | None = None,
 ) -> list[dict[str, Any]]:
     """Les commandes de CET établissement dans le jour de service, les plus récentes d'abord, au plus ``LIMITE_DES_COMMANDES_DU_JOUR``, chacune avec ses lignes
     (``lignes`` : ``[{nom, quantite}]``) lues dans la MÊME requête. ``exclure_appel`` : la retenue de l'appel en cours n'est pas une commande « retrouvée » (une commande sans
-    appel, du portail ou de la caisse, reste lue). Appelée avec la lecture du jour seulement : le filtre de l'établissement et du jour est dans la requête."""
+    appel, du portail ou de la caisse, reste lue). 10B-c (audit de Fable, D1) : une seule commande par famille de remplacements (``_UNE_PAR_FAMILLE``). Appelée avec la lecture du jour seulement : le filtre de l'établissement et du jour est dans la requête."""
     debut, fin = await _fenetre(connexion, etablissement_id, jour)
     rows = await connexion.fetch(
+        f"{_UNE_PAR_FAMILLE} "
         "SELECT c.numero, c.numero_court, c.statut, c.mode, c.total, c.telephone, c.prenom, c.adresse, c.heure_voulue, c.heure_annoncee, "
         "COALESCE(json_agg(json_build_object('nom', l.nom, 'quantite', l.quantite) ORDER BY l.rang) FILTER (WHERE l.numero IS NOT NULL), '[]'::json) AS lignes "
         "FROM mark.resto_commande c LEFT JOIN mark.resto_commande_ligne l ON l.numero = c.numero AND l.site_id = c.site_id "
-        "WHERE c.site_id = $1 AND c.cree_le >= $2 AND c.cree_le < $3 AND ($4::text IS NULL OR c.appel_id IS DISTINCT FROM $4) "
+        "WHERE c.site_id = $1 AND c.numero IN (SELECT numero FROM retenue_de_la_famille) AND ($4::text IS NULL OR c.appel_id IS DISTINCT FROM $4) "
         "GROUP BY c.numero ORDER BY c.cree_le DESC LIMIT $5",
         etablissement_id, debut, fin, exclure_appel, LIMITE_DES_COMMANDES_DU_JOUR,
     )

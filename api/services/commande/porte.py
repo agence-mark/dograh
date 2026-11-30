@@ -19,6 +19,7 @@ from loguru import logger
 
 from api.db.bases_clients.recherche_liste_moteur import norme_de_recherche
 from api.db.bases_clients.horloge import horloge
+from api.db.bases_clients.restauration_commun import PANNES_DE_BASE
 from api.schemas.apres_appel import numero_e164
 from api.schemas.workflow_configurations import DEFAULT_COMMANDE_FOIS_AVANT_LA_SORTIE
 from api.services.actions_communes import issues as ISSUES
@@ -45,6 +46,8 @@ from api.services.etablissements.appel import CLE_NUMERO_TRANSFERT
 from api.services.commande import contrat, etat_pour_le_modele, moteur
 from api.services.commande.moteur.socle import prealable_du_metier
 from api.services.commande.moteur.socle import CLE_STATUT_LU
+from api.services.commande.moteur.changement import reprendre_la_commande_visee
+from api.services.commande.moteur.lecture import CLE_NUMERO_RETROUVE
 from api.services.commande.briques import formule_a_etapes, ligne_de_formule_limitee
 from api.services.commande.briques import formule as FO
 from api.services.commande import etape as ETAPE
@@ -93,7 +96,7 @@ def regles_de_la_commande(ctx: Any):
 # L'ordre d'exécution des cases (``banc-b5/contrat_b5.py`` ``fiche_vers_items``, aux noms de la version finale ; vérifié contre le guichet de
 # ``banc-b13/commande_b13.py`` ``executer_fiche``) : vider et annuler, réponse, retraits, changements, ajouts, informations, c'est tout.
 ORDRE_DES_CASES = (
-    "vider_le_panier", "annuler_la_commande", "annuler_une_commande_enregistree", contrat.CASE_RETROUVER, "reponse", "retirer_article", "changer_quantite", "ajouter",
+    "vider_le_panier", "annuler_la_commande", contrat.CASE_RETROUVER, "annuler_une_commande_enregistree", contrat.CASE_GARDER, "reponse", "retirer_article", "changer_quantite", "ajouter",
     "mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", *contrat.CASES_DE_FIN, "note_generale",  # les cases de fin viennent du contrat, dans son ordre
     "code_de_remise", "reduction_annoncee", "c_est_tout",
 )
@@ -137,6 +140,15 @@ A_FAIRE_AVANT_LE_NUMERO_DICTE = (  # C6 n° 12 : DC10, le modèle dit ce que la 
 )
 A_FAIRE_DE_L_ANNULATION_FAITE = "dis-lui avec tes mots que sa commande est annulée, sans prix"  # C6 n° 7 : DC4, second temps
 A_FAIRE_DE_L_ANNULATION_EN_COURS = "dis-lui avec tes mots que la commande n'est pas passée : rien n'est enregistré"  # C6 n° 7 : la commande en cours annulée
+A_FAIRE_DES_FAITS = {  # second audit de Pierre (point 14) : un fait de 10B-c que le modèle dit avec ses mots ; le code ne dit rien lui-même
+    "annulation_retiree": "dis-lui avec tes mots que sa commande est gardée : l'annulation est retirée",
+    "annulation_deja_demandee": "dis-lui avec tes mots que l'annulation de cette commande a déjà été demandée : rien de plus à faire de sa part",
+    "remise_ne_s_applique_plus": "dis-lui avec tes mots que la remise citée ne s'applique plus à sa commande changée ; le nouveau total est dit par le code",
+    "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée, et demande-lui ce qu'elle veut",
+    "changement_annule": "dis-lui avec tes mots que le changement est annulé : sa commande reste comme avant",
+    "commande_rechargee": "dis-lui avec tes mots que sa commande ne peut plus être rechargée : ne dis pas qu'elle peut encore changer",
+}
+FAITS_DITS_QUAND_FAUX = frozenset({"commande_rechargee"})  # son fait est « faux » : il dit que la commande n'a pas pu être rechargée
 A_FAIRE_DE_LA_QUESTION = "puis pose la question, dans une même phrase naturelle"  # la question née dans ce tour se pose quel que soit le refus dit avant
 
 
@@ -381,7 +393,7 @@ def _question_de(r: Resultat, numero: int, tour: int, p_de_la_question: dict[str
 
 def _faits_gardes() -> tuple[str, ...]:
     """Ce que le modèle ne voit jamais d'un résultat."""
-    return ("panier", CLE_ARTICLE_DIT, moteur.CLE_OPTION_DITE, moteur.CLE_CANDIDATS, CLE_STATUT_LU)
+    return ("panier", CLE_ARTICLE_DIT, moteur.CLE_OPTION_DITE, moteur.CLE_CANDIDATS, CLE_STATUT_LU, CLE_NUMERO_RETROUVE)
 
 
 def faits_publics_de_la_commande(r: Resultat) -> dict[str, Any]:
@@ -428,7 +440,7 @@ async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: mote
         return moteur.repondre_au_numero_affiche(p, sens, appelant)  # C7 : la seule voie par laquelle le numéro qui s'affiche est gardé ou refusé
     if question["type"] == RQ.TYPE_ANNULATION:
         if sens == "accepte":
-            return await moteur.annuler_commande_enregistree(source, p, regles)  # DC4, second temps : annulée, puis confirmée par le code
+            return await moteur.annuler_commande_enregistree(source, p, regles, appelant.appel_id)  # DC4, second temps : annulée, puis confirmée par le code
         if sens == "refuse":
             return Resultat("OK", {"annulation_abandonnee": True}, "")  # seul un « non » dit abandonne ; la commande reste enregistrée
         # Pierre 7 : « autre » (une fiche sans réponse, un mauvais numéro écartés, « euh attendez ») n'abandonne rien : la question reste posée
@@ -1051,8 +1063,9 @@ def _annulation_ou_suite(fiche_du_modele: dict[str, Any], fiche: dict[str, Any])
     """T32 (Evan, 29/11) : « Une regina, et annulez tout » : la fiche annule ET dit autre chose (un article, une valeur, une ligne changée, un règlement). On ne sait pas s'il garde la
     regina ou s'il annule : rien n'est exécuté, ni l'annulation ni les autres cases, aucun état ne bouge, et le fait brut (les cases en conflit) revient au modèle, qui demande au client.
     Les conflits se mesurent sur la fiche lue (cases sans objet déjà écartées), jamais sur ses mots ; l'annulation, sur la fiche du modèle : écartée parce que la commande est déjà
-    enregistrée, elle a été DITE et l'ambiguïté reste. ``vider_le_panier``, la réponse et « c'est tout » ne sont pas un conflit. Rend l'enveloppe du refus, ou ``None``."""
-    if fiche_du_modele.get("annuler_la_commande") is not True:
+    enregistrée, elle a été DITE et l'ambiguïté reste. ``vider_le_panier``, la réponse et « c'est tout » ne sont pas un conflit. Rend l'enveloppe du refus, ou ``None``.
+    10B-c (C4) : de même pour l'annulation d'une commande enregistrée (celle de cet appel ou la commande retrouvée) : « annulez ma commande et ajoutez un article »."""
+    if fiche_du_modele.get("annuler_la_commande") is not True and fiche_du_modele.get("annuler_une_commande_enregistree") is not True:
         return None
     en_conflit = [c for c in CASES_QUI_SUIVENT_UNE_ANNULATION if fiche.get(c) not in (None, "", [], {}, False)]
     if not en_conflit:
@@ -1318,29 +1331,66 @@ async def _case_c_est_tout(f: LaFiche) -> tuple[Resultat, str] | None:
 
 
 async def _case_annuler_enregistree(f: LaFiche) -> tuple[Resultat, str]:
-    if moteur.commande_de_l_appel(f.p) is not None:
+    if moteur.commande_visee_par_l_annulation(f.p) is not None:  # R1 : la commande gardée après une allergie aussi
         # DC4 (Evan, 22/11) : premier temps : la question de confirmation, posée par le modèle avec le montant (exigé de sa phrase, C6 n° 7) ; rien n'est annulé avant le « oui »
         RQ.demander_l_annulation(f.p)
         return Resultat("OK", {"confirmation_demandee": True}, ""), "annuler_une_commande_enregistree"
-    return await moteur.annuler_commande_enregistree(f.source, f.p, f.regles), "annuler_une_commande_enregistree"  # la raison du refus (introuvable)
+    return await moteur.annuler_commande_enregistree(f.source, f.p, f.regles, f.appelant.appel_id), "annuler_une_commande_enregistree"  # la raison du refus (introuvable)
 
 
 ESSAIS_DE_RETROUVER = 2  # recherches sans résultat permises dans un appel : la première demande une donnée de plus, la seconde dit qu'il manque tout et ouvre le transfert
 
 
+CASES_DU_PANIER_REFUSEES_SANS_COMMANDE = frozenset({"ajouter", "retirer_article", "changer_quantite"})
+
+
 async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
     """``retrouver_une_commande_enregistree`` (version 7) : la commande du jour d'un appel d'avant, par le numéro qui appelle ou par deux données. Retrouvée : elle est « visée »
-    dans la fiche de l'appel (la case se cache) ; introuvable : la recherche est comptée ; base indisponible : rien n'est compté, rien n'est dit de faux."""
+    dans la fiche de l'appel (la case se cache) ; introuvable : la recherche est comptée ; base indisponible : rien n'est compté, rien n'est dit de faux.
+    10B-c (E3) : retrouvée et encore modifiable, elle devient la commande de cet appel (``reprendre_la_commande_visee``) ; le panier d'avant la fiche est alors celui-là,
+    pour qu'un ajout dit dans la même fiche soit un changement (« ajoutez un article à ma commande »)."""
     fiche_de_l_appel = f.ctx.fiche
     demande = {k: v for k, v in f.fiche[contrat.CASE_RETROUVER].items() if v not in (None, "", [])}
     essais = int(fiche_de_l_appel.get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0)
     transfert_regle = bool((f.ctx.appel or {}).get(CLE_NUMERO_TRANSFERT))
     r = await moteur.retrouver_commande(f.source, f.p, f.regles, f.appelant, demande=demande, essais=essais, transfert_regle=transfert_regle)
     if r.statut == "OK":
-        fiche_de_l_appel[contrat.CLE_COMMANDE_VISEE] = {"numero_court": r.faits["commande"]["numero_court"]}
+        numero = str(r.faits[CLE_NUMERO_RETROUVE])
+        # Audit de Pierre (point 7) : la commande n'est « visée » (la recherche se cache) qu'APRÈS son rechargement ; une panne au rechargement lève avant la clé, la
+        # recherche reste offerte et un ajout au tour suivant n'ouvre jamais une commande neuve à côté
+        try:
+            reprise = await reprendre_la_commande_visee(f.source, f.p, numero, str(r.faits["ou_en_est"]), trouvee_par=r.faits.get("trouvee_par"))
+        except PANNES_DE_BASE:
+            # second audit de Pierre (petits rejoués) : retrouvée mais pas rechargée : le panier est vide, les cases du panier sont refusées jusqu'à une recherche qui réussit
+            logger.error("[.mark] la commande retrouvée ne se recharge pas : base indisponible")
+            fiche_de_l_appel[contrat.CLE_RETROUVEE_NON_RECHARGEE] = numero
+            return Resultat("INDISPONIBLE", {"lecture_impossible": True, "commande_pas_rechargee": True}, ""), contrat.CASE_RETROUVER
+        fiche_de_l_appel.pop(contrat.CLE_RETROUVEE_NON_RECHARGEE, None)
+        fiche_de_l_appel[contrat.CLE_COMMANDE_VISEE] = {"numero_court": r.faits["commande"]["numero_court"], "numero": numero}
+        if reprise:
+            f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)
     elif r.statut == "INTROUVABLE":
         fiche_de_l_appel[contrat.CLE_ESSAIS_DE_RETROUVER] = essais + 1
     return r, contrat.CASE_RETROUVER
+
+
+def _refuse_faute_de_commande_rechargee(f: LaFiche, case: str) -> bool:
+    """Second audit de Pierre (petits) : la commande cherchée est retrouvée mais ne s'est pas rechargée (base en panne) : une case du panier qui la changerait est refusée
+    (``commande_pas_modifiable``), jamais faite sur un panier vide qui deviendrait une commande neuve. ``True`` : refusée."""
+    if case not in CASES_DU_PANIER_REFUSEES_SANS_COMMANDE or not f.ctx.fiche.get(contrat.CLE_RETROUVEE_NON_RECHARGEE) or moteur.commande_de_l_appel(f.p) is not None:
+        return False
+    f.refus.append(B.refus("commande_pas_modifiable", [case], a_faire=(
+        "la commande qu'elle cherche est retrouvée mais ne se recharge pas (base indisponible) : rien n'est ajouté ni changé ; dis-lui avec tes mots que tu la rouvres, "
+        "et refais la recherche")))
+    return True
+
+
+async def _case_du_panier(f: LaFiche, case: str) -> tuple[Resultat, str | None] | None:
+    """Les cases qui changent les lignes du panier (``None`` : la case n'en est pas une, ou elle est refusée faute de commande rechargée)."""
+    if _refuse_faute_de_commande_rechargee(f, case):
+        return None
+    cases = {"retirer_article": _case_retirer, "changer_quantite": _case_changer_quantite, "ajouter": _case_ajouter, "c_est_tout": _case_c_est_tout}
+    return await cases[case](f) if case in cases else None
 
 
 async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | None] | None:
@@ -1364,10 +1414,14 @@ async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | Non
         return await _case_annuler_enregistree(f)
     if case == contrat.CASE_RETROUVER:
         return await _case_retrouver(f)
+    if case == contrat.CASE_GARDER:
+        r = await moteur.garder_la_commande(f.source, f.p, f.appelant.appel_id)
+        if moteur.commande_de_l_appel(f.p) is not None:  # R2 : gardée, elle est rechargée ; un ajout dans la même fiche la change (comme après la recherche)
+            f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)
+        return r, case
     if case == "reponse":
         return None if f.reponse_sans_objet else await _case_reponse(f)
-    cases = {"retirer_article": _case_retirer, "changer_quantite": _case_changer_quantite, "ajouter": _case_ajouter, "c_est_tout": _case_c_est_tout}
-    return await cases[case](f) if case in cases else None
+    return await _case_du_panier(f, case)
 
 
 def heures_a_dire(f: LaFiche) -> list[Resultat]:
@@ -1396,6 +1450,22 @@ async def _appliquer(f: LaFiche) -> None:
             f.dernier = r
             f.bruts.append(r)
         f.ex.executees.append(case)
+        if case == contrat.CASE_RETROUVER and moteur.commande_de_l_appel(f.p) is None and _refuser_la_suite_de_retrouver(f):
+            return
+
+
+def _refuser_la_suite_de_retrouver(f: LaFiche) -> bool:
+    """10B-c (E7) : retrouver n'a rien repris dans le panier (commande prête, finie, introuvable, base en panne) : les cases qui suivent dans la même fiche (le panier,
+    l'annulation, les informations) ne s'exécutent pas, jamais sur une commande neuve que la personne n'a pas demandée ; le refus ``commande_pas_modifiable`` les rend au
+    modèle, avec les faits de la recherche. ``True`` : il reste des cases, elles sont refusées."""
+    ordre = ordre_des_cases(f.fiche)
+    restantes = [c for c in ordre[ordre.index(contrat.CASE_RETROUVER) + 1:] if c not in f.ecartees and c not in f.deja_faites]
+    if not restantes:
+        return False
+    f.refus.append(B.refus("commande_pas_modifiable", restantes, a_faire=(
+        "rien n'est exécuté des cases refusées : la commande cherchée n'est pas reprise (faits de retrouver_une_commande_enregistree) ; "
+        "dis-lui avec tes mots où elle en est, puis demande-lui ce qu'elle veut")))
+    return True
 
 
 # --------------------------------------------------------------------------- 3. conclure
@@ -1598,6 +1668,7 @@ def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[in
         consignes.append((C.RESTE, str(textes["a_faire"])))  # C6 n° 5 et 6 : le modèle dit le fait accompli, le code la suite
     if textes.get("a_faire_du_numero"):
         consignes.append((C.RESTE, str(textes["a_faire_du_numero"])))  # 8b-2 : le numéro change, le code le dit après la phrase du modèle ; sa consigne est rangée à part, ``une_consigne`` les met dans l'ordre
+    consignes.extend(consignes_des_faits([*f.bruts, *([f.dernier] if f.dernier is not None else [])]))  # point 14 : un fait de 10B-c n'est jamais sans consigne
     if refusants:  # C5 : le refus se lit sur les refusants, plus sur le texte de secours (une suggestion vide garde sa consigne)
         # Le refus se dit une fois comme un fait (B3, M5, C7, DF7) ; redit, le journal donne l'issue, puis la sortie. Une question née avec le refus se dit d'une seule voix avec lui.
         etape = J.fait_redit(p, " ".join(J.identite_du_refus(r) for r in refusants), tour, _seuil_de_sortie(ctx))
@@ -1628,6 +1699,18 @@ async def _dire(f: LaFiche) -> dict[str, Any]:
     if f.article_deja_note:
         retour["faits"]["article_deja_note"] = f.article_deja_note  # T36 : un fait brut, jamais une phrase
     return retour
+
+
+def consignes_des_faits(resultats: list[Resultat]) -> list[tuple[int, str]]:
+    """Second audit de Pierre (point 14) : la consigne de chaque fait de ``A_FAIRE_DES_FAITS`` que ces résultats portent, une fois chacune, dans l'ordre des faits."""
+    consignes: list[tuple[int, str]] = []
+    for fait, texte in A_FAIRE_DES_FAITS.items():
+        for r in resultats:
+            valeur = r.faits.get(fait)
+            a_dire = valeur is False if fait in FAITS_DITS_QUAND_FAUX else bool(valeur)
+            if a_dire and (C.RESTE, texte) not in consignes:
+                consignes.append((C.RESTE, texte))
+    return consignes
 
 
 def refusants_de_la_fiche(f: LaFiche) -> list[Resultat]:
@@ -1666,8 +1749,9 @@ def _faits_de_la_fiche(p, bloquant, dernier, refusants, heures, nee) -> dict[str
         faits["refus_de_la_fiche"] = [_refus_pour_le_modele(r) for r in refusants]  # tous les refus de la fiche, avec la question ouverte du registre : le modèle dit les deux
     if heures:
         faits["heure_a_dire"] = [_refus_pour_le_modele(r) for r in heures]  # ce qui manque de l'heure voulue : le modèle le demande avec ses mots
-    if nee is not None and nee.get("type") == RQ.TYPE_ANNULATION and (p.get("enregistree") or {}).get("total") is not None:
-        faits["annulation_a_confirmer"] = {"montant": p["enregistree"]["total"]}  # DC4 (Q2 = A) : le modèle pose la question, le montant est un fait que la barrière des chiffres laisse passer
+    visee = moteur.commande_visee_par_l_annulation(p)  # R1 : la commande de l'appel, ou celle qu'une allergie a gardée
+    if nee is not None and nee.get("type") == RQ.TYPE_ANNULATION and (visee or {}).get("total") is not None:
+        faits["annulation_a_confirmer"] = {"montant": visee["total"]}  # DC4 (Q2 = A) : le modèle pose la question, le montant est un fait que la barrière des chiffres laisse passer
     if nee is not None and nee.get("type") == "proposition" and nee.get("prix") and not nee.get("offerte"):
         faits["proposition_a_poser"] = {"article": nee.get("article_propose"), "prix": nee["prix"]}  # le prix, en centimes : un fait que le modèle dit seulement si on le lui demande (décision d'Evan 30/11)
     return faits
@@ -1753,10 +1837,11 @@ STATUTS_ENREGISTRES = ("ENREGISTREE", "TRANSMISE")
 
 
 def _poser_l_issue_de_la_coupure(nom: str, p: dict[str, Any], ctx: Any) -> None:
-    """Une fiche coupée par son délai : commande déjà enregistrée, l'issue reste « enregistrée » et rien n'est joint à l'équipe (A2, pas de doublon) ;
+    """Une fiche coupée par son délai : commande déjà écrite par cet appel (point 14), l'issue reste « enregistrée » et rien n'est joint à l'équipe (A2, pas de doublon) ;
     sinon la commande en cours part à l'équipe."""
     if nom == "fiche" and ETAPE.enregistree(p):
-        poser_l_issue(ctx, "commande_enregistree")
+        if ETAPE.ecrite_par_cet_appel(p.get("enregistree")):  # point 14 : une commande d'un autre appel seulement reprise reste chez la caisse, rien à joindre
+            poser_l_issue(ctx, "commande_enregistree")
     elif _joindre_la_commande_au_message_de_l_equipe(p, ctx):
         poser_l_issue(ctx, "message_a_transmettre")
 
@@ -1806,7 +1891,10 @@ def _prendre_les_notes_du_greffier(p: dict[str, Any], source: Any, fiche_de_l_ap
     champs = source.champs_du_greffier.get("note") or ()
     if isinstance(fiche_de_l_appel, dict) and champs:
         notes = {c: str(fiche_de_l_appel[c]) for c in champs if isinstance(fiche_de_l_appel.get(c), str) and fiche_de_l_appel[c].strip()}
-        p[moteur.CLE_NOTES_DU_GREFFIER] = notes
+        if notes:  # rien noté : pas de clé (le filet ne relit que les fiches qui portent des notes)
+            p[moteur.CLE_NOTES_DU_GREFFIER] = notes
+        else:
+            p.pop(moteur.CLE_NOTES_DU_GREFFIER, None)
 
 
 def _la_fiche_peut_enregistrer(p: dict[str, Any], arguments: dict[str, Any]) -> bool:
@@ -1869,7 +1957,10 @@ def _question_d_article_ouverte(p: dict[str, Any]) -> bool:
 def _poser_l_issue_de_la_fiche(ctx: Any, p: dict[str, Any], avant: dict[str, Any], resultats: list[dict[str, Any]] | None = None) -> None:
     """Après la fiche : enregistrée, ou annulée (en cours ou enregistrée) dans CE geste, même si un mode ou un « c'est tout » qui suit a effacé la marque et que le panier finit vide."""
     annulee_dans_la_fiche = any((x.get("faits") or {}).get("annulee") or (x.get("faits") or {}).get("commande_annulee") for x in resultats or [])
-    if p.get("enregistree") and not avant.get("enregistree"):
+    if any((x.get("faits") or {}).get("annulation_retiree") for x in resultats or []):  # « gardez-la » : l'annulation posée plus tôt n'est plus l'issue de l'appel
+        ISSUES.retirer_l_issue_de_l_appel(getattr(ctx, "fiche", None), "commande_annulee")
+        return
+    if ETAPE.ecrite_par_cet_appel(p.get("enregistree")) and not ETAPE.ecrite_par_cet_appel(avant.get("enregistree")):  # point 14 : une commande seulement reprise n'est pas écrite
         poser_l_issue(ctx, "commande_enregistree")
     elif (annulee_dans_la_fiche and _panier_vide_apres_l_annulation(p)) or (p.get("annulee") and not avant.get("annulee")) or (p.get("numero_de_la_commande_annulee") and p.get("numero_de_la_commande_annulee") != avant.get("numero_de_la_commande_annulee")):
         poser_l_issue(ctx, "commande_annulee")
@@ -1955,9 +2046,12 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
     except Exception as erreur:  # noqa: BLE001 -- R1 : au journal, l'appel continue, la commande en cours part à l'équipe (A35)
         logger.error(f"[.mark] commande {action.nom} en échec : {erreur!r}")
         if action.nom == "fiche" and ETAPE.enregistree(p):
-            # A2 : l'erreur est tombée APRÈS l'écriture : la commande de cet appel est enregistrée (constat sur l'état), jamais redite « pas enregistrée » ni jointe en double au message de l'équipe
-            poser_l_issue(ctx, "commande_enregistree")  # son issue est posée (jamais une seconde fois écrasée) : sortie avant ``_poser_l_issue_de_la_fiche``
-            return Enveloppe("FAIT", faits={"commande_enregistree": True, "numero": (p.get("enregistree") or {}).get("numero")}).vers_json()
+            # A2 : l'erreur est tombée APRÈS l'écriture : la commande de cet appel est enregistrée (constat sur l'état), jamais redite « pas enregistrée » ni jointe en double au message de l'équipe ;
+            # une commande d'un autre appel seulement reprise (point 14) est déjà chez la caisse ; un panier que la base n'a pas reçu (point 5) n'est pas « enregistré » : la panne est dite
+            if ETAPE.ecrite_par_cet_appel(p.get("enregistree")) and not P.commande_changee(p):
+                poser_l_issue(ctx, "commande_enregistree")  # son issue est posée (jamais une seconde fois écrasée) : sortie avant ``_poser_l_issue_de_la_fiche``
+                return Enveloppe("FAIT", faits={"commande_enregistree": True, "numero": (p.get("enregistree") or {}).get("numero")}).vers_json()
+            # second audit de Pierre (point 5) : le panier n'est pas celui qui a été écrit (une commande reprise, ou un changement que la base n'a pas reçu) : jamais « enregistrée »
         transmise = _joindre_la_commande_au_message_de_l_equipe(p, ctx)
         if transmise:
             poser_l_issue(ctx, "message_a_transmettre")

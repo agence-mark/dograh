@@ -71,6 +71,8 @@ class VueDeLaCommande:
     ligne_de_formule: bool = False
     objets_de_la_carte: dict[str, bool] = field(default_factory=dict)
     commande_visee: bool = False  # une commande déjà passée a été retrouvée dans cet appel (tranche 10B-b)
+    annulation_demandee: bool = False  # cet appel a demandé l'annulation d'une commande d'un autre appel (10B-c, audit de Pierre, point 12)
+    reprise_gardee: bool = False  # une allergie a retiré l'accord d'une commande d'un autre appel reprise ici : elle reste la commande visée (10B-c, audit de Pierre, R1)
 
     @classmethod
     def depuis_un_dict(cls, d: dict[str, Any]) -> VueDeLaCommande:
@@ -79,9 +81,11 @@ class VueDeLaCommande:
 
 CLE_DES_OBJETS = "commande_objets_de_la_carte"
 CLE_DU_TOUR = "tour_de_la_personne"
-CLE_COMMANDE_VISEE = "commande_visee"  # dans la fiche de l'appel (jamais dans le panier) : ``{numero_court}`` de la commande retrouvée par ``retrouver_une_commande_enregistree``
+CLE_COMMANDE_VISEE = "commande_visee"  # dans la fiche de l'appel (jamais dans le panier) : ``{numero_court, numero}`` de la commande retrouvée par ``retrouver_une_commande_enregistree``
 CLE_ESSAIS_DE_RETROUVER = "retrouver_essais"  # dans la fiche de l'appel : combien de recherches d'une commande déjà passée n'ont rien retrouvé (la base qui tombe ne compte pas)
+CLE_RETROUVEE_NON_RECHARGEE = "commande_retrouvee_non_rechargee"  # dans la fiche de l'appel : le numéro d'une commande retrouvée dont le rechargement a échoué (base coupée) ; tant qu'elle est là, le panier ne s'ouvre pas à côté
 CASE_RETROUVER = "retrouver_une_commande_enregistree"
+CASE_GARDER = "garder_la_commande"  # 10B-c (audit de Pierre, point 12) : « finalement, gardez-la », offerte seulement tant que la demande d'annulation tient
 
 
 def question_posee(question: dict | None, tour: int) -> bool:
@@ -108,6 +112,8 @@ def vue_de_l_appel(fiche: dict) -> VueDeLaCommande:
         ligne_de_formule=any(l.get("formule_id") or l.get("etapes") for l in p.get("lignes") or []),
         objets_de_la_carte=dict((fiche or {}).get(CLE_DES_OBJETS) or {}),
         commande_visee=bool((fiche or {}).get(CLE_COMMANDE_VISEE)),
+        annulation_demandee=bool(p.get(ETAPE.CLE_ANNULATION_DEMANDEE)),
+        reprise_gardee=ETAPE.reprise_gardee(p) is not None,
     )
 
 
@@ -189,10 +195,13 @@ def billet_visible(vue: VueDeLaCommande) -> bool:
     return vue.moyen == "especes" or recapitulatif_en_attente(vue)
 
 
-def cases_d_annulation(vue: VueDeLaCommande) -> set[str]:
-    """Les cases d'annulation qui ont un objet : jamais les deux d'un même objet ensemble (méthode § 3, règle 2)."""
-    en_cours = bool((vue.lignes or vue.mode) and not vue.enregistree and not vue.annulee)
-    enregistree = vue.enregistree and not vue.annulee
+def cases_d_annulation(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> set[str]:
+    """Les cases d'annulation qui ont un objet : jamais les deux d'un même objet ensemble (méthode § 3, règle 2). 10B-c (C4) : l'annulation d'une commande enregistrée
+    se montre aussi tant que retrouver une commande d'un autre appel est offerte (``retrouver_offerte`` : la case est dans cette version du gabarit), pour « retrouvez ma
+    commande et annulez-la » dans une fiche. Audit de Pierre (R1) : une commande d'un autre appel reprise ici, dont une allergie a retiré l'accord, reste une commande
+    enregistrée (celle de la caisse) : son annulation est celle d'une commande enregistrée, jamais un panier vidé qui la laisserait partir."""
+    en_cours = bool((vue.lignes or vue.mode) and not vue.enregistree and not vue.annulee and not vue.reprise_gardee)
+    enregistree = bool(vue.enregistree and not vue.annulee) or vue.reprise_gardee or (retrouver_offerte and not retrouver_cachee(vue))
     return ({"annuler_la_commande"} if en_cours else set()) | ({"annuler_une_commande_enregistree"} if enregistree else set())
 
 
@@ -215,17 +224,19 @@ def retrouver_cachee(vue: VueDeLaCommande) -> bool:
     return bool(vue.lignes or vue.mode or vue.enregistree or vue.commande_visee or vue.question)
 
 
-def cases_cachees(vue: VueDeLaCommande) -> set[str]:
+def cases_cachees(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> set[str]:
     cachees = set(cases_de_la_carte(vue))
     if retrouver_cachee(vue):
         cachees.add(CASE_RETROUVER)
+    if not vue.annulation_demandee:
+        cachees.add(CASE_GARDER)
     if not cases_de_fin_ouvertes(vue):
         cachees |= set(CASES_DE_FIN)
     elif not billet_visible(vue):
         cachees.add("rendu_sur")
     if not vue.lignes:
         cachees |= set(CASES_DES_LIGNES)
-    cachees |= {"annuler_la_commande", "annuler_une_commande_enregistree"} - cases_d_annulation(vue)
+    cachees |= {"annuler_la_commande", "annuler_une_commande_enregistree"} - cases_d_annulation(vue, retrouver_offerte)
     if reponse_selon_la_question(vue) == "absente":
         cachees.add("reponse")
     elif vue.question and vue.question.get("type") == TYPE_ETAPE:
@@ -234,8 +245,9 @@ def cases_cachees(vue: VueDeLaCommande) -> set[str]:
 
 
 def cases_visibles_de_la_vue(vue: VueDeLaCommande, gabarit_version: int | None = None) -> frozenset[str]:
-    cachees = cases_cachees(vue)
-    return frozenset(c for c in tous_les_chemins(gabarit_version) if not any(c == h or c.startswith((h + ".", h + "[]")) for h in cachees))
+    chemins = tous_les_chemins(gabarit_version)
+    cachees = cases_cachees(vue, retrouver_offerte=CASE_RETROUVER in chemins)
+    return frozenset(c for c in chemins if not any(c == h or c.startswith((h + ".", h + "[]")) for h in cachees))
 
 
 def forme_de_la_vue(vue: VueDeLaCommande, gabarit_version: int | None = None) -> dict[str, Any]:

@@ -16,7 +16,7 @@ from api.services.commande.source import Source
 from api.services.actions_communes import journal_du_dit as J
 from api.services.commande.etat_pour_le_modele import manque_de_l_identite
 from api.services.commande.phrases_du_manque import Manque
-from api.services.commande.moteur.socle import prealable_du_metier, Appelant, CLE_NOTES_DU_GREFFIER, Reglages, avec_le_panier, _r
+from api.services.commande.moteur.socle import prealable_du_metier, Appelant, CLE_NOTES_DU_GREFFIER, Reglages, allergie_de_la_commande, avec_le_panier, _r
 from api.services.commande.moteur.prealables import CLES_DE_L_ETAT, chiffrer_le_panier, _prealables, _zone_id, noter_la_fermeture, verifier_le_creneau
 from api.services.commande.moteur.articles import _reprendre_les_dits, choix_obligatoire
 
@@ -154,9 +154,11 @@ def _note_de_la_commande(p: dict[str, Any]) -> str | None:
 
     morceaux = [{"texte": str(p["note"])}] if p.get("note") else []
     consigne = str(p.get("consigne_livreur") or "").strip()
-    if consigne and consigne.casefold() != CONSIGNE_AUCUNE and all(consigne != m["texte"] for m in morceaux):
-        morceaux.append({"texte": f"livreur : {consigne}"})
-    note = composer_la_note_de_commande(morceaux, p.get(CLE_NOTES_DU_GREFFIER))
+    livreur = f"livreur : {consigne}"
+    # 10B-c (E3) : la note d'une commande reprise d'un autre appel porte déjà la consigne : elle n'est jamais écrite deux fois
+    if consigne and consigne.casefold() != CONSIGNE_AUCUNE and all(consigne != m["texte"] and livreur not in m["texte"] for m in morceaux):
+        morceaux.append({"texte": livreur})
+    note = composer_la_note_de_commande(morceaux, {**(p.get(CLE_NOTES_DU_GREFFIER) or {}), "allergie": allergie_de_la_commande(p)})  # 10B-c : l'allergie d'une commande reprise s'y joint
     return note  # la taille est tenue par la composition : l'allergie n'est jamais coupée (D23)
 
 
@@ -173,12 +175,24 @@ def _brouillon_de_la_commande(p: dict[str, Any], chiffre: Resultat, paiement: di
     }
 
 
-async def enregistrer(source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, chiffre: Resultat, paiement: dict[str, Any]) -> Resultat:
+async def enregistrer(
+    source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, chiffre: Resultat, paiement: dict[str, Any], *, remplace: str | None = None,
+    garder: dict[str, Any] | None = None,
+) -> Resultat:
     """Lot 4 (M39, M40) : l'enregistrement, une fois par appel (E30) ; le récapitulatif approuvé en est la preuve (son jeton). C6 n° 5 (décision d'Evan 25/11 9 h 30) : le résultat
-    porte des faits (l'heure dite ``quand_dit``, le mode, le rendu de monnaie ``rendu``) ; le modèle dit la confirmation, la porte dit ensuite le rendu (motif réglé) et la question M108."""
+    porte des faits (l'heure dite ``quand_dit``, le mode, le rendu de monnaie ``rendu``) ; le modèle dit la confirmation, la porte dit ensuite le rendu (motif réglé) et la question M108.
+    10B-c (E4, C1) : ``remplace`` (le numéro long d'une commande d'un autre appel) : la nouvelle commande de cet appel la remplace (même numéro court) ; ``garder`` : les faits de la
+    commande de l'appel qui restent après l'écriture (``remplace``, ``ou_en_est``). Audit de Pierre (point 1) : sans ``remplace``, le lien gardé par une allergie
+    (``ETAPE.CLE_DE_LA_REPRISE``) en tient lieu : le nouveau « oui » écrit la commande changée à la place de celle de l'autre appel, jamais une commande à part ; seuls son
+    lien et son état sont gardés (le numéro court et le total sont ceux que l'écriture rend, jamais ceux de la commande d'avant)."""
+    reprise = p.get(ETAPE.CLE_DE_LA_REPRISE) if not remplace else None
+    if reprise:
+        remplace, garder = str(reprise["remplace"]), garder or {k: reprise[k] for k in ("remplace", "ou_en_est") if reprise.get(k)}
     await _garder_l_habitude(source, p)
     jeton = (p.get("relecture") or {}).get("jeton") or uuid.uuid4().hex
     brouillon = _brouillon_de_la_commande(p, chiffre, paiement, appelant, regles)
+    if remplace:
+        brouillon["remplace"] = remplace
     annulee = p.get(ETAPE.CLE_DE_LA_LIGNE_ANNULEE)
     if annulee:
         # § 17 l.407 : annuler = vider, puis recommander dans le même appel : la ligne que cet appel a annulée est rouverte avec la nouvelle version (même numéro), jamais envoyée annulée
@@ -187,16 +201,22 @@ async def enregistrer(source: Source, p: dict[str, Any], regles: Reglages, appel
             r = await source.enregistrer(brouillon, jeton)  # elle n'est plus rouvrable : la nouvelle commande est écrite à part, jamais perdue
     else:
         r = await source.enregistrer(brouillon, jeton)
-    return _apres_l_ecriture(source, p, r, chiffre, paiement)
+    return _apres_l_ecriture(source, p, r, chiffre, paiement, garder)
 
 
-async def reecrire(source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, chiffre: Resultat, paiement: dict[str, Any], numero: str) -> Resultat:
+async def reecrire(
+    source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, chiffre: Resultat, paiement: dict[str, Any], numero: str, *, garder: dict[str, Any] | None = None,
+) -> Resultat:
     """Lot 8b-1b (E4 ; § 17 l.404) : la commande ``numero`` de CET appel, changée après le « oui », est réécrite à sa place en base (même numéro) ; le résultat a les faits
-    de l'enregistrement, l'étape reste « enregistrée » avec la nouvelle empreinte. Rien ne part en caisse : la fin de l'appel enverra cette version."""
+    de l'enregistrement, l'étape reste « enregistrée » avec la nouvelle empreinte. Rien ne part en caisse : la fin de l'appel enverra cette version. ``garder`` : comme ``enregistrer``."""
     await _garder_l_habitude(source, p)
     jeton = (p.get("relecture") or {}).get("jeton") or uuid.uuid4().hex
-    r = await source.reecrire_la_commande(numero, _brouillon_de_la_commande(p, chiffre, paiement, appelant, regles), jeton)
-    return _apres_l_ecriture(source, p, r, chiffre, paiement)
+    brouillon = _brouillon_de_la_commande(p, chiffre, paiement, appelant, regles)
+    remplace = (p.get("enregistree") or {}).get("remplace")
+    if remplace:
+        brouillon["remplace"] = remplace  # audit de Pierre (point 6) : la remise de fidélité garde le rang de la commande remplacée
+    r = await source.reecrire_la_commande(numero, brouillon, jeton)
+    return _apres_l_ecriture(source, p, r, chiffre, paiement, garder)
 
 
 async def _garder_l_habitude(source: Source, p: dict[str, Any]) -> None:
@@ -207,14 +227,17 @@ async def _garder_l_habitude(source: Source, p: dict[str, Any]) -> None:
         p["habitude"] = None
 
 
-def _apres_l_ecriture(source: Source, p: dict[str, Any], r: Resultat, chiffre: Resultat, paiement: dict[str, Any]) -> Resultat:
-    """Ce que l'écriture rend devient l'étape et les faits de la commande : écrite (ou déjà faite), ses faits et l'empreinte du panier écrit ; la relecture à refaire ; un refus tel quel."""
+def _apres_l_ecriture(source: Source, p: dict[str, Any], r: Resultat, chiffre: Resultat, paiement: dict[str, Any], garder: dict[str, Any] | None = None) -> Resultat:
+    """Ce que l'écriture rend devient l'étape et les faits de la commande : écrite (ou déjà faite), ses faits (et ceux à ``garder``) et l'empreinte du panier écrit ; la relecture
+    à refaire ; un refus tel quel."""
     if r.statut in ("ENREGISTREE", "DEJA_FAIT"):
-        faits = {**r.faits, "monnaie": paiement["monnaie"]}
+        faits = {**r.faits, "monnaie": paiement["monnaie"], **(garder or {})}
         rendu = rendu_de_monnaie(paiement)
         if rendu:
             faits["rendu"] = rendu
-        ETAPE.transition(p, ETAPE.ENREGISTREE_EN_BASE, faits=P.serialisable(faits), empreinte=P.empreinte(p), commande=P.commande_recue(p))
+        # audit de Pierre (point 6) : les remises écrites (``{ref, nom}``) restent à l'étape : un changement qui en fait tomber une le dit
+        remises = [{"ref": x["ref"], "nom": x["nom"]} for x in chiffre.faits.get("remises") or []]
+        ETAPE.transition(p, ETAPE.ENREGISTREE_EN_BASE, faits=P.serialisable({**faits, "remises": remises}), empreinte=P.empreinte(p), commande=P.commande_recue(p))
         statut = source.statut_de_l_enregistrement() if r.statut == "ENREGISTREE" else "DEJA_FAIT"
         return avec_le_panier(Resultat(statut, faits), p)  # aucune phrase : le modèle dit le fait accompli d'après ses faits, le journal en garde les faits
     if r.statut == "INCOMPLETE" and r.manque == "relecture":

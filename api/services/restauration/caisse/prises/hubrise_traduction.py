@@ -25,6 +25,7 @@ from api.services.restauration.carte_et_allergenes.allergenes_suggeres import (
     allergene_vers_hubrise,
     allergenes_de_hubrise,
 )
+from api.services.restauration.caisse.prises.modification import tete_de_la_modification
 
 PREFIXE_ETIQUETTE = "mark:"
 FORMAT_CARTE = "mark-carte-commune/1"
@@ -517,6 +518,13 @@ def articles_de_la_formule(ligne: dict, cle: str) -> list[dict[str, Any]]:
     return articles
 
 
+def _notes_du_remplacement(commande: dict, note: str | None) -> str:
+    """10B-c (X9) : la neuve remplace une commande déjà partie. Rend la note du client : la tête de la modification (``modification.tete_de_la_modification``, la
+    même que le ticket de l'imprimante, audit de Pierre point 9) puis la note entière de la neuve. La neuve est une commande CRÉÉE : sa note, qui ouvre par l'allergie
+    (E22), reste dans la note imprimée ; jamais en ``seller_notes``, dont ce qu'une caisse fait n'est pas vu (audit 10B-c, B1)."""
+    return " ; ".join(m for m in (tete_de_la_modification(commande), note) if m)
+
+
 def ou_en_est_de_statut(statut: Any) -> str | None:
     """Le mot commun d'un statut HubRise ; ``None`` quand le statut n'est pas dans la table."""
     return OU_EN_EST_DE_STATUT.get(statut) if isinstance(statut, str) else None
@@ -547,6 +555,8 @@ def commande_vers_hubrise(commande: dict, *, formules: dict[str, dict] | None = 
     if livraison := _notes_de_livraison(commande, consigne):
         corps["customer"]["delivery_notes"] = livraison
     note = _note_sans_la_consigne(commande.get("note"), consigne)
+    if commande.get("modification"):
+        note = _notes_du_remplacement(commande, note)
     if note:
         corps["customer_notes"] = note
     heure = commande.get("heure_voulue")
