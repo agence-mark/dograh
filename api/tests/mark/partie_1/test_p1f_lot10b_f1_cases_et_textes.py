@@ -74,3 +74,19 @@ def test_garder_la_commande_decrit_ses_usages():
     assert "prête" in d
     assert not any(g in d for g in ("«", "»", '"'))  # aucune phrase entre guillemets : rien à dire, la case décrit seulement ce que la personne veut
     assert "modifiée" not in d and "annulée" not in d
+
+
+def test_pas_de_fait_accompli_sans_garantie():
+    """X19 : sans garantie, le fait ``garantie`` vaut ``non`` (``changement.py``) et le texte de la commande le dit : le changement est transmis au restaurant, jamais dit fait. Le texte ne porte aucune phrase à dire."""
+    texte = G.charger().textes["commande"]
+    lignes = [l for l in texte.splitlines() if "garantie" in l]
+    assert len(lignes) == 1, lignes
+    ligne = lignes[0]
+    assert "non" in ligne and "transmets" in ligne and "restaurant" in ligne and "jamais" in ligne and "modifié" in ligne
+    assert "«" not in ligne and "»" not in ligne
+
+
+def test_version_6_inchangee():
+    """base : ``6.json`` est celui de la base ``d1f216197`` (sha256 après fins de ligne LF : le poste Windows écrit CRLF)."""
+    octets = (TX.DOSSIER / TX.TEMOIN / "contrats" / "6.json").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(octets).hexdigest() == "6c6e1c47b5cbe24b66a27ae7783517d82abe18387544ee6300dd26c34f80d324"
