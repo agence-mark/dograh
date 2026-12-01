@@ -3,7 +3,7 @@
 Une fiche qui redit au tour suivant le(s) même(s) article(s) que le tour d'avant (même article, même quantité, mêmes variante et options), avec ou sans les autres cases (paiement,
 prénom, mode, réponse, « c'est tout »), est traitée comme la fiche identique de (c) : rien n'est appliqué, le modèle demande. Client « Une margherita, par carte. » … « Une margherita. »
 / avant : deux margheritas, rien de demandé / après : une margherita, le modèle demande « Une deuxième margherita, ou c'était la même ? » ; « Une de plus. » → deux.
-T36 (Evan, 29/11 20 h 55) : redit avec une information neuve (paiement, prénom, « c'est tout »…), l'article n'est plus refusé : l'information est prise, rien n'est ajouté, aucune
+T36 (Evan, 29/11 20 h 55) : redit avec une information neuve (paiement, prénom…; « c'est tout » n'en est pas une, Pierre 4), l'article n'est plus refusé : l'information est prise, rien n'est ajouté, aucune
 question, fait ``article_deja_note`` (``test_decisions_evan_article_redit.py``) ; la question ne reste que pour l'article seul ou avec une réponse.
 Restent pris sans question : deux articles dont un seul déjà dit ; une quantité, une variante ou une option différente ; le troisième tour identique après la question (question,
 pris, question) ; la fiche refaite dans le même tour (T31 R1, ``test_p1f_lot8_t31_fiche_avec_case_ecartee.py``)."""
@@ -78,14 +78,14 @@ async def test_l_article_redit_avec_d_autres_cases_prend_l_info_sans_question_t3
     assert r["faits"].get("article_deja_note") == [{"article": "margherita", "quantite": 1}], r
 
 
-async def test_l_article_redit_avec_c_est_tout_prend_la_fin_sans_question_t36(essai_de):
-    """T36 : « c'est tout » est une information neuve (le client finit : on ne lui repose rien) ; avant, la question « une deuxième, ou la même ? »."""
+async def test_l_article_redit_avec_c_est_tout_pose_la_question_pierre4(essai_de):
+    """Pierre 4 (renverse T36 pour « c'est tout ») : « c'est tout » n'est pas une information neuve sur l'article redit ; la question « un de plus ou le même ? » est posée, rien n'est pris."""
     e = await essai_de()
     await a_emporter(e)
     await e.tour("une margherita normale", ajouter=[MARGHERITA])
-    r = await e.tour("une margherita normale, c'est tout", ajouter=[MARGHERITA], c_est_tout=True)
-    assert RAISON not in _raisons(r) and _margheritas(e) == 1, r
-    assert r["faits"].get("article_deja_note") == [{"article": "margherita", "quantite": 1}], r
+    r = await e.tour("une autre margherita, c'est tout", ajouter=[MARGHERITA], c_est_tout=True)
+    assert RAISON in _raisons(r) and _margheritas(e) == 1, r
+    assert "article_deja_note" not in r["faits"], r
 
 
 # --------------------------------------------------------------------------- gardés intacts

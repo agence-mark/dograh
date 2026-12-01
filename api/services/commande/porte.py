@@ -1111,9 +1111,9 @@ def _cases_non_prises(fiche: dict[str, Any]) -> list[str]:
 
 
 def _info_neuve(fiche: dict[str, Any]) -> bool:
-    """T36 (Evan, 29/11 20 h 55) : la fiche apporte une information neuve (paiement, prénom, numéro, adresse, heure, « c'est tout »…) : une case dite en plus de l'article, hors ``reponse`` ;
+    """T36 (Evan, 29/11 20 h 55) : la fiche apporte une information neuve (paiement, prénom, numéro, adresse, heure…) : une case dite en plus de l'article, hors ``reponse`` et ``c_est_tout`` (Pierre 4) ;
     une réponse sans valeur neuve ne justifie pas de prendre l'article pour le même."""
-    return any(c != "reponse" for c in _cases_non_prises(fiche))
+    return any(c not in ("reponse", "c_est_tout") for c in _cases_non_prises(fiche))  # Pierre 4 : « une autre margherita, c'est tout » n'apporte rien sur l'article redit
 
 
 def _articles_redits(fiche: dict[str, Any], completes: set[int] = frozenset()) -> list[dict[str, Any]]:
