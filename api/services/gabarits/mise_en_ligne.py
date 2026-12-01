@@ -16,6 +16,7 @@ from loguru import logger
 from api.services.gabarits import formulaire as F
 from api.services.gabarits import trous as T
 
+CLE_CONFLITS = "conflits_d_actualisation"  # dans ``retouches`` de l'application : {étape: [trous que l'étape retouchée à la main n'a pas reçus]}
 TEXTE_PERIME = ("the agent's texts still carry « non renseigné » for data the establishment now has: save the establishment sheet again to rewrite them", "texte_non_a_jour")
 RAISONS = {
     "adresse": ("the establishment's town is not filled in: the agent cannot say where the restaurant is", "donnee_manquante_commune"),
@@ -76,5 +77,7 @@ async def donnees_manquantes_pour_la_mise_en_ligne(organization_id: int, workflo
         for cle in F.controler(formulaire, {k: faits[k] for k in ("adresse", "services", "horaires", "zones.ecrites") if k in faits}).mise_en_ligne_refusee
     ]
     if le_brouillon_porte_un_trou_vide(brouillon):
-        refus.append({"slug": "genere-donnee-textes", "nom": "Textes de l'agent à réécrire d'après la fiche", "raison": TEXTE_PERIME[0], "code": TEXTE_PERIME[1], "parametres": {}})
+        conflits = (application.get("retouches") or {}).get(CLE_CONFLITS) or {}
+        dit = "".join(f" ; étape {etape} retouchée à la main : {', '.join(trous) or 'une valeur de la fiche'} n'a pas pu y être mis" for etape, trous in sorted(conflits.items()))
+        refus.append({"slug": "genere-donnee-textes", "nom": "Textes de l'agent à réécrire d'après la fiche", "raison": TEXTE_PERIME[0] + dit, "code": TEXTE_PERIME[1], "parametres": {"conflits": conflits}})
     return refus

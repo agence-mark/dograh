@@ -14,9 +14,9 @@ faite à la main est gardée, un morceau intact est réécrit.
 
 from __future__ import annotations
 
-import asyncpg
+import asyncio
+
 from loguru import logger
-from sqlalchemy.exc import SQLAlchemyError
 
 from api.db import db_client
 from api.db.gabarits_client import etapes_de
@@ -24,13 +24,9 @@ from api.db.protection_principale import PrincipaleProtegee
 from api.services.gabarits import diffusion as D
 from api.services.gabarits import gabarit as G
 from api.services.gabarits import installation as I
-from api.services.gabarits import styles as ST
-from api.services.gabarits import trous as T
-from api.services.gabarits.forme import FormeAMonter
+from api.services.gabarits.mise_en_ligne import CLE_CONFLITS
 
 NOM_DE_LA_BRANCHE = "Mise à jour d'après la fiche"
-# Ce qui peut rater sans que l'enregistrement d'une fiche ne rate : la base, la couche de données, un trou ou un style que le gabarit ne sait pas remplir.
-ECHECS_PERMIS = (OSError, asyncpg.PostgresError, SQLAlchemyError, ValueError, KeyError, TypeError, I.ErreurInstallation, T.TrouManquant, ST.StyleInconnu, FormeAMonter)
 
 
 def formulaire_d_apres_la_base(formulaire: dict, faits: dict) -> dict:
@@ -38,10 +34,13 @@ def formulaire_d_apres_la_base(formulaire: dict, faits: dict) -> dict:
     return {**formulaire, "adresse": dict(faits.get("adresse") or {}), "services": list(faits.get("services") or [])}
 
 
-def _base_apres(base: dict, nouvelle: dict, prendre: list[str]) -> dict:
-    """La base des retouches (ce que le gabarit a installé) une fois les morceaux ``prendre`` réécrits ; les morceaux gardés (retouchés) restent ceux d'avant."""
+def _base_apres(base: dict, nouvelle: dict, prendre: list[str], actuelle: dict | None = None) -> dict:
+    """La base des retouches (ce que le gabarit a installé) une fois les morceaux ``prendre`` réécrits ; les morceaux gardés (retouchés) restent ceux d'avant.
+    Un morceau dont le texte actuel est DÉJÀ le nouveau (une réécriture coupée après son écriture, avant la base) s'aligne aussi : ce n'est pas une retouche."""
     sortie = {**base, "noeuds": dict(base.get("noeuds") or {})}
-    for k in prendre:
+    neuf, present = D._morceaux(nouvelle), D._morceaux(actuelle or {})
+    deja = [k for k, v in present.items() if k in neuf and neuf[k] == v and k not in prendre]
+    for k in [*prendre, *deja]:
         if k == "sorties":
             sortie["sorties"] = nouvelle.get("sorties") or []
         elif k == D.MORCEAU_VERSION:
@@ -81,6 +80,8 @@ async def _actualiser_une_application(a: dict, connexion) -> bool:
     etapes = etapes_de(a["agents"])
     passages, _a_poser = await I._passages_a_poser(org, etapes)  # lu seulement : les outils de passage existent déjà
     base_par_etape = dict((a.get("retouches") or {}).get("base") or {})
+    changes = sorted(k for k in valeurs if valeurs[k] != a["trous"].get(k))  # les trous qui changent : ce qu'une étape retouchée ne reçoit pas
+    conflits_par_etape: dict[str, list[str]] = {}
     for etape, wid in etapes.items():
         actuel = await D._etat_actuel(wid)
         actuelle_def = getattr(actuel, "workflow_json", None) or {}
@@ -88,37 +89,50 @@ async def _actualiser_une_application(a: dict, connexion) -> bool:
         nouvelle_def = await I.definition_de_l_etape(g, etape, valeurs, org, agent.user_id, passages)
         nouvelle_forme = I.forme_de_l_agent(nouvelle_def)
         base = base_par_etape.get(etape) or {}
-        prendre, _conflits = D.fusion_a_trois(base, I.forme_de_l_agent(actuelle_def), nouvelle_forme)
+        forme_actuelle = I.forme_de_l_agent(actuelle_def)
+        prendre, conflits = D.fusion_a_trois(base, forme_actuelle, nouvelle_forme)
+        if conflits:
+            conflits_par_etape[etape] = changes  # gardé et annoncé par la porte de mise en ligne : une retouche à la main n'est jamais remplacée en silence
         if prendre:
             await _ecrire(org, wid, agent.user_id, D.appliquer_la_fusion(actuelle_def, nouvelle_def, prendre))
-        base_par_etape[etape] = _base_apres(base, nouvelle_forme, prendre)
+        base_par_etape[etape] = _base_apres(base, nouvelle_forme, prendre, forme_actuelle)
     await db_client.ecrire_l_application(
-        org, a["workflow_id"], trous=dict(valeurs), formulaire=formulaire, retouches={**(a.get("retouches") or {}), "base": base_par_etape},
+        org, a["workflow_id"], trous=dict(valeurs), formulaire=formulaire,
+        retouches={**{k: v for k, v in (a.get("retouches") or {}).items() if k != CLE_CONFLITS}, "base": base_par_etape, **({CLE_CONFLITS: conflits_par_etape} if conflits_par_etape else {})},
         empreinte_retouches=I.empreinte(base_par_etape),
     )
     return True
 
 
+async def _sans_lever(coroutine, quoi: str):
+    """Le résultat de la coroutine, ou ``None`` : toute exception est journalisée (son type seulement : ni donnée de la fiche ni texte du client) et jamais relevée.
+    ``gather(return_exceptions=True)`` la rend en valeur ; une annulation de l'appelant reste une annulation."""
+    resultat = (await asyncio.gather(coroutine, return_exceptions=True))[0]
+    if isinstance(resultat, BaseException):
+        logger.warning(f"[.mark] Texts of the installed agents not refreshed ({quoi}, {type(resultat).__name__}); the go-live gate will say so.")
+        return None
+    return resultat
+
+
+async def _de_l_organisation(organization_id: int, etablissement_id: int | None, cle: str | None) -> list[dict]:
+    applications = await D._toutes_les_applications(G.RESTAURATION, organization_id)
+    return [a for a in applications if (etablissement_id is None or a["formulaire"].get("etablissement_id") == etablissement_id) and (cle is None or a["formulaire"].get("cle") == cle)]
+
+
 async def actualiser_les_textes(organization_id: int, *, etablissement_id: int | None = None, cle: str | None = None) -> list[int]:
     """Réécrit les textes des agents installés de CETTE organisation qui servent l'établissement (``etablissement_id`` de la base, ou ``cle`` de la fiche) ; sans l'un ni l'autre,
-    tous ceux de l'organisation. Rend les agents principaux dont les textes ont changé. Ne lève jamais (voir l'en-tête)."""
+    tous ceux de l'organisation. Rend les agents principaux dont les textes ont changé. Ne lève JAMAIS, quelle que soit l'exception (voir l'en-tête)."""
     ecrits: list[int] = []
-    try:
-        applications = await D._toutes_les_applications(G.RESTAURATION, organization_id)
-        voulues = [a for a in applications if (etablissement_id is None or a["formulaire"].get("etablissement_id") == etablissement_id) and (cle is None or a["formulaire"].get("cle") == cle)]
-        if not voulues:
-            return ecrits
-        connexion = await I._base_du_client(organization_id)
-    except ECHECS_PERMIS as erreur:
-        logger.warning(f"[.mark] Texts of the installed agents not refreshed for organization {organization_id} ({type(erreur).__name__}).")
+    voulues = await _sans_lever(_de_l_organisation(organization_id, etablissement_id, cle), "reading the agents")
+    if not voulues:
+        return ecrits
+    connexion = await _sans_lever(I._base_du_client(organization_id), "reading the client database")
+    if connexion is None:
         return ecrits
     try:
         for a in voulues:
-            try:
-                if await _actualiser_une_application(a, connexion):
-                    ecrits.append(a["workflow_id"])
-            except ECHECS_PERMIS as erreur:
-                logger.warning(f"[.mark] Texts of agent {a['workflow_id']} not refreshed from the establishment ({type(erreur).__name__}); the go-live gate will say so.")
+            if await _sans_lever(_actualiser_une_application(a, connexion), f"agent {a['workflow_id']}"):
+                ecrits.append(a["workflow_id"])
     finally:
-        await connexion.close()
+        await _sans_lever(connexion.close(), "closing the client database")
     return ecrits
