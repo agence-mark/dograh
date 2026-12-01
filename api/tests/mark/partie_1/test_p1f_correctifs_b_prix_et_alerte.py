@@ -51,4 +51,4 @@ async def test_d3_le_supplement_ajoute_apres_coup_entre_dans_le_prix_dit(essai_d
     assert "cinq euros quatre-vingt-dix" in ETAT._libelle_de_la_ligne(ligne), ETAT._libelle_de_la_ligne(ligne)
     await AC.refuser_la_proposition(e)
     await AC.jusqu_a_l_enregistrement(e)
-    assert round(float(e.p["enregistree"]["total"]) * (100 if float(e.p["enregistree"]["total"]) < 100 else 1)) == 590, e.p["enregistree"]
+    assert float(e.p["enregistree"]["total"]) in (5.9, 590.0), e.p["enregistree"]  # le total enregistré est celui du prix dit (selon l'unité du total : euros ou centimes)

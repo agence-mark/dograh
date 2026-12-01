@@ -1003,6 +1003,8 @@ async def _travailler_une_ligne(
     chiffre = await chiffrer_le_panier(source, essai, regles)
     if _bloque_l_ajout(chiffre):
         return avec_le_panier(chiffre, p)
+    if ligne.get("poids_g"):
+        _avec_les_supplements(essai, chiffre, ligne, {"prix": ligne.get("prix_du_poids")})  # D3 : un supplément posé après coup entre dans le prix de la portion, comme à l'ajout (une seule source : le chiffrage)
     _valider(p, essai)
     return avec_le_panier(await etat_apres_ajout(source, p, regles, {"ligne": ligne["n"], "article": ligne["nom"]}), p)
 
