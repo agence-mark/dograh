@@ -43,7 +43,8 @@ async def test_deux_reecritures_en_meme_temps_gardent_la_derniere_valeur_de_la_b
     await asyncio.wait_for(lu.wait(), 20)
     await _changer_de_commune(base_essai, "Senlis")
     seconde = asyncio.create_task(A.actualiser_les_textes(cas.org))
-    await asyncio.wait({seconde}, timeout=1.5)  # sans verrou, la seconde finit ici ; avec, elle attend la première
+    fini, _ = await asyncio.wait({seconde}, timeout=1.5)
+    assert not fini, "la seconde réécriture n'a pas attendu la première"
     reprendre.set()
     await asyncio.wait_for(asyncio.gather(premiere, seconde), 60)
     dit = await _brouillon_dit(wid)

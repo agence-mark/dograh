@@ -27,6 +27,7 @@ from api.services.gabarits import installation as I
 from api.services.gabarits.mise_en_ligne import CLE_CONFLITS
 
 NOM_DE_LA_BRANCHE = "Mise à jour d'après la fiche"
+ESPACE_DES_ACTUALISATIONS = 7_301  # le même espace que les fiches (``stockage.ESPACE_DU_VERROU``), une autre clé : les deux ne s'attendent pas
 
 
 def formulaire_d_apres_la_base(formulaire: dict, faits: dict) -> dict:
@@ -122,17 +123,26 @@ async def _de_l_organisation(organization_id: int, etablissement_id: int | None,
 async def actualiser_les_textes(organization_id: int, *, etablissement_id: int | None = None, cle: str | None = None) -> list[int]:
     """Réécrit les textes des agents installés de CETTE organisation qui servent l'établissement (``etablissement_id`` de la base, ou ``cle`` de la fiche) ; sans l'un ni l'autre,
     tous ceux de l'organisation. Rend les agents principaux dont les textes ont changé. Ne lève JAMAIS, quelle que soit l'exception (voir l'en-tête)."""
-    ecrits: list[int] = []
     voulues = await _sans_lever(_de_l_organisation(organization_id, etablissement_id, cle), "reading the agents")
     if not voulues:
-        return ecrits
+        return []
     connexion = await _sans_lever(I._base_du_client(organization_id), "reading the client database")
     if connexion is None:
-        return ecrits
+        return []
     try:
-        for a in voulues:
-            if await _sans_lever(_actualiser_une_application(a, connexion), f"agent {a['workflow_id']}"):
-                ecrits.append(a["workflow_id"])
+        return await _sans_lever(_sous_verrou(connexion, organization_id, etablissement_id, cle), "refreshing under the lock") or []
     finally:
         await _sans_lever(connexion.close(), "closing the client database")
+
+
+async def _sous_verrou(connexion, organization_id: int, etablissement_id: int | None, cle: str | None) -> list[int]:
+    """T85 : les réécritures d'une même organisation se font l'une après l'autre (verrou consultatif de transaction dans la base du client, comme celui des fiches mais
+    à part : la réécriture est appelée DEPUIS une écriture de fiche qui tient déjà le sien). La seconde relit les applications et la base APRÈS la première ; sinon la
+    plus lente écrivait d'après une base périmée et laissait une base des retouches fausse (le changement suivant passait pour une retouche à la main)."""
+    ecrits: list[int] = []
+    async with connexion.transaction():
+        await connexion.execute("SELECT pg_advisory_xact_lock($1, $2)", ESPACE_DES_ACTUALISATIONS, 2)
+        for a in await _de_l_organisation(organization_id, etablissement_id, cle):
+            if await _sans_lever(_actualiser_une_application(a, connexion), f"agent {a['workflow_id']}"):
+                ecrits.append(a["workflow_id"])
     return ecrits
