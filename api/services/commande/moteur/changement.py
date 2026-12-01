@@ -223,10 +223,13 @@ async def _annuler_la_commande_visee(source: Source, p: dict[str, Any], regles: 
         return avec_le_panier(_r("INTERDIT", {"raison": "annulation_impossible", "numero_court": commande.get("numero_court")}, ""), p)
     neuve = str(commande["numero"]) if str(commande["numero"]) != remplace else None
     par = "deux_donnees" if p.get(ETAPE.CLE_DONNEES_GARDEES_AU_CODE) else None  # lu AVANT l'oubli de la personne : « gardez-la » le rejoue
+    allergie_du_titulaire = None if par else p.get(CLE_ALLERGIE_DE_LA_REPRISE)  # C1-a (point 3 de Pierre) : retrouvée par SON numéro, c'est la même personne
     await vider_commande(source, p, regles)
     _oublier_la_personne_retrouvee(p)
     ETAPE.transition(p, ETAPE.ANNULEE_APRES_ENREGISTREMENT, numero_court=commande.get("numero_court"), numero=None,
                      demandee={"numero": remplace, "ou_en_est": commande.get("ou_en_est"), **({"neuve": neuve} if neuve else {}), **({"trouvee_par": par} if par else {})})
+    if allergie_du_titulaire:
+        p[CLE_ALLERGIE_DE_LA_REPRISE] = allergie_du_titulaire  # son allergie suit la neuve sans être redemandée ; retrouvée par deux données (un autre numéro), tout est oublié
     CONV.poser_question(p, None)
     return avec_le_panier(_r("OK", {"annulation_notee": True, "commande_annulee": commande.get("numero_court")}, ""), p)
 
