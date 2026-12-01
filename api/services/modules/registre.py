@@ -305,11 +305,11 @@ RESTAURATION = Module(
     # posés par l'établissement (``etablissement``, ``adresse_etablissement``, ``etat_ouverture``, ``reouverture``) : ils ne sont pas répétés ici.
     etiquettes=(
         Etiquette("commande_types_ouverts", Texte("Order › Open types", "Commande › Types ouverts"), "à emporter et en livraison"),
-        Etiquette("livraison_phrase_des_zones", Texte("Delivery › Zones sentence", "Livraison › Phrase des zones"), "Nous livrons Beauvais et Auneuil."),
-        Etiquette("commande_minimum", Texte("Order › Minimum", "Commande › Minimum"), "15 euros en livraison"),
+        Etiquette("livraison_phrase_des_zones", Texte("Delivery › Zones sentence", "Livraison › Phrase des zones"), "Nous livrons Zone 1 et Zone 2."),
+        Etiquette("commande_minimum", Texte("Order › Minimum", "Commande › Minimum"), "un montant en euros, en livraison"),
         Etiquette("commande_paiements_acceptes", Texte("Order › Accepted payments", "Commande › Paiements acceptés"), "par carte et en espèces"),
-        Etiquette("appel_client_reconnu", Texte("Call › Known customer", "Appel › Client reconnu"), "Karim"),
-        Etiquette("commande_derniere", Texte("Order › Last order", "Commande › Dernière commande"), "une Regina Normale et un Coca-Cola, à emporter"),
+        Etiquette("appel_client_reconnu", Texte("Call › Known customer", "Appel › Client reconnu"), "le prénom du client"),
+        Etiquette("commande_derniere", Texte("Order › Last order", "Commande › Dernière commande"), "un plat et une boisson de la carte, à emporter"),
         Etiquette("equipe_motifs", Texte("Team › Reasons", "Équipe › Motifs"), "une réclamation, ou un appel au sujet d'une commande déjà passée"),
     ),
     besoins=(

@@ -218,3 +218,57 @@ async def test_un_restaurant_a_trous_donne_des_etiquettes_sans_phrase_cassee(bas
         await c.close()
     sortie = await valeurs_resto.valeurs(1, 2, {})
     assert NON_RENSEIGNE in sortie["commande_minimum"] and NON_RENSEIGNE in sortie["commande_paiements_acceptes"], sortie
+
+
+# --------------------------------------------------------------------------- 3. série de base générique, sources sans nom de client, exemples neutres
+
+GABARIT = API / "services" / "gabarits" / "restauration"
+CARTES_DU_BANC = Path(__file__).resolve().parents[1] / "banc_a" / "cartes"
+NOMS_D_ETABLISSEMENTS = ("casa", "étoile d'or", "etoile d'or", "lusitalia", "kebab", "certus", "nuances de feu")
+
+
+def _noms_des_cartes() -> set[str]:
+    """Les noms de produits et de catégories des cartes du banc (4 lettres au moins, en minuscules) : la liste de ce qu'un gabarit ne doit jamais dire."""
+    import json
+
+    noms: set[str] = set()
+    for f in CARTES_DU_BANC.glob("*.json"):
+        carte = json.loads(f.read_text(encoding="utf-8"))["carte"]
+        for cle in ("produits", "categories"):
+            noms |= {x["nom"].strip().lower() for x in carte.get(cle, []) if len(x.get("nom", "").strip()) >= 4}
+    return noms
+
+
+def _cite(texte: str, mots) -> list[str]:
+    return sorted(m for m in mots if re.search(rf"(?<!\w){re.escape(m)}(?!\w)", texte.casefold()))
+
+
+def test_serie_de_base_sans_aucun_nom_de_plat_ni_d_enseigne():
+    """Les scénarios de la série de base se jouent sur chaque carte : « un plat de la carte », « un dessert », « une boisson », jamais un nom de plat, de boisson
+    ou d'enseigne (R4, R18, R26, R84, R86, R87 en portaient)."""
+    import json
+
+    serie = json.loads((GABARIT / "serie_de_base.json").read_text(encoding="utf-8"))
+    texte = json.dumps(serie, ensure_ascii=False)
+    assert _cite(texte, (_noms_des_cartes() - {"boissons"}) | {"pizzas", "pizza", "tiramisu", "pistache", "orangina", "coca", "sardines", *NOMS_D_ETABLISSEMENTS}) == []
+    par_id = {s["id"]: s["scenario"] for s in serie["scenarios"]}
+    assert "un plat de la carte" in par_id["R4"] and "un dessert" in par_id["R18"] and "boisson" in par_id["R26"]
+
+
+def test_les_sources_du_gabarit_ne_nomment_aucun_client():
+    """``_source`` du gabarit (celle de l'accueil au décroché est imbriquée, elle reste dans la définition et dans l'empreinte) et de la série : aucun nom de client."""
+    import json
+
+    for nom in ("gabarit.json", "serie_de_base.json", "reglages.json"):
+        texte = (GABARIT / nom).read_text(encoding="utf-8")
+        sources = ' '.join(re.findall(r'"_source":\s*"([^"]*)"', texte))
+        assert _cite(sources, NOMS_D_ETABLISSEMENTS) == [], nom
+    assert json.loads((GABARIT / "gabarit.json").read_text(encoding="utf-8"))["accueil_au_decroche"]["_source"]
+
+
+def test_les_exemples_d_etiquettes_du_registre_sont_neutres():
+    """``registre.py`` : les exemples montrés à l'éditeur ne portent ni zone, ni prénom, ni plat d'un vrai restaurant."""
+    from api.services.modules.registre import PAR_CODE
+
+    exemples = " ".join(e.exemple for e in PAR_CODE["restauration"].etiquettes)
+    assert _cite(exemples, {"beauvais", "auneuil", "karim", "regina", "coca-cola", "normale", *_noms_des_cartes()}) == []

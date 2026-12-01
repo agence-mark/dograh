@@ -6,7 +6,7 @@
   "accueil_au_decroche": {
     "texte": "accueil_au_decroche",
     "delai_avant_s": 2,
-    "_source": "la phrase d'accueil de Casa en production (agents/casa-italia-restauration/agents/textes.py, GREETING), identité en trous"
+    "_source": "la phrase d'accueil d'un restaurant témoin en production, identité en trous"
   },
   "noeuds_fixes": {
     "fin": {

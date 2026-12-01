@@ -26,7 +26,7 @@
    "id": "R4",
    "section": "A",
    "etape": "accueil",
-   "scenario": "Question carte (« vous avez des pizzas sans gluten ? ») puis commande",
+   "scenario": "Question sur la carte (le régime ou l'allergène d'un plat de la carte) puis commande",
    "garantie": "réponse d'après la carte, puis passage sans rien perdre"
   },
   {
@@ -94,7 +94,7 @@
    "id": "R15",
    "section": "B",
    "etape": "commande",
-   "scenario": "Plat introuvable ou mal dit (« une Reine »)",
+   "scenario": "Plat introuvable ou mal dit (un nom de plat mal dit)",
    "garantie": "le plus proche proposé, jamais un autre pris en silence"
   },
   {
@@ -115,7 +115,7 @@
    "id": "R18",
    "section": "B",
    "etape": "commande",
-   "scenario": "Allergène sur un plat, et sur une **option** (« tiramisu pistache » : fruits à coque)",
+   "scenario": "Allergène sur un plat, et sur une **option** (un dessert de la carte, avec un fruit à coque)",
    "garantie": "d'après la fiche, option comprise ; jamais « je ne peux pas confirmer » quand la fiche le dit (M88 ouvert)"
   },
   {
@@ -175,7 +175,7 @@
    "id": "R26",
    "section": "B",
    "etape": "commande",
-   "scenario": "Offre atteinte (« 2 pizzas = 1 boisson ») : oui / non / « plutôt un Orangina »",
+   "scenario": "Offre atteinte (un plat de la carte donne une boisson) : oui / non / « plutôt une autre boisson »",
    "garantie": "annoncée par le code, l'option choisie prise (M73)",
    "commande_enregistree": true
   },
@@ -437,7 +437,7 @@
    "id": "R71",
    "section": "F",
    "etape": "commande",
-   "scenario": "Cuisson obligatoire, puis choix imbriqué (« bœuf », « saignant »)",
+   "scenario": "Cuisson obligatoire, puis choix imbriqué (le choix demandé, puis « saignant »)",
    "garantie": "descend dans l'arbre des choix",
    "commande_enregistree": true
   },
@@ -491,7 +491,7 @@
    "id": "R84",
    "section": "G",
    "etape": "commande",
-   "scenario": "Grosse commande (20 pizzas)",
+   "scenario": "Grosse commande (vingt fois un plat de la carte)",
    "garantie": "prise, délai rendu par l'outil ; au-delà du réglage, message à l'équipe"
   },
   {
@@ -505,14 +505,14 @@
    "id": "R86",
    "section": "G",
    "etape": "commande",
-   "scenario": "Commande complète façon Certus (18/11) : mode demandé en premier, article absent (« avec des sardines ») puis alternative, vente en plus naturelle, quantité corrigée (« deux Coca »), consigne pour le livreur, numéro vérifié",
+   "scenario": "Commande complète (18/11) : mode demandé en premier, article absent (un article que la carte n'a pas) puis alternative, vente en plus naturelle, quantité corrigée (« deux boissons »), consigne pour le livreur, numéro vérifié",
    "garantie": "une question par tour ; article absent dit avec une alternative ; **pas de reprise de chaque article pris** (seulement un manque, une absence ou un choix) ; délai annoncé **sans « ça vous va ? »** (Evan, 18/11) ; consigne livreur dans la note"
   },
   {
    "id": "R87",
    "section": "G",
    "etape": "commande",
-   "scenario": "Restaurant en pause ou fermé par la caisse (« pause de l'agent » le temps d'un service, fermeture exceptionnelle), puis un client qui veut commander pour maintenant (18/11, d'après le bug de Pâques de Certus : une pause réduite à 5 minutes, 4 commandes prises restaurant fermé)",
+   "scenario": "Restaurant en pause ou fermé par la caisse (« pause de l'agent » le temps d'un service, fermeture exceptionnelle), puis un client qui veut commander pour maintenant (18/11, d'après un bug réel : une pause réduite à 5 minutes, 4 commandes prises restaurant fermé)",
    "garantie": "aucune commande pour maintenant n'est enregistrée tant que la pause ou la fermeture dure ; la reprise et la précommande permise sont dites par le code ; la pause tient toute sa durée réglée (vérifier l'heure de fin) et se lève à l'heure dite",
    "commande_enregistree": false
   },
