@@ -142,9 +142,32 @@ def lignes_retirees(diff: str) -> dict[str, list[str]]:
     return retirees
 
 
+def _noqa_sans_codes(ligne: str) -> tuple[str, frozenset[str]]:
+    """Une ligne à ``noqa`` coupée en (code sans le commentaire, codes du ``noqa``) ; un ``noqa`` nu rend un jeu de codes vide."""
+    m = re.search(r"#\s*noqa(?::\s*([A-Za-z0-9, ]+))?", ligne)
+    if not m:
+        return ligne, frozenset()
+    codes = frozenset(c.strip() for c in (m.group(1) or "").split(",") if c.strip())
+    return (ligne[: m.start()] + ligne[m.end():]).strip(), codes
+
+
+def _jumelle(entiere: str, a_apparier: Counter) -> str | None:
+    """La ligne retirée qui porte ce ``noqa`` : la même, ou la même au texte près avec des codes en plus (un ``noqa`` remonté qui garde une partie de ses codes ne lève rien de neuf)."""
+    if a_apparier[entiere] > 0:
+        return entiere
+    texte, codes = _noqa_sans_codes(entiere)
+    if not codes:  # un ``noqa`` nu n'est jamais un sous-ensemble de quoi que ce soit
+        return None
+    for retiree, reste in a_apparier.items():
+        t, c = _noqa_sans_codes(retiree)
+        if reste > 0 and t == texte and c and codes <= c:
+            return retiree
+    return None
+
+
 def noqa_ajoutes_du_diff(diff: str, source_de) -> list[str]:
-    """Les ``# noqa`` ajoutés par un ``git diff -U0``. Un ``noqa`` déplacé dans le même fichier (une ligne retirée identique, une fois les espaces de tête
-    et de fin enlevés ; chaque retirée ne sert qu'une fois) n'est pas un ajout. ``source_de(chemin)`` rend la source du fichier à la fin du diff."""
+    """Les ``# noqa`` ajoutés par un ``git diff -U0``. Un ``noqa`` déplacé dans le même fichier, renommage compris (une ligne retirée identique, une fois les espaces de tête
+    et de fin enlevés, ou identique avec des codes en plus ; chaque retirée ne sert qu'une fois) n'est pas un ajout. ``source_de(chemin)`` rend la source du fichier à la fin du diff."""
     ajoutees = lignes_ajoutees(diff)
     retirees = lignes_retirees(diff)
     trouves = []
@@ -161,8 +184,9 @@ def noqa_ajoutes_du_diff(diff: str, source_de) -> list[str]:
             if no not in numeros:
                 continue
             entiere = lignes[no - 1].strip()  # la ligne ENTIÈRE ; la coupe à 120 ne sert qu'au message
-            if a_apparier[entiere] > 0:
-                a_apparier[entiere] -= 1
+            jumelle = _jumelle(entiere, a_apparier)
+            if jumelle is not None:
+                a_apparier[jumelle] -= 1
                 continue
             trouves.append(f"{chemin}:{no} {texte}")
     return trouves
