@@ -94,14 +94,14 @@ async def annonce_pour(
     reglage = await reglage_du_type(connexion, etablissement_id, type_)
     ajout = _ajout_actif(reglage, moment) + await minutes_recurrentes(connexion, etablissement_id, type_, moment)  # la puce, plus un soir toujours chargé
     base_du_type = etat["delai_minutes"] - ajout  # ``etat_combine`` compte déjà l'ajout du type : on le met à part
-    delai_zone = 0
+    delai_zone = None  # C2 (point 29) : ``None`` = « non renseigné », jamais dit comme un fait ; le calcul ne compte alors que le délai du type
     if type_ == "livraison" and zone_id:
         zone = await zone_de_l_etablissement(connexion, etablissement_id, zone_id)
         if zone is None:
             raise LookupError("Zone inconnue de cet établissement.")
         delai_zone = zone["delai"]
         ajout += await ajout_de_la_zone(connexion, etablissement_id, zone_id, moment)  # E5 : les minutes de la zone, comme celles du type
-    base = base_du_type + delai_zone
+    base = base_du_type + (delai_zone or 0)
     format_ = reglage["annonce"] if reglage else "duree"
     capacite = reglage["capacite_quart_heure"] if reglage else None
     attente = 0
@@ -110,7 +110,7 @@ async def annonce_pour(
         attente = annonce_heure.attente_par_quart(prete, await _charges_par_quart(connexion, etablissement_id, type_, prete, sans), capacite)
     return {
         "annonce": annonce_heure.annoncer(moment, base, ajout, attente, format_),
-        "format": format_, "delai_minutes": base, "ajout_minutes": ajout, "attente_minutes": attente,
+        "format": format_, "delai_minutes": base, "delai_zone": delai_zone, "ajout_minutes": ajout, "attente_minutes": attente,
     }
 
 

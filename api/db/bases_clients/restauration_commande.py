@@ -536,7 +536,7 @@ async def chiffrer_panier(
     calculees, sous_total, erreur = _lignes(panier, lignes, await deja_commandees(connexion, etablissement_id, remplace))
     if erreur:
         return erreur
-    frais, delai_zone, offerte = 0, 0, False
+    frais, delai_zone, offerte = 0, None, False  # ``delai_zone`` : ``None`` = « non renseigné » (C2 point 29), jamais 0
     if mode == "livraison" and zone_id:
         zone, frais, erreur = await _zone_de_livraison(connexion, etablissement_id, zone_id, sous_total)
         if erreur:

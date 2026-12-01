@@ -290,7 +290,7 @@ async def ecrire_les_zones(connexion: asyncpg.Connection, etablissement_id: int,
         for rang, z in enumerate(zones):
             valeurs = (
                 z["nom"], z["forme"], list(z["communes"]) if z["forme"] == "communes" else [], z["cercle_km"] if z["forme"] == "rayon" else None,
-                list(z["exclues"]), z["frais"], z["minimum"], z["gratuite_des"], z["delai"], z["cercle_km"], min(rang + 1, MAX_ZONES), rang,
+                list(z["exclues"]), z["frais"], z["minimum"], z["gratuite_des"], z.get("delai") or None, z["cercle_km"], min(rang + 1, MAX_ZONES), rang,
             )
             if z.get("id") is None:
                 await connexion.execute(

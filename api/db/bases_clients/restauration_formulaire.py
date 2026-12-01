@@ -107,7 +107,7 @@ async def _ecrire_les_services(connexion: asyncpg.Connection, site: int, f: Mapp
             if existante is None:  # lot 19 bis (K-reinst) : une zone déjà là est gardée telle quelle (réglée au portail : minimum, frais, gratuité), jamais supprimée ; seule une zone neuve entre
                 await connexion.execute(
                     "INSERT INTO mark.resto_zone (site_id, nom, forme, communes, rayon_km, minimum, frais, delai, gratuite_des, ordre, couleur) "
-                    "VALUES ($1, $2, $3, $4::text[], $5, $6, coalesce($7, 0), $8, $9, $10, $10 + 1)",
+                    "VALUES ($1, $2, $3, $4::text[], $5, $6, coalesce($7, 0), $8, $9, $10, $10 + 1)",  # frais : 0 = « sans frais » ; le délai ($8) reste NULL s'il est inconnu (C2 point 29)
                     site, *valeurs,
                 )
 

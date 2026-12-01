@@ -179,7 +179,7 @@ class ZoneDite(BaseModel):
     frais: int = Field(default=0, ge=0, le=100_000)
     minimum: int = Field(default=0, ge=0, le=1_000_000)
     gratuite_des: int | None = Field(default=None, ge=0, le=1_000_000)
-    delai: int = Field(default=0, ge=0, le=600, description="Minutes entières annoncées pour cette zone.")
+    delai: int | None = Field(default=None, ge=0, le=600, description="Minutes entières annoncées pour cette zone ; vide ou 0 : non renseigné (jamais écrit 0).")
 
 
 class ZoneRendue(ZoneDite):
