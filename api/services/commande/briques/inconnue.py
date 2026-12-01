@@ -8,13 +8,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from api.services.commande.note import ajouter_une_fois
+
 LONGUEUR_NOTE = 200
 
 
 def ajouter_a_la_note(ligne: dict[str, Any], note: str) -> None:
     """La note de la ligne reçoit ``note`` (une fois), bornée en longueur."""
-    if note and note not in (ligne.get("note") or ""):
-        ligne["note"] = (f"{ligne['note']} ; {note}" if ligne.get("note") else note)[:LONGUEUR_NOTE]
+    ajouter_une_fois(ligne, note, LONGUEUR_NOTE)
 
 
 def regle_inconnue_en_note(ligne: dict[str, Any], texte: str, notes_libres: bool = True) -> None:

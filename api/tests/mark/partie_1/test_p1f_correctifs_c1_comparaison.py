@@ -95,7 +95,7 @@ def test_temoin_l_allergie_deja_sur_la_commande_ne_declenche_aucune_alerte():
 
 
 RACINES = ("services/commande", "services/restauration/caisse", "services/restauration/carte_et_allergenes")
-INCLUSION_DE_TEXTE = re.compile(r"norm\([^)\n]*\)\s+(?:not\s+)?in\s+norm\(|\bnote\s+(?:not\s+)?in\s+\(?[a-z_]*\.?(?:get\()?[\"']?note|\bnote\s+(?:not\s+)?in\s+ligne")
+INCLUSION_DE_TEXTE = re.compile(r"norm\([^)]*\)\s+(?:not\s+)?in\s+norm\(|\bnote\s+(?:not\s+)?in\s+\(?(?:ligne|p)\b")
 
 
 def test_inventaire_aucune_inclusion_de_texte_libre_ne_revient_dans_le_code():

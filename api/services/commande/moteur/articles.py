@@ -17,6 +17,7 @@ from api.services.commande import lecture, panier as P, tailles
 from api.services.commande.briques import conditions_de_vente, declinaison_nommee, taille_fixant_le_nombre, menu_a_composition_fixe, formule_a_etapes, menu_a_taille_liee, menu_pour_n_personnes, choix_entre_deux_contenus, a_volonte, inconnue, code_de_remise, choix_unique_obligatoire, option_conditionnelle, hors_jours_feries, produit_alcoolise, produit_au_poids, lot_de_vente, taille
 from api.services.commande.briques import formule as FO
 from api.services.mots_dits import liste_dite_et, montant_en_lettres, nom_dit
+from api.services.commande.note import ajouter_une_fois
 from api.services.commande.resultat import Resultat
 from api.services.actions_communes.petits_mots import LIAISON_D_UNE_COMPOSITION, RENVOI_A_UNE_LIGNE
 from api.services.commande.source import Source
@@ -354,8 +355,7 @@ def _noter_un_retrait_par_moitie(ligne: dict, texte: str, moities: list[str]) ->
             return _r("AMBIGU", faits, "")
         notes.append(NOTE_DE_MOITIE.format(ingredient=ingredient, moitie=moitie))
     for note in notes:
-        if note not in (ligne.get("note") or ""):
-            ligne["note"] = (f"{ligne['note']} ; {note}" if ligne.get("note") else note)[:LONGUEUR_NOTE]
+        ajouter_une_fois(ligne, note, LONGUEUR_NOTE)
     return None
 
 
@@ -367,9 +367,7 @@ def retrait_en_note(article: dict, ligne: dict, morceau: str) -> bool:
     decrits = [*retirables, *(article.get("ingredients") or [])]
     if decrits and _chercher_dans([Element(str(n), str(n)) for n in decrits], morceau)["statut"] != "INTROUVABLE":
         return False
-    note = f"sans {morceau.strip(' ,;.')}"
-    if note not in (ligne.get("note") or ""):
-        ligne["note"] = (f"{ligne['note']} ; {note}" if ligne.get("note") else note)[:LONGUEUR_NOTE]
+    ajouter_une_fois(ligne, f"sans {morceau.strip(' ,;.')}", LONGUEUR_NOTE)
     return True
 
 
