@@ -1091,7 +1091,9 @@ async def reecrire_la_commande(
     diminué à l'annulation, remonte d'une."""
     # C2 (points 9 et 13) : la commande réécrite est déjà dans le compte du client et dans son quart d'heure (comptée à son écriture) : elle se lit comme une commande remplacée, sans elle
     # dans le rang de fidélité ni dans la capacité (``reecrite`` : son numéro ; la remplacée d'un autre appel, elle, reste ``remplace``)
-    brouillon = {**brouillon, "reecrite": str(numero)}
+    # G1 (audit C2) : seulement si la ligne est ``retenue`` (comptée) ; une ligne ``annulee`` rouverte a déjà été retirée du compte : son rang est « 1 + compte », comme une neuve
+    if await connexion.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1 AND site_id = $2", uuid.UUID(str(numero)), etablissement_id) == "retenue":
+        brouillon = {**brouillon, "reecrite": str(numero)}
     refus, a, annonce = await _controler_la_commande(connexion, etablissement_id, brouillon, jeton_relecture, "retenue")
     if refus is not None or a is None:
         return refus or _refus("ARGUMENT_INVALIDE")
@@ -1189,6 +1191,7 @@ async def _controler_la_commande(
     mode = brouillon.get("mode")
     heure_voulue = brouillon.get("heure_voulue")
     remplacee = await commande_remplacee(connexion, etablissement_id, brouillon.get("remplace") or brouillon.get("reecrite"))  # point 11 : l'heure gardée n'est jamais contrôlée
+    figee = remplacee if brouillon.get("remplace") else None  # I3 (audit C2) : la commande de l'appel réécrite ne compte pas dans sa place, mais son heure annoncée n'est pas figée
     sans_ajout = await _ne_prepare_rien_de_plus(connexion, etablissement_id, brouillon, remplacee, heure_voulue, mode)
     refus = (_manques_de_la_demande(brouillon, jeton_relecture, maintenant_, gardee=heure_gardee(remplacee, heure_voulue, mode))
              or (None if sans_ajout else await creneau_refuse(connexion, etablissement_id, mode, heure_voulue, maintenant_, fuseau, remplacee=remplacee)))
@@ -1213,7 +1216,7 @@ async def _controler_la_commande(
     if erreur:
         return erreur, None, None
     paiement, moyens, reste = _reglement_du_brouillon(brouillon)
-    annonce, heure_annoncee = await _heure_annoncee(connexion, etablissement_id, mode, heure_voulue, maintenant_, zone, etat, remplacee["racine"] if remplacee else None, remplacee)  # écrite ici, sur la demande : la puce ne la touche plus
+    annonce, heure_annoncee = await _heure_annoncee(connexion, etablissement_id, mode, heure_voulue, maintenant_, zone, etat, remplacee["racine"] if remplacee else None, figee)  # écrite ici, sur la demande : la puce ne la touche plus
     a = _ACommande(
         etablissement_id, brouillon, mode, brouillon.get("client") or {}, brouillon.get("cree_par", "agent"), heure_voulue, heure_annoncee, zone, retenues, calculees,
         sous_total, frais, total, paiement, moyens, reste, _cle_doublon(brouillon, calculees), maintenant_, fuseau, reglages, statut,
