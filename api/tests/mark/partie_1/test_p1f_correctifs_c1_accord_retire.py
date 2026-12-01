@@ -45,3 +45,15 @@ async def test_temoin_commande_ordinaire_sans_retrait_part_sans_alerte(essai_de,
     await AC.jusqu_a_l_enregistrement(e, prenom="Léa", telephone="0612345678")
     await e.finir_l_appel()
     assert len(e.source.prise.recues) == 1 and not alertes, (e.source.prise.recues, alertes)
+
+
+def test_inventaire_la_fin_et_le_filet_jouent_la_meme_porte_de_l_accord_retire():
+    """C1-b, piège 37 : l'alerte d'un accord retiré n'a qu'une définition (``alerter_l_accord_retire``) ; la fin de l'appel (``envoyer_les_commandes_retenues``) et le filet (``rattrapage``) la
+    jouent toutes les deux, aucun des deux ne refait la marque à la main."""
+    from pathlib import Path
+
+    racine = Path(__file__).resolve().parents[3] / "services" / "restauration" / "caisse"
+    fin, filet = (racine / "envoi_a_la_fin.py").read_text(encoding="utf-8"), (racine / "rattrapage.py").read_text(encoding="utf-8")
+    assert fin.count("async def alerter_l_accord_retire(") == 1 and filet.count("async def alerter_l_accord_retire(") == 0
+    assert "await alerter_l_accord_retire(" in fin and "await alerter_l_accord_retire(" in filet
+    assert "RAISON_ACCORD_RETIRE" not in filet  # le filet ne pose aucune marque lui-même : une seule porte
