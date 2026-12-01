@@ -353,10 +353,6 @@ async def retrouver_une_reservation(source: Source, etat: dict[str, Any], appela
     """R05 : retrouver une réservation d'un appel précédent par le nom et le jour dits (toujours parmi celles du numéro qui s'affiche : d'un autre numéro, ``INTROUVABLE``, C2-a), sinon par le numéro qui s'affiche (le jour dit la filtre quand
     elle existe ce jour-là). Une seule : elle devient la réservation visée. Plusieurs : ``AMBIGU`` avec les candidats, que la porte numérote et que
     ses mots désignent (``choisir_le_candidat``). Le nom dit ici sert à retrouver, jamais à changer le nom de la réservation."""
-    if not appelant.telephone_affiche:   # C2-a (point 8, G2 de l'audit) : sans numéro qui s'affiche, ni le nom ni le jour ne prouvent qu'elle est la sienne : fait de sortie, rien à redemander
-        etat["recherche"] = False
-        J.noter(etat, RECHERCHE_SANS_RESULTAT)
-        return _r("INTROUVABLE", {"raison": "numero_masque"})
     etat["recherche"] = True
     le_jour = None
     jours_a_chercher: list[date] = []
@@ -374,6 +370,10 @@ async def retrouver_une_reservation(source: Source, etat: dict[str, Any], appela
                     return _r("INCOMPLETE", faits, "jour")
                 return _le_doute(resolu)
     par_le_nom = bool(nom and (le_jour or jours_a_chercher))
+    if not appelant.telephone_affiche:   # C2-a (point 8, G2 de l'audit) : sans numéro qui s'affiche (le jour ambigu, lui, se redemande avant), ni le nom ni le jour ne prouvent qu'elle est la sienne : fait de sortie, rien à redemander
+        etat["recherche"] = False
+        J.noter(etat, RECHERCHE_SANS_RESULTAT)
+        return _r("INTROUVABLE", {"raison": "numero_masque"})
     liste: list[dict[str, Any]] = []
     for un_jour in (jours_a_chercher or [le_jour]):
         if par_le_nom:

@@ -215,9 +215,7 @@ async def test_nom_pour_retrouver_pas_pour_changer(salle, monkeypatch):
     r = await masque.tour("au nom d'Alice samedi", retrouver_une_reservation_enregistree={"nom": "Alice", "jour": "samedi"})
     assert r["statut"] == "INTROUVABLE" and r["resultats"][0]["faits"] == {"raison": "numero_masque"} and not masque.etat.get("cible"), r
     essai = EssaiReservation(salle, monkeypatch)  # le numéro de l'appel est celui de la réservation
-    r = await essai.tour("je veux retrouver ma réservation", retrouver_une_reservation_enregistree={})
-    assert r["manque"] == "nom_et_jour_de_la_reservation" and essai.etat["recherche"], r
-    r = await essai.tour("au nom d'Alice samedi", nom="Alice", jour="samedi")
+    r = await essai.tour("au nom d'Alice samedi", retrouver_une_reservation_enregistree={"nom": "Alice", "jour": "samedi"})
     assert essai.etat.get("cible") and "modification" not in essai.etat and "question" not in r, r  # retrouvée, pas renommée
     assert await salle.c.fetchval("SELECT prenom FROM mark.resto_reservation") == "Alice"
     r = await essai.tour("mettez-la au nom de Durand", nom="Durand")
@@ -351,7 +349,7 @@ async def test_precision_seule_n_ouvre_pas(salle, monkeypatch):
     assert await essai.nombre_de_reservations() == 0 and not moteur.reservation_commencee(essai.etat)
     assert essai.etat["brouillon"]["note"] == "une chaise haute"
     r = await essai.tour("annuler ma réservation", retrouver_une_reservation_enregistree={})
-    assert r["manque"] == "nom_et_jour_de_la_reservation", r  # nom et jour demandés, la précision reste gardée
+    assert r["statut"] == "INTROUVABLE", r  # audit C2 (G2) : numéro masqué = fait de sortie, plus de nom et jour redemandés ; la précision reste gardée
     assert essai.etat["brouillon"]["note"] == "une chaise haute"
 
 

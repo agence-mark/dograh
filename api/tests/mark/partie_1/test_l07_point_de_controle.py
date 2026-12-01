@@ -75,7 +75,7 @@ async def test_heure_hors_des_creneaux_refusee_avec_sa_raison_et_l_heure_voisine
 async def test_nom_et_jour_avec_une_recherche_n_ouvrent_pas_de_reservation(salle, monkeypatch):
     essai = EssaiReservation(salle, monkeypatch, appelant=None)                               # numéro masqué
     r = await essai.tour("annuler ma réservation", retrouver_une_reservation_enregistree={})
-    assert r["manque"] == "nom_et_jour_de_la_reservation" and r[CLE_DU]["manque"] == "le nom et le jour de sa réservation d'avant", r  # lot 7b-C5 : la valeur fermée de ce qui manque, jamais sa phrase
+    assert r["statut"] == "INTROUVABLE" and r["resultats"][0]["faits"] == {"raison": "numero_masque"}, r  # audit C2 (G2) : un numéro masqué ne retrouve rien, rien à redemander
     r = await essai.tour("au nom de Martin, pour jeudi", jour="jeudi", nom="Martin", retrouver_une_reservation_enregistree={"jour": "jeudi", "nom": "Martin"})
     assert not essai.etat.get("brouillon"), r                                                 # aucune réservation commencée
     assert [x["operation"] for x in r["resultats"]] == ["retrouver_une_reservation_enregistree"], r
@@ -207,7 +207,7 @@ async def test_pc7g_un_sens_hors_liste_refuse_la_fiche_sans_rien_ranger(salle, m
     assert r["raison"] == "reponse_hors_liste" and await salle.c.fetchval("SELECT couverts FROM mark.resto_reservation") == 4, r
 
 
-async def test_pc7g_p2_appel_masque_jeudi_se_cherche_par_le_nom_les_deux_jeudis_possibles(salle, monkeypatch):
+async def test_pc7g_p2_appel_masque_jeudi_ne_retrouve_pas_la_reservation_d_un_autre_numero(salle, monkeypatch):
     from datetime import timedelta
 
     jeudi_prochain = SAMEDI_20H - timedelta(days=2) + timedelta(days=7)                                   # jeudi 19 novembre, 20 h
@@ -216,8 +216,8 @@ async def test_pc7g_p2_appel_masque_jeudi_se_cherche_par_le_nom_les_deux_jeudis_
     essai = EssaiReservation(salle, monkeypatch, appelant=None)                                           # numéro masqué
     await essai.tour("annuler ma réservation", retrouver_une_reservation_enregistree={})
     r = await essai.tour("Au nom de Martin, pour jeudi", nom="Martin", retrouver_une_reservation_enregistree={"jour": "jeudi", "nom": "Martin"})
-    assert essai.etat.get("cible"), r                                                                     # trouvée sans numéro ni question de jour
-    assert r.get("manque") != "jour" and "téléphone" not in str(r), r
+    # audit C2 (G2, décision du coordinateur) : un numéro masqué ne prouve rien : la réservation d'un autre numéro n'est pas retrouvée, le jour ambigu ne se redemande pas non plus
+    assert not essai.etat.get("cible") and r["statut"] == "INTROUVABLE" and r.get("manque") != "jour", r
 
 
 

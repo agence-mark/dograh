@@ -69,8 +69,7 @@ async def test_sous_quel_nom_et_quel_jour_sans_reservation_visee_et_sans_numero_
     r = await moteur.modifier(essai.source, essai.etat, essai.moteur_appelant, jour="dimanche")
     _verifie(r, "INCOMPLETE", "nom_et_jour_de_la_reservation", {})
     r = await moteur.retrouver_une_reservation(essai.source, essai.etat, essai.moteur_appelant)
-    _verifie(r, "INCOMPLETE", "nom_et_jour_de_la_reservation", {'raison': 'numero_masque'})
-    assert r.faits == {"raison": "numero_masque"}
+    assert r.statut == "INTROUVABLE" and r.faits == {"raison": "numero_masque"} and not r.manque, r  # audit C2 (G2, décision du coordinateur) : un numéro masqué ne retrouve rien, fait de sortie sans redemande
 
 
 async def test_a_quelle_heure_pour_un_changement_de_jour_seul(salle, monkeypatch):
