@@ -1,0 +1,47 @@
+"""[.mark] Correctifs C1 (01/12), point 14 de l'audit complet de Pierre : un accord retiré puis raccroché alerte le restaurant UNE fois (piège 37).
+
+Client « Un gâteau aux noix. » / « Oui. » / « Ah, je suis allergique aux noix. » (l'accord est retiré, la commande rouverte) / raccroche / avant : la ligne est annulée en silence, le
+restaurant ne sait rien d'une commande que le client croit prise / après : UNE alerte « accord retiré », la ligne reste annulée, rejouer la fin n'alerte pas deux fois.
+"""
+
+from __future__ import annotations
+
+from api.tests.mark.partie_1 import aides_de_la_commande as AC
+from api.tests.mark.partie_1.aides_briques import brique
+from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_fable import _alertes
+
+
+async def _accord_retire(essai_de):
+    e = await brique(essai_de, "INF6")
+    await e.tour("un gâteau aux noix", ajouter=[{"article": "gâteau aux noix", "quantite": 1}])
+    await AC.refuser_la_proposition(e)
+    await AC.jusqu_a_l_enregistrement(e, prenom="Léa", telephone="0612345678")
+
+    async def rattraper(_delai):
+        e.fiche_de_l_appel["allergie"] = "noix"
+        return True
+
+    e.ctx.rattraper = rattraper
+    await e.tour("ah, je suis allergique aux noix")
+    return e
+
+
+async def test_accord_retire_puis_raccroche_alerte_une_fois(essai_de, monkeypatch):
+    alertes = _alertes(monkeypatch)
+    e = await _accord_retire(essai_de)
+    assert e.p["etape"] != "enregistree", e.p["etape"]
+    await e.finir_l_appel()
+    assert e.source.prise.recues == [], "le retrait reste : rien ne part"
+    assert len(alertes) == 1 and "accord" in alertes[0][0].lower(), alertes
+    await e.finir_l_appel()  # la fin rejouée n'alerte pas deux fois
+    assert len(alertes) == 1, alertes
+
+
+async def test_temoin_commande_ordinaire_sans_retrait_part_sans_alerte(essai_de, monkeypatch):
+    alertes = _alertes(monkeypatch)
+    e = await brique(essai_de, "INF6")
+    await e.tour("un gâteau aux noix", ajouter=[{"article": "gâteau aux noix", "quantite": 1}])
+    await AC.refuser_la_proposition(e)
+    await AC.jusqu_a_l_enregistrement(e, prenom="Léa", telephone="0612345678")
+    await e.finir_l_appel()
+    assert len(e.source.prise.recues) == 1 and not alertes, (e.source.prise.recues, alertes)
