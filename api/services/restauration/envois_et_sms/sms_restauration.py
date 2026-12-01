@@ -22,13 +22,14 @@ CLE_UNIQUE = "mark:resto:sms:"
 
 
 class Envoi(Enum):
-    """Ce qu'est devenu un SMS demandé : ``PARTI``, ``DEJA_FAIT`` (il est déjà parti, même clé) ou ``REFUSEE`` (il ne peut pas partir : pas un mobile, pas de compte) ou ``PANNE`` (le fournisseur a échoué : on pourra réessayer, ce n'est pas le numéro).
+    """Ce qu'est devenu un SMS demandé : ``PARTI``, ``DEJA_FAIT`` (il est déjà parti, même clé) ou ``REFUSEE`` (il ne peut pas partir : pas un mobile, pas de compte) ou ``PANNE`` (le fournisseur a échoué : on pourra réessayer, ce n'est pas le numéro) ou ``ETEINT`` (l'établissement n'a pas allumé cet envoi : le défaut).
     Lu comme un booléen (« est-il parti ? »), comme avant : seul ``PARTI`` est vrai."""
 
     PARTI = "parti"
     DEJA_FAIT = "deja_fait"
     REFUSEE = "refusee"
     PANNE = "panne"
+    ETEINT = "eteint"
 
     def __bool__(self) -> bool:
         return self is Envoi.PARTI

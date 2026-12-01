@@ -35,6 +35,8 @@ from unittest.mock import AsyncMock, patch
 from urllib.parse import urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
+from contextlib import asynccontextmanager
+
 import asyncpg
 import pytest
 from fastapi import FastAPI
@@ -200,7 +202,27 @@ async def _supprimer_base_et_roles(nom: str) -> None:
         await connexion.close()
 
 
+VERROU_DES_ROLES = 7_731_001  # T68-8 : les rôles (le compte de connexion, ceux des copies) sont ceux du SERVEUR, partagés par toutes les copies
+
+
+@asynccontextmanager
+async def verrou_des_roles():
+    """T68-8 : un verrou consultatif sur le serveur pour tout montage qui écrit des rôles (``CREATE/ALTER ROLE``, ``GRANT``) : deux copies à la fois se marchaient dessus
+    (« tuple concurrently updated »). Ne couvre que le montage de la base de test, jamais la logique testée."""
+    verrou = await asyncpg.connect(f"{_serveur()}/postgres", timeout=5)
+    try:
+        await verrou.execute("SELECT pg_advisory_lock($1)", VERROU_DES_ROLES)
+        yield
+    finally:
+        await verrou.close()  # fermer la session libère le verrou
+
+
 async def copier_le_modele(modele: str, nom: str) -> None:
+    async with verrou_des_roles():
+        await _copier_le_modele_sous_verrou(modele, nom)
+
+
+async def _copier_le_modele_sous_verrou(modele: str, nom: str) -> None:
     """La copie d'une base migrée, prête comme ``creer_base`` la rend : les droits des objets copiés restent attachés aux rôles du modèle
     (un rôle appartient au serveur) ; chaque rôle ``<copie>_<suffixe>`` est créé MEMBRE du rôle du modèle (il en hérite les droits), avec les mêmes
     appartenances entre rôles, le CONNECT fermé à PUBLIC et ouvert aux rôles de la copie, puis le compte de connexion (n° 317)."""
@@ -244,7 +266,8 @@ async def copier_le_modele(modele: str, nom: str) -> None:
 @pytest.fixture
 async def base_prete(base_essai, base_modele):
     if base_modele is None:
-        await schema.creer_base(base_essai)
+        async with verrou_des_roles():
+            await schema.creer_base(base_essai)
     else:
         await copier_le_modele(base_modele, base_essai)
     return base_essai

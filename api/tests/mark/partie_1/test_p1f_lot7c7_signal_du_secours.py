@@ -557,7 +557,8 @@ def _source_de_la_commande(mp, allume, envoi=None):
 
 
 def _envoi_eteint(mp):
-    return _source_de_la_commande(mp, None).envoyer("carte", "+33612345678", "cle", 7)
+    from api.services.restauration.envois_et_sms.sms_restauration import Envoi
+    return _source_de_la_commande(mp, None, Envoi.ETEINT).envoyer("carte", "+33612345678", "cle", 7)
 
 
 def _envoi_parti(mp):

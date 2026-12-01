@@ -55,26 +55,42 @@ async def test_la_route_garde_le_marqueur_a_l_edition_et_ne_le_pose_pas_de_l_ext
         assert "pose_par" not in cree.definition["config"]
 
 
-async def test_la_reinstallation_pose_le_marqueur_sur_l_outil_existant_sans_en_creer_un_second():
+class _Db:
+    """Une base d'outils en mémoire : ``base`` est la liste des outils de l'organisation."""
+
+    def __init__(self, base: list):
+        self.base = base
+
+    async def get_tools_for_organization(self, org, status=None, category=None):
+        return list(self.base)
+
+    async def create_tool(self, **k):
+        o = SimpleNamespace(tool_uuid=f"u{len(self.base)}", name=k["name"], definition=k["definition"])
+        self.base.append(o)
+        return o
+
+    async def update_tool(self, tool_uuid, organization_id, definition=None, **_k):
+        o = next(o for o in self.base if o.tool_uuid == tool_uuid)
+        o.definition = definition
+        return o
+
+
+async def test_la_reinstallation_reprend_l_outil_marque_sans_en_creer_un_second():
     base: list = []
-
-    class Db:
-        async def get_tools_for_organization(self, org, status=None, category=None):
-            return list(base)
-
-        async def create_tool(self, **k):
-            o = SimpleNamespace(tool_uuid=f"u{len(base)}", name=k["name"], definition=k["definition"])
-            base.append(o)
-            return o
-
-        async def update_tool(self, tool_uuid, organization_id, definition=None, **_k):
-            o = next(o for o in base if o.tool_uuid == tool_uuid)
-            o.definition = definition
-            return o
-
-    with patch.object(I, "db_client", Db()):
+    with patch.object(I, "db_client", _Db(base)):
         premier = await I._outil_de_transfert(1, 1, DESTINATION, NOM, "d")
-        base[0].definition = _definition()  # un outil posé avant le marqueur
         second = await I._outil_de_transfert(1, 1, DESTINATION, NOM, "d")
     assert premier == second and len(base) == 1
     assert base[0].definition["config"]["pose_par"] == "gabarit"
+
+
+async def test_la_reinstallation_ne_marque_jamais_un_outil_ecrit_a_la_main():
+    """T71 : un outil de même nom et même destination écrit à la main (sans marqueur) n'est pas celui du serveur : il reste tel quel (jamais « géré », jamais masqué) ; l'installation crée le sien."""
+    a_la_main = SimpleNamespace(tool_uuid="main", name=NOM, definition=_definition())
+    base: list = [a_la_main]
+    with patch.object(I, "db_client", _Db(base)):
+        pose = await I._outil_de_transfert(1, 1, DESTINATION, NOM, "d")
+        encore = await I._outil_de_transfert(1, 1, DESTINATION, NOM, "d")
+    assert "pose_par" not in a_la_main.definition["config"]
+    assert pose != "main" and pose == encore and len(base) == 2
+    assert next(o for o in base if o.tool_uuid == pose).definition["config"]["pose_par"] == "gabarit"
