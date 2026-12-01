@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import pytest
 
-from api.services.commande import contrat as K
 from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_fable import CASE_GARDER, _alertes, _oui
 from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import CASE_ANNULER, REGINA, premiere_commande, retrouver, second_appel
 
