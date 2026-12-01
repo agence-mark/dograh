@@ -170,3 +170,110 @@ def test_d1_sans_aucun_service_connu_la_phrase_du_lieu_ne_dit_pas_qu_on_ne_mange
     assert PAS_SUR_PLACE not in T.phrase_du_lieu({"services": []}) and NON_RENSEIGNE in T.phrase_du_lieu({})
     assert T.phrase_du_lieu({"services": ["emporter"]}).startswith(PAS_SUR_PLACE)
     assert T.phrase_du_lieu({"services": ["sur_place"]}).startswith("On mange en salle")
+
+
+# --------------------------------------------------------------------------- D2 : horaires et paiements vides ne sont jamais dits comme des faits
+
+
+async def _installer_complete_sans_horaires(db_session, base_essai):
+    """Commune, emporter et salle donnés au formulaire ; ni horaires ni moyens de paiement (le restaurateur n'a rien coché)."""
+    cas = await _client_avec_sa_base(db_session, base_essai)
+    f = {"nom_etablissement": "Chez Neuf", "missions": ["renseignements"], "services": ["emporter", "sur_place"],
+         "adresse": {"voie": "9 rue des Tilleuls", "code_postal": "60100", "commune": "Creil", "insee": "60175"}}
+    r = await I.installer_un_restaurant(cas.user, cas.org, f, nom_base=base_essai)
+    assert r["echec"] is None, r["echec"]
+    return cas, r["application"]["agents"]["accueil"]
+
+
+async def test_d2_des_horaires_vides_refusent_la_mise_en_ligne_avec_leur_raison(db_session, base_essai):
+    """L'installation passe, la mise en ligne non : « horaires » est refusé comme la commune, et cesse de l'être dès que des horaires sont saisis."""
+    from api.db.bases_clients import connexion as schema
+
+    cas, wid = await _installer_complete_sans_horaires(db_session, base_essai)
+    assert "donnee_manquante_horaires" in _codes(await _refus(cas, wid))
+    c = await schema.connecter(base_essai)
+    try:
+        await c.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) SELECT id, 1, '11:00', '23:00' FROM mark.site")
+    finally:
+        await c.close()
+    assert "donnee_manquante_horaires" not in _codes(await _refus(cas, wid))
+
+
+async def test_d2_sans_horaires_etat_combine_ne_dit_pas_ouvert_et_la_porte_de_commande_refuse(db_session, base_essai):
+    """À toute heure, sans horaires : jamais « ouvert » ; la raison est un fait (« horaires non renseignés »), et la prise de commande refuse avec ce fait.
+    Avec des horaires, rien ne change (hors plage : fermé par les horaires ; dans la plage : ouvert)."""
+    from datetime import UTC, datetime
+
+    from api.db.bases_clients import connexion as schema
+    from api.db.bases_clients.restauration_carte import etat_combine
+    from api.db.bases_clients.restauration_commande import creneau_refuse
+    from zoneinfo import ZoneInfo
+
+    await _installer_complete_sans_horaires(db_session, base_essai)
+    c = await schema.connecter(base_essai)
+    try:
+        site = await c.fetchval("SELECT id FROM mark.site")
+        await c.execute("UPDATE mark.resto_reglage_type SET ouvert = true WHERE type = 'emporter'")
+        trois_heures, quinze_heures = datetime(2026, 12, 2, 2, 0, tzinfo=UTC), datetime(2026, 12, 2, 14, 0, tzinfo=UTC)
+        for moment in (trois_heures, quinze_heures):
+            etat = await etat_combine(c, site, "emporter", moment)
+            assert etat["ouvert"] is False and etat["raison"] == "horaires_non_renseignes", etat
+        refus = await creneau_refuse(c, site, "emporter", None, quinze_heures, ZoneInfo("Europe/Paris"))
+        assert refus is not None and refus.statut == "FERME" and refus.faits["raison"] == "horaires_non_renseignes", refus
+        await c.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) SELECT $1, j, '11:00', '23:00' FROM generate_series(1, 7) j", site)
+        assert (await etat_combine(c, site, "emporter", trois_heures))["raison"] == "ferme_horaires"
+        assert (await etat_combine(c, site, "emporter", quinze_heures))["ouvert"] is True
+    finally:
+        await c.close()
+
+
+def test_d2_au_decroche_des_horaires_non_renseignes_ne_disent_ni_ouvert_ni_ferme():
+    """L'état injecté au décroché est le fait « non renseigné » : ni « fermé » (faux : on ne sait pas) ni une annonce de fermeture."""
+    from api.services.pipecat.etat_ouverture import etat_de_la_caisse_au_decroche
+
+    sortie = etat_de_la_caisse_au_decroche({}, {"ouvert": False, "etat": "NON_RENSEIGNE", "reprise": None, "modes": {}})
+    assert NON_RENSEIGNE in sortie["etat_ouverture"] and sortie["annonce_ouverture"] == "" and sortie["reouverture"] == ""
+
+
+async def test_d2_installer_au_nom_seul_ne_dit_pas_carte_et_especes(db_session, base_essai, monkeypatch):
+    """Aucun moyen de paiement donné : l'installation écrit « aucun » dans la base, le modèle lit « non renseigné » (jamais « par carte et en espèces »). Rien n'est inséré à la main."""
+    from api.services.base_client import rattachement
+    from api.services.etablissements import appel as appel_etablissement
+    from api.services.restauration.appel_et_memoire import etiquettes
+    from api.db.bases_clients import connexion as schema
+
+    cas, _wid = await _installer_complete_sans_horaires(db_session, base_essai)
+
+    async def la_base(_organisation):
+        return base_essai
+
+    async def aucun_choix(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(rattachement, "nom_de_la_base", la_base)
+    monkeypatch.setattr(appel_etablissement, "etablissement_de_lappel", aucun_choix)
+    c = await schema.connecter(base_essai)
+    try:
+        assert await c.fetchval("SELECT moyens_paiement FROM mark.resto_reglage") == []
+    finally:
+        await c.close()
+    dit = (await etiquettes.valeurs(cas.org, None, {}))["commande_paiements_acceptes"]
+    assert NON_RENSEIGNE in dit and "carte" not in dit and "espèces" not in dit, dit
+
+
+async def test_d2_un_moyen_de_paiement_donne_est_dit_et_survit_a_la_reinstallation(db_session, base_essai):
+    """Le formulaire qui donne des moyens les écrit ; rejouée, l'installation n'efface jamais ce que le portail a réglé."""
+    from api.db.bases_clients import connexion as schema
+    from api.db.bases_clients.restauration_formulaire import ecrire_le_formulaire
+
+    cas = await _client_avec_sa_base(db_session, base_essai)
+    c = await schema.connecter(base_essai)
+    try:
+        await ecrire_le_formulaire(c, "chez-neuf", {"nom_etablissement": "Chez Neuf", "moyens_paiement": ["carte"]}, "essai")
+        assert await c.fetchval("SELECT moyens_paiement FROM mark.resto_reglage") == ["carte"]
+        await c.execute("UPDATE mark.resto_reglage SET moyens_paiement = '{carte,especes,cheque}'")
+        await ecrire_le_formulaire(c, "chez-neuf", {"nom_etablissement": "Chez Neuf"}, "essai")
+        assert await c.fetchval("SELECT moyens_paiement FROM mark.resto_reglage") == ["carte", "especes", "cheque"]
+    finally:
+        await c.close()
+    assert cas.org
