@@ -106,7 +106,8 @@ def test_routage_d_un_appel_precedent():
         assert "changer ou annuler une commande d'un appel précédent" in t and "où en est une commande d'un appel précédent" in t, nom
     assert "la sortie rendre_la_main" in service  # test_p1f_lot5_gabarit : le texte du service garde sa sortie
     sortie = next(o for o in _contrat(7)["etapes"]["commande"]["outils"] if o["function"]["name"] == "rendre_la_main")["function"]["description"]
-    assert "appel précédent" not in sortie  # la commande traite ce cas, elle ne le rend pas
+    assert "appel précédent" not in sortie.split("quand la case pour la retrouver n'est pas là")[0].split("un message")[0]  # la commande traite ce cas ; elle ne le rend que si la case est cachée (F1, test_p1f_lot10b_f1_corrections)
+    assert "quand la case pour la retrouver n'est pas là" in sortie
 
 
 def test_version_6_inchangee():

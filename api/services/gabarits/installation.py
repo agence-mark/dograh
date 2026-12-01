@@ -333,15 +333,20 @@ async def definition_de_l_etape(
     return {"nodes": nodes, "edges": edges, "viewport": {"x": 0, "y": 0, "zoom": 0.75}}
 
 
-async def _passages_a_poser(organization_id: int, agents: dict[str, int]) -> tuple[list[tuple[str, str]], list[tuple[Any, str, dict[str, Any]]]]:
+async def _passages_a_poser(
+    organization_id: int, agents: dict[str, int], version: int | None = None
+) -> tuple[list[tuple[str, str]], list[tuple[Any, str, dict[str, Any]]]]:
     """Les outils de passage que le groupe a posés vers chaque collègue, et ce qu'il faut régler sur eux (cible, texte, texte de la demande) d'après le contrat. ⛔ N'ÉCRIT RIEN :
-    la phase de calcul d'une diffusion lit, c'est ``_poser_les_passages`` qui écrit, une fois tout calculé (B13)."""
+    la phase de calcul d'une diffusion lit, c'est ``_poser_les_passages`` qui écrit, une fois tout calculé (B13). ``version`` : la version du gabarit dont on règle les passages
+    (celle du gabarit chargé par défaut) : les textes de passage suivent la version (10B-f1, F2), une version figée garde les siens."""
     from api.enums import ToolCategory
 
     g = G.charger()
     vers = {wid: etape for etape, wid in agents.items() if etape != g.principal}
-    phrases = g.passages
-    description_demande = g.outil(g.principal, g.definition["outil_de_passage"])["parameters"]["properties"]["demande"]["description"]
+    version = g.version if version is None else version
+    phrases = G.passages_de_la_version(g.definition, version)
+    contrat = G.contrat_du_gabarit(g.nom, version)
+    description_demande = next(o["function"] for o in contrat["etapes"][g.principal]["outils"] if o["function"]["name"] == g.definition["outil_de_passage"])["parameters"]["properties"]["demande"]["description"]
     ordre = [e for e in g.definition["etapes"] if e != g.principal]
     tries: list[tuple[int, str, str]] = []
     a_poser: list[tuple[Any, str, dict[str, Any]]] = []

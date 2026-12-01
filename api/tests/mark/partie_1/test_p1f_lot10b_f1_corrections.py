@@ -153,7 +153,7 @@ def _brancher(monkeypatch, *, retouche: bool, v7_change: bool):
     g = G.charger()
     v6 = _definition(6, {"a": "A", "b": "B"})
     v7 = _definition(7, {"a": "A", "b": "B v7" if v7_change else "B"})
-    actuel = copy.deepcopy(v6)
+    actuel = copy.deepcopy(v6 if (retouche or v7_change) else v7)  # rien à prendre : l'agent porte déjà ce que la 7 installe
     if retouche:
         next(n for n in actuel["nodes"] if n["id"] == "b")["data"]["prompt"] = "B retouché"
     esp = _Espions()

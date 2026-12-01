@@ -439,19 +439,7 @@ def test_passer_a_cible_fermee():
     passer = next(o["function"] for o in B.rendu("accueil", "accueil") if o["function"]["name"] == "passer_a")
     assert passer["parameters"]["properties"]["cible"]["enum"] == ["commande", "reservation", "service"]
     assert passer["parameters"]["properties"]["cible"]["description"] == "Le collègue de sa demande."
-    # 10B-f1 : le banc (gelé, version 6) porte les anciens textes des deux passages ; la commande traite maintenant toute commande d'un appel précédent, le service seulement « où en est ».
-    # Seuls ces deux textes changent : tout le reste de la description est celui du banc, mot pour mot.
-    anciens = {
-        "commande": "une commande à emporter ou en livraison, ce qu'elle veut manger, une question sur un plat de la carte (ce qu'il contient, son prix), ou finir ou changer la commande de cet appel.",
-        "service": "une commande d'un appel précédent, une réclamation, parler à l'équipe, un message, un démarchage ou une administration.",
-    }
-    from api.services.gabarits import gabarit as G
-
-    attendu = passer["description"]
-    for etape, ancien in anciens.items():
-        assert f" cible {etape} : {ancien}" in attendu
-        attendu = attendu.replace(ancien, G.charger().passages[etape])
-    assert attendu == T.variantes()["passer_a"]
+    assert passer["description"] == T.variantes(gabarit_version=6)["passer_a"]  # le banc est la version 6 : ses passages sont ceux d'avant (10B-f1)
 
 
 def test_accueil_sans_voir_produit():

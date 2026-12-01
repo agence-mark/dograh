@@ -303,7 +303,7 @@
         },
         "garder_la_commande": {
          "type": "boolean",
-         "description": "Vrai quand elle renonce à ce qu'elle venait de demander sur une commande déjà enregistrée : elle garde sa commande après avoir demandé ou accepté de l'annuler, ou elle laisse une commande prête telle quelle (elle dit laissez, ou que c'est bon comme ça), ou elle veut une commande à part au lieu de modifier celle-là. Faux dans tous les autres cas."
+         "description": "Vrai quand elle renonce à ce qu'elle venait de demander sur une commande déjà enregistrée : elle garde sa commande après avoir demandé ou accepté de l'annuler, ou elle laisse une commande prête telle quelle (elle dit laissez), ou elle veut une commande à part au lieu de modifier celle-là. Faux dans tous les autres cas."
         },
         "mode_de_retrait": {
          "type": "string",
@@ -541,7 +541,7 @@
      "type": "function",
      "function": {
       "name": "rendre_la_main",
-      "description": "Elle demande ce que la commande ne traite pas : une réservation, une réclamation, un message. Jamais pour une réponse, un article de plus ou une question sur un plat.",
+      "description": "Elle demande ce que la commande ne traite pas : une réservation, une réclamation, un message, ou une commande d'un appel précédent quand la case pour la retrouver n'est pas là. Jamais pour une réponse, un article de plus ou une question sur un plat.",
       "parameters": {
        "type": "object",
        "properties": {},
