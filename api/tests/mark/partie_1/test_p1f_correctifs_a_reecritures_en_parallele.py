@@ -54,3 +54,29 @@ async def test_deux_reecritures_en_meme_temps_gardent_la_derniere_valeur_de_la_b
     await A.actualiser_les_textes(cas.org)
     dit = await _brouillon_dit(wid)
     assert "Chantilly" in dit and "Senlis" not in dit, [ligne for ligne in dit.splitlines() if "Senlis" in ligne or "Chantilly" in ligne][:3]
+
+
+async def test_une_annulation_de_l_appelant_reste_une_annulation():
+    """T86 : ``_sans_lever`` ne lève jamais une erreur de la réécriture, mais l'annulation de l'appelant (fin de requête, arrêt) la traverse, et la coroutine est bien arrêtée."""
+    arretee = asyncio.Event()
+
+    async def longue():
+        try:
+            await asyncio.sleep(30)
+        finally:
+            arretee.set()
+
+    tache = asyncio.create_task(A._sans_lever(longue(), "essai"))
+    await asyncio.sleep(0.05)
+    tache.cancel()
+    try:
+        await tache
+        raise AssertionError("l'annulation a été avalée")
+    except asyncio.CancelledError:
+        pass
+    assert arretee.is_set()
+
+    async def casse():
+        raise RuntimeError("panne")
+
+    assert await A._sans_lever(casse(), "essai") is None  # une erreur ordinaire reste, elle, sans effet pour l'appelant
