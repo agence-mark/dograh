@@ -50,7 +50,12 @@ def reste_sans(cases: Iterable[str]) -> str:
     return "refais la fiche sans " + ", ".join(sorted(set(cases)))
 
 
-SUITE_DEJA_DITE = " ; le reste de la fiche est fait"
+def refus_sans_objet(cases: Iterable[str]) -> Refus:
+    """Une case que ce tour ne montre pas : rien n'en est pris. Sa consigne entière dit « le reste est fait » ; son ``reste`` (T58c) n'en dit rien : le refus partiel le dit une seule fois, avec les cases faites."""
+    debut = "pas ouvert maintenant, rien n'en est pris"
+    r = refus("case_sans_objet", cases, a_faire=debut + " ; le reste de la fiche est fait")
+    r.reste = debut
+    return r
 
 
 def a_faire_du_refus_partiel(premier: dict[str, Any], executees: Iterable[str]) -> str:
@@ -61,8 +66,6 @@ def a_faire_du_refus_partiel(premier: dict[str, Any], executees: Iterable[str]) 
     if not faites or "*" in (premier.get("cases") or []):
         return premier["a_faire"]
     reste = getattr(premier, "reste", None) or str(premier["a_faire"])
-    if reste.endswith(SUITE_DEJA_DITE):
-        reste = reste[: -len(SUITE_DEJA_DITE)]  # T58c : la consigne entière d'une case écartée dit déjà « le reste est fait » ; la suite ci-dessous le dit avec les cases faites, une seule fois
     refusees = ", ".join(premier.get("cases") or [])
     return f"{refusees} refusé : {reste} ; le reste de la fiche est déjà fait ({', '.join(faites)})"
 
@@ -83,7 +86,7 @@ def ecarter_les_cases_sans_objet(fiche: dict[str, Any], cases_montrees: Iterable
         return fiche, None, None
     cases = sans_objet["cases"]
     if all("[" not in c and "." not in c for c in cases) and set(fiche) - set(cases) - {"a_dire"}:
-        ecartee = refus("case_sans_objet", cases, a_faire="pas ouvert maintenant, rien n'en est pris" + SUITE_DEJA_DITE)
+        ecartee = refus_sans_objet(cases)
         return {k: v for k, v in fiche.items() if k not in cases}, ecartee, None
     return fiche, None, sans_objet
 

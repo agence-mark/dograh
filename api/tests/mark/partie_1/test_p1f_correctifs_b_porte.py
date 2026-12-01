@@ -141,7 +141,7 @@ def test_t58c_la_consigne_d_une_case_ecartee_dit_le_reste_fait_une_seule_fois():
     """Refus partiel d'une case écartée (« pas ouvert maintenant ») : la consigne ne colle pas deux fois « le reste de la fiche est fait »."""
     from api.services.actions_communes import barrieres as B
 
-    ecartee = B.refus("case_sans_objet", ["rendu_sur"], a_faire="pas ouvert maintenant, rien n'en est pris ; le reste de la fiche est fait")
+    ecartee = B.refus_sans_objet(["rendu_sur"])
     texte = B.a_faire_du_refus_partiel(ecartee, ["ajouter"])
     assert texte.count("le reste de la fiche est") == 1 and "ajouter" in texte and "rendu_sur refusé" in texte, texte
     ordinaire = B.refus("valeur_pas_dans_ses_mots", ["prenom"], reste="le prénom se prend seulement s'il est dit")

@@ -367,13 +367,19 @@ def _choix_proposes(r: Resultat, type_: str) -> list[str] | None:
     return [str(o) for o in options] if type_ == "variante" and isinstance(options, list) else None
 
 
-def _question_de(r: Resultat, numero: int, tour: int, p_de_la_question: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    """La question que pose un retour du moteur, numérotée par le code (E5) ; ``None`` quand le retour ne pose rien."""
+def _type_de_la_question(r: Resultat) -> str | None:
+    """Le type de la question qu'un retour du moteur ouvre (``None`` : aucune)."""
     type_ = TYPES_DE_QUESTION.get(r.statut) or MANQUES_DE_QUESTION.get(r.manque or "") or (MANQUES_REFUSES_DE_QUESTION.get(r.manque or "") if statut_qui_refuse(r.statut) else None)
     if r.statut == "AMBIGU" and (r.faits or {}).get("trouvee_par"):
-        type_ = contrat.TYPE_QUELLE_COMMANDE  # Pierre 1 : plusieurs commandes retrouvées, et non un article en doute : la case de recherche reste offerte
+        return contrat.TYPE_QUELLE_COMMANDE  # Pierre 1 : plusieurs commandes retrouvées, et non un article en doute : la case de recherche reste offerte
     if r.statut == "CHOIX_OBLIGATOIRE" and ((r.faits or {}).get("question") or {}).get("type") == formule_a_etapes.TYPE_DE_LA_QUESTION:
-        type_ = formule_a_etapes.TYPE_DE_LA_QUESTION  # FOR2 : une étape de formule à choisir ouvre une question d'étape (sa réponse dans valeurs)
+        return formule_a_etapes.TYPE_DE_LA_QUESTION  # FOR2 : une étape de formule à choisir ouvre une question d'étape (sa réponse dans valeurs)
+    return type_
+
+
+def _question_de(r: Resultat, numero: int, tour: int, p_de_la_question: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """La question que pose un retour du moteur, numérotée par le code (E5) ; ``None`` quand le retour ne pose rien."""
+    type_ = _type_de_la_question(r)
     if type_ is None:
         return None
     # C7 B3 : le modèle pose la question avec ses mots (Evan 25/11 8 h 45) ; seule une question que le code dit lui-même (M108) garde son texte
@@ -1583,7 +1589,7 @@ def _ecarter_les_cases_sous_condition(f: LaFiche) -> None:
     for c in cases:
         f.fiche.pop(c, None)
     f.ecartees |= set(cases)
-    f.refus.append(B.refus("case_sans_objet", cases, a_faire="pas ouvert maintenant, rien n'en est pris" + B.SUITE_DEJA_DITE))
+    f.refus.append(B.refus_sans_objet(cases))
 
 
 async def _appliquer(f: LaFiche) -> None:
