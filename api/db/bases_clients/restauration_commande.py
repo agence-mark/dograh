@@ -479,6 +479,12 @@ async def _zone_de_livraison(connexion: asyncpg.Connection, etablissement_id: in
     return zone, livraison_offerte.brique_off4_frais_retires(zone, sous_total)["frais"], None  # lot 14 (OFF4) : la règle nommée
 
 
+def moment_de_la_commande(heure_voulue: datetime | None, maintenant_: datetime) -> datetime:
+    """C2 (point 11, décision d'Evan 01/12) : le SEUL moment où se jugent les remises (et l'ouverture) d'une commande : l'heure voulue si elle est planifiée, sinon celui de l'appel.
+    Lu par le chiffrage (le total dit) et par l'écriture (le total écrit) : un happy hour 18 h-19 h, un appel à 18 h 30 pour 20 h 30 : pas de remise, ni dite ni écrite."""
+    return heure_voulue or maintenant_
+
+
 NOTE_DE_L_ARTICLE_OFFERT = "offert"  # second audit de Pierre (point 7) : la marque de la ligne offerte, écrite avec la commande ; une commande reprise ne la reprend pas (la remise la rajoute)
 
 
@@ -541,7 +547,7 @@ async def chiffrer_panier(
         delai_zone = zone["delai"]
         offerte = livraison_offerte.brique_off4_frais_retires(zone, sous_total)["livraison_offerte"]
     # Lot 7 : les remises, choisies au mieux pour le client, calculées au centime ; ce que l'agent dit vient d'ici.
-    retenues, offertes, _ = await _remises_du_panier(connexion, etablissement_id, panier, mode, calculees, sous_total, moment, client, None, codes)
+    retenues, offertes, _ = await _remises_du_panier(connexion, etablissement_id, panier, mode, calculees, sous_total, moment_de_la_commande(servi_le, moment), client, None, codes)
     offerts_total = sum(l["prix_unitaire"] * l["quantite"] for l in offertes)
     remises_total = sum(r["montant"] for r in retenues)
     return Resultat(
@@ -1187,7 +1193,7 @@ async def _controler_la_commande(
              or (None if sans_ajout else await creneau_refuse(connexion, etablissement_id, mode, heure_voulue, maintenant_, fuseau, remplacee=remplacee)))
     if refus is not None:
         return refus, None, None
-    moment = heure_voulue or maintenant_  # l'ouverture au moment de la commande (l'heure voulue si elle est planifiée)
+    moment = moment_de_la_commande(heure_voulue, maintenant_)  # l'ouverture au moment de la commande (l'heure voulue si elle est planifiée)
     etat = await etat_combine(connexion, etablissement_id, mode, moment)  # ouvert à ce moment : sert l'annonce de l'heure plus bas
     carte = await carte_du_restaurant(connexion, etablissement_id, moment)  # D61 point 3 : la carte de l'appel, ses prix du début à la fin
     # Lot 5 : une rupture posée pendant l'appel refuse l'enregistrement : les ruptures sont relues à la base ici
