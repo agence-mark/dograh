@@ -49,8 +49,7 @@ async def envoyer_et_dire_pourquoi(
     connexion: Connexion, organisation_id: int | None, etablissement_id: int, declencheur: str, telephone: str | None, fiche: dict[str, Any], cle_unique: str,
     *, composer: Composeur | None = None,
 ) -> Envoi:
-    """Un SMS si l'envoi de CET établissement pour ``declencheur`` est allumé : ``PARTI``, ``DEJA_FAIT`` (déjà envoyé avec cette clé) ou ``REFUSEE`` (éteint, le défaut ;
-    pas d'organisation ; pas de mobile français ; pas de compte) ou ``PANNE`` (le fournisseur ou une erreur : on pourra réessayer). ⛔ Ne lève jamais, COMPOSITION COMPRISE.
+    """Un SMS si l'envoi de CET établissement pour ``declencheur`` est allumé : ``PARTI``, ``DEJA_FAIT`` (déjà envoyé avec cette clé) ou ``ETEINT`` (le défaut : rien n'est lu de plus), ``REFUSEE`` (pas d'organisation ; pas de mobile français ; pas de compte) ou ``PANNE`` (le fournisseur ou une erreur : on pourra réessayer). ⛔ Ne lève jamais, COMPOSITION COMPRISE.
     ``composer`` (audit de 10B-e) : ce qu'il faut lire pour écrire le SMS (``(telephone, fiche)``, ou ``None`` : rien à dire) se lit ICI, après l'interrupteur (éteint : rien
     n'est lu), dans le même ``try`` que l'envoi : l'appelant n'a ni ``try`` ni lecture à lui, aucune erreur d'un SMS ne coupe une commande."""
     if declencheur not in DECLENCHEURS or organisation_id is None or (not telephone and composer is None):
@@ -58,7 +57,7 @@ async def envoyer_et_dire_pourquoi(
     try:
         envoi = await liaison_db.envoi_actif(connexion, etablissement_id, "sms", SUIT.get(declencheur, declencheur))
         if envoi is None:
-            return Envoi.REFUSEE
+            return Envoi.ETEINT
         if composer is not None:
             composition = await composer()
             if composition is None or not composition[0]:

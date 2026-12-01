@@ -12,6 +12,8 @@ from contextlib import asynccontextmanager
 from datetime import date
 from typing import Any
 
+from loguru import logger
+
 from api.db.bases_clients import restauration
 from api.db.bases_clients.restauration_commun import Connexion
 from api.db.bases_clients.restauration_reservation import (
@@ -95,14 +97,22 @@ class SourceReservation:
         if not ctx.organization_id or not r.faits.get("numero"):
             return
         type_ = "reservation.creee" if geste == "reserver" else "reservation.changee"
-        await flux.emettre(ctx.organization_id, self.lieu.etablissement_id, type_, {"reservation_id": r.faits["numero"]})
+        try:
+            await flux.emettre(ctx.organization_id, self.lieu.etablissement_id, type_, {"reservation_id": r.faits["numero"]})
+        except Exception as erreur:  # noqa: BLE001 -- T77 : le portail qui n'apprend pas ne coupe jamais le SMS (dit au journal)
+            logger.error(f"[.mark] Reservation {geste}: live feed not written: {type(erreur).__name__}")
         # Lot 7 (E-18) : le SMS de la réservation, seulement si l'établissement l'a allumé (éteint par défaut) ; ne défait jamais la réservation.
+        # T77 : le téléphone se lit dans le composeur donné à la porte (``envois``), qui ne lève jamais : aucune lecture ni envoi hors d'elle.
         declencheur = {"reserver": envois.RESERVATION_ENREGISTREE, "modifier_reservation": envois.RESERVATION_MODIFIEE}.get(geste, envois.RESERVATION_ANNULEE)
-        telephone = await telephone_de_la_reservation(self.c, self.lieu.etablissement_id, r.faits["numero"])
+        etablissement = self.lieu.etablissement_id
+
+        async def composer() -> tuple[str | None, dict[str, Any]] | None:
+            telephone = await telephone_de_la_reservation(self.c, etablissement, r.faits["numero"])
+            return telephone, {"prenom": r.faits.get("prenom") or "", "quand": r.faits.get("quand_dit") or "", "personnes": r.faits.get("personnes") or ""}
+
         await envois.envoyer_apres(
-            self.c, ctx.organization_id, self.lieu.etablissement_id, declencheur, telephone,
-            {"prenom": r.faits.get("prenom") or "", "quand": r.faits.get("quand_dit") or "", "personnes": r.faits.get("personnes") or ""},
-            f"{r.faits['numero']}:{r.faits.get('debut')}:{r.faits.get('personnes')}:{r.faits.get('statut')}",
+            self.c, ctx.organization_id, etablissement, declencheur, None, {},
+            f"{r.faits['numero']}:{r.faits.get('debut')}:{r.faits.get('personnes')}:{r.faits.get('statut')}", composer=composer,
         )
 
 

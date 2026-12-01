@@ -622,8 +622,7 @@ class SourceClasseur:
         pas partir (numéro sans SMS, pas de compte), ``INDISPONIBLE`` s'il est éteint (le défaut) ou sans mobile ou si le fournisseur est en panne (``panne``)."""
         if quoi not in envois.A_LA_DEMANDE:
             return Resultat("ARGUMENT_INVALIDE", {"possibles": list(envois.A_LA_DEMANDE)}, "", "quoi")
-        envoi_allume = await envois.liaison_db.envoi_actif(self.c, self.lieu.etablissement_id, "sms", quoi)
-        if envoi_allume is None or not telephone:
+        if not telephone:
             return Resultat("INDISPONIBLE", {}, "")
         envoi = await envois.envoyer_et_dire_pourquoi(self.c, organisation, self.lieu.etablissement_id, quoi, telephone, {}, cle_unique)
         if envoi is Envoi.PARTI:
@@ -631,6 +630,8 @@ class SourceClasseur:
             return Resultat("OK", faits, "")
         # trois raisons que le modèle ne doit pas confondre : la personne l'a déjà reçu, le message ne peut pas lui parvenir (pas de mobile, pas de compte),
         # ou le fournisseur est en panne (on pourra réessayer)
+        if envoi is Envoi.ETEINT:  # l'interrupteur se lit dans la porte seule (T77) : éteint, comme sans mobile, un seul fait
+            return Resultat("INDISPONIBLE", {}, "")
         if envoi is Envoi.PANNE:
             return Resultat("INDISPONIBLE", {"envoye": False, "panne": True}, "")
         return Resultat("DEJA_FAIT" if envoi is Envoi.DEJA_FAIT else "REFUSEE", {"envoye": False, "deja_parti": envoi is Envoi.DEJA_FAIT}, "")
