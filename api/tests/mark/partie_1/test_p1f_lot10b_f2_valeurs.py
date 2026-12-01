@@ -1,0 +1,140 @@
+"""[.mark] Chantier Partie 1, tranche 10B-f2 : les valeurs dynamiques du gabarit restauration (consigne d'Evan, 30/11 : un restaurant neuf se configure
+par des champs à compléter, la carte venant de la caisse, et que des valeurs dynamiques).
+
+Décisions (fiche du lot 10B-f, « TRANCHÉ APRÈS LE SECOND LECTEUR », 01/12) :
+* seul le NOM est exigé à la création (il sert de clé) ; commune, service ouvert et tous les autres trous ne bloquent jamais l'installation ;
+* commune ou service ouvert manquants : la MISE EN LIGNE est refusée, avec la raison, par la porte de publication ;
+* un trou vide de niveau A dit « non renseigné, tu ne peux pas le confirmer » ; un minimum absent (None) n'est pas un minimum nul (0) ;
+* série de base générique, exemples d'étiquettes neutres, aucune valeur de restaurant dans les sources du gabarit.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+
+import pytest
+
+from api.db import db_client
+from api.services.gabarits import formulaire as F
+from api.services.gabarits import installation as I
+from api.tests.mark.equipe_commun import sans_preparation_des_organisations  # noqa: F401
+from api.tests.mark.partie_1.test_l17_gabarit import FORMULAIRE_COMPLET, _client_avec_sa_base
+from api.tests.mark.test_base_client import base_essai  # noqa: F401
+
+API = Path(__file__).resolve().parents[3]
+
+# --------------------------------------------------------------------------- 1. création : seul le nom est exigé
+
+
+def test_seul_le_nom_est_exige_a_la_creation():
+    """Un formulaire réduit au nom permet la création ; sans nom elle est refusée (le nom sert de clé de l'établissement)."""
+    c = F.controler({"nom_etablissement": "Chez Neuf"})
+    assert c.creation_permise and c.a_manquer == []
+    sans_nom = F.controler({**FORMULAIRE_COMPLET, "nom_etablissement": "  "})
+    assert not sans_nom.creation_permise and sans_nom.a_manquer == ["nom_etablissement"]
+
+
+def test_commune_et_service_manquants_refusent_la_mise_en_ligne_les_autres_trous_non():
+    """Nom seul : commune et service ouvert refusent la mise en ligne ; missions, voie, minimum de zone sont « à compléter » sans la refuser."""
+    c = F.controler({"nom_etablissement": "Chez Neuf"})
+    assert c.mise_en_ligne_refusee == ["adresse", "services"]
+    assert {"missions", "adresse", "services"} <= set(c.a_completer)
+    assert F.controler(FORMULAIRE_COMPLET).mise_en_ligne_refusee == [] and F.controler(FORMULAIRE_COMPLET).a_completer == []
+    sans_commune = {**FORMULAIRE_COMPLET, "adresse": {"voie": "5 rue Louis Boilet", "code_postal": "60700"}}
+    assert F.controler(sans_commune).mise_en_ligne_refusee == ["adresse"]
+    sans_voie = {**FORMULAIRE_COMPLET, "adresse": {"commune": "Pont-Sainte-Maxence"}}
+    c = F.controler(sans_voie)
+    assert c.mise_en_ligne_refusee == [] and "adresse" in c.a_completer
+    sans_minimum = {**FORMULAIRE_COMPLET, "zones": [{"nom": "Pont", "communes": ["60509"]}]}
+    c = F.controler(sans_minimum)
+    assert c.mise_en_ligne_refusee == [] and "zones.minimum" in c.a_completer
+
+
+async def test_un_formulaire_reduit_au_nom_installe_un_agent(db_session, base_essai):  # noqa: F811
+    """Aucun trou ne bloque l'installation : le nom seul installe l'accueil, sans erreur."""
+    cas = await _client_avec_sa_base(db_session, base_essai)
+    r = await I.installer_un_restaurant(cas.user, cas.org, {"nom_etablissement": "Chez Neuf"}, nom_base=base_essai)
+    assert r["echec"] is None, r["echec"]
+    assert r["application"]["agents"]["accueil"]
+    assert await db_client.get_all_workflows_for_listing(organization_id=cas.org, status="active")
+
+
+async def _refus_de_publication(cas, wid):
+    from api.services.builder.tests_agent.publication import verifier_avant_publication
+
+    workflow = await db_client.get_workflow(wid, organization_id=cas.org)
+    return await verifier_avant_publication(workflow, await db_client.get_draft_version(wid), cas.org, cas.user.id)
+
+
+async def test_la_publication_est_refusee_sans_commune_ni_service_avec_la_raison(db_session, base_essai):  # noqa: F811
+    """La porte de publication refuse, dit pourquoi, et ce refus ne se force pas par un client (tests générés rouges)."""
+    from api.services.gabarits.diffusion import tests_generes_rouges
+
+    cas = await _client_avec_sa_base(db_session, base_essai)
+    r = await I.installer_un_restaurant(cas.user, cas.org, {"nom_etablissement": "Chez Neuf", "missions": ["renseignements"]}, nom_base=base_essai)
+    assert r["echec"] is None, r["echec"]
+    refus = await _refus_de_publication(cas, r["application"]["agents"]["accueil"])
+    assert refus is not None
+    dit = " ".join(e["message"] for e in refus["errors"]).casefold()
+    assert "commune" in dit and "service" in dit, dit
+    assert tests_generes_rouges(refus)
+
+
+async def test_complete_plus_tard_la_publication_n_est_plus_refusee_sur_ce_motif(db_session, base_essai):  # noqa: F811
+    """Un restaurant à trous qui complète sa commune et ses services (saisie à l'écran, dans la base) n'est plus refusé pour cela, sans réinstaller."""
+    from api.db.bases_clients import connexion as schema
+
+    cas = await _client_avec_sa_base(db_session, base_essai)
+    r = await I.installer_un_restaurant(cas.user, cas.org, {"nom_etablissement": "Chez Neuf", "missions": ["renseignements"]}, nom_base=base_essai)
+    assert r["echec"] is None, r["echec"]
+    wid = r["application"]["agents"]["accueil"]
+    assert "commune" in " ".join(e["message"] for e in (await _refus_de_publication(cas, wid))["errors"]).casefold()
+    c = await schema.connecter(base_essai)
+    try:
+        await c.execute("UPDATE mark.site SET adresse_commune = 'Creil'")
+        await c.execute("UPDATE mark.resto_reglage_type SET ouvert = true WHERE type = 'emporter'")
+    finally:
+        await c.close()
+    refus = await _refus_de_publication(cas, wid)
+    dit = " ".join(e["message"] for e in (refus or {}).get("errors", [])).casefold()
+    assert "commune" not in dit and "service" not in dit, dit
+
+
+# La porte : une seule, et aucun chemin qui publie sans passer par elle (méthode § 14 : une porte par protection, plus son test d'inventaire).
+ECRIVAINS_EN_LIGNE = {"publish_workflow_draft": {"routes/workflow.py"}, "publier_le_brouillon_de_branche": {"services/branches/service.py"},
+                      "appliquer_la_fusion": {"services/branches/fusion.py"}}
+PORTE = {"routes/workflow.py": "verifier_avant_publication", "services/branches/service.py": "exiger_la_porte", "services/branches/fusion.py": "exiger_la_porte"}
+
+
+def _sources() -> dict[str, str]:
+    return {p.relative_to(API).as_posix(): p.read_text(encoding="utf-8") for p in API.rglob("*.py")
+            if "tests" not in p.relative_to(API).parts and "alembic" not in p.relative_to(API).parts}
+
+
+def _fonctions_qui_appellent(source: str, nom: str) -> list[ast.AST]:
+    arbre = ast.parse(source)
+    trouvees = []
+    for f in ast.walk(arbre):
+        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
+            isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", None)) == nom for n in ast.walk(f)
+        ):
+            trouvees.append(f)
+    return trouvees
+
+
+def test_aucun_autre_chemin_ne_publie_sans_la_porte():
+    """Inventaire : les trois seuls gestes qui mettent une version en ligne sont appelés de trois endroits connus, chacun dans une fonction qui passe par la porte
+    (``verifier_avant_publication``, directement ou par ``exiger_la_porte``) ; la porte lit les données manquantes ; le contournement ``porte_deja_passee`` n'a
+    qu'un appelant, placé après la porte."""
+    sources = _sources()
+    for ecrivain, permis in ECRIVAINS_EN_LIGNE.items():
+        appelants = {f for f, s in sources.items() if _fonctions_qui_appellent(s, ecrivain) and not re.search(rf"def {ecrivain}\b", s)}
+        assert appelants == permis, (ecrivain, sorted(appelants))
+        for fichier in permis:
+            for fonction in _fonctions_qui_appellent(sources[fichier], ecrivain):
+                assert PORTE[fichier] in ast.get_source_segment(sources[fichier], fonction), (fichier, fonction.name)
+    assert [f for f, s in sources.items() if "porte_deja_passee=True" in s] == ["routes/workflow.py"]
+    assert "verifier_avant_publication" in sources["services/branches/porte.py"]
+    assert "donnees_manquantes_pour_la_mise_en_ligne" in sources["services/builder/tests_agent/publication.py"]
