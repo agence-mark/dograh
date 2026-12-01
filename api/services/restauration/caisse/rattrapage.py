@@ -190,7 +190,7 @@ async def _une_retenue(
         if sans_accord:
             return await _ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id, etablissement_id, numero, secours)
         logger.warning(f"[.mark] Order {numero}: its call ended without its end hook, the catch-up sends it")
-        await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero, secours=secours)
+        await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero, secours=secours, fiche={P.CLE: etat.commande} if etat.commande is not None else None)
         return 1
     if maj_le > moment - LIMITE_DU_FILET:
         return 0

@@ -80,6 +80,13 @@ def separer_l_allergie(note: str | None) -> tuple[str | None, str | None]:
     return allergie.strip() or None, reste.strip() or None
 
 
+def note_avec_l_allergie(note: str | None, allergie: str) -> str:
+    """C1 (point 2 de Pierre) : la note d'une commande écrite, dont l'allergie (celle qui l'ouvre) devient ``allergie`` ; le reste de la note ne bouge pas. Même coupe que ``composer_la_note_de_commande``."""
+    _, reste = separer_l_allergie(note)
+    tete = ENTETES["allergie"] + allergie
+    return (tete + (" ; " + reste if reste else ""))[: max(TAILLE, len(tete))]
+
+
 def reunir_les_allergies(dite: str | None, reprise: str | None) -> str | None:
     """L'allergie notée dans cet appel et celle que la commande reprise portait : jamais l'une à la place de l'autre. Comparées élément par élément, mots entiers (``deja_dit``) :
     « lait » et « lait de soja » restent tous les deux ; un texte dont tous les éléments sont déjà dits n'est pas redit."""

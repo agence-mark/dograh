@@ -480,6 +480,21 @@ async def marquer_l_alerte_d_une_commande_partie(connexion: asyncpg.Connection, 
     return bool(pose)
 
 
+async def note_de_la_retenue(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> tuple[str | None, str | None] | None:
+    """C1 (point 2 de Pierre) : ``(la note, l'appel)`` de la commande ``retenue`` de CET établissement ; ``None`` si elle n'est plus ``retenue`` (ou n'existe pas)."""
+    r = await connexion.fetchrow("SELECT note, appel_id FROM mark.resto_commande WHERE site_id = $1 AND numero = $2 AND statut = 'retenue'", etablissement_id, uuid.UUID(str(numero)))
+    return None if r is None else (r["note"], r["appel_id"])
+
+
+async def completer_la_note_de_la_retenue(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, ancienne: str | None, neuve: str) -> bool:
+    """C1 (point 2 de Pierre) : la note de la commande ``retenue`` passe de ``ancienne`` à ``neuve`` ; ``True`` pour la seule requête qui l'a changée (la note n'a pas bougé depuis sa lecture et la
+    ligne est encore ``retenue`` : jamais une note qu'une autre fin a écrite, jamais une ligne déjà partie)."""
+    pose = await connexion.fetchval(
+        "UPDATE mark.resto_commande SET note = $4 WHERE site_id = $1 AND numero = $2 AND statut = 'retenue' AND note IS NOT DISTINCT FROM $3 RETURNING 1",
+        etablissement_id, uuid.UUID(str(numero)), ancienne, neuve)
+    return bool(pose)
+
+
 async def marquer_l_allergie_alertee(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str) -> bool:
     """Second audit de Pierre (point 2, reprise 5) : note que l'appel ``appel_id`` a alerté le restaurant d'une allergie dite au rappel sur cette commande ; ``True`` pour la SEULE
     requête qui l'y ajoute (une alerte par appel et par commande, que la fin de l'appel ou le filet la joue). Sans identifiant d'appel : ``False``, rien n'est noté."""

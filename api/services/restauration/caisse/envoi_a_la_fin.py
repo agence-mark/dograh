@@ -32,7 +32,7 @@ from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
 from api.services.commande.moteur.changement import CLE_ANNULATION_DEMANDEE_A_REFAIRE
 from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, allergie_de_la_commande
-from api.services.commande.note import reunir_les_allergies
+from api.services.commande.note import deja_dit, note_avec_l_allergie, reunir_les_allergies, separer_l_allergie
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.envoi_caisse import (
     Secours,
@@ -111,6 +111,21 @@ async def alerter_l_allergie_de_l_appel(c: Any, organization_id: int | None, app
             return
 
 
+async def dire_ce_qui_n_est_pas_parti(c: Any, organization_id: int | None, etablissement_id: int, numero: str, fiche: dict | None) -> None:
+    """C1-b (points 2, 4 et 14 de Pierre, piège 37) : LA porte « à la fin, ce qui a été dit au client et n'est pas parti » : la fin de l'appel et le filet la jouent avant d'envoyer une commande
+    ``retenue``. L'allergie dite dans cet appel (``allergie_dite``, panier et fiche) que la note de la ligne n'a pas est AJOUTÉE à la note ; si la note ne peut être écrite (elle a bougé, la
+    ligne est partie), le restaurant est alerté une fois (``alerter_l_allergie_de_l_appel``). Sans fiche (le filet qui n'a pas pu la lire) ou sans allergie dite : rien."""
+    dite = allergie_dite(fiche)
+    if not dite or (lue := await liaison_db.note_de_la_retenue(c, etablissement_id, numero)) is None:
+        return
+    note, appel_id = lue
+    deja, _ = separer_l_allergie(note)
+    if deja_dit(dite, deja):
+        return
+    if not await liaison_db.completer_la_note_de_la_retenue(c, etablissement_id, numero, note, note_avec_l_allergie(note, reunir_les_allergies(dite, deja) or dite)):
+        await alerter_l_allergie_de_l_appel(c, organization_id, appel_id or "", numero, dite)
+
+
 async def envoyer_la_commande_de_l_appel(organization_id: int | None, run_id: Any, fiche: dict | None) -> None:
     """Voir le module. Une fiche sans commande (``None``, ou sans panier) : la base n'est pas ouverte."""
     if not isinstance(fiche, dict) or not isinstance(fiche.get(P.CLE), dict) or not run_id:
@@ -143,7 +158,7 @@ async def envoyer_les_commandes_retenues(c: Any, organization_id: int | None, no
     accorde = numero_accorde(fiche)
     for ligne in lignes:
         if ligne["numero"] == accorde:
-            await envoyer_la_commande_retenue(c, organization_id, nom_base, ligne["site_id"], ligne["numero"])
+            await envoyer_la_commande_retenue(c, organization_id, nom_base, ligne["site_id"], ligne["numero"], fiche=fiche)
         else:
             await _annuler(c, ligne["site_id"], ligne["numero"])
     if (dite := allergie_non_transmise(fiche)) is not None:
@@ -180,7 +195,7 @@ async def _annuler(c: Any, etablissement_id: int, numero: str) -> None:
 
 
 async def envoyer_la_commande_retenue(
-    c: Any, organization_id: int | None, nom_base: str, etablissement_id: int, numero: str, *, secours: Secours | None = None
+    c: Any, organization_id: int | None, nom_base: str, etablissement_id: int, numero: str, *, secours: Secours | None = None, fiche: dict | None = None
 ) -> None:
     """Accordée : ``retenue → nouvelle``, puis ``commande.creee``, le SMS et l'envoi. Le geste de la fin de l'appel, et du filet du rattrapage (E11). 10B-c (C1) : une
     neuve qui ``remplace`` une commande d'un autre appel passe d'abord par ``_remplacement_permis``."""
@@ -192,6 +207,7 @@ async def envoyer_la_commande_retenue(
         permis, ancienne = await _remplacement_permis(c, organization_id, nom_base, etablissement_id, numero, etat["remplace"], secours or secours_par_defaut)
         if not permis:
             return
+    await dire_ce_qui_n_est_pas_parti(c, organization_id, etablissement_id, numero, fiche)  # C1-b : l'allergie dite après le « oui » entre dans la note avant que la ligne parte
     accord = await accorder_la_retenue(c, etablissement_id, numero, "agent", ancienne=ancienne)
     if accord.faits.get("raison") == "deja_remplacee":
         # G2 : un autre appel a déjà remplacé cette commande : cette neuve n'est ni envoyée ni gardée, le restaurant est alerté

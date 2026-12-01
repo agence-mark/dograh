@@ -75,3 +75,24 @@ async def test_l_allergie_deja_dans_la_note_n_est_pas_redite(essai_de, monkeypat
     await e.finir_l_appel()
     note = str(e.source.prise.recues[0]["note"])
     assert note.count("Allergie : noix") == 1 and not alertes, (note, alertes)
+
+
+def test_inventaire_tout_chemin_de_fin_passe_par_la_porte_de_ce_qui_n_est_pas_parti():
+    """C1-b, piège 37 : la fin de l'appel et le filet envoient une ligne ``retenue`` par ``envoyer_la_commande_retenue`` seulement, qui joue ``dire_ce_qui_n_est_pas_parti`` avant l'accord ;
+    chaque appel de cette fonction dans le code passe la fiche (``fiche=``), sinon la porte n'a rien à lire."""
+    import re
+    from pathlib import Path
+
+    racine = Path(__file__).resolve().parents[3]
+    appels, sans_fiche = 0, []
+    for fichier in (racine / "services").rglob("*.py"):
+        texte = fichier.read_text(encoding="utf-8")
+        for m in re.finditer(r"envoyer_la_commande_retenue\(([^)]*(?:\([^)]*\)[^)]*)*)\)", texte):
+            if m.group(1).lstrip().startswith("c:") or "async def" in texte[max(0, m.start() - 12):m.start()]:
+                continue
+            appels += 1
+            if "fiche=" not in m.group(1):
+                sans_fiche.append(fichier.name)
+    assert appels >= 2 and not sans_fiche, (appels, sans_fiche)
+    corps = (racine / "services/restauration/caisse/envoi_a_la_fin.py").read_text(encoding="utf-8")
+    assert corps.index("await dire_ce_qui_n_est_pas_parti(") < corps.index("await accorder_la_retenue(c, etablissement_id, numero")
