@@ -1559,10 +1559,16 @@ def heures_a_dire(f: LaFiche) -> list[Resultat]:
     return [r for r in f.bruts if r.manque == "heure_voulue" and not statut_qui_refuse(r.statut) and r.statut not in ("RETENU", "OK")][:1]
 
 
+def _signature_du_panier(p: dict[str, Any]) -> list[Any]:
+    """T80 : ce qui fait « le même panier » entre la question et la confirmation : les lignes, leurs quantités, choix, retraits et notes (jamais la version : une information dite dans la
+    même fiche la fait avancer sans toucher aux lignes)."""
+    return [[l.get("n"), l.get("ref"), l.get("code"), l.get("quantite"), l.get("choix"), l.get("retires"), l.get("note")] for l in (*(p.get("lignes") or []), *(p.get("dits_en_attente") or []))]
+
+
 def _refuse_faute_de_confirmation(f: LaFiche, case: str) -> bool:
     """T80, la porte unique qui défait le panier en cours : ``annuler_la_commande`` et ``vider_le_panier`` devant un panier qui a des lignes ne font rien au premier appel ; le refus
     ``confirmation_necessaire`` rend le fait ``lignes`` (le panier a N lignes, confirmation du client nécessaire) et le modèle demande au client. Le second appel porte ``confirme`` : il
-    compte seulement si le refus du tour D'AVANT (le tour juste avant, jamais un plus ancien) l'a précédé devant le même panier (même nombre de lignes, même version : un ajout, un
+    compte seulement si le refus du tour D'AVANT (le tour juste avant, jamais un plus ancien) l'a précédé devant le même panier (mêmes lignes : un ajout, un
     retrait ou une modification entre les deux l'efface) ; le modèle qui pose ``confirme`` dès le premier appel n'a rien demandé. Seulement quand la version du gabarit montre la case
     (la 6 ne la connaît pas). ``True`` : refusée."""
     if case not in contrat.CASES_A_CONFIRMER or contrat.CASE_CONFIRME not in (_cases_montrees(f.ctx) or ()):
@@ -1571,11 +1577,11 @@ def _refuse_faute_de_confirmation(f: LaFiche, case: str) -> bool:
     if not lignes:
         return False
     avant = f.p.get(contrat.CLE_ANNULATION_A_CONFIRMER) or {}
-    if (f.fiche.get(contrat.CASE_CONFIRME) is True and avant.get("lignes") == lignes and avant.get("version") == f.p.get("version")
+    if (f.fiche.get(contrat.CASE_CONFIRME) is True and avant.get("lignes") == lignes and avant.get("panier") == _signature_du_panier(f.p)
             and int(avant.get("tour", f.tour)) == f.tour - 1):
         f.p.pop(contrat.CLE_ANNULATION_A_CONFIRMER, None)
         return False
-    f.p[contrat.CLE_ANNULATION_A_CONFIRMER] = {"lignes": lignes, "version": f.p.get("version"), "tour": f.tour}
+    f.p[contrat.CLE_ANNULATION_A_CONFIRMER] = {"lignes": lignes, "panier": _signature_du_panier(f.p), "tour": f.tour}
     suite = [c for c in ("retirer_article", "changer_quantite", "ajouter") if f.fiche.get(c) not in (None, "", [], False) and c not in f.ecartees and c not in f.deja_faites]
     f.ecartees |= set(suite)  # « videz tout, une regina à la place » : rien du panier n'est pris tant que le vidage n'est pas confirmé, la regina n'entre pas dans le panier d'avant
     f.refus.append(B.refus("confirmation_necessaire", [case, *suite], lignes=lignes, a_faire=A_FAIRE_DE_L_ANNULATION_DU_PANIER))

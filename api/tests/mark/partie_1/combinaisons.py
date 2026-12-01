@@ -1209,6 +1209,10 @@ async def jouer_en_panne(monde, monkeypatch, modele: FicheEnPanne, case_en_panne
     cases = cases_de_la_fiche(fiche)
     avant = lignes_de(partie.p)
     module, nom = APPELS_DES_CASES[case_en_panne]
+    if fiche.get("vider_le_panier") or fiche.get("annuler_la_commande"):  # T80 : la fiche qui défait le panier est d'abord refusée (sans panne) ; la panne frappe la fiche confirmée
+        partie.e.dit(modele.dit)
+        await partie.e.fiche(**fiche)
+        fiche = {**fiche, "confirme": True}
 
     async def panne(*a, **k):
         raise RuntimeError(f"panne simulée à {case_en_panne}")
