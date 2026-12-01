@@ -1,0 +1,51 @@
+{
+ "lot": "10b-d-union",
+ "mode": "rapide",
+ "commit_teste": "7b1ffde45443f5c757b1c061fa057b11aed24286",
+ "base_de_comparaison": "f4b3534c6ca723558886646cfbcb4026f64538c7",
+ "poste": "sa13",
+ "vert": true,
+ "controles": {
+  "ruff": {
+   "vert": true,
+   "ecarts": [],
+   "fichiers_de_la_zone": 12
+  },
+  "linter": {
+   "vert": true,
+   "ignore_imports": 4,
+   "ignore_imports_max": 4,
+   "sortie": [
+    "---------------------------------------",
+    "",
+    "Le moteur commun ne connait pas le metier restauration KEPT (4 ignored imports)",
+    "Le moteur d'appel et les connecteurs ne connaissent pas le metier restauration KEPT",
+    "",
+    "Contracts: 2 kept, 0 broken."
+   ]
+  },
+  "inventaire": {
+   "vert": true,
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.00s ========================"
+  },
+  "noqa": {
+   "vert": true,
+   "ajoutes": []
+  },
+  "donnes": {
+   "vert": true,
+   "tests": [
+    "tests/mark/partie_1/test_p1f_lot10b_d_prete.py",
+    "tests/mark/partie_1/test_p1f_lot10b_d_alerte.py",
+    "tests/mark/partie_1/test_p1f_lot10b_d_g1_g2.py",
+    "tests/mark/partie_1/test_p1f_lot10a_alerte_caisse.py",
+    "tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py",
+    "tests/mark/partie_1/test_p1f_lot8_crochets_fin.py",
+    "tests/mark/test_restauration_secours.py",
+    "tests/mark/partie_1/test_p1f_lot7c7_signal_du_secours.py",
+    "tests/mark/partie_1/test_p1f_lot8_secours_dans_la_transaction.py"
+   ],
+   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot7c7_signal_du_secours.py::test_le_signal_porte_ce_que_la_recherche_d_un_article_disait[article_introuvable_de_la_fiche]\nPASSED tests/mark/partie_1/test_p1f_lot7c7_signal_du_secours.py::test_le_signal_porte_ce_que_la_recherche_d_un_article_disait[l_equipe_le_confirme]\nPASSED tests/mark/partie_1/test_p1f_lot7c7_signal_du_secours.py::test_le_signal_porte_ce_que_le_secours_d_une_option_disait[inconnu_avec_option]\nPASSED tests/mark/partie_1/test_p1f_lot7c7_signal_du_secours.py::test_f1_voisin_une_commune_hors_zone_porte_son_departement\nPASSED tests/mark/partie_1/test_p1f_lot8_secours_dans_la_transaction.py::test_une_erreur_sql_du_ticket_ne_defait_pas_la_marque\n================ 161 passed, 17 warnings in 147.41s (0:02:27) ================="
+  }
+ }
+}
