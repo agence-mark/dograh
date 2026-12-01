@@ -439,7 +439,7 @@ def test_passer_a_cible_fermee():
     passer = next(o["function"] for o in B.rendu("accueil", "accueil") if o["function"]["name"] == "passer_a")
     assert passer["parameters"]["properties"]["cible"]["enum"] == ["commande", "reservation", "service"]
     assert passer["parameters"]["properties"]["cible"]["description"] == "Le collègue de sa demande."
-    assert passer["description"] == T.variantes()["passer_a"]
+    assert passer["description"] == T.variantes(gabarit_version=6)["passer_a"]  # le banc est la version 6 : ses passages sont ceux d'avant (10B-f1)
 
 
 def test_accueil_sans_voir_produit():

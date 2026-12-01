@@ -213,7 +213,7 @@ def cases_d_annulation(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> 
     se montre aussi tant que retrouver une commande d'un autre appel est offerte (``retrouver_offerte`` : la case est dans cette version du gabarit), pour « retrouvez ma
     commande et annulez-la » dans une fiche. Audit de Pierre (R1) : une commande d'un autre appel reprise ici, dont une allergie a retiré l'accord, reste une commande
     enregistrée (celle de la caisse) : son annulation est celle d'une commande enregistrée, jamais un panier vidé qui la laisserait partir."""
-    en_cours = bool((vue.lignes or vue.mode) and not vue.enregistree and not vue.annulee and not vue.reprise_gardee)
+    en_cours = bool((vue.lignes or vue.mode) and not vue.enregistree and not vue.annulee and not vue.reprise_gardee and not vue.visee_prete)  # X4 : la commande prête visée garde l'annulation d'une commande enregistrée ; le panier se vide par vider_le_panier
     enregistree = bool(vue.enregistree and not vue.annulee) or vue.reprise_gardee or (retrouver_offerte and not retrouver_cachee(vue)) or vue.visee_prete  # prête : la demande d'annulation se dit, la porte la note et alerte, rien n'est annulé
     return ({"annuler_la_commande"} if en_cours else set()) | ({"annuler_une_commande_enregistree"} if enregistree else set())
 

@@ -301,7 +301,7 @@ async def _diffuser_une_application(user: Any, g: G.Gabarit, a: dict[str, Any]) 
     # Première phase : tout est calculé AVANT la première écriture ; une application dont un trou manque est refusée entière (S5), rien n'est écrit sur ses branches.
     try:
         valeurs = valeurs_des_trous_de_l_application(g, a)
-        passages, passages_a_poser = await I._passages_a_poser(org, etapes)  # lu seulement : rien n'est écrit pendant le calcul
+        passages, passages_a_poser = await I._passages_a_poser(org, etapes, g.version)  # lu seulement : rien n'est écrit pendant le calcul
         plans: dict[str, dict[str, Any]] = {}
         for etape, wid in etapes.items():
             actuel = await _etat_actuel(wid)
@@ -321,7 +321,8 @@ async def _diffuser_une_application(user: Any, g: G.Gabarit, a: dict[str, Any]) 
         return {"application": {"etat": "refusee", "raison": "style_inconnu"}}
     except FormeAMonter:  # une base d'ancienne forme : l'application est refusée seule, la diffusion « toutes » continue (le script de montée la rattrape)
         return {"application": {"etat": "refusee", "raison": "forme_a_monter"}}
-    await I._poser_les_passages(org, passages_a_poser)  # la première écriture : tout est calculé
+    # 10B-f1 (F2) : les outils de passage sont ceux de l'organisation, lus par TOUS les appels : ils ne prennent les textes de la nouvelle version que quand les agents y sont vraiment (plus bas,
+    # quand la version de l'application change). Écrits ici, un agent en conflit ou une branche qui attend (agent en ligne encore à l'ancienne version) lirait les passages de la nouvelle.
     par_etape: dict[str, Any] = {}
     en_attente: dict[str, Any] = {}
     nouvelle_base, versions = dict(base_par_etape), dict(versions_des_reglages)
@@ -364,6 +365,7 @@ async def _diffuser_une_application(user: Any, g: G.Gabarit, a: dict[str, Any]) 
     champs["retouches"] = retouches_a_jour
     await db_client.ecrire_l_application(org, a["workflow_id"], **champs)
     if "gabarit_version" in champs:
+        await I._poser_les_passages(org, passages_a_poser)  # la version est en ligne partout : ses passages s'écrivent, une fois
         await _regenerer_les_tests(org, a["workflow_id"])
     return par_etape
 
@@ -376,6 +378,12 @@ async def _regenerer_les_tests(org: int, workflow_id: int) -> None:
         await tests_generes.regenerer(org, workflow_id)
     except Exception as erreur:  # noqa: BLE001
         logger.warning(f"[.mark] Generated tests not regenerated after the template went live on agent {workflow_id} ({type(erreur).__name__}).")
+
+
+async def _poser_les_passages_de_la_version(organization_id: int, application: dict[str, Any], version: int) -> None:
+    """10B-f1 (F2) : les outils de passage de l'organisation prennent les textes de ``version`` quand la version de l'application devient celle-là (fin de fusion, fusion défaite)."""
+    _, a_poser = await I._passages_a_poser(organization_id, etapes_de(application["agents"]), version)
+    await I._poser_les_passages(organization_id, a_poser)
 
 
 async def noter_la_fusion(organization_id: int, workflow_id: int, branch_id: int) -> bool:
@@ -405,6 +413,7 @@ async def noter_la_fusion(organization_id: int, workflow_id: int, branch_id: int
     champs["retouches"] = retouches_a_jour
     await db_client.ecrire_l_application(organization_id, a["workflow_id"], **champs)
     if fini:
+        await _poser_les_passages_de_la_version(organization_id, a, attente["version"])
         await _regenerer_les_tests(organization_id, a["workflow_id"])
     return True
 
@@ -436,6 +445,7 @@ async def noter_le_defaire(organization_id: int, workflow_id: int, branch_id: in
         champs.update(gabarit_version=avant["gabarit_version_avant"], trous=avant["trous_avant"])
     await db_client.ecrire_l_application(organization_id, a["workflow_id"], **champs)
     if "gabarit_version" in champs:
+        await _poser_les_passages_de_la_version(organization_id, a, avant["gabarit_version_avant"])
         await _regenerer_les_tests(organization_id, a["workflow_id"])
     return True
 

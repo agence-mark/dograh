@@ -59,8 +59,8 @@ class Gabarit:
 
     @property
     def passages(self) -> dict[str, str]:
-        """Ce que traite chaque collègue, dit à l'étape principale pour qu'elle choisisse à qui passer la main (le texte de chaque cible du passage)."""
-        return dict(self.definition["passages"])
+        """Ce que traite chaque collègue, dit à l'étape principale pour qu'elle choisisse à qui passer la main (le texte de chaque cible du passage), selon CETTE version du gabarit."""
+        return passages_de_la_version(self.definition, self.version)
 
     def etapes_des_missions(self, missions: list[str]) -> list[str]:
         """Les étapes à installer pour ces missions : l'accueil toujours, puis chaque collègue d'une mission cochée, dans l'ordre du gabarit."""
@@ -88,6 +88,15 @@ def fichier_du_contrat(dossier_du_modele: Path, n: int) -> Path:
     return dossier_du_modele / "contrats" / f"{versions_[-1]}.json"
 
 
+def passages_de_la_version(definition: dict, version: int) -> dict[str, str]:
+    """Les textes de passage d'une version : ``passages_jusqua_la_version`` garde ceux d'une version figée (``{"6": {...}}`` : jusqu'à la 6 comprise, à l'octet), ``passages``
+    est celui des versions plus récentes. Les passages ne sont pas versionnés dans le contrat : sans cette lecture, changer le texte d'un passage réécrirait les agents figés."""
+    for jusqua in sorted(int(k) for k in definition.get("passages_jusqua_la_version", {})):
+        if version <= jusqua:
+            return dict(definition["passages_jusqua_la_version"][str(jusqua)])
+    return dict(definition["passages"])
+
+
 @lru_cache(maxsize=16)
 def contrat_du_gabarit(nom: str, version: int, modele: str | None = None) -> dict:
     """Le contrat des outils (``textes/<modèle>/contrats/<n>.json``, sans carte de test) d'une version du gabarit. Le texte de chaque cible du passage n'y est pas : il est dans
@@ -101,7 +110,7 @@ def contrat_du_gabarit(nom: str, version: int, modele: str | None = None) -> dic
         for o in contrat["etapes"][principal]["outils"]:
             f = o["function"]
             if f["name"] == nom_passage:
-                composee = f["description"] = f["description"] + "".join(f" cible {e} : {t}" for e, t in definition["passages"].items())
+                composee = f["description"] = f["description"] + "".join(f" cible {e} : {t}" for e, t in passages_de_la_version(definition, version).items())
         if composee is not None and nom_passage in contrat["variantes"]:
             contrat["variantes"][nom_passage] = composee
     return contrat

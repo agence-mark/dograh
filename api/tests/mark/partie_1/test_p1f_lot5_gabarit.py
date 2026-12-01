@@ -183,7 +183,7 @@ def test_les_rendus_du_banc_sont_geles_et_les_ecarts_de_la_v7_sont_declares_en_u
     octets = (TX.DOSSIER / TX.TEMOIN / "banc" / "rendus.json").read_bytes().replace(b"\r\n", b"\n")
     assert hashlib.sha256(octets).hexdigest() == EMPREINTE_DU_BANC
     ecarts = json.loads((TX.DOSSIER / TX.TEMOIN / "banc" / "ecarts_v7.json").read_text(encoding="utf-8"))["ecarts"]
-    assert {e["n"] for e in ecarts} == {43, 47, "R12", "RC2", "T36", "T32", "10B-c"}  # T36 (Evan, 29/11 20 h 55) : la description d'ajouter ne dit que ce qu'elle vient de demander ; T32 (Evan, 29/11 20 h 53) : annuler ne se dit pas avec autre chose ; 10B-c (fiche du lot 10B-c, E8) : annuler aussi la commande retrouvée
+    assert {e["n"] for e in ecarts} == {43, 47, "R12", "RC2", "T36", "T32", "10B-c", "10B-f1"}  # T36 (Evan, 29/11 20 h 55) : la description d'ajouter ne dit que ce qu'elle vient de demander ; T32 (Evan, 29/11 20 h 53) : annuler ne se dit pas avec autre chose ; 10B-c (fiche du lot 10B-c, E8) : annuler aussi la commande retrouvée
     avant, apres = json.dumps(banc.rendus_du_banc(), ensure_ascii=False), json.dumps(banc.rendus(), ensure_ascii=False)
     for e in ecarts:
         assert json.dumps(e["de"], ensure_ascii=False)[1:-1] in avant and json.dumps(e["vers"], ensure_ascii=False)[1:-1] in apres

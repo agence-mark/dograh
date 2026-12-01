@@ -42,6 +42,12 @@
    "de": "Vrai si elle veut annuler la commande de cet appel déjà enregistrée.",
    "vers": "Vrai si elle veut annuler la commande de cet appel déjà enregistrée, ou la commande retrouvée dans cet appel.",
    "ou": "case annuler_une_commande_enregistree de la fiche de la commande (tranche 10B-c : annuler une commande d'un autre appel, retrouvée dans la même fiche ou avant)"
+  },
+  {
+   "n": "10B-f1",
+   "de": "Elle demande ce que la commande ne traite pas : une réservation, une commande d'un appel précédent, une réclamation, un message. Jamais pour une réponse, un article de plus ou une question sur un plat.",
+   "vers": "Elle demande ce que la commande ne traite pas : une réservation, une réclamation, un message, ou une commande d'un appel précédent quand la case pour la retrouver n'est pas là. Jamais pour une réponse, un article de plus ou une question sur un plat.",
+   "ou": "sortie rendre_la_main de la commande (tranche 10B-f1 : la commande traite elle-même la reprise d'une commande d'un appel précédent, retrouver, changer, annuler ; le service ne garde que où en est ; quand la case retrouver est cachée, panier en cours ou réglage éteint, la sortie nomme ce cas)"
   }
  ],
  "cases_ajoutees": [
@@ -214,7 +220,7 @@
    "case": "garder_la_commande",
    "schema": {
     "type": "boolean",
-    "description": "Vrai si elle revient sur l'annulation qu'elle vient d'accepter et veut finalement garder sa commande."
+    "description": "Vrai quand elle renonce à ce qu'elle venait de demander sur une commande déjà enregistrée : elle garde sa commande après avoir demandé ou accepté de l'annuler, ou elle laisse une commande prête telle quelle (elle dit laissez), ou elle veut une commande à part au lieu de modifier celle-là. Faux dans tous les autres cas."
    },
    "ou": "case garder_la_commande de la fiche de la commande, seulement tant que cet appel a demandé l'annulation d'une commande d'un autre appel (panier vidé) ; le banc n'a pas joué cet état (tranche 10B-c, audit de Pierre point 12 : « finalement, gardez-la » retire la demande d'annulation ; version 7 seulement)"
   }

@@ -104,7 +104,7 @@ def test_l_outil_marque_gabarit_se_cache_sans_numero_meme_avec_une_autre_destina
 
 
 NOM_DE_L_OUTIL = "transferer_au_restaurant"
-FICHE_DE_LA_COMMANDE_V7 = "36cb68ecde7c944949d51343419420797a4e2e454ff51f6595eecbad90fd1c64"  # le contrat 7 d'avant la tranche : la fiche d'une commande ordinaire n'a pas bougé
+FICHE_DE_LA_COMMANDE_V7 = "44c6ab1829bc7c20254a6a01ce026982d48078686a1a27cb42b909b51c880f05"  # la fiche de la commande ordinaire : seule la description de garder_la_commande a changé depuis l'avant-tranche (10B-f1, F3 : usages décrits, sans exemple ambigu)
 
 
 async def _noeuds_de_chaque_etape(monkeypatch, version: int) -> dict[str, list[str]]:

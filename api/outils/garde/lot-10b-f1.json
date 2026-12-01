@@ -1,0 +1,48 @@
+{
+ "lot": "10b-f1",
+ "mode": "rapide",
+ "commit_teste": "4edc121d55a97a84dbc57cc1fae0da39906237e7",
+ "base_de_comparaison": "86c0668d5629911f8b4b6b5ae020adcfe9ab5d92",
+ "poste": "sa13",
+ "vert": true,
+ "controles": {
+  "ruff": {
+   "vert": true,
+   "ecarts": [],
+   "fichiers_de_la_zone": 4
+  },
+  "linter": {
+   "vert": true,
+   "ignore_imports": 4,
+   "ignore_imports_max": 4,
+   "sortie": [
+    "---------------------------------------",
+    "",
+    "Le moteur commun ne connait pas le metier restauration KEPT (4 ignored imports)",
+    "Le moteur d'appel et les connecteurs ne connaissent pas le metier restauration KEPT",
+    "",
+    "Contracts: 2 kept, 0 broken."
+   ]
+  },
+  "inventaire": {
+   "vert": true,
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 13.12s ========================"
+  },
+  "noqa": {
+   "vert": true,
+   "ajoutes": []
+  },
+  "donnes": {
+   "vert": true,
+   "tests": [
+    "tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py",
+    "tests/mark/partie_1/test_p1f_lot6_consigne_du_format.py",
+    "tests/mark/partie_1/test_p1f_lot10b_e_inventaire.py",
+    "tests/mark/partie_1/test_p1f_lot10b_e_reglages.py",
+    "tests/mark/partie_1/test_inventaire_rustines.py",
+    "tests/mark/test_controles_de_redaction.py"
+   ],
+   "sortie": "PASSED tests/mark/test_controles_de_redaction.py::test_t1_le_poids_de_l_agent_entier_porte_un_cout_par_transition_et_un_niveau\nPASSED tests/mark/test_controles_de_redaction.py::test_t5_un_logiciel_nomme_sans_outil_de_son_connecteur_previent_et_le_nom_commun_ne_dit_rien\nPASSED tests/mark/test_controles_de_redaction.py::test_t6_une_description_avec_exemple_interdiction_ou_champ_obligatoire_previent\nPASSED tests/mark/test_controles_de_redaction.py::test_t5_et_t6_n_ont_que_eteint_et_previent_et_previennent_par_defaut\nPASSED tests/mark/test_controles_de_redaction.py::test_t5_et_t6_ne_bloquent_jamais_meme_si_la_position_arrive_a_bloque\n======================= 41 passed, 3 warnings in 41.01s ======================="
+  }
+ }
+}
