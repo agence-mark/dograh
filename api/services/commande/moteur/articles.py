@@ -718,12 +718,30 @@ async def _un_article(
     chiffre = await chiffrer_le_panier(source, essai, regles)
     if _bloque_l_ajout(chiffre):
         return avec_le_panier(chiffre, p)
+    if au_poids:
+        au_poids = _avec_les_supplements(essai, chiffre, ligne, au_poids)  # T58a : le prix de la portion est celui du chiffrage de la commande, suppléments compris
     _valider(p, essai)
     return _r("OK", {"ajoute": ligne["nom"], "quantite": quantite, **({"choix_sans_objet": ligne["choix_sans_objet"]} if ligne.get("choix_sans_objet") else {}),
                      **(produit_alcoolise.brique_prx6_regle_d_age_dite(article) or {}),  # PRX6 : un article alcoolisé rend le fait ``alcool``
                      **FO.regle_a_dire_a_l_ajout(article),  # FOR7, FOR9, FOR13 : la condition, le justificatif, ce qui est servi avec (dits par le code)
                      **({"composition": FO.composition_de_la_ligne(article, ligne)} if article.get("formule") else {}),  # lot 11 : le modèle repasse avec elle
                      **_faits_du_poids_et_du_lot(article, au_poids, lot, quantite)})
+
+
+def _avec_les_supplements(essai: dict[str, Any], chiffre: Resultat, ligne: dict[str, Any], au_poids: dict[str, Any]) -> dict[str, Any]:
+    """T58a : le prix d'UNE portion au poids, tel que le chiffrage du panier le compte (poids + suppléments des choix), écrit sur la ligne du panier et dans le fait rendu : une seule
+    source de calcul. La ligne du chiffrage est lue au même rang que la ligne prête (ou celle où l'ajout s'est fusionné). Rien d'autre ne se lit : sans ligne chiffrée sous la main,
+    le prix du poids seul reste."""
+    prets, calculees = P.lignes_pretes(essai), (chiffre.faits or {}).get("lignes") or []
+    if len(prets) != len(calculees):
+        return au_poids
+    cle = (ligne["code"], ligne["choix"], sorted(ligne["retires"]), ligne.get("note"), ligne.get("poids_g"))
+    for prete, chiffree in zip(prets, calculees):
+        if prete is ligne or (prete["code"], prete["choix"], sorted(prete["retires"]), prete.get("note"), prete.get("poids_g")) == cle:
+            portion = int(chiffree["prix_unitaire"])
+            prete["prix_du_poids"] = portion
+            return {**au_poids, "prix": portion}
+    return au_poids
 
 
 def _faits_du_poids_et_du_lot(article: dict[str, Any], au_poids: dict[str, Any], lot: dict[str, Any], quantite: int = 1) -> dict[str, Any]:
