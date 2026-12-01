@@ -722,6 +722,11 @@ def etat_de_la_caisse_au_decroche(
     try:
         if not ouverture or ouverture.get("ouvert", True):
             return contexte
+        if ouverture.get("etat") == "NON_RENSEIGNE":
+            # 10B-f2 (D2) : des horaires vides ne sont ni « ouvert » ni « fermé » : le modèle reçoit le fait tel quel, aucune annonce de fermeture n'est dite.
+            from api.services.gabarits.trous import NON_RENSEIGNE
+
+            return {**contexte, CLE_ETAT: NON_RENSEIGNE, CLE_REOUVERTURE: "", CLE_ANNONCE: ""}
         etat = PAUSE if ouverture.get("etat") == "PAUSE" else FERME
         reprise = ouverture.get("reprise")
         reouverture = _phrase_reouverture((maintenant or datetime.now(fuseau)).astimezone(fuseau), reprise.astimezone(fuseau), "") if isinstance(reprise, datetime) else ""

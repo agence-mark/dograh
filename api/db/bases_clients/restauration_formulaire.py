@@ -14,6 +14,7 @@ from typing import Any
 
 import asyncpg
 
+from api.db.bases_clients.horaires_caisse import horaires_du_classeur
 from api.db.bases_clients.restauration_carte import importer_carte
 from api.db.bases_clients.restauration_commun import poser_session
 
@@ -96,7 +97,8 @@ async def _ecrire_les_services(connexion: asyncpg.Connection, site: int, f: Mapp
                 "UPDATE mark.resto_reglage_type SET planifiee_permise = $3, jours_a_l_avance = $4, delai_minimal = $5 WHERE site_id = $1 AND type = $2",
                 site, type_, bool(plus_tard.get("permise")), int(plus_tard.get("jours_a_l_avance") or 0), int(plus_tard.get("delai_minimal") or 0),
             )
-    zones = [z for z in f.get("zones") or [] if isinstance(z, Mapping)]
+    # 10B-f2 : une zone sans minimum n'est pas écrite (la colonne est NOT NULL à 0 : elle dirait « pas de minimum » au lieu de « non renseigné ») ; elle reste à compléter.
+    zones = [z for z in f.get("zones") or [] if isinstance(z, Mapping) and isinstance(z.get("minimum"), int) and str(z.get("nom") or "").strip()]
     if zones:
         for rang, z in enumerate(zones):
             forme = "rayon" if z.get("rayon_km") else "communes"
@@ -139,7 +141,11 @@ async def ecrire_le_formulaire(connexion: asyncpg.Connection, cle: str, f: Mappi
     async with connexion.transaction():
         await poser_session(connexion, "mark", auteur)
         site = await _ecrire_le_site(connexion, cle, f)
-        await connexion.execute("INSERT INTO mark.resto_reglage (site_id) VALUES ($1) ON CONFLICT DO NOTHING", site)
+        # 10B-f2 (D2) : à la création de la ligne, les moyens de paiement sont ceux que le formulaire dit, sinon AUCUN (jamais « carte et espèces » par défaut de la base) ;
+        # une ligne qui existe (réglée au portail, installation rejouée) n'est jamais touchée ici.
+        await connexion.execute(
+            "INSERT INTO mark.resto_reglage (site_id, moyens_paiement) VALUES ($1, $2::text[]) ON CONFLICT DO NOTHING", site, list(f.get("moyens_paiement") or [])
+        )
         await _ecrire_les_services(connexion, site, f)
         await _ecrire_la_reservation(connexion, site, f)
     bilan = None
@@ -166,7 +172,7 @@ async def _poser_les_synonymes_du_formulaire(connexion: asyncpg.Connection, site
             await poser_les_synonymes(connexion, site, str(ref), dits, auteur)
 
 
-async def faits_de_l_etablissement(connexion: asyncpg.Connection, etablissement_id: int) -> dict[str, bool]:
+async def faits_de_l_etablissement(connexion: asyncpg.Connection, etablissement_id: int) -> dict[str, Any]:
     """Ce que la BASE porte pour l'établissement : chaque donnée B qu'elle peut dire présente ou absente (lot 19 bis, S7 : le formulaire figé à l'installation
     ne fait plus foi, ce qui est saisi à l'écran compte, ce qui est vidé manque). Ne disent rien (absents d'ici, le contrôle relit alors le formulaire) :
     les moyens de paiement, les allergènes et les frais et délai des zones (voir plus bas), dont la base porte une valeur par défaut qu'on ne distingue pas d'une saisie."""
@@ -178,13 +184,27 @@ async def faits_de_l_etablissement(connexion: asyncpg.Connection, etablissement_
     zones = await un("SELECT count(*) FROM mark.resto_zone WHERE site_id = $1", id_)
     faits = {
         "carte": bool(await un("SELECT count(*) FROM mark.resto_produit WHERE site_id = $1 AND NOT masque", id_)),
-        "horaires": bool(await un("SELECT count(*) FROM mark.horaire WHERE site_id = $1", id_)),
+        "horaires": bool(await horaires_du_classeur(connexion, id_)),  # 10B-f2 (D2) : ceux que lit l'état d'ouverture (la caisse quand elle fait foi, sinon la fiche)
         "temps_de_preparation": bool(types_ouverts) and not types_ouverts_sans_delai,
         "transfert": bool((await un("SELECT numero_transfert FROM mark.site WHERE id = $1", id_) or "").strip()),
         "reservation.capacite": await un("SELECT couverts_simultanes FROM mark.resto_regle_reservation WHERE site_id = $1", id_) is not None,
         "reservation.duree": bool(await un("SELECT count(*) FROM mark.resto_duree_groupe WHERE site_id = $1", id_)),
         "reservation.creneaux": bool(await un("SELECT count(*) FROM mark.resto_service WHERE site_id = $1", id_)),
+        # 10B-f2 : la commune et le service ouvert (A) se complètent à l'écran après l'installation ; la base fait foi, jamais le formulaire figé.
+        "adresse": bool((await un("SELECT adresse_commune FROM mark.site WHERE id = $1", id_) or "").strip()),
+        "services": bool(await un("SELECT count(*) FROM mark.resto_reglage_type WHERE site_id = $1 AND ouvert AND type IN ('emporter', 'livraison', 'sur_place')", id_)),
     }
+    # 10B-f2 (D3) : une zone n'est écrite qu'avec son minimum (installation) ou par le portail : sa présence ici dit que le minimum est saisi.
+    faits["zones.ecrites"] = [r["nom"] for r in await connexion.fetch("SELECT nom FROM mark.resto_zone WHERE site_id = $1", id_)]
     if not zones:  # sans zone, rien à dire de leurs frais ; avec des zones la base ne dit RIEN (frais et délai : NOT NULL à 0, « 0 » et « non saisi » ne se distinguent pas ; Pierre A6)
         faits["zones.frais_et_delai"] = False
     return faits
+
+
+async def faits_des_textes(connexion: asyncpg.Connection, etablissement_id: int) -> dict[str, Any]:
+    """Ce que la BASE dit des données que les textes de l'agent citent (10B-f2, D1) : l'adresse de la fiche et les services ouverts. Le prompt est réécrit d'après
+    elle (``gabarits.actualisation``) ; ce que le formulaire figé à l'installation dit n'y compte plus."""
+    site = await connexion.fetchrow("SELECT adresse_voie, adresse_cp, adresse_insee, adresse_commune FROM mark.site WHERE id = $1", etablissement_id)
+    adresse = {"voie": site["adresse_voie"], "code_postal": site["adresse_cp"], "insee": site["adresse_insee"], "commune": site["adresse_commune"]} if site else {}
+    ouverts = {r["type"] for r in await connexion.fetch("SELECT type FROM mark.resto_reglage_type WHERE site_id = $1 AND ouvert", etablissement_id)}
+    return {"adresse": {k: v for k, v in adresse.items() if v and str(v).strip()}, "services": [s for s in TYPES_DES_SERVICES if s in ouverts]}

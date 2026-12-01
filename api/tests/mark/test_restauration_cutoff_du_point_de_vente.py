@@ -71,7 +71,8 @@ async def test_la_fin_par_jour_suit_le_jour_de_service_de_la_caisse(resto):  # n
     c, site = resto.c, resto.a
     await c.execute("INSERT INTO mark.resto_reglage_type (site_id, type, fin_par_jour) VALUES ($1, 'emporter', '{\"5\": \"04:00\"}') "
                     "ON CONFLICT (site_id, type) DO UPDATE SET fin_par_jour = EXCLUDED.fin_par_jour", site)
-    await c.execute("DELETE FROM mark.horaire WHERE site_id = $1", site)  # pas d'horaire : seule la règle de fond ferme
+    await c.execute("DELETE FROM mark.horaire WHERE site_id = $1", site)  # seule la règle de fond ferme : ouvert toute la journée (10B-f2 : sans horaire, jamais « ouvert »)
+    await c.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) SELECT $1, j, '00:00', '23:59' FROM generate_series(1, 7) j", site)
 
     async def ouvert(moment: datetime) -> dict:
         inst = instantane_de(c)

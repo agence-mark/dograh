@@ -1,7 +1,7 @@
 """[.mark] Chantier Partie 1, lot 17 : le formulaire du restaurateur en trois niveaux (D10, D21, D22), prouvé complet.
 
-* **A** bloque la CRÉATION : les missions cochées (liste fermée), le nom, l'adresse avec sa commune (code INSEE), les services ouverts, et, en
-  livraison, le minimum de chaque zone avec sa zone ;
+* **A** : seul le NOM bloque la création (10B-f2, Evan, 30/11 : il sert de clé) ; les missions, l'adresse avec sa commune (code INSEE), les services ouverts et, en
+  livraison, le minimum de chaque zone s'installent « à compléter » ; la commune et le service ouvert refusent la MISE EN LIGNE (porte de publication) ;
 * **B** ne bloque pas la création ; son absence est signalée au fork et au portail, et **bloque la publication** par un test obligatoire
   généré (``tests_generes.py``, D56 : aucun contrôle neuf) ; les missions cochées décident ce qui est requis ;
 * **C** n'est jamais bloquant ; l'agent dit qu'il ne peut pas le confirmer.
@@ -250,8 +250,13 @@ def niveau_de(cle: str) -> str:
 
 @dataclass
 class Controle:
-    a_manquer: list[str] = field(default_factory=list)  # données A absentes ou fausses : la création est refusée
-    b_manquer: list[str] = field(default_factory=list)  # données B requises absentes : signalées, la publication est bloquée
+    a_manquer: list[str] = field(default_factory=list)  # le nom manque : la création est refusée (il sert de clé de l'établissement)
+    # 10B-f2 (Evan, 30/11 : « un trou vide ne bloque jamais ») : les autres données A manquantes s'installent « à compléter » ; seules la commune et le service ouvert
+    # (``mise_en_ligne_refusee``, une partie de ``a_completer``) refusent la MISE EN LIGNE, par la porte de publication.
+    a_completer: list[str] = field(default_factory=list)  # données A (hors nom) absentes ou fausses : signalées, jamais bloquantes à l'installation
+    mise_en_ligne_refusee: list[str] = field(default_factory=list)  # ce qui refuse la mise en ligne (``adresse`` : la commune ; ``services`` ; ``horaires``, 10B-f2 D2)
+    zones_sans_minimum: list[str] = field(default_factory=list)  # 10B-f2 (D3) : « zone X : minimum à compléter », une par zone
+    b_manquer: list[str] = field(default_factory=list)  # données B requises absentes : signalées « à compléter », jamais bloquantes
     signalements: list[str] = field(default_factory=list)  # ce qui n'est pas compris (une règle inconnue) : signalé, jamais bloquant
 
     @property
@@ -275,24 +280,49 @@ def _texte(v: Any) -> bool:
     return isinstance(v, str) and bool(v.strip())
 
 
-def _a(f: Mapping[str, Any]) -> list[str]:
+def _a(f: Mapping[str, Any], faits: Mapping[str, Any]) -> tuple[list[str], list[str], list[str]]:
+    """(le nom manquant : refuse la création, les données A à compléter, ce qui refuse la mise en ligne). ``faits`` : ce que la base porte déjà (commune, services
+    saisis à l'écran après l'installation) ; quand elle le dit, elle fait foi comme pour B."""
     manque: list[str] = []
+    refus: list[str] = []
     missions = f.get("missions")
     if not isinstance(missions, list) or not missions or any(m not in MISSIONS for m in missions):
         manque.append("missions")
-    if not _texte(f.get("nom_etablissement")):
-        manque.append("nom_etablissement")
     adresse = f.get("adresse") if isinstance(f.get("adresse"), Mapping) else {}
-    if not (_texte(adresse.get("commune")) and INSEE.match(str(adresse.get("insee") or "")) and _texte(adresse.get("voie"))):
+    commune = faits["adresse"] if "adresse" in faits else _texte(adresse.get("commune"))
+    if not commune:
+        refus.append("adresse")
+    if not (_texte(adresse.get("commune")) and INSEE.match(str(adresse.get("insee") or "")) and _texte(adresse.get("voie"))) and not (commune and "adresse" in faits):
         manque.append("adresse")
     services = f.get("services")
-    if not isinstance(services, list) or not services or any(s not in SERVICES for s in services):
+    ouverts = faits["services"] if "services" in faits else (isinstance(services, list) and bool(services))
+    if not ouverts:
+        refus.append("services")
+    if not ((isinstance(services, list) and services and all(s in SERVICES for s in services)) or ("services" in faits and ouverts)):
         manque.append("services")
+    if not _b_present("horaires", f, faits):
+        refus.append("horaires")  # 10B-f2 (D2) : sans horaires l'agent ne peut pas dire qu'on est ouvert ; installé, jamais mis en ligne
     if isinstance(services, list) and "livraison" in services:
         zones = f.get("zones") or []
         if not zones or any(not _texte(z.get("nom")) or not isinstance(z.get("minimum"), int) or z["minimum"] < 0 for z in zones if isinstance(z, Mapping)):
             manque.append("zones.minimum")
-    return manque
+        if zones_sans_minimum(f, faits):
+            refus.append("zones.minimum")  # 10B-f2 (D3) : une zone dont le minimum manque n'est jamais mise en ligne
+    return ([] if _texte(f.get("nom_etablissement")) else ["nom_etablissement"]), manque, refus
+
+
+def zones_sans_minimum(f: Mapping[str, Any], faits: Mapping[str, Any]) -> list[str]:
+    """10B-f2 (D3) : les zones du formulaire dont le minimum de commande manque et que la base ne porte pas encore (``faits["zones.ecrites"]`` : les noms des zones
+    écrites, qui ne le sont qu'avec un minimum ; une zone complétée au portail y entre). Seulement si la livraison est ouverte. Jamais un « 0 » inventé."""
+    services = f.get("services")
+    if not isinstance(services, list) or "livraison" not in services:
+        return []
+    ecrites = set(faits.get("zones.ecrites") or ())
+    return [
+        str(z.get("nom") or "?").strip() or "?"
+        for z in f.get("zones") or []
+        if isinstance(z, Mapping) and not (isinstance(z.get("minimum"), int) and z["minimum"] >= 0 and _texte(z.get("nom"))) and str(z.get("nom") or "").strip() not in ecrites
+    ]
 
 
 def _b_present(cle: str, f: Mapping[str, Any], faits: Mapping[str, Any]) -> bool:
@@ -331,7 +361,8 @@ def controler(formulaire: Mapping[str, Any], faits: Mapping[str, Any] | None = N
     porte déjà (une carte synchronisée, des horaires venus de la caisse) ; une donnée déjà là n'est jamais redemandée."""
     f = completer(formulaire)
     faits = faits or {}
-    controle = Controle(a_manquer=_a(f))
+    nom, a_completer, refus = _a(f, faits)
+    controle = Controle(a_manquer=nom, a_completer=a_completer, mise_en_ligne_refusee=refus, zones_sans_minimum=zones_sans_minimum(f, faits))
     missions = set(f.get("missions") or ()) if isinstance(f.get("missions"), list) else set()
     services = set(f.get("services") or ()) if isinstance(f.get("services"), list) else set()
     for d in DONNEES.values():

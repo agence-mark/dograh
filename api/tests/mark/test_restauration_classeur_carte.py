@@ -328,8 +328,9 @@ async def test_l_etat_combine_prend_le_plus_prudent_et_la_caisse_pour_ce_qu_elle
     # hors des horaires (16 h) : fermé, rouvre à 18 h le même jour
     e = await etat_combine(c, a, "emporter", JEUDI_MIDI.replace(hour=16))
     assert (e["ouvert"], e["raison"], e["prochaine_ouverture"]) == (False, "ferme_horaires", JEUDI_MIDI.replace(hour=18))
-    # un établissement sans horaire écrit n'est pas fermé par les horaires
-    assert (await etat_combine(c, resto.b, "emporter", JEUDI_MIDI.replace(hour=3)))["ouvert"] is True
+    # 10B-f2 (D2) : un établissement sans horaire écrit n'est jamais dit ouvert : fait « horaires non renseignés »
+    sans = await etat_combine(c, resto.b, "emporter", JEUDI_MIDI.replace(hour=3))
+    assert (sans["ouvert"], sans["raison"]) == (False, "horaires_non_renseignes")
     # minutes ajoutées jusqu'à une heure : comptées avant, plus après
     await _reglage(c, a, "emporter", minutes_ajoutees=15, ajout_jusqu_a=JEUDI_MIDI.replace(hour=13))
     assert (await etat_combine(c, a, "emporter", JEUDI_MIDI))["delai_minutes"] == 35

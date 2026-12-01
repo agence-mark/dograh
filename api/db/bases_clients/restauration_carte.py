@@ -317,7 +317,7 @@ async def etat_caisse(connexion: asyncpg.Connection, etablissement_id: int) -> d
 
 # Du plus au moins parlant, quand plusieurs causes ferment en même temps.
 _PRIORITE_RAISONS = (
-    "etablissement_inactif", "ferme_force", "caisse_pause", "fermeture_exceptionnelle", "ferme_horaires",
+    "etablissement_inactif", "ferme_force", "caisse_pause", "fermeture_exceptionnelle", "ferme_horaires", "horaires_non_renseignes",
     "type_ferme", "pause_type", "pause_force", "fin_du_jour", "livraison_terminee", "sur_rendez_vous",
 )
 
@@ -387,11 +387,9 @@ async def etat_combine(connexion: asyncpg.Connection, etablissement_id: int, typ
     ouvert_force = force_actif and force == "OUVERT"
     for f in fermetures:
         fermes["fermeture_exceptionnelle"] = f["au"]
-    # Des horaires connus ferment hors plage ; sans horaire écrit, l'établissement n'est pas fermé par les horaires.
-    if horaires and not ouvert_force and not any(
-        h["jour"] == local.isoweekday() and h["ouverture"] <= local.time() < h["fermeture"] for h in horaires
-    ):
-        fermes["ferme_horaires"] = None
+    # Hors plage : fermé. 10B-f2 (D2) : SANS horaire écrit, jamais « ouvert » : le fait « horaires non renseignés » (la porte de commande le refuse), sauf forçage « ouvert » de l'équipe.
+    if not ouvert_force and not any(h["jour"] == local.isoweekday() and h["ouverture"] <= local.time() < h["fermeture"] for h in horaires):
+        fermes["ferme_horaires" if horaires else "horaires_non_renseignes"] = None
     if reglage is not None:
         if not reglage["ouvert"]:
             fermes["type_ferme"] = None

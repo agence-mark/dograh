@@ -61,7 +61,7 @@ def _test(nom: str, genre: str, sujet: str, *, etape: str, version_gabarit: str,
         "description": f"Généré depuis le gabarit {version_gabarit} et la carte du client.",
         "criteres": verdict.valider_criteres(criteres),
         "critere": verdict.CRITERE_NEUTRE,
-        "obligatoire": genre not in GENRES_DE_LA_VERSION,
+        "obligatoire": genre not in GENRES_DE_LA_VERSION and genre != DONNEE,  # 10B-f2 : une donnée B vide est « à compléter », jamais un blocage (seuls commune et service refusent, ``mise_en_ligne.py``)
         "dossier": DOSSIER,
         "origine": ORIGINE,
         "questions_juge": [garantie[:300]] if scenario and garantie else [],

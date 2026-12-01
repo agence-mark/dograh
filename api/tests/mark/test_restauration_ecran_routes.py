@@ -542,6 +542,7 @@ async def test_une_fermeture_exceptionnelle_s_ecrit_se_remplace_se_retire_et_l_a
             assert [(f["du"], f["au"], f["motif"]) for f in lu] == [("2026-11-12", "2026-11-13", "Mariage")] and lu[0]["id"]
         c_base = await schema.connecter(cas.base_a)
         try:
+            await c_base.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) SELECT $1, j, '00:00', '23:59' FROM generate_series(1, 7) j", etab)  # 10B-f2 : sans horaires, jamais « ouvert »
             # le jeudi 12 et le vendredi 13 sont fermés (jour de fin INCLUS), le samedi 14 non
             assert (await etat_combine(c_base, etab, "emporter", jeudi_midi))["raison"] == "fermeture_exceptionnelle"
             assert (await etat_combine(c_base, etab, "emporter", jeudi_midi + timedelta(days=1)))["raison"] == "fermeture_exceptionnelle"
