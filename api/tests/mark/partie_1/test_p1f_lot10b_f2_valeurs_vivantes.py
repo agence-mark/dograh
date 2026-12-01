@@ -277,3 +277,34 @@ async def test_d2_un_moyen_de_paiement_donne_est_dit_et_survit_a_la_reinstallati
     finally:
         await c.close()
     assert cas.org
+
+
+# --------------------------------------------------------------------------- D3 : une zone sans minimum n'est jamais perdue en silence ni inventée à 0
+
+
+async def test_d3_une_zone_sans_minimum_est_signalee_gardee_et_refuse_la_mise_en_ligne(db_session, base_essai):
+    """Rapport : « zone X : minimum à compléter » ; rien n'est écrit à 0 dans la base ; le formulaire gardé porte la zone entière (communes, frais, délai) ;
+    la mise en ligne est refusée avec cette raison, et cesse de l'être quand le portail écrit la zone avec son minimum."""
+    from api.db import db_client
+    from api.db.bases_clients import connexion as schema
+
+    cas = await _client_avec_sa_base(db_session, base_essai)
+    zones = [{"nom": "Centre", "communes": ["Creil"], "minimum": 15, "frais": 2, "delai": 30}, {"nom": "Nogent", "communes": ["Nogent-sur-Oise"], "frais": 3, "delai": 40}]
+    f = {"nom_etablissement": "Chez Dix", "missions": ["renseignements"], "services": ["livraison"], "zones": zones,
+         "adresse": {"voie": "1 rue des Tilleuls", "code_postal": "60100", "commune": "Creil", "insee": "60175"}}
+    r = await I.installer_un_restaurant(cas.user, cas.org, f, nom_base=base_essai)
+    assert r["echec"] is None, r["echec"]
+    assert r["application"]["zones_sans_minimum"] == ["Nogent"]
+    wid = r["application"]["agents"]["accueil"]
+    c = await schema.connecter(base_essai)
+    try:
+        assert [(z["nom"], z["minimum"]) for z in await c.fetch("SELECT nom, minimum FROM mark.resto_zone")] == [("Centre", 15)]  # jamais « Nogent » à 0
+        gardees = (await db_client.application_de(cas.org, wid))["formulaire"]["zones"]
+        assert [z["nom"] for z in gardees] == ["Centre", "Nogent"] and gardees[1]["communes"] == ["Nogent-sur-Oise"] and gardees[1]["frais"] == 3
+        erreurs = (await _refus(cas, wid))["errors"]
+        refus = [e["message"] for e in erreurs if "zone Nogent : minimum à compléter" in e["message"]]
+        assert len(refus) == 1 and "Centre" not in refus[0], erreurs
+        await c.execute("INSERT INTO mark.resto_zone (site_id, nom, forme, communes, minimum, frais, delai, ordre, couleur) SELECT id, 'Nogent', 'communes', '{Nogent-sur-Oise}', 20, 3, 40, 1, 2 FROM mark.site")
+    finally:
+        await c.close()
+    assert "donnee_manquante_zone_minimum" not in _codes(await _refus(cas, wid))
