@@ -121,6 +121,8 @@ A_FAIRE_DU_PRIX_AU_POIDS = ("dis-lui avec tes mots le poids de la ligne au poids
 A_FAIRE_DE_LA_REMISE = "dis-lui avec tes mots la remise que son code lui donne, avec son montant (faits.remises_a_dire)"  # C6 n° 11 (OFF3)
 A_FAIRE_DE_LA_REGLE = "dis-lui avec tes mots la règle de la ligne ou de l'article (faits.regle_de_la_ligne, faits.regles_a_dire)"
 A_FAIRE_DES_REFUS_A_DIRE = "dis-lui avec tes mots les refus de la fiche, avec leurs chiffres et leurs lieux (faits.refus_de_la_fiche)"
+A_FAIRE_DE_QUELLE_COMMANDE = ("plusieurs commandes de ce numéro (leurs numéros, heures et contenus sont dans les faits du retour) : demande-lui laquelle avec tes mots, puis refais la case "
+                              "retrouver_une_commande_enregistree avec ce qu'elle dit (le numéro de commande, ou un article dit par elle) ; rien n'est changé avant")
 A_FAIRE_DE_L_ANNULATION = "demande-lui avec tes mots si elle est sûre de vouloir annuler sa commande, en disant le montant (faits.annulation_a_confirmer) ; rien n'est annulé avant son « oui »"
 A_FAIRE_DE_LA_COMMANDE_PERDUE = ("sa commande n'a pas été confirmée par la cuisine : dis-le-lui, et propose-lui de laisser un message à l'équipe pour qu'elle la rappelle ; "
                                  "si elle dit oui, laisser_un_message avec l'objet")
@@ -356,6 +358,8 @@ def _choix_proposes(r: Resultat, type_: str) -> list[str] | None:
     """Les choix que pose la question : les candidats d'un doute, ou (T41) les tailles d'une question ``variante`` (``options`` de la question du moteur), que le « oui » sans
     mot ne choisit pas entre elles (``_repondre_a_un_choix``) ; ``None`` quand la question n'en propose pas."""
     faits = r.faits or {}
+    if type_ == contrat.TYPE_QUELLE_COMMANDE:
+        return [str(c["numero_court"]) for c in faits.get("candidats") or [] if isinstance(c, dict) and c.get("numero_court")]
     if isinstance(faits.get("candidats"), list):
         return [str(c) for c in faits["candidats"]][:4]
     options = (faits.get("question") or {}).get("options")
@@ -365,6 +369,8 @@ def _choix_proposes(r: Resultat, type_: str) -> list[str] | None:
 def _question_de(r: Resultat, numero: int, tour: int, p_de_la_question: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """La question que pose un retour du moteur, numérotée par le code (E5) ; ``None`` quand le retour ne pose rien."""
     type_ = TYPES_DE_QUESTION.get(r.statut) or MANQUES_DE_QUESTION.get(r.manque or "") or (MANQUES_REFUSES_DE_QUESTION.get(r.manque or "") if statut_qui_refuse(r.statut) else None)
+    if r.statut == "AMBIGU" and (r.faits or {}).get("trouvee_par"):
+        type_ = contrat.TYPE_QUELLE_COMMANDE  # Pierre 1 : plusieurs commandes retrouvées, et non un article en doute : la case de recherche reste offerte
     if r.statut == "CHOIX_OBLIGATOIRE" and ((r.faits or {}).get("question") or {}).get("type") == formule_a_etapes.TYPE_DE_LA_QUESTION:
         type_ = formule_a_etapes.TYPE_DE_LA_QUESTION  # FOR2 : une étape de formule à choisir ouvre une question d'étape (sa réponse dans valeurs)
     if type_ is None:
@@ -444,6 +450,8 @@ async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: mote
         return moteur.repondre_au_numero_dicte(p, sens, appelant)  # DC10
     if question["type"] == moteur.TYPE_DE_LA_QUESTION_DU_NUMERO:
         return moteur.repondre_au_numero_affiche(p, sens, appelant)  # C7 : la seule voie par laquelle le numéro qui s'affiche est gardé ou refusé
+    if question["type"] == contrat.TYPE_QUELLE_COMMANDE:
+        return Resultat("OK", {"rien_ajoute": True}, "")  # Pierre 1 : rien à répondre ici, la case de recherche porte la réponse
     if question["type"] == RQ.TYPE_ANNULATION:
         if sens == "accepte":
             return await moteur.annuler_commande_enregistree(source, p, regles, appelant.appel_id)  # DC4, second temps : annulée, puis confirmée par le code
@@ -1448,6 +1456,8 @@ async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
     essais = int(fiche_de_l_appel.get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0)
     transfert_regle = _transfert_de_l_appel(f.ctx) == "possible"
     r = await moteur.retrouver_commande(f.source, f.p, f.regles, f.appelant, demande=demande, essais=essais, transfert_regle=transfert_regle)
+    if r.statut != "AMBIGU" and (f.question_avant or {}).get("type") == contrat.TYPE_QUELLE_COMMANDE:
+        RQ.fermer(f.p, f.question_avant)  # Pierre 1 : la question « quelle commande » est close par la recherche qui y répond (retrouvée, introuvable ou base en panne)
     if r.statut == "OK":
         numero = str(r.faits[CLE_NUMERO_RETROUVE])
         # Audit de Pierre (point 7) : la commande n'est « visée » (la recherche se cache) qu'APRÈS son rechargement ; une panne au rechargement lève avant la clé, la
@@ -1894,6 +1904,8 @@ def _a_faire_de_la_fiche(refus, executees, nee) -> Any:
     a_faire = B.a_faire_des_refus(refus, executees)
     if nee is not None and nee.get("type") == RQ.TYPE_ANNULATION and not refus:
         a_faire = A_FAIRE_DE_L_ANNULATION
+    if nee is not None and nee.get("type") == contrat.TYPE_QUELLE_COMMANDE and not refus:
+        a_faire = A_FAIRE_DE_QUELLE_COMMANDE
     if nee is not None and nee.get("type") == formule_a_etapes.TYPE_DE_LA_QUESTION and not refus:
         a_faire = formule_a_etapes.A_FAIRE
     if nee is not None and nee.get("type") == "proposition" and not refus:
@@ -1909,12 +1921,12 @@ def _enveloppe_de_la_fiche(p, resultats, executees, refus, ecartees, dernier, ne
     q = CONV.question_de(p)
     question = None
     if isinstance(q, dict):
-        reponses = formule_a_etapes.REPONSES if q["type"] == formule_a_etapes.TYPE_DE_LA_QUESTION else None  # FOR2 : son choix, dans valeurs (B10)
+        reponses = formule_a_etapes.REPONSES if q["type"] == formule_a_etapes.TYPE_DE_LA_QUESTION else (("autre",) if q["type"] == contrat.TYPE_QUELLE_COMMANDE else None)  # FOR2 : son choix, dans valeurs (B10) ; Pierre 1 : pas de réponse, la case de recherche
         question = Question(q["id"], q["type"], q.get("texte") or "", *((reponses,) if reponses else ()))
     bloquant = (dernier is not None and (statut_qui_refuse(dernier.statut) or dernier.statut in ("INCOMPLETE", STATUT_MINIMUM))  # C2 : tout refus du module (liste d'exclusion)
                 and dernier.manque not in ("relecture",))
     statut = "PARTIEL" if refus or bloquant or refusants else ("ENREGISTREE" if dernier is not None and dernier.statut in STATUTS_ENREGISTRES else ("ANNULEE" if p.get("annulee") else "FAIT"))
-    if question is not None and statut == "FAIT" and q.get("type") in ("variante", "ambiguite", formule_a_etapes.TYPE_DE_LA_QUESTION):
+    if question is not None and statut == "FAIT" and q.get("type") in ("variante", "ambiguite", formule_a_etapes.TYPE_DE_LA_QUESTION, contrat.TYPE_QUELLE_COMMANDE):
         statut = "A_PRECISER"
     plus: dict[str, Any] = {"fiche_appliquee": bool(executees), "cases_executees": executees}
     if refus:

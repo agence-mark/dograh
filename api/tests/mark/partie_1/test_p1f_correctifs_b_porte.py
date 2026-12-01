@@ -88,5 +88,5 @@ async def test_pierre1_la_reponse_par_le_contenu_est_recue(essai_de):
     e1, court1, court2 = await _deux_commandes_du_meme_telephone(essai_de)
     e3 = await second_appel(e1)
     await e3.tour("ma commande de tout à l'heure", **{K.CASE_RETROUVER: {}})
-    await e3.tour("celle avec la regina", **{K.CASE_RETROUVER: {"articles": [{"nom": "regina", "quantite": 1}]}})
+    await e3.tour("celle avec une regina", **{K.CASE_RETROUVER: {"articles": ["une regina"]}})
     assert CONV.question_de(e3.p) is None and (e3.fiche_de_l_appel.get(K.CLE_COMMANDE_VISEE) or {}).get("numero_court") == court2, e3.fiche_de_l_appel

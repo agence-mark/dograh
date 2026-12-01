@@ -52,6 +52,7 @@ CASES_DES_BRIQUES = {  # chemin -> l'objet de la carte qui l'ouvre (B9 § 1 bis)
 TYPE_RECAPITULATIF = "relecture"
 TYPE_PROPOSITION = "proposition"
 TYPE_ETAPE = "etape"
+TYPE_QUELLE_COMMANDE = "quelle_commande"  # Pierre 1 : plusieurs commandes du même téléphone ; la réponse (numéro, contenu) passe par la case de recherche, jamais par ``reponse``
 
 
 # --------------------------------------------------------------------------- la vue de l'état
@@ -220,7 +221,7 @@ def cases_d_annulation(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> 
 
 def reponse_selon_la_question(vue: VueDeLaCommande) -> str:
     """« absente » sans question ou pour une question née dans ce tour ; « obligatoire » pour une question déjà posée (B8 point 1)."""
-    if not vue.question or not vue.question.get("posee"):
+    if not vue.question or not vue.question.get("posee") or vue.question.get("type") == TYPE_QUELLE_COMMANDE:
         return "absente"
     return "obligatoire"
 
@@ -233,9 +234,9 @@ def cases_de_la_carte(vue: VueDeLaCommande) -> set[str]:
 
 def retrouver_cachee(vue: VueDeLaCommande) -> bool:
     """``retrouver_une_commande_enregistree`` (la fiche, version 7) sert à reprendre une commande d'un appel d'avant : cachée dès qu'une commande est commencée, enregistrée ou visée,
-    ou qu'une question attend. La case du même nom de l'étape « service » n'est pas concernée (elle a sa propre fiche). 10B-e : aussi cachée quand l'établissement a ÉTEINT
+    ou qu'une question attend (sauf « quelle commande » : sa réponse passe par cette case, Pierre 1). La case du même nom de l'étape « service » n'est pas concernée (elle a sa propre fiche). 10B-e : aussi cachée quand l'établissement a ÉTEINT
     « changer d'un appel à l'autre » (``objets_de_la_carte["retrouver"]`` faux, dit par ``charger_pour_l_appel`` ; une vue sans la clé, banc et rendus compris, est inchangée)."""
-    return bool(vue.lignes or vue.mode or vue.enregistree or vue.commande_visee or vue.question or (vue.objets_de_la_carte or {}).get("retrouver") is False)
+    return bool(vue.lignes or vue.mode or vue.enregistree or vue.commande_visee or (vue.question and vue.question.get("type") != TYPE_QUELLE_COMMANDE) or (vue.objets_de_la_carte or {}).get("retrouver") is False)
 
 
 def cases_cachees(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> set[str]:
