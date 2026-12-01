@@ -15,7 +15,7 @@ REGLAGES = Path(__file__).resolve().parents[3] / "services" / "gabarits" / "rest
 
 
 def _champ(nom: str) -> dict:
-    return next(c for c in json.loads(REGLAGES.read_text(encoding="utf-8"))["fiche_champs"] if c["nom"] == nom)
+    return next(c for c in json.loads(REGLAGES.read_text(encoding="utf-8"))["agent"]["fiche_champs"] if c["nom"] == nom)
 
 
 def test_le_champ_allergie_du_greffier_est_cumulatif():
