@@ -896,6 +896,8 @@ def _enregistree(faits: dict, annonce: dict | None, mode: str, maintenant_: date
         # Chantier Partie 1, lot 6 (L06-41, ``banc-b2/guichet_candidat.py`` ``_enregistrer``) : la même forme que l'annonce d'un délai.
         faits["quand_dit"] = f"pour {quand_dit(faits['heure_annoncee'], maintenant_, fuseau)}"
         return Resultat("ENREGISTREE", faits)
+    if annonce.get("delai_zone_inconnu"):
+        faits["heure_sans_le_trajet"] = True  # I2 (audit C2) : zone sans délai connu : l'heure ne compte pas le trajet
     a = annonce["annonce"]
     faits["annonce"] = {"format": a.format, "minutes": a.minutes, "debut": a.debut, "fin": a.fin, "dite": dite(a, fuseau)}
     faits["quand_dit"] = dite(a, fuseau)

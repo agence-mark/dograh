@@ -150,6 +150,7 @@ A_FAIRE_DES_FAITS = {  # second audit de Pierre (point 14) : un fait de 10B-c qu
     "annulation_deja_demandee": "dis-lui avec tes mots que l'annulation de cette commande a déjà été demandée : rien de plus à faire de sa part",
     "remise_ne_s_applique_plus": "dis-lui avec tes mots que la remise citée ne s'applique plus à sa commande changée ; le nouveau total est dit par le code",
     "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée, et demande-lui ce qu'elle veut",
+    "heure_sans_le_trajet": "dis-lui avec tes mots que cette heure est celle où la commande est prête, sans le trajet du livreur que le restaurant ne connaît pas pour sa zone : ne la donne pas comme une heure d'arrivée",
     "changement_annule": "dis-lui avec tes mots que le changement est annulé : sa commande reste comme avant",
     "commande_rechargee": "dis-lui avec tes mots que sa commande ne peut plus être rechargée : ne dis pas qu'elle peut encore changer",
 }

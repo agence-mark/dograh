@@ -27900,9 +27900,9 @@ export type ApiSchemasRestaurationZoneRendue = {
     /**
      * Delai Zone
      *
-     * Le délai de la zone, EN ENTIER, en minutes.
+     * Le délai de la zone, EN ENTIER, en minutes ; ``None`` : non renseigné (jamais 0).
      */
-    delai_zone: number;
+    delai_zone?: number | null;
     annonce: AnnonceRendue;
 };
 

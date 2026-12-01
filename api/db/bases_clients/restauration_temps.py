@@ -110,6 +110,7 @@ async def annonce_pour(
         attente = annonce_heure.attente_par_quart(prete, await _charges_par_quart(connexion, etablissement_id, type_, prete, sans), capacite)
     return {
         "annonce": annonce_heure.annoncer(moment, base, ajout, attente, format_),
+        "delai_zone_inconnu": type_ == "livraison" and bool(zone_id) and delai_zone is None,  # I2 (audit C2) : l'heure annoncée ne compte pas le trajet ; le modèle doit le savoir
         "format": format_, "delai_minutes": base, "delai_zone": delai_zone, "ajout_minutes": ajout, "attente_minutes": attente,
     }
 

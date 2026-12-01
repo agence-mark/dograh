@@ -297,6 +297,8 @@ async def heure_annoncee(source: Source, p: dict[str, Any], regles: Reglages, mo
     if annonce is None:
         return _r("INDISPONIBLE", {"mode": choisi}, "")
     faits = {"mode": choisi, "heure_annoncee": annonce["prete"], "texte": annonce["texte"], "minutes": annonce.get("minutes")}
+    if annonce.get("delai_zone_inconnu"):
+        faits["heure_sans_le_trajet"] = True  # I2 (audit C2) : le délai de la zone est inconnu : l'heure donnée ne compte pas le trajet, jamais une arrivée ferme
     return _r("OK", faits, "")
 
 
