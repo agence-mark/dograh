@@ -1732,6 +1732,8 @@ async def _conclure(f: LaFiche) -> None:
     """Ce que la fiche appliquée laisse à faire : la vente en plus, la relecture qui repart, le changement d'une commande enregistrée, l'accord ; puis la question née de ce tour."""
     noter_les_cases(f.p, f.tour, {c: v for c, v in f.fiche.items() if c not in f.ecartees and c not in f.deja_faites and "*" not in f.ecartees})
     await _proposition_apres_les_cases(f)
+    if await _rouvrir_pour_l_allergie(f):  # C1 (point 5, piège 35) : le préalable d'allergie se joue AVANT d'écrire un changement : jamais « changement noté » pour une neuve qu'il défait aussitôt
+        return
     await _changement_apres_l_enregistrement(f)
     await _mener_a_la_fin_de_la_fiche(f)
 

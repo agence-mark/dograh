@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER
 from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_fable import _alertes
-from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, faits_du_changement, lignes_de_l_appel, premiere_commande, retrouver, second_appel
+from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, faits_du_changement, lignes_de_l_appel, premiere_commande, retrouver, second_appel, un_fait
 
 
 def _operations(retour) -> list[str]:
@@ -32,7 +32,7 @@ async def test_jamais_changement_note_quand_l_allergie_defait_la_neuve(essai_de,
     statuts = [l["statut"] for l in await lignes_de_l_appel(e2)]
     assert "allergie" in _operations(r), r
     assert "retenue" not in statuts, statuts  # la neuve est bien défaite
-    assert faits_du_changement(r).get("changement_note") is not True, (_operations(r), faits_du_changement(r))
+    assert un_fait(r, "changement_note") is not True and "changer_la_commande_enregistree" not in _operations(r), _operations(r)
 
 
 async def test_temoin_sans_allergie_le_changement_est_note_et_la_neuve_retenue(essai_de, monkeypatch):
