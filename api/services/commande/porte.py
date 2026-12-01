@@ -1563,7 +1563,7 @@ def _ecarter_les_cases_sous_condition(f: LaFiche) -> None:
     for c in cases:
         f.fiche.pop(c, None)
     f.ecartees |= set(cases)
-    f.refus.append(B.refus("case_sans_objet", cases, a_faire="pas ouvert maintenant, rien n'en est pris ; le reste de la fiche est fait"))
+    f.refus.append(B.refus("case_sans_objet", cases, a_faire="pas ouvert maintenant, rien n'en est pris" + B.SUITE_DEJA_DITE))
 
 
 async def _appliquer(f: LaFiche) -> None:
