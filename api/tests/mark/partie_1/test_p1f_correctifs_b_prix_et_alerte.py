@@ -35,3 +35,20 @@ async def test_t58a_sans_supplement_le_prix_ne_change_pas(essai_de):
     """Une commande ordinaire au poids : le même fait qu'avant (540)."""
     e, r = await _houmous(essai_de)
     assert [x["prix"] for x in r["faits"]["prix_au_poids"]] == [540], r["faits"]
+
+
+async def test_d3_le_supplement_ajoute_apres_coup_entre_dans_le_prix_dit(essai_de):
+    """Client « 300 g de houmous. » / « 5,40 EUR » ; Client « Avec la découpe fine. » (``changer_quantite`` avec ``composition``) : le prix de la ligne que le modèle lit est celui du chiffrage
+    (5,90 EUR), égal au total enregistré ensuite : une seule source du prix."""
+    from api.tests.mark.partie_1 import aides_de_la_commande as AC
+
+    e, r = await _houmous(essai_de)
+    assert [x["prix"] for x in r["faits"]["prix_au_poids"]] == [540], r["faits"]
+    await e.tour("avec la découpe fine", changer_quantite=[{"ligne": e.p["lignes"][0]["n"], "composition": ["découpe fine"]}])
+    ligne = e.p["lignes"][0]
+    assert ligne["choix"], ligne  # le supplément est bien pris : le test ne passe pas à vide
+    assert ligne["prix_du_poids"] == 590, ligne
+    assert "cinq euros quatre-vingt-dix" in ETAT._libelle_de_la_ligne(ligne), ETAT._libelle_de_la_ligne(ligne)
+    await AC.refuser_la_proposition(e)
+    await AC.jusqu_a_l_enregistrement(e)
+    assert round(float(e.p["enregistree"]["total"]) * (100 if float(e.p["enregistree"]["total"]) < 100 else 1)) == 590, e.p["enregistree"]
