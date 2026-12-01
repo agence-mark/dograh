@@ -210,7 +210,11 @@ async def test_celle_de_samedi(salle, monkeypatch):
 
 async def test_nom_pour_retrouver_pas_pour_changer(salle, monkeypatch):
     await creer_reservation(salle.c, salle.a, {"debut": SAMEDI_20H, "couverts": 2, "prenom": "Alice", "telephone": TEL, "appel_id": "avant"})
-    essai = EssaiReservation(salle, monkeypatch, appelant=None)  # numéro masqué
+    # Audit C2 (G2, décision du coordinateur) : un numéro masqué ne prouve rien, comme un autre numéro : le nom et le jour ne retrouvent rien (fait de sortie, rien à redemander).
+    masque = EssaiReservation(salle, monkeypatch, appelant=None)
+    r = await masque.tour("au nom d'Alice samedi", retrouver_une_reservation_enregistree={"nom": "Alice", "jour": "samedi"})
+    assert r["statut"] == "INTROUVABLE" and r["resultats"][0]["faits"] == {"raison": "numero_masque"} and not masque.etat.get("cible"), r
+    essai = EssaiReservation(salle, monkeypatch)  # le numéro de l'appel est celui de la réservation
     r = await essai.tour("je veux retrouver ma réservation", retrouver_une_reservation_enregistree={})
     assert r["manque"] == "nom_et_jour_de_la_reservation" and essai.etat["recherche"], r
     r = await essai.tour("au nom d'Alice samedi", nom="Alice", jour="samedi")

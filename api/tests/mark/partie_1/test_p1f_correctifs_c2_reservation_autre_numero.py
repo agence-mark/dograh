@@ -33,7 +33,8 @@ async def test_numero_masque_nom_et_jour_ne_retrouvent_rien(salle, monkeypatch):
     await creer(salle)
     essai = EssaiReservation(salle, monkeypatch, appelant=None)
     r = await moteur.retrouver_une_reservation(essai.source, essai.etat, essai.moteur_appelant, nom="Alice", jour="samedi")
-    assert r.statut != "OK" and "cible" not in essai.etat, r
+    assert r.statut == "INTROUVABLE" and r.faits == {"raison": "numero_masque"} and not r.manque and "cible" not in essai.etat, r  # G2 (audit C2) : un fait de sortie, rien à redemander
+    assert not essai.etat.get("recherche"), essai.etat  # pas d'impasse : le nom et le jour ne se redemandent pas sans fin
 
 
 async def test_temoin_meme_numero_prenom_et_jour_la_retrouvent(salle, monkeypatch):
