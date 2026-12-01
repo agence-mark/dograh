@@ -341,6 +341,10 @@
          "type": "boolean",
          "description": "Vrai si elle ne veut plus de sa commande et ne demande rien d'autre. Tout recommencer avec d'autres articles : vider_le_panier."
         },
+        "confirme": {
+         "type": "boolean",
+         "description": "Vrai seulement quand elle vient de confirmer qu'elle veut annuler la commande en cours que le code t'a rendue en fait : jamais avant d'avoir posé la question."
+        },
         "changer_quantite": {
          "type": "array",
          "items": {

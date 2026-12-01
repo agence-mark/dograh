@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from api.tests.mark.partie_1.aides_de_la_commande import annuler_en_confirmant
+
 from api.services.actions_communes import journal_du_dit as J
 from api.services.actions_communes import conversation as CONV
 from api.services.commande import etape as ETAPE_
@@ -116,6 +118,6 @@ async def test_annulee_dans_la_fiche_puis_c_est_tout_le_fait_dit_est_l_annulatio
     e = await essai_de()
     await e.tour("à emporter", mode_de_retrait="emporter")
     await e.tour("une margherita normale", ajouter=[{"article": "margherita", "quantite": 1, "variante": "Normale"}])
-    await e.tour("annulez tout, c'est tout", annuler_la_commande=True, c_est_tout=True)
+    await annuler_en_confirmant(e, "annulez tout, c'est tout", annuler_la_commande=True, c_est_tout=True)
     assert e.p.get("annulee") and J.fait_accompli(e.p) == {"fait": "annulee_en_cours"}, (e.p.get("etape"), J.fait_accompli(e.p))
     assert e.fiche_de_l_appel.get("call_disposition") == "commande_annulee", e.fiche_de_l_appel.get("call_disposition")  # l'issue d'appel est posée (R3 de l'audit 8b-2)

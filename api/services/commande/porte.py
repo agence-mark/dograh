@@ -123,6 +123,7 @@ A_FAIRE_DE_LA_REGLE = "dis-lui avec tes mots la règle de la ligne ou de l'artic
 A_FAIRE_DES_REFUS_A_DIRE = "dis-lui avec tes mots les refus de la fiche, avec leurs chiffres et leurs lieux (faits.refus_de_la_fiche)"
 A_FAIRE_DE_QUELLE_COMMANDE = ("plusieurs commandes de ce numéro (leurs numéros, heures et contenus sont dans les faits du retour) : demande-lui laquelle avec tes mots, puis refais la case "
                               "retrouver_une_commande_enregistree avec ce qu'elle dit (le numéro de commande, ou un article dit par elle) ; rien n'est changé avant")
+A_FAIRE_DE_L_ANNULATION_DU_PANIER = "le panier a des lignes (le fait lignes de ce refus) : rien n'est annulé ; demande-lui avec tes mots si c'est bien la commande en cours qu'elle veut annuler ; sa confirmation, tu repasses annuler_la_commande avec confirme"
 A_FAIRE_DE_L_ANNULATION = "demande-lui avec tes mots si elle est sûre de vouloir annuler sa commande, en disant le montant (faits.annulation_a_confirmer) ; rien n'est annulé avant son « oui »"
 A_FAIRE_DE_LA_COMMANDE_PERDUE = ("sa commande n'a pas été confirmée par la cuisine : dis-le-lui, et propose-lui de laisser un message à l'équipe pour qu'elle la rappelle ; "
                                  "si elle dit oui, laisser_un_message avec l'objet")
@@ -1551,9 +1552,28 @@ def heures_a_dire(f: LaFiche) -> list[Resultat]:
     return [r for r in f.bruts if r.manque == "heure_voulue" and not statut_qui_refuse(r.statut) and r.statut not in ("RETENU", "OK")][:1]
 
 
+def _refuse_faute_de_confirmation(f: LaFiche, case: str) -> bool:
+    """T80, la porte unique de l'annulation du panier en cours : ``annuler_la_commande`` devant un panier qui a des lignes ne vide rien au premier appel ; le refus ``confirmation_necessaire``
+    rend le fait ``lignes`` (le panier a N lignes, confirmation du client nécessaire) et le modèle demande au client. Le second appel porte ``confirme`` : il compte seulement si un refus
+    d'un tour d'AVANT l'a précédé devant le même nombre de lignes (le modèle qui pose ``confirme`` dès le premier appel n'a rien demandé). Seulement quand la version du gabarit montre
+    la case (la 6 ne la connaît pas). ``True`` : refusée."""
+    if case != "annuler_la_commande" or contrat.CASE_CONFIRME not in (_cases_montrees(f.ctx) or ()):
+        return False
+    lignes = len(f.p.get("lignes") or []) + len(f.p.get("dits_en_attente") or [])
+    if not lignes:
+        return False
+    avant = f.p.get(contrat.CLE_ANNULATION_A_CONFIRMER) or {}
+    if f.fiche.get(contrat.CASE_CONFIRME) is True and avant.get("lignes") == lignes and int(avant.get("tour", f.tour)) < f.tour:
+        f.p.pop(contrat.CLE_ANNULATION_A_CONFIRMER, None)
+        return False
+    f.p[contrat.CLE_ANNULATION_A_CONFIRMER] = {"lignes": lignes, "tour": f.tour}
+    f.refus.append(B.refus("confirmation_necessaire", [case], lignes=lignes, a_faire=A_FAIRE_DE_L_ANNULATION_DU_PANIER))
+    return True
+
+
 def _case_passee(f: LaFiche, case: str) -> bool:
     """Une case qui ne s'exécute pas : écartée, déjà faite, ou refusée par la porte de la commande modifiable (le refus est rangé dans la fiche)."""
-    return case in f.ecartees or "*" in f.ecartees or case in f.deja_faites or _refuse_faute_de_commande_modifiable(f, case)
+    return case in f.ecartees or "*" in f.ecartees or case in f.deja_faites or _refuse_faute_de_commande_modifiable(f, case) or _refuse_faute_de_confirmation(f, case)
 
 
 def _ecarter_les_cases_sous_condition(f: LaFiche) -> None:

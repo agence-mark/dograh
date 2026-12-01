@@ -29,6 +29,7 @@ REFUS_DE_LA_FICHE = frozenset({
     "formule_sans_variante", "article_deja_en_question", "format", "format_illisible", "operation_inconnue", "outil_inconnu", "question_inconnue", "recapitulatif_pas_accepte", "reponse_hors_liste",
     "reponse_manquante", "valeur_hors_liste", "valeur_pas_dans_ses_mots", "choix_hors_liste",
     "annulation_ou_suite",  # T32 (Evan, 29/11) : annuler et dire autre chose dans la même fiche : rien n'est exécuté, le modèle demande ce que veut le client
+    "confirmation_necessaire",  # T80 : annuler le panier en cours qui a des lignes : le modèle demande au client, la confirmation se redit avec ``confirme``
     "fiche_identique_au_tour_d_avant",  # lot 8 PE-1 (Q1/Q2 c) : la fiche qui ajoute, déjà lue au tour d'avant : le modèle demande si c'est un de plus
 })
 

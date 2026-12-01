@@ -9,6 +9,8 @@ Sur la vraie source et la vraie porte, sans modèle.
 
 from __future__ import annotations
 
+from api.tests.mark.partie_1.aides_de_la_commande import annuler_en_confirmant
+
 from types import SimpleNamespace
 
 from api.services.actions_communes import conversation as CONV
@@ -98,7 +100,7 @@ async def test_la_commande_en_cours_annulee_est_dite_par_le_modele(essai_de):
     await a_emporter(e)
     await premier_article(e)
     await refuser_la_proposition(e)
-    r = await e.tour("laissez tomber, je ne commande plus", annuler_la_commande=True)
+    r = await annuler_en_confirmant(e, "laissez tomber, je ne commande plus", annuler_la_commande=True)
     assert e.p.get("annulee"), r
     assert not _textes(e).get("avant"), _textes(e)  # le code ne dit plus « Je ne l'enregistre pas. »
     assert _dire(e, r, "D'accord, je ne la passe pas.") == "D'accord, je ne la passe pas."

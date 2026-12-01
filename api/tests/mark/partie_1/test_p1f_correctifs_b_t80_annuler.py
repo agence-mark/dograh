@@ -36,7 +36,7 @@ async def test_t80_le_premier_appel_refuse_et_rend_le_fait(essai_de):
     lignes = len(e.p["lignes"])
     r = await e.tour("annulez ma commande de tout à l'heure", annuler_la_commande=True)
     assert _refus(r), r
-    assert (_refus(r)[0].get("faits") or _refus(r)[0]).get("lignes") == lignes, r
+    assert _refus(r)[-1].get("lignes") == lignes, r
     assert len(e.p["lignes"]) == lignes and not e.p.get("annulee"), e.p  # rien n'est vidé
 
 

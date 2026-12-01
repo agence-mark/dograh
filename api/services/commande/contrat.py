@@ -52,6 +52,8 @@ CASES_DES_BRIQUES = {  # chemin -> l'objet de la carte qui l'ouvre (B9 § 1 bis)
 TYPE_RECAPITULATIF = "relecture"
 TYPE_PROPOSITION = "proposition"
 TYPE_ETAPE = "etape"
+CASE_CONFIRME = "confirme"  # T80 : version 7 ; le client a confirmé l'annulation du panier en cours (``annuler_la_commande``), après la question que le modèle lui a posée
+CLE_ANNULATION_A_CONFIRMER = "annulation_a_confirmer_lignes"  # T80 : dans le panier : le nombre de lignes devant lequel la porte a refusé, et le tour du refus
 TYPE_QUELLE_COMMANDE = "quelle_commande"  # Pierre 1 : plusieurs commandes du même téléphone ; la réponse (numéro, contenu) passe par la case de recherche, jamais par ``reponse``
 
 
@@ -252,6 +254,8 @@ def cases_cachees(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> set[s
     if not vue.lignes and not vue.visee_prete:  # prête : le client peut vouloir « enlever le tiramisu », le panier ne la charge pas ; la porte refuse et note
         cachees |= set(CASES_DES_LIGNES)
     cachees |= {"annuler_la_commande", "annuler_une_commande_enregistree"} - cases_d_annulation(vue, retrouver_offerte)
+    if "annuler_la_commande" in cachees:
+        cachees.add(CASE_CONFIRME)  # T80 : la confirmation se montre avec l'annulation du panier en cours ; la porte ne la lit que devant un panier qui a des lignes
     if reponse_selon_la_question(vue) == "absente":
         cachees.add("reponse")
     elif vue.question and vue.question.get("type") == TYPE_ETAPE:

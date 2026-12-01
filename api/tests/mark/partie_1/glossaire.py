@@ -57,6 +57,8 @@ GLOSSAIRE: dict[str, tuple[frozenset[str], str]] = {
     'annulation': (frozenset(['type_question']), "Question : confirmer l'annulation."),
     'annuler': (frozenset(['case']), 'B6 : renoncer à la commande. (Rouge : un seul nom pour la commande en cours et la commande enregistrée.)'),
     'annuler_la_commande': (frozenset(['case']), "Elle ne veut plus de la commande en cours : rien n'est enregistré. Cachée tant que rien n'est commencé ou une fois enregistrée."),
+    'confirme': (frozenset(['case']), "Version 7 (T80) : vrai quand le client vient de confirmer qu'il veut annuler la commande en cours, après la question du modèle ; sans elle, annuler_la_commande refuse devant un panier qui a des lignes."),
+    'confirmation_necessaire': (frozenset(['raison']), "Raison (fiche, T80) : annuler le panier en cours qui a des lignes ; rien n'est vidé, le fait lignes est rendu, le modèle demande au client."),
     'annuler_la_reservation': (frozenset(['case']), "B7 : elle ne veut plus de la réservation en cours, rien n'est enregistré. (En B6, ce nom voulait dire annuler une réservation enregistrée : sens échangé, jamais mélangé.)"),
     'annuler_reservation': (frozenset(['outil']), 'Production : annuler une réservation.'),
     'annuler_une_commande_enregistree': (frozenset(['case']), "Annuler la commande de cet appel déjà enregistrée (E10). Visible seulement après l'enregistrement."),
