@@ -138,3 +138,83 @@ def test_aucun_autre_chemin_ne_publie_sans_la_porte():
     assert [f for f, s in sources.items() if "porte_deja_passee=True" in s] == ["routes/workflow.py"]
     assert "verifier_avant_publication" in sources["services/branches/porte.py"]
     assert "donnees_manquantes_pour_la_mise_en_ligne" in sources["services/builder/tests_agent/publication.py"]
+
+
+# --------------------------------------------------------------------------- 2. un trou vide dit « non renseigné » ; un minimum absent n'est pas un minimum nul
+
+NON_RENSEIGNE = "non renseigné, tu ne peux pas le confirmer"
+
+
+def test_un_trou_a_vide_devient_un_texte_neutre_visible_jamais_un_trou_ouvert():
+    """Commune absente : le prompt de chaque étape dit « non renseigné, tu ne peux pas le confirmer » ; jamais ``{{commune}}``, jamais « : . », jamais « à compléter »."""
+    from api.services.gabarits import gabarit as G
+    from api.services.gabarits import styles as ST
+    from api.services.gabarits import trous as T
+
+    g = G.charger()
+    valeurs = T.valeurs_des_trous(g.trous, F.completer({"nom_etablissement": "Chez Neuf"}), ST.textes())
+    assert NON_RENSEIGNE in valeurs["commune"]
+    for etape, texte in g.textes.items():
+        rendu = T.remplir(texte, valeurs, trous=set(g.trous))  # ne lève plus TrouManquant
+        assert not set(T.noms_cites(rendu)) & set(g.trous), etape
+        assert ": ." not in rendu.replace("Minimum de commande : {{commande_minimum}}.", "") and "à compléter" not in rendu, etape
+    assert any(NON_RENSEIGNE in T.remplir(t, valeurs, trous=set(g.trous)) for t in g.textes.values())
+
+
+def test_un_trou_sans_aucune_source_reste_refuse():
+    """S5 gardé : un trou dont aucune donnée du formulaire ne parle (``pourboire_du_formulaire``) n'est jamais comblé par le texte neutre."""
+    from api.services.gabarits import styles as ST
+    from api.services.gabarits import trous as T
+
+    valeurs = T.valeurs_des_trous({"pourboire": {"donnee": "pourboire_du_formulaire"}}, F.completer({"nom_etablissement": "X"}), ST.textes())
+    assert "pourboire" not in valeurs
+    with pytest.raises(T.TrouManquant):
+        T.remplir("Pourboire : {{pourboire}}.", valeurs, trous={"pourboire"})
+
+
+def test_minimum_absent_n_est_pas_minimum_nul():
+    """0 = « pas de minimum » (rien à dire, comme avant) ; None, ou une livraison ouverte sans aucune zone = « non renseigné »."""
+    from api.services.restauration.appel_et_memoire.etiquettes import minimum_dit
+
+    assert minimum_dit([{"minimum": 0}, {"minimum": 0}]) == ""
+    assert minimum_dit([{"minimum": 1500}]) == "quinze euros en livraison"
+    assert NON_RENSEIGNE in minimum_dit([{"minimum": None}])
+    assert NON_RENSEIGNE in minimum_dit([{"minimum": 1500}, {"minimum": None}])
+    assert NON_RENSEIGNE in minimum_dit([], livraison_ouverte=True)
+    assert minimum_dit([], livraison_ouverte=False) == "" and minimum_dit([{"minimum": 0}], livraison_ouverte=True) == ""
+
+
+def test_paiements_absents_disent_non_renseigne():
+    from api.services.restauration.appel_et_memoire.etiquettes import phrase_des_paiements
+
+    assert phrase_des_paiements(["par carte", "en espèces"]) == "par carte et en espèces"
+    assert NON_RENSEIGNE in phrase_des_paiements([])
+
+
+async def test_un_restaurant_a_trous_donne_des_etiquettes_sans_phrase_cassee(base_prete, monkeypatch):
+    """Livraison ouverte, aucune zone, aucun moyen de paiement : aucune étiquette n'est vide ni ne casse sa phrase (« Minimum de commande : . »)."""
+    from api.db.bases_clients import connexion as schema
+    from api.db.bases_clients.restauration_ecran import poser_le_module
+    from api.services.base_client import rattachement
+    from api.services.etablissements import appel as appel_etablissement
+    from api.services.restauration.appel_et_memoire import etiquettes as valeurs_resto
+
+    async def la_base(_organisation):
+        return base_prete
+
+    async def aucun_choix(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(rattachement, "nom_de_la_base", la_base)
+    monkeypatch.setattr(appel_etablissement, "etablissement_de_lappel", aucun_choix)
+    c = await schema.connecter(base_prete)
+    try:
+        await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('Entreprise')")
+        site = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'a', 'a', 'Europe/Paris' FROM mark.entreprise RETURNING id")
+        await poser_le_module(c, True, "test")
+        await c.execute("INSERT INTO mark.resto_reglage (site_id, moyens_paiement) VALUES ($1, '{}') ON CONFLICT (site_id) DO UPDATE SET moyens_paiement = '{}'", site)
+        await c.execute("INSERT INTO mark.resto_reglage_type (site_id, type, ouvert) VALUES ($1, 'livraison', true)", site)
+    finally:
+        await c.close()
+    sortie = await valeurs_resto.valeurs(1, 2, {})
+    assert NON_RENSEIGNE in sortie["commande_minimum"] and NON_RENSEIGNE in sortie["commande_paiements_acceptes"], sortie
