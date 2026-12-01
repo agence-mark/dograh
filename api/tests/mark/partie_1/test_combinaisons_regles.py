@@ -21,7 +21,7 @@ import pytest
 from api.services.actions_communes import journal_du_dit as J
 from api.tests.mark.partie_1 import combinaisons as C
 from api.tests.mark.partie_1.combinaisons_rapport import ecrire, lignes
-from api.tests.mark.partie_1.porte_essai_reservation import EssaiReservation  # noqa: F401
+from api.tests.mark.partie_1.porte_essai_reservation import EssaiReservation
 from api.tests.mark.test_restauration_reservation import SAMEDI_20H, salle  # noqa: F401
 
 pytestmark = pytest.mark.combinaisons
