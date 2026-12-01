@@ -102,3 +102,33 @@ def test_t78_allergie_aucune_n_est_pas_une_note():
     for dit in ("aucune", "Aucune", "  aucune ", "AUCUNE"):
         assert r("Prévenez la cuisine", dit)["note"] is None, dit
     assert r(None, "noix") == {"consigne": None, "note": "Allergie : noix"}
+
+
+# --------------------------------------------------------------------------- T66a
+
+
+def _fiche_avec(enregistree: dict) -> dict:
+    from api.services.commande import panier as P
+
+    p = P.nouveau()
+    p["enregistree"] = enregistree
+    return {P.CLE: p}
+
+
+def test_t66a_commande_reprise_n_est_pas_dite_de_cet_appel():
+    """Client « Ajoutez une boisson à ma commande de tout à l'heure » : la commande reprise d'un autre appel n'est pas « de cet appel » (le modèle pourrait annoncer une commande neuve)."""
+    from api.services.commande import etat_pour_le_modele as EM
+
+    reprise = {"numero": "n-1", "numero_court": "T1", "remplace": "n-1", "ou_en_est": "en_caisse", "total": 1090}
+    for dit in (EM.ligne_de_l_appel(_fiche_avec(reprise)), EM.texte(_fiche_avec(reprise)) or ""):
+        assert "de cet appel enregistrée" not in dit and "de cet appel : enregistrée" not in dit, dit
+        assert "d'un appel précédent" in dit and "T1" in dit and "en_caisse" in dit, dit
+
+
+def test_t66a_commande_ecrite_par_cet_appel_reste_dite_de_cet_appel():
+    """Une commande ordinaire garde ses phrases d'avant."""
+    from api.services.commande import etat_pour_le_modele as EM
+
+    ordinaire = {"numero": "n-2", "numero_court": "T2", "ou_en_est": "en_caisse", "total": 1090}
+    assert EM.ligne_de_l_appel(_fiche_avec(ordinaire)) == "- Commande de cet appel : enregistrée (numéro T2)."
+    assert "Commande de cet appel enregistrée (numéro T2)" in (EM.texte(_fiche_avec(ordinaire)) or "")
