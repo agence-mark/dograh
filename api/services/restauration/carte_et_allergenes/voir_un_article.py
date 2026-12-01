@@ -22,7 +22,7 @@ from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
 from api.services.commande.moteur.socle import Reglages, articles_de_la_rubrique, avec_le_panier, racines
 from api.services.restauration.carte_et_allergenes.allergie_de_la_commande import _consigne_d_allergie, _faits_du_prix, _informations_de_la_fiche, _lecture_de_la_formule, _option_signale, _regime_dit, _regime_du_catalogue, _regles_d_information, _signalement_dit, _signalements_dits
-from api.services.restauration.carte_et_allergenes.signalements import LES_REGIMES, codes_des_signalements, regime_dit
+from api.services.restauration.carte_et_allergenes.signalements import _COUPURES, LES_REGIMES, codes_des_signalements, regime_dit
 
 REGIMES_DITS = frozenset(dit for dit, _ in LES_REGIMES)  # les valeurs de la case ``regime`` (liste fermée ``commande_regimes``, sans « autre »)
 # Point (c) de l'audit de 9a : un mot d'un régime ne se prouve jamais absent par la liste des ingrédients (un ingrédient qui en relève n'y porte pas ce mot) :
@@ -92,11 +92,8 @@ async def _chercher_ce_qui_est_sans(source: Source, p: dict[str, Any], codes: li
     return Resultat("OK", {**faits, "a_faire": INFO.CONSIGNE_NON_GARANTI}, "")  # rien n'est écrit pour le reste : la proposition du module commun, en consigne
 
 
-def _contient_l_ingredient(source: Source, ingredients: list[str] | None, chose: str) -> bool | None:
-    """``True`` : un ingrédient du catalogue est la chose dite (au mot près, pluriel compris) ou un de ses noms la porte (« thon » pour
-    « du poisson ») ; ``False`` : le catalogue dit ce que l'article contient, et la chose n'y est pas ; ``None`` : il ne le dit pas (inconnu)."""
-    if not ingredients:
-        return None
+def _contient_un_morceau(source: Source, ingredients: list[str], chose: str) -> bool | None:
+    """Un seul morceau de la chose dite : ``True`` s'il est dans les ingrédients, ``False`` s'il n'y est pas, ``None`` si un régime ne se lit pas dans une liste."""
     voulus = racines(chose)
     code = source.signalement_dit(chose)
     for ingredient in ingredients:
@@ -105,6 +102,18 @@ def _contient_l_ingredient(source: Source, ingredients: list[str] | None, chose:
         if code and code in source.codes_d_un_nom(ingredient):
             return True
     return None if _nomme_un_regime(chose) else False  # point (c), B1 : l'absence d'un mot d'un régime ne se lit pas dans les ingrédients
+
+
+def _contient_l_ingredient(source: Source, ingredients: list[str] | None, chose: str) -> bool | None:
+    """``True`` : un ingrédient du catalogue est la chose dite (au mot près, pluriel compris) ou un de ses noms la porte (« thon » pour
+    « du poisson ») ; ``False`` : le catalogue dit ce que l'article contient, et la chose n'y est pas ; ``None`` : il ne le dit pas (inconnu).
+    T63a : « kiwi et fraise » se lit morceau par morceau (``_COUPURES``) : l'article contient la chose si UN morceau y est ; il en est « sans » seulement si TOUS en sont absents ;
+    un morceau dont l'absence ne se lit pas (un régime) laisse le doute."""
+    if not ingredients:
+        return None
+    morceaux = [m for m in _COUPURES.split(chose) if m.strip()] or [chose]
+    etats = [_contient_un_morceau(source, ingredients, m) for m in morceaux]
+    return True if True in etats else (None if None in etats else False)
 
 
 async def chercher_par_ingredient(source: Source, p: dict[str, Any], regles: Reglages, chose: str, *, contient: bool, rubrique: str | None = None) -> Resultat:
