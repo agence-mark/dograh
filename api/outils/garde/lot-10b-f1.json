@@ -1,7 +1,7 @@
 {
  "lot": "10b-f1",
  "mode": "rapide",
- "commit_teste": "bc926ccfbbb899974f2e9939202d55cac3628efc",
+ "commit_teste": "66866fadbe015607013bc6cd5caccf0846bd52c9",
  "base_de_comparaison": "86c0668d5629911f8b4b6b5ae020adcfe9ab5d92",
  "poste": "sa13",
  "vert": true,
@@ -26,7 +26,7 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.53s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.05s ========================"
   },
   "noqa": {
    "vert": true,
@@ -35,17 +35,17 @@
   "donnes": {
    "vert": true,
    "tests": [
-    "tests/mark/partie_1/test_p1f_lot10b_b_retrouver.py",
-    "tests/mark/partie_1/test_p1f_lot10b_b_version.py",
-    "tests/mark/partie_1/test_p1f_lot10b_b_cloisonnement.py",
-    "tests/mark/partie_1/test_p1f_lot10b_c_annuler.py",
-    "tests/mark/partie_1/test_p1f_lot10b_c_changer.py",
-    "tests/mark/partie_1/test_p1f_lot10b_c_base.py",
-    "tests/mark/partie_1/test_p1f_lot10b_c_audit_fable.py",
-    "tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre.py",
-    "tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_2.py"
+    "tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_3.py",
+    "tests/mark/partie_1/test_p1f_lot10b_c_fin_et_filet.py",
+    "tests/mark/partie_1/test_p1f_lot10b_c_heure_du_changement.py",
+    "tests/mark/partie_1/test_p1f_lot10b_d_prete.py",
+    "tests/mark/partie_1/test_p1f_lot10b_d_alerte.py",
+    "tests/mark/partie_1/test_p1f_lot10b_d_audit.py",
+    "tests/mark/partie_1/test_p1f_lot10b_d_correctifs.py",
+    "tests/mark/partie_1/test_p1f_lot10b_d_g1_g2.py",
+    "tests/mark/partie_1/test_p1f_lot10b_d0_transfert.py"
    ],
-   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_2.py::test_nouvel_accord_apres_une_allergie_dit_le_nouveau_total\nPASSED tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_2.py::test_gardez_la_puis_un_ajout_change_la_commande\nPASSED tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_2.py::test_annulation_deja_demandee_par_un_autre_appel\nPASSED tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_2.py::test_mot_du_remplacement_reglable\nPASSED tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_2.py::test_declinaison_dite_gardee_a_la_reprise\n================== 97 passed, 1 warning in 140.69s (0:02:20) =================="
+   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot10b_d0_transfert.py::test_l_outil_cree_est_un_transfert_natif_sans_parametre_vers_le_numero_du_restaurant\nPASSED tests/mark/partie_1/test_p1f_lot10b_d0_transfert.py::test_le_gabarit_declare_l_outil_natif_depuis_la_version_7_sur_la_commande_seulement\nPASSED tests/mark/partie_1/test_p1f_lot10b_d0_transfert.py::test_le_contrat_7_porte_l_outil_sans_parametre_et_le_6_ne_l_a_jamais\nPASSED tests/mark/partie_1/test_p1f_lot10b_d0_transfert.py::test_une_commande_ordinaire_est_inchangee_par_l_outil\nPASSED tests/mark/partie_1/test_p1f_lot10b_d0_transfert.py::test_un_agent_ordinaire_avec_la_variable_numero_transfert_garde_son_comportement\n================ 150 passed, 10 warnings in 221.29s (0:03:41) ================="
   }
  }
 }
