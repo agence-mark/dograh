@@ -25,7 +25,7 @@ from api.db.bases_clients import connexion as base_client
 from api.db.bases_clients import restauration
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import accorder_la_retenue, commande_complete
-from api.db.bases_clients.restauration_commun import fuseau_de
+from api.db.bases_clients.restauration_commun import PANNES_DE_BASE, fuseau_de
 from api.services.actions_communes.euros import en_euros
 from api.services.base_client import rattachement
 from api.services.commande import etape as ETAPE
@@ -35,6 +35,7 @@ from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, allergie_d
 from api.services.commande.note import deja_dit, note_avec_l_allergie, reunir_les_allergies, separer_l_allergie
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.envoi_caisse import (
+    RAISON_ACCORD_RETIRE,
     Secours,
     alerter,
     alerter_l_allergie_non_transmise,
@@ -126,6 +127,32 @@ async def dire_ce_qui_n_est_pas_parti(c: Any, organization_id: int | None, etabl
         await alerter_l_allergie_de_l_appel(c, organization_id, appel_id or "", numero, dite)
 
 
+async def alerter_l_accord_retire(c: Any, organization_id: int | None, fiche: dict | None, secours: Secours = secours_par_defaut) -> None:
+    """C1-b (point 14 de Pierre, piège 37) : la ligne que cet appel avait écrite au « oui » et qu'une allergie dite ensuite a retirée (``CLE_DE_LA_LIGNE_ANNULEE``) ; l'appel finit sans la
+    rouvrir ni la réécrire, le client croit sa commande prise : le restaurant est alerté UNE fois (``RAISON_ACCORD_RETIRE``, marque et alerte dans UNE transaction, la fin de l'appel et le
+    filet jouent la même règle). Le retrait reste : la ligne est déjà annulée. Une annulation demandée par le client, une commande accordée ou jamais écrite : rien."""
+    if not isinstance(fiche, dict) or not isinstance(fiche.get(P.CLE), dict):
+        return
+    p = P.du_dossier(fiche)
+    numero = p.get(ETAPE.CLE_DE_LA_LIGNE_ANNULEE)
+    if not numero or p.get("annulee") or numero_accorde(fiche):
+        return
+    for etablissement_id in await liaison_db.ids_des_sites(c):
+        etat = await liaison_db.etat_de_la_commande(c, etablissement_id, str(numero))
+        if etat is None:
+            continue
+        if etat["statut"] == "annulee":
+            try:
+                async with c.transaction():
+                    if await liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, str(numero)):
+                        logger.error(f"[.mark] Order {numero}: its agreement was withdrawn and the call ended without a new one, the restaurant is alerted")
+                        if not await alerter(c, organization_id, etablissement_id, str(numero), secours, RAISON_ACCORD_RETIRE):
+                            raise _RienNEstParti  # piège 36 : aucun canal n'est parti, la marque est défaite, la fin rejouée alerte
+            except _RienNEstParti:
+                logger.error(f"[.mark] Order {numero}: the withdrawn-agreement alert reached no one, its mark is undone for the next replay")
+        return
+
+
 async def envoyer_la_commande_de_l_appel(organization_id: int | None, run_id: Any, fiche: dict | None) -> None:
     """Voir le module. Une fiche sans commande (``None``, ou sans panier) : la base n'est pas ouverte."""
     if not isinstance(fiche, dict) or not isinstance(fiche.get(P.CLE), dict) or not run_id:
@@ -160,7 +187,8 @@ async def envoyer_les_commandes_retenues(c: Any, organization_id: int | None, no
         if ligne["numero"] == accorde:
             await envoyer_la_commande_retenue(c, organization_id, nom_base, ligne["site_id"], ligne["numero"], fiche=fiche)
         else:
-            await _annuler(c, ligne["site_id"], ligne["numero"])
+            await ne_pas_envoyer_une_retenue_sans_accord(c, organization_id, ligne["site_id"], ligne["numero"], secours_par_defaut)  # C1-b (point 14) : le client croit sa commande prise, le restaurant est alerté une fois
+    await alerter_l_accord_retire(c, organization_id, fiche)
     if (dite := allergie_non_transmise(fiche)) is not None:
         await alerter_l_allergie_de_l_appel(c, organization_id, appel_id, dite[0], dite[1])
     if a_poser := P.du_dossier(fiche).get(CLE_ANNULATION_DEMANDEE_A_REFAIRE):
@@ -187,6 +215,22 @@ async def poser_l_annulation_restee(c: Any, organization_id: int | None, appel_i
                     await alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_ANNULEE)
         return None
     return None
+
+
+async def ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id: int, etablissement_id: int, numero: str, secours: Secours) -> int:
+    """Lot 8b-3 (T35) : l'accord de cette ligne a été retiré (allergie ou annulation dite après le « oui », lue dans la fiche finale ou dans la marque) et son annulation n'a pas abouti : le filet ne l'envoie jamais sans nouveau « oui ». Il
+    alerte le restaurant UNE fois (la marque et l'alerte vont dans UNE transaction, comme la limite du filet), puis passe la ligne à « annulée » ; une annulation qui échoue encore
+    est journalisée ; la ligne reste ``retenue`` et marquée, alertée, hors de la lecture du filet : elle ne part jamais, le restaurant la voit. Le client n'entend rien de
+    neuf. Rend 0 : rien ne part."""
+    async with connexion.transaction():
+        if await liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero):
+            logger.error(f"[.mark] Order {numero}: its agreement was withdrawn and its cancellation failed, the catch-up does not send it, the restaurant is alerted")
+            await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ACCORD_RETIRE)
+    try:
+        await restauration.changer_statut(connexion, etablissement_id, numero, "retenue", "annulee", "agent")
+    except PANNES_DE_BASE:  # R1 : jamais envoyée ; la marque et l'alerte la gardent hors d'envoi
+        logger.exception(f"[.mark] Order {numero}: the catch-up could not cancel a line whose agreement was withdrawn")
+    return 0
 
 
 async def _annuler(c: Any, etablissement_id: int, numero: str) -> None:

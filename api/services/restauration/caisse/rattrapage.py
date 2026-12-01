@@ -44,6 +44,8 @@ from api.services.restauration.appel_et_memoire.memoire_de_l_appel import (
 )
 from api.services.restauration.caisse.envoi_a_la_fin import (
     allergie_non_transmise,
+    alerter_l_accord_retire,
+    ne_pas_envoyer_une_retenue_sans_accord,
     alerter_l_allergie_de_l_appel,
     envoyer_la_commande_retenue,
     numero_accorde,
@@ -128,7 +130,10 @@ async def _alerter_les_allergies_restees(connexion, organization_id: int, fiches
     commande (``alerter_l_allergie_de_l_appel``). Une lecture ratée ne décide rien (rejouée au passage suivant)."""
     moment = await maintenant(connexion)
     for fiche in await fiches_aux_notes(organization_id, moment - FENETRE_DES_ANNULATIONS_RESTEES) or []:
-        if not appel_fini(fiche.etat, fiche.cree_le or moment, moment) or (dite := allergie_non_transmise({P.CLE: fiche.etat.commande})) is None:
+        if not appel_fini(fiche.etat, fiche.cree_le or moment, moment):
+            continue
+        await alerter_l_accord_retire(connexion, organization_id, {P.CLE: fiche.etat.commande}, secours)
+        if (dite := allergie_non_transmise({P.CLE: fiche.etat.commande})) is None:
             continue
         await alerter_l_allergie_de_l_appel(connexion, organization_id, fiche.appel_id, dite[0], dite[1], secours)
 
@@ -188,7 +193,7 @@ async def _une_retenue(
         else:
             sans_accord = await liaison_db.accord_retire(connexion, etablissement_id, numero)
         if sans_accord:
-            return await _ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id, etablissement_id, numero, secours)
+            return await ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id, etablissement_id, numero, secours)
         logger.warning(f"[.mark] Order {numero}: its call ended without its end hook, the catch-up sends it")
         await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero, secours=secours, fiche={P.CLE: etat.commande} if etat.commande is not None else None)
         return 1
@@ -198,22 +203,6 @@ async def _une_retenue(
         if await liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero):
             logger.error(f"[.mark] Order {numero}: retained, its call never ended, the restaurant is alerted")
             await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_DU_FILET)
-    return 0
-
-
-async def _ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id: int, etablissement_id: int, numero: str, secours: Secours) -> int:
-    """Lot 8b-3 (T35) : l'accord de cette ligne a été retiré (allergie ou annulation dite après le « oui », lue dans la fiche finale ou dans la marque) et son annulation n'a pas abouti : le filet ne l'envoie jamais sans nouveau « oui ». Il
-    alerte le restaurant UNE fois (la marque et l'alerte vont dans UNE transaction, comme la limite du filet), puis passe la ligne à « annulée » ; une annulation qui échoue encore
-    est journalisée ; la ligne reste ``retenue`` et marquée, alertée, hors de la lecture du filet : elle ne part jamais, le restaurant la voit. Le client n'entend rien de
-    neuf. Rend 0 : rien ne part."""
-    async with connexion.transaction():
-        if await liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero):
-            logger.error(f"[.mark] Order {numero}: its agreement was withdrawn and its cancellation failed, the catch-up does not send it, the restaurant is alerted")
-            await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ACCORD_RETIRE)
-    try:
-        await restauration.changer_statut(connexion, etablissement_id, numero, "retenue", "annulee", "agent")
-    except PANNES_DE_BASE:  # R1 : jamais envoyée ; la marque et l'alerte la gardent hors d'envoi
-        logger.exception(f"[.mark] Order {numero}: the catch-up could not cancel a line whose agreement was withdrawn")
     return 0
 
 
