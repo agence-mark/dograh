@@ -17,7 +17,7 @@ from pathlib import Path
 from api.db import db_client
 from api.services.gabarits import installation as I
 from api.tests.mark.equipe_commun import sans_preparation_des_organisations
-from api.tests.mark.partie_1.test_l17_gabarit import _client_avec_sa_base
+from api.tests.mark.partie_1.test_l17_gabarit import FORMULAIRE_COMPLET, _client_avec_sa_base
 from api.tests.mark.test_base_client import base_essai
 
 API = Path(__file__).resolve().parents[3]
@@ -308,3 +308,98 @@ async def test_d3_une_zone_sans_minimum_est_signalee_gardee_et_refuse_la_mise_en
     finally:
         await c.close()
     assert "donnee_manquante_zone_minimum" not in _codes(await _refus(cas, wid))
+
+
+# --------------------------------------------------------------------------- revérification : coupure en route, retouche à la main, exception inattendue
+
+
+def _fiche(commune: str = "Creil", insee: str = "60175"):
+    from api.schemas.etablissements import Etablissement
+    from api.schemas.organization_preferences import AdresseEtablissement
+
+    return Etablissement(id="chez-neuf", nom="Chez Neuf", adresse=AdresseEtablissement(code_postal="60100", code_insee=insee, commune=commune, voie="9 rue des Tilleuls"))
+
+
+async def _commune_en_base(base: str, commune: str, insee: str) -> None:
+    from api.db.bases_clients import connexion as schema
+
+    c = await schema.connecter(base)
+    try:
+        await c.execute("UPDATE mark.site SET adresse_commune = $1, adresse_cp = '60100', adresse_insee = $2, adresse_voie = '9 rue des Tilleuls'", commune, insee)
+    finally:
+        await c.close()
+
+
+async def test_g1_coupure_a_la_deuxieme_etape_puis_changement_de_commune_les_quatre_etapes_suivent(db_session, base_essai, monkeypatch):
+    """Une coupure laisse la 1re étape écrite et la base des retouches ancienne : au rejeu elle ne doit pas passer pour « retouchée ». La commune change ensuite :
+    les quatre étapes disent la nouvelle (Senlis), aucune ne garde l'ancienne (Creil)."""
+    from api.services.gabarits import actualisation as A
+
+    cas = await _client_avec_sa_base(db_session, base_essai)
+    r = await I.installer_un_restaurant(cas.user, cas.org, {**FORMULAIRE_COMPLET, "nom_etablissement": "Chez Mi", "adresse": {}}, nom_base=base_essai)
+    assert r["echec"] is None, r["echec"]
+    agents = {e: w for e, w in r["application"]["agents"].items() if not str(e).startswith("_")}
+    assert len(agents) == 4
+    await _commune_en_base(base_essai, "Creil", "60175")
+    vrai, appels = I.definition_de_l_etape, {"n": 0}
+
+    async def coupe_a_la_deuxieme(*args, **kwargs):
+        appels["n"] += 1
+        if appels["n"] == 2:
+            raise OSError("coupure")
+        return await vrai(*args, **kwargs)
+
+    monkeypatch.setattr(I, "definition_de_l_etape", coupe_a_la_deuxieme)
+    await A.actualiser_les_textes(cas.org)
+    monkeypatch.setattr(I, "definition_de_l_etape", vrai)
+    await A.actualiser_les_textes(cas.org)  # le rejeu
+    await _commune_en_base(base_essai, "Senlis", "60612")
+    await A.actualiser_les_textes(cas.org)
+    for etape, wid in agents.items():
+        dit = await _brouillon_dit(wid)
+        assert "Senlis" in dit and "Creil" not in dit, etape
+
+
+async def test_g2_une_retouche_a_la_main_est_gardee_et_le_refus_nomme_l_etape(db_session, base_essai):
+    """L'étape retouchée à la main n'est jamais réécrite en silence : la mise en ligne reste refusée, et le refus dit quelle étape, pourquoi, et ce qui n'a pas pu y entrer."""
+    import copy
+
+    from api.services.builder.tests_agent.publication import verifier_avant_publication
+    from api.services.etablissements import stockage
+
+    cas = await _client_avec_sa_base(db_session, base_essai)
+    r = await I.installer_un_restaurant(cas.user, cas.org, {"nom_etablissement": "Chez Neuf"}, nom_base=base_essai)
+    wid = r["application"]["agents"]["accueil"]
+    definition = copy.deepcopy((await db_client.get_draft_version(wid)).workflow_json)
+    for noeud in definition["nodes"]:
+        for cle, valeur in (noeud.get("data") or {}).items():
+            if isinstance(valeur, str) and NON_RENSEIGNE in valeur and "RETOUCHE" not in definition["nodes"][0].get("data", {}).get("prompt", ""):
+                noeud["data"][cle] = valeur + "\nRETOUCHE : ne jamais parler de la météo."
+                break
+    await db_client.update_workflow(workflow_id=wid, name=None, workflow_definition=definition, template_context_variables=None, workflow_configurations=None, organization_id=cas.org)
+    await stockage.enregistrer_un_etablissement(cas.org, _fiche(), "essai")
+    assert "RETOUCHE : ne jamais parler de la météo." in await _brouillon_dit(wid)  # la retouche est gardée
+    workflow = await db_client.get_workflow(wid, organization_id=cas.org)
+    refus = await verifier_avant_publication(workflow, await db_client.get_draft_version(wid), cas.org, cas.user.id)
+    messages = [e["message"] for e in refus["errors"]]
+    assert any("étape accueil retouchée à la main" in m for m in messages), messages
+
+
+async def test_g3_une_exception_inattendue_de_la_reecriture_n_empeche_pas_d_enregistrer_la_fiche(db_session, base_essai, monkeypatch):
+    """Une ``RuntimeError`` (hors des échecs prévus) ne fait pas échouer l'enregistrement : la fiche est écrite, la mise en ligne reste refusée tant que le texte n'est pas à jour."""
+    from api.services.builder.tests_agent.publication import verifier_avant_publication
+    from api.services.etablissements import stockage
+    from api.services.gabarits import actualisation as A
+
+    cas = await _client_avec_sa_base(db_session, base_essai)
+    r = await I.installer_un_restaurant(cas.user, cas.org, {"nom_etablissement": "Chez Neuf"}, nom_base=base_essai)
+    wid = r["application"]["agents"]["accueil"]
+
+    async def casse(*_args, **_kwargs):
+        raise RuntimeError("imprévu")
+
+    monkeypatch.setattr(A, "_actualiser_une_application", casse)
+    await stockage.enregistrer_un_etablissement(cas.org, _fiche(), "essai")  # ne lève pas
+    workflow = await db_client.get_workflow(wid, organization_id=cas.org)
+    refus = await verifier_avant_publication(workflow, await db_client.get_draft_version(wid), cas.org, cas.user.id)
+    assert "texte_non_a_jour" in _codes(refus)
