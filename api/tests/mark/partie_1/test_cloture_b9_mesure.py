@@ -4,7 +4,7 @@
 |---|---|---|
 | RC2 : « oui » à une taille + « une margherita et une regina » : la case ``ajouter`` entière était refusée, la regina perdue | refus du seul article déjà en question (D01, B4) | ``test_le_refus_de_l_article_deja_en_question_laisse_entrer_les_autres`` |
 | RC1 : « non » à l'heure proposée (fermé) + un article sans taille : la question de l'heure ET celle de la taille dans le même tour | une seule question à la fois (RC1) | ``test_une_seule_question_quand_l_heure_proposee_est_refusee_avec_un_article_sans_taille`` |
-| RC13 : une panne à la case N laissait le panier changé par les cases d'avant, le retour muet | tout ou rien par case, même en panne | ``test_combinaisons.py::test_rc13_*`` |
+| RC13 : une panne à la case N laissait le panier changé par les cases d'avant, le retour muet | tout ou rien par case, même en panne | ``test_combinaisons_regles.py::test_rc13_*`` |
 """
 
 from __future__ import annotations

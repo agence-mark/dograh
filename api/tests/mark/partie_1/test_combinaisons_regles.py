@@ -7,20 +7,22 @@ Niveaux (revue d'ingénierie, point 4) :
 Critère du lot A : rouge sur les défauts connus, AVANT tout correctif (une ligne par défaut dans le rapport ``banc-final/lot-a-combinaisons.json``,
 écrit quand ``MARK_RAPPORT_COMBINAISONS`` donne le dossier). S5 (fin du lot B) : tout vert. Hors de la suite par défaut tant que le lot B n'a pas
 posé ses mécanismes (``-m "not combinaisons and not combinaisons_longues"``), puis dans la suite.
+Lot 0 des trois modules : la profondeur 1 vit dans ``test_combinaisons_profondeur_1.py``, les longues dans ``test_combinaisons_longues.py``.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
-import os
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from api.services.actions_communes import journal_du_dit as J
 from api.tests.mark.partie_1 import combinaisons as C
+from api.tests.mark.partie_1.combinaisons_rapport import ecrire, lignes
+from api.tests.mark.partie_1.porte_essai_reservation import EssaiReservation
+from api.tests.mark.test_restauration_reservation import SAMEDI_20H, salle  # noqa: F401
 
 pytestmark = pytest.mark.combinaisons
 
@@ -40,29 +42,6 @@ DEFAUTS_CONNUS: dict[str, list[tuple[str, tuple[str, ...]]]] = {
     "DF15 deux questions dans le tour": [("E0", ("G17+G1",))],
     "file du 21/11": [("E7", ("G2+G15",)), ("E7", ("G25+G20",))],
 }
-RAPPORT = os.environ.get("MARK_RAPPORT_COMBINAISONS")
-GRAINE = int(os.environ.get("MARK_GRAINE_COMBINAISONS", "20261122"))
-
-
-def _ecrire(nom: str, contenu: dict) -> None:
-    if RAPPORT:
-        Path(RAPPORT).mkdir(parents=True, exist_ok=True)
-        (Path(RAPPORT) / f"{nom}.json").write_text(json.dumps(contenu, ensure_ascii=False, indent=1), encoding="utf-8")
-
-
-def _lignes(resultats) -> list[str]:
-    return [f"{r.etat} → {' · '.join(r.suite)} [{g}] {regle} : {detail}" for r in resultats for g, regle, detail in r.fautes]
-
-
-@pytest.mark.parametrize("etat", C.ETATS)
-async def test_profondeur_1(faire_monde, monkeypatch, etat):
-    """Chaque geste, seul, depuis l'état ; les règles RC1 à RC15 après le geste. Un état non atteint n'est jamais compté vert."""
-    monde = await faire_monde("casa-italia")
-    resultats = [await C.jouer(monde, monkeypatch, etat, (code,)) for code in C.GESTES]
-    _ecrire(f"profondeur-1-{etat}", C.rapport(resultats, f"profondeur 1 depuis {etat}"))
-    # Un état non atteint ÉCHOUE (Pierre 15) : jamais ``skip``, jamais compté vert ; sa recette est à corriger.
-    assert resultats[0].atteint, f"{etat} non atteint par sa recette sur Casa Italia (jeudi midi ; E9 : jeudi 15 h)"
-    assert not _lignes(resultats), "\n".join(_lignes(resultats))
 
 
 @pytest.mark.parametrize("defaut", DEFAUTS_CONNUS)
@@ -70,9 +49,9 @@ async def test_defauts_connus(faire_monde, monkeypatch, defaut):
     """Les suites de l'audit, une par défaut connu : rouges avant le lot B (critère du lot A), vertes après (S5)."""
     monde = await faire_monde("casa-italia")
     resultats = [await C.jouer(monde, monkeypatch, etat, suite) for etat, suite in DEFAUTS_CONNUS[defaut]]
-    _ecrire("defaut-" + defaut.split()[0], {**C.rapport(resultats, defaut), "lignes": _lignes(resultats)})
+    ecrire("defaut-" + defaut.split()[0], {**C.rapport(resultats, defaut), "lignes": lignes(resultats)})
     non_atteints = [r.etat for r in resultats if not r.atteint]
-    assert not _lignes(resultats) and not non_atteints, "\n".join(_lignes(resultats) + [f"non atteint : {e}" for e in non_atteints])
+    assert not lignes(resultats) and not non_atteints, "\n".join(lignes(resultats) + [f"non atteint : {e}" for e in non_atteints])
 
 
 @pytest.mark.parametrize("modele", C.FICHES_EN_PANNE, ids=lambda m: m.nom)
@@ -84,7 +63,7 @@ async def test_rc13_tout_ou_rien_par_case_meme_en_panne(faire_monde, monkeypatch
     fautes = []
     for case in cases:
         fautes += [f"{modele.nom} [{case}] {regle} : {detail}" for regle, detail in await C.jouer_en_panne(monde, monkeypatch, modele, case)]
-    _ecrire("rc13-" + modele.nom.split(",")[0].replace(" ", "-"), {"cases": cases, "fautes": fautes})
+    ecrire("rc13-" + modele.nom.split(",")[0].replace(" ", "-"), {"cases": cases, "fautes": fautes})
     assert not fautes, "\n".join(fautes)
 
 
@@ -131,7 +110,7 @@ async def test_rc15_meme_faute_meme_traitement(faire_monde, salle, monkeypatch, 
         rc = await commande.e.tour("x", **fiche(qc))
         rr = await reservation.tour("x", **fiche(qr))
         fautes += [f"{avec_question and 'question posée' or 'sans question'} : {detail}" for _, detail in C.rc15_meme_traitement(nom, rc, rr)]
-    _ecrire(f"rc15-{'avec' if avec_question else 'sans'}-question", {"fautes": fautes})
+    ecrire(f"rc15-{'avec' if avec_question else 'sans'}-question", {"fautes": fautes})
     assert not fautes, "\n".join(fautes)
 
 
@@ -318,43 +297,6 @@ def test_rc14_action_ouverte_joignable():
     assert not fautes, fautes
 
 
-@pytest.mark.combinaisons_longues
-@pytest.mark.parametrize("etat", C.ETATS)
-async def test_profondeur_2(faire_monde, monkeypatch, etat):
-    monde = await faire_monde("casa-italia")
-    codes = list(C.GESTES)
-    resultats = [await C.jouer(monde, monkeypatch, etat, (a, b)) for a in codes for b in codes]
-    _ecrire(f"profondeur-2-{etat}", C.rapport(resultats, f"profondeur 2 depuis {etat}"))
-    assert resultats[0].atteint, f"{etat} non atteint"
-    assert not _lignes(resultats), "\n".join(_lignes(resultats)[:60])
-
-
-@pytest.mark.combinaisons_longues
-@pytest.mark.parametrize("etat", C.ETATS)
-async def test_fusions_de_deux(faire_monde, monkeypatch, etat):
-    monde = await faire_monde("casa-italia")
-    codes = [g.code for g in C.FUSIONNABLES]
-    resultats = [await C.jouer(monde, monkeypatch, etat, (f"{a}+{b}",)) for i, a in enumerate(codes) for b in codes[i + 1:]]
-    _ecrire(f"fusions-{etat}", C.rapport(resultats, f"deux gestes fusionnés depuis {etat}"))
-    assert resultats[0].atteint, f"{etat} non atteint"
-    assert not _lignes(resultats), "\n".join(_lignes(resultats)[:60])
-
-
-@pytest.mark.combinaisons_longues
-async def test_suites_tirees(faire_monde, monkeypatch):
-    """2 000 suites de 6 gestes, graine écrite ; chaque suite rouge est réduite à la plus courte qui reste rouge (gardée au rapport comme cas fixe). T47 : à heure fixe
-    (``C.OUVERTURE``), le résultat ne dépend plus de l'heure du lancement."""
-    monde = await faire_monde("casa-italia")
-    resultats, reduites = [], []
-    with C.horloge.remplacer(monde.base, C.OUVERTURE):
-        for etat, suite in C.tirer(GRAINE, int(os.environ.get("MARK_NOMBRE_DE_SUITES", "2000")), 6):
-            r = await C.jouer(monde, monkeypatch, etat, suite)
-            resultats.append(r)
-            if r.fautes and len(reduites) < 25:
-                reduites.append(await C.reduire(monde, monkeypatch, r))
-    _ecrire("suites-tirees", {**C.rapport(resultats, "suites tirées", GRAINE), "reduites": _lignes(reduites)})
-    assert not _lignes(resultats), "\n".join(_lignes(reduites)[:60])
-
 
 def test_le_temps_du_code_par_fiche_est_releve():
     """S4a : le seuil (50 ms au 95e centile par fiche) est lu dans le rapport ; ici, seulement que la mesure existe (sans base)."""
@@ -362,10 +304,6 @@ def test_le_temps_du_code_par_fiche_est_releve():
 
 
 # --------------------------------------------------------------------------- DF12 : la réservation (même règles, autre module ; RC4, RC15, M9)
-
-from api.tests.mark.partie_1.porte_essai_reservation import EssaiReservation  # noqa: E402
-from api.tests.mark.test_restauration_reservation import SAMEDI_20H, salle  # noqa: E402,F401
-
 
 async def test_defauts_connus_df12_reservation(salle, monkeypatch):  # noqa: F811
     """DF12 (C12) : « oui c'est bon, à vingt heures » à la relecture ; un créneau complet propose des heures (jamais ``null``)."""
@@ -392,7 +330,7 @@ async def test_defauts_connus_df12_reservation(salle, monkeypatch):  # noqa: F81
     heures = [x.get("heure_dite") for x in (r2.get("faits") or {}).get("propositions") or [] if isinstance(x, dict)]
     if any(h is None for h in heures) or '"quand_dit": null' in json.dumps(r2):
         fautes.append(f"M9 : créneau complet, des heures proposées à null : {json.dumps(r2.get('faits'), ensure_ascii=False)[:300]}")
-    _ecrire("defaut-DF12", {"lignes": fautes})
+    ecrire("defaut-DF12", {"lignes": fautes})
     assert not fautes, "\n".join(fautes)
 
 
