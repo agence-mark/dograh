@@ -272,3 +272,40 @@ def test_les_exemples_d_etiquettes_du_registre_sont_neutres():
 
     exemples = " ".join(e.exemple for e in PAR_CODE["restauration"].etiquettes)
     assert _cite(exemples, {"beauvais", "auneuil", "karim", "regina", "coca-cola", "normale", *_noms_des_cartes()}) == []
+
+
+# --------------------------------------------------------------------------- 4. X24 : aucune valeur propre à un restaurant dans les sources du gabarit
+
+PERMIS = {"le quinze ou le cent douze", "en euros"}  # phrases génériques déjà au gabarit (exemples de lecture d'un numéro), pas des valeurs de restaurant
+
+
+def _sources_du_gabarit() -> dict[str, str]:
+    fichiers = [GABARIT / "gabarit.json", GABARIT / "reglages.json", GABARIT / "serie_de_base.json",
+                GABARIT / "textes/gemma-4/contrats/7.json", *sorted((GABARIT / "textes_a_trous").glob("*.txt"))]
+    return {f.relative_to(GABARIT).as_posix(): f.read_text(encoding="utf-8") for f in fichiers}
+
+
+def _valeurs_de_restaurant() -> set[str]:
+    """Ce qu'un gabarit ne dit jamais : enseignes, noms de plats et de catégories des cartes du banc, noms propres des formulaires de labo (communes, rues)."""
+    import json
+
+    valeurs = set(NOMS_D_ETABLISSEMENTS) | (_noms_des_cartes() - {"boissons"})
+    for f in CARTES_DU_BANC.glob("*.json"):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        valeurs |= {str(d.get("ville") or "").strip().lower()}
+    return {v for v in valeurs if len(v) >= 4} - PERMIS
+
+
+def test_x24_aucune_valeur_de_restaurant_dans_les_sources_du_gabarit():
+    """Inventaire : un restaurant neuf n'hérite d'aucune valeur d'un autre. Le banc (fixtures) n'est pas lu."""
+    valeurs = _valeurs_de_restaurant()
+    assert {"casa", "certus"} <= valeurs
+    trouves = sorted((nom, v) for nom, t in _sources_du_gabarit().items() for v in _cite(t, valeurs))
+    assert not trouves, trouves
+
+
+def test_x24_voit_rouge_quand_on_reinjecte_casa_ou_un_plat():
+    valeurs = _valeurs_de_restaurant()
+    plat = sorted(n for n in _noms_des_cartes() if len(n) >= 6)[0]
+    for intrus in ("Casa Italia", plat):
+        assert _cite(f"Bienvenue chez {intrus}, que puis-je faire", valeurs), intrus
