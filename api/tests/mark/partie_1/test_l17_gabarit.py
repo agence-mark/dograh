@@ -537,7 +537,7 @@ async def test_gabarit_verrouille(installe, monkeypatch):
     assert branche["id"] and branche["brouillon"]
 
 
-async def test_sans_commune_l_agent_s_installe_a_completer(db_session, base_essai):  # noqa: F811
+async def test_sans_commune_l_agent_s_installe_a_completer(db_session, base_essai):
     """10B-f2 (décision d'Evan du 30/11) : sans commune l'installation n'est plus refusée (``gabarit_formulaire_incomplet`` ne vaut que sans nom) ; l'agent est
     créé, la commune dite « non renseigné » dans son prompt, et seule sa mise en ligne est refusée."""
     cas = await _client_avec_sa_base(db_session, base_essai)

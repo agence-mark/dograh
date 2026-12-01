@@ -21,10 +21,10 @@ from api.services.restauration.caisse.caisse_demo import branchement, garde, res
 from api.services.restauration.caisse.caisse_demo.transport import TransportDeDemo
 from api.services.restauration.caisse.prises import hubrise_traduction as ht
 from api.tests.mark.banc_a.commun import carte_de
-from api.tests.mark.equipe_commun import sans_preparation_des_organisations  # noqa: F401
+from api.tests.mark.equipe_commun import sans_preparation_des_organisations
 from api.tests.mark.partie_1.test_l17_gabarit import FORMULAIRE_COMPLET
-from api.tests.mark.test_base_client import base_essai  # noqa: F401
-from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
+from api.tests.mark.test_base_client import base_essai
+from api.tests.mark.test_contacts_portail import seconde_base
 from api.tests.mark.test_restauration_caisse_routes import _corps
 
 GABARIT = Path(__file__).resolve().parents[3] / "services" / "gabarits" / "restauration"
@@ -92,7 +92,7 @@ def _noms_de_la_carte(carte: dict) -> set[str]:
     return {x["nom"].strip().lower() for cle in ("produits", "categories") for x in carte.get(cle, []) if len(x.get("nom", "").strip()) >= 6}
 
 
-async def test_deux_restaurants_neufs_sans_retouche_aucune_valeur_de_l_un_chez_l_autre(db_session, seconde_base, sans_preparation_des_organisations, demo_allumee, monkeypatch):  # noqa: F811
+async def test_deux_restaurants_neufs_sans_retouche_aucune_valeur_de_l_un_chez_l_autre(db_session, seconde_base, sans_preparation_des_organisations, demo_allumee, monkeypatch):
     base_1, base_2 = seconde_base
     sha_avant = hashlib.sha256((GABARIT / "textes/gemma-4/contrats/6.json").read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     cas_1 = await _client_sur(db_session, base_1)

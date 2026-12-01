@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import asyncpg
 from loguru import logger
 
 from api.services.gabarits import formulaire as F
@@ -24,6 +25,7 @@ async def donnees_manquantes_pour_la_mise_en_ligne(organization_id: int, workflo
     """Les refus de mise en ligne de l'agent ``workflow_id`` (vide s'il n'est pas installé depuis un gabarit ou si tout est dit). Lit la base du client : ce qui a
     été complété à l'écran après l'installation compte, sans réinstaller ; si la base est injoignable, le formulaire gardé à l'installation fait foi."""
     from api.db import db_client
+    from api.services.gabarits.installation import ErreurInstallation
 
     application = await db_client.application_de(organization_id, workflow_id)
     if application is None:
@@ -38,7 +40,7 @@ async def donnees_manquantes_pour_la_mise_en_ligne(organization_id: int, workflo
             faits = await faits_de_l_etablissement(connexion, formulaire["etablissement_id"])
         finally:
             await connexion.close()
-    except Exception as erreur:  # noqa: BLE001 -- une base injoignable ne dit pas « donnée manquante » : le formulaire gardé décide
+    except (OSError, asyncpg.PostgresError, ErreurInstallation) as erreur:  # une base injoignable ne dit pas « donnée manquante » : le formulaire gardé décide
         logger.warning(f"[.mark] Client database not read for the go-live data check of agent {workflow_id} ({type(erreur).__name__}).")
         faits = {}
     return [

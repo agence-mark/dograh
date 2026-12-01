@@ -19,9 +19,9 @@ import pytest
 from api.db import db_client
 from api.services.gabarits import formulaire as F
 from api.services.gabarits import installation as I
-from api.tests.mark.equipe_commun import sans_preparation_des_organisations  # noqa: F401
+from api.tests.mark.equipe_commun import sans_preparation_des_organisations
 from api.tests.mark.partie_1.test_l17_gabarit import FORMULAIRE_COMPLET, _client_avec_sa_base
-from api.tests.mark.test_base_client import base_essai  # noqa: F401
+from api.tests.mark.test_base_client import base_essai
 
 API = Path(__file__).resolve().parents[3]
 
@@ -52,7 +52,7 @@ def test_commune_et_service_manquants_refusent_la_mise_en_ligne_les_autres_trous
     assert c.mise_en_ligne_refusee == [] and "zones.minimum" in c.a_completer
 
 
-async def test_un_formulaire_reduit_au_nom_installe_un_agent(db_session, base_essai):  # noqa: F811
+async def test_un_formulaire_reduit_au_nom_installe_un_agent(db_session, base_essai):
     """Aucun trou ne bloque l'installation : le nom seul installe l'accueil, sans erreur."""
     cas = await _client_avec_sa_base(db_session, base_essai)
     r = await I.installer_un_restaurant(cas.user, cas.org, {"nom_etablissement": "Chez Neuf"}, nom_base=base_essai)
@@ -68,7 +68,7 @@ async def _refus_de_publication(cas, wid):
     return await verifier_avant_publication(workflow, await db_client.get_draft_version(wid), cas.org, cas.user.id)
 
 
-async def test_la_publication_est_refusee_sans_commune_ni_service_avec_la_raison(db_session, base_essai):  # noqa: F811
+async def test_la_publication_est_refusee_sans_commune_ni_service_avec_la_raison(db_session, base_essai):
     """La porte de publication refuse, dit pourquoi, et ce refus ne se force pas par un client (tests générés rouges)."""
     from api.services.gabarits.diffusion import tests_generes_rouges
 
@@ -82,7 +82,7 @@ async def test_la_publication_est_refusee_sans_commune_ni_service_avec_la_raison
     assert tests_generes_rouges(refus)
 
 
-async def test_complete_plus_tard_la_publication_n_est_plus_refusee_sur_ce_motif(db_session, base_essai):  # noqa: F811
+async def test_complete_plus_tard_la_publication_n_est_plus_refusee_sur_ce_motif(db_session, base_essai):
     """Un restaurant à trous qui complète sa commune et ses services (saisie à l'écran, dans la base) n'est plus refusé pour cela, sans réinstaller."""
     from api.db.bases_clients import connexion as schema
 
@@ -311,7 +311,7 @@ def test_x24_voit_rouge_quand_on_reinjecte_casa_ou_un_plat():
         assert _cite(f"Bienvenue chez {intrus}, que puis-je faire", valeurs), intrus
 
 
-async def test_une_donnee_b_vide_ne_bloque_pas_la_publication_elle_reste_a_completer(db_session, base_essai):  # noqa: F811
+async def test_une_donnee_b_vide_ne_bloque_pas_la_publication_elle_reste_a_completer(db_session, base_essai):
     """Fiche 10B-f, « À compléter est un état du portail » : horaires, paiements, transfert… (niveau B) vides ne refusent plus la mise en ligne ; l'agent dit qu'il ne sait pas."""
     from api.db.bases_clients import connexion as schema
 
