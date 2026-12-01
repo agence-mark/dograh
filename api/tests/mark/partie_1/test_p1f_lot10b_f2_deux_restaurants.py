@@ -30,10 +30,15 @@ from api.tests.mark.test_restauration_caisse_routes import _corps
 GABARIT = Path(__file__).resolve().parents[3] / "services" / "gabarits" / "restauration"
 
 SANS_CARTE = {k: v for k, v in FORMULAIRE_COMPLET.items() if k != "carte"}
+# 10B-f2 (D4) : zones, paiements et numéros de transfert DIFFÉRENTS d'un restaurant à l'autre (la fuite se cherche aussi dans les variables d'appel, les réglages et les tests).
 RESTAURANT_1 = {**SANS_CARTE, "nom_etablissement": "Auberge du Moulin Alpha",
+                "zones": [{"nom": "Vallée Alpha", "communes": ["60612"], "minimum": 1850, "frais": 250, "delai": 35}],
+                "moyens_paiement": ["carte"], "transfert": {"numero": "+33344110011"},
                 "adresse": {"voie": "3 allée des Tilleuls", "code_postal": "60300", "commune": "Senlis", "insee": "60612"},
                 "horaires": {str(j): [["11:07", "14:13"], ["18:47", "22:19"]] for j in range(1, 8)}}
 RESTAURANT_2 = {**SANS_CARTE, "nom_etablissement": "Le Bosphore Omega",
+                "zones": [{"nom": "Rive Omega", "communes": ["60175"], "minimum": 2350, "frais": 390, "delai": 55}],
+                "moyens_paiement": ["especes", "cheque"], "transfert": {"numero": "+33344220022"},
                 "adresse": {"voie": "88 quai des Mariniers", "code_postal": "60100", "commune": "Creil", "insee": "60175"},
                 "horaires": {str(j): [["10:41", "13:29"], ["19:23", "23:37"]] for j in range(1, 8)}}
 
@@ -85,7 +90,21 @@ async def _monter(cas, base: str, formulaire: dict, carte: dict) -> dict:
         if str(etape).startswith("_"):
             continue
         textes.append(json.dumps((await db_client.get_draft_version(wid)).workflow_json, ensure_ascii=False))
-    return {"texte": " ".join(textes), "carte": carte}
+    # 10B-f2 (D4) : ce que l'agent reçoit ENCORE, hors du texte des étapes : les variables d'appel (étiquettes du module, établissement servi), les réglages et les tests générés.
+    from api.services.builder.tests_agent import stockage
+    from api.services.restauration.appel_et_memoire import etiquettes
+
+    principal = r["application"]["agents"]["accueil"]
+    appel = dict(await etiquettes.valeurs(cas.org, principal, {}))
+    c = await schema.connecter(base)
+    try:  # le numéro que l'appel reçoit vient de la fiche de la base (la copie de l'organisation n'est pas montée dans ce test)
+        appel["numero_transfert"] = await c.fetchval("SELECT numero_transfert FROM mark.site WHERE id = $1", etab)
+    finally:
+        await c.close()
+    brouillon = await db_client.get_draft_version(principal)
+    reglages = json.dumps(brouillon.workflow_configurations or {}, ensure_ascii=False, default=str)
+    tests = " ".join([json.dumps(await stockage.lister(cas.org, wid), ensure_ascii=False, default=str) for etape, wid in r["application"]["agents"].items() if not str(etape).startswith("_")])
+    return {"texte": " ".join(textes), "carte": carte, "appel": json.dumps(appel, ensure_ascii=False), "reglages": reglages, "tests": tests}
 
 
 def _noms_de_la_carte(carte: dict) -> set[str]:
@@ -107,10 +126,14 @@ async def test_deux_restaurants_neufs_sans_retouche_aucune_valeur_de_l_un_chez_l
     un = await _monter(cas_1, base_1, RESTAURANT_1, carte_1)
     deux = await _monter(cas_2, base_2, RESTAURANT_2, carte_2)
 
-    valeurs_1 = ["Auberge du Moulin Alpha", "Senlis", "allée des Tilleuls", "11:07", "18:47", "22:19", *sorted(_noms_de_la_carte(carte_1) - _noms_de_la_carte(carte_2))[:5]]
-    valeurs_2 = ["Le Bosphore Omega", "Creil", "quai des Mariniers", "10:41", "19:23", "23:37", *sorted(_noms_de_la_carte(carte_2) - _noms_de_la_carte(carte_1))[:5]]
+    valeurs_1 = ["Auberge du Moulin Alpha", "Senlis", "allée des Tilleuls", "11:07", "18:47", "22:19", "Vallée Alpha", "+33344110011", *sorted(_noms_de_la_carte(carte_1) - _noms_de_la_carte(carte_2))[:5]]
+    valeurs_2 = ["Le Bosphore Omega", "Creil", "quai des Mariniers", "10:41", "19:23", "23:37", "Rive Omega", "+33344220022", *sorted(_noms_de_la_carte(carte_2) - _noms_de_la_carte(carte_1))[:5]]
     assert un["texte"].count("Senlis") and deux["texte"].count("Creil")  # témoin : chacun porte SA commune (un test sans témoin ne voit rien)
     assert "Auberge du Moulin Alpha" in un["texte"] and "Le Bosphore Omega" in deux["texte"]
-    fuites = [(v, "1 chez 2") for v in valeurs_1 if v.lower() in deux["texte"].lower()] + [(v, "2 chez 1") for v in valeurs_2 if v.lower() in un["texte"].lower()]
+    # témoins des variables d'appel : chacun dit SA zone, SON transfert, SES moyens de paiement (jamais « carte et espèces » par défaut)
+    assert "Vallée Alpha" in un["appel"] and "+33344110011" in un["appel"] and "carte" in un["appel"] and "espèces" not in un["appel"], un["appel"]
+    assert "Rive Omega" in deux["appel"] and "+33344220022" in deux["appel"] and "espèces" in deux["appel"] and "chèque" in deux["appel"], deux["appel"]
+    fuites = [(v, "1 chez 2", ou) for v in valeurs_1 for ou in ("texte", "appel", "reglages", "tests") if v.lower() in deux[ou].lower()]
+    fuites += [(v, "2 chez 1", ou) for v in valeurs_2 for ou in ("texte", "appel", "reglages", "tests") if v.lower() in un[ou].lower()]
     assert not fuites, fuites
     assert hashlib.sha256((GABARIT / "textes/gemma-4/contrats/6.json").read_bytes().replace(b"\r\n", b"\n")).hexdigest() == sha_avant
