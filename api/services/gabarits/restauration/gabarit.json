@@ -41,7 +41,7 @@
     }
   },
   "passages": {
-    "commande": "une commande à emporter ou en livraison, ce qu'elle veut manger, une question sur un plat de la carte (ce qu'il contient, son prix), ou finir ou changer la commande de cet appel, ou retrouver, changer ou annuler une commande d'un appel précédent.",
+    "commande": "une commande à emporter ou en livraison, ce qu'elle veut manger, une question sur un plat de la carte (ce qu'il contient, son prix), ou finir ou changer la commande de cet appel, ou retrouver, changer ou annuler une commande d'un appel précédent, jamais à la commande une seconde fois quand elle vient de la rendre faute de l'avoir retrouvée.",
     "reservation": "réserver une table, savoir s'il reste de la place, changer, annuler ou retrouver une réservation.",
     "service": "où en est une commande d'un appel précédent, une réclamation, parler à l'équipe, un message, un démarchage ou une administration."
   },
