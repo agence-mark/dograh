@@ -15,7 +15,7 @@ from api.tests.mark.partie_1.aides_de_la_commande import a_emporter, premier_art
 
 RACINE = Path(__file__).resolve().parents[3]
 RAISON = "confirmation_necessaire"
-EMPREINTE_DU_CONTRAT_6 = "b8cbeedad7bc7dfe62355be82114c33fe1d3216c9b06f5fa9c80e68377144828"
+EMPREINTE_DU_CONTRAT_6 = "6c6e1c47b5cbe24b66a27ae7783517d82abe18387544ee6300dd26c34f80d324"  # sha256 de 6.json en fins de ligne LF (le blob git de la base)
 
 
 async def _avec_une_pizza(essai_de):
@@ -63,7 +63,8 @@ async def test_t80_un_panier_sans_ligne_s_annule_comme_avant(essai_de):
 
 
 def test_t80_la_case_est_dans_le_contrat_7_et_pas_dans_le_6():
-    assert hashlib.sha256((RACINE / "services/gabarits/restauration/textes/gemma-4/contrats/6.json").read_bytes()).hexdigest() == EMPREINTE_DU_CONTRAT_6
+    octets = (RACINE / "services/gabarits/restauration/textes/gemma-4/contrats/6.json").read_bytes().replace(b"\r\n", b"\n")  # fins de ligne LF : le poste Windows écrit CRLF, le checkout Linux LF
+    assert hashlib.sha256(octets).hexdigest() == EMPREINTE_DU_CONTRAT_6
     sept = (RACINE / "services/gabarits/restauration/textes/gemma-4/contrats/7.json").read_text(encoding="utf-8")
     six = (RACINE / "services/gabarits/restauration/textes/gemma-4/contrats/6.json").read_text(encoding="utf-8")
     assert '"confirme"' in sept and '"confirme"' not in six

@@ -480,6 +480,9 @@ class Partie:
             debut = time.perf_counter()
             appels_de_la_fin = self._compter_la_fin()
             retour = await e.fiche(**fiche) if fiche else await e.fiche()
+            if fiche.get("annuler_la_commande") and "confirmation_necessaire" in {x.get("raison") for x in (retour or {}).get("refus") or []}:
+                e.dit("oui, celle-là")
+                retour = await e.fiche(**fiche, confirme=True)  # T80 : « annulez » devant un panier qui a des lignes : le client confirme, la même fiche est redite avec ``confirme`` (comme ``annuler_en_confirmant``)
             nombre_de_fins = len(appels_de_la_fin)
             duree = (time.perf_counter() - debut) * 1000
             textes = dict(e.fiche_de_l_appel.get(PAROLE.CLE_TEXTES_DU_CODE) or {})
