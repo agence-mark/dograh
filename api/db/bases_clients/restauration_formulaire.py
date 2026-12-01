@@ -96,7 +96,8 @@ async def _ecrire_les_services(connexion: asyncpg.Connection, site: int, f: Mapp
                 "UPDATE mark.resto_reglage_type SET planifiee_permise = $3, jours_a_l_avance = $4, delai_minimal = $5 WHERE site_id = $1 AND type = $2",
                 site, type_, bool(plus_tard.get("permise")), int(plus_tard.get("jours_a_l_avance") or 0), int(plus_tard.get("delai_minimal") or 0),
             )
-    zones = [z for z in f.get("zones") or [] if isinstance(z, Mapping)]
+    # 10B-f2 : une zone sans minimum n'est pas écrite (la colonne est NOT NULL à 0 : elle dirait « pas de minimum » au lieu de « non renseigné ») ; elle reste à compléter.
+    zones = [z for z in f.get("zones") or [] if isinstance(z, Mapping) and isinstance(z.get("minimum"), int) and str(z.get("nom") or "").strip()]
     if zones:
         for rang, z in enumerate(zones):
             forme = "rayon" if z.get("rayon_km") else "communes"
@@ -184,6 +185,9 @@ async def faits_de_l_etablissement(connexion: asyncpg.Connection, etablissement_
         "reservation.capacite": await un("SELECT couverts_simultanes FROM mark.resto_regle_reservation WHERE site_id = $1", id_) is not None,
         "reservation.duree": bool(await un("SELECT count(*) FROM mark.resto_duree_groupe WHERE site_id = $1", id_)),
         "reservation.creneaux": bool(await un("SELECT count(*) FROM mark.resto_service WHERE site_id = $1", id_)),
+        # 10B-f2 : la commune et le service ouvert (A) se complètent à l'écran après l'installation ; la base fait foi, jamais le formulaire figé.
+        "adresse": bool((await un("SELECT adresse_commune FROM mark.site WHERE id = $1", id_) or "").strip()),
+        "services": bool(await un("SELECT count(*) FROM mark.resto_reglage_type WHERE site_id = $1 AND ouvert AND type IN ('emporter', 'livraison', 'sur_place')", id_)),
     }
     if not zones:  # sans zone, rien à dire de leurs frais ; avec des zones la base ne dit RIEN (frais et délai : NOT NULL à 0, « 0 » et « non saisi » ne se distinguent pas ; Pierre A6)
         faits["zones.frais_et_delai"] = False

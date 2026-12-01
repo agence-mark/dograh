@@ -409,7 +409,7 @@ def _preparer(formulaire: dict[str, Any], progres: dict[str, Any] | None) -> tup
     fait["empreinte_formulaire"] = du_formulaire
     controle = F.controler(f)
     if not controle.creation_permise:
-        raise ErreurInstallation("gabarit_formulaire_incomplet", [f"A:{c}" for c in controle.a_manquer])
+        raise ErreurInstallation("gabarit_formulaire_incomplet", [f"A:{c}" for c in controle.a_manquer])  # 10B-f2 : le nom seul
     try:
         ST.valider(f.get("style"))
     except ST.StyleInconnu:
@@ -452,7 +452,7 @@ async def _agents_et_textes(
         principal, _dossier = await groupe.creer_principal(nom=f"{nom} · {g.principal}", organization_id=organization_id, user_id=user.id, dossier_parent_id=None)
         agents[g.principal] = principal
         await note(agents=dict(agents))
-    for etape in g.etapes_des_missions(f["missions"]):
+    for etape in g.etapes_des_missions(f.get("missions") or []):
         if etape not in agents:
             agents[etape] = await groupe.creer_specialise(principal_id=agents[g.principal], nom=f"{nom} · {etape}", organization_id=organization_id, user_id=user.id)
             await note(agents=dict(agents))
@@ -537,6 +537,7 @@ async def installer(
         "gabarit": fait["gabarit"],
         "commit_fork": fait.get("commit_fork"),
         "b_manquer": controle.b_manquer,
+        "a_completer": controle.a_completer,
         "signalements": controle.signalements,
         "outils_sans_action": sorted(G.outils_sans_action(g)),
         "tests_generes": fait.get("tests_generes"),

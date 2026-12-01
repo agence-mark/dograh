@@ -126,6 +126,10 @@ async def verifier_avant_publication(
         tests = await problemes_des_tests_obligatoires(
             organization_id, workflow.id, getattr(brouillon, "version_number", None), empreinte_du_brouillon_publie(brouillon)
         )
+    # [.mark] 10B-f2 (Evan, 30/11) : la commune et le service ouvert manquants laissent l'agent s'installer « à compléter » mais refusent sa mise en ligne, sans réglage.
+    from api.services.gabarits.mise_en_ligne import donnees_manquantes_pour_la_mise_en_ligne
+
+    tests = [*tests, *await donnees_manquantes_pour_la_mise_en_ligne(organization_id, workflow.id)]
     if positions.bilan_du_prompt == "bloque" and await agent_suivi(organization_id, workflow.id):
         controle = await controler_l_agent(
             workflow,

@@ -78,7 +78,7 @@ async def test_la_publication_est_refusee_sans_commune_ni_service_avec_la_raison
     refus = await _refus_de_publication(cas, r["application"]["agents"]["accueil"])
     assert refus is not None
     dit = " ".join(e["message"] for e in refus["errors"]).casefold()
-    assert "commune" in dit and "service" in dit, dit
+    assert "avec sa commune" in dit and "services ouverts" in dit, dit
     assert tests_generes_rouges(refus)
 
 
@@ -90,7 +90,7 @@ async def test_complete_plus_tard_la_publication_n_est_plus_refusee_sur_ce_motif
     r = await I.installer_un_restaurant(cas.user, cas.org, {"nom_etablissement": "Chez Neuf", "missions": ["renseignements"]}, nom_base=base_essai)
     assert r["echec"] is None, r["echec"]
     wid = r["application"]["agents"]["accueil"]
-    assert "commune" in " ".join(e["message"] for e in (await _refus_de_publication(cas, wid))["errors"]).casefold()
+    assert "avec sa commune" in " ".join(e["message"] for e in (await _refus_de_publication(cas, wid))["errors"]).casefold()
     c = await schema.connecter(base_essai)
     try:
         await c.execute("UPDATE mark.site SET adresse_commune = 'Creil'")
@@ -99,7 +99,7 @@ async def test_complete_plus_tard_la_publication_n_est_plus_refusee_sur_ce_motif
         await c.close()
     refus = await _refus_de_publication(cas, wid)
     dit = " ".join(e["message"] for e in (refus or {}).get("errors", [])).casefold()
-    assert "commune" not in dit and "service" not in dit, dit
+    assert "avec sa commune" not in dit and "services ouverts" not in dit, dit
 
 
 # La porte : une seule, et aucun chemin qui publie sans passer par elle (méthode § 14 : une porte par protection, plus son test d'inventaire).

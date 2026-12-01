@@ -181,10 +181,13 @@ FORMULAIRE_COMPLET = {
 }
 
 
-def test_creation_bloquee_seulement_par_a():
+def test_creation_bloquee_seulement_par_le_nom():
+    """10B-f2 (décision d'Evan du 30/11, fiche 10B-f « tranché après le second lecteur ») : avant, A bloquait la création (commune comprise) ; maintenant SEUL le
+    nom la bloque, la commune manquante est « à compléter » et refuse la mise en ligne (``test_p1f_lot10b_f2_valeurs.py``)."""
     sans_commune = {**FORMULAIRE_COMPLET, "adresse": {"voie": "5 rue Louis Boilet", "code_postal": "60700"}}
     c = F.controler(sans_commune)
-    assert not c.creation_permise and c.a_manquer == ["adresse"]
+    assert c.creation_permise and c.a_manquer == [] and c.a_completer == ["adresse"] and c.mise_en_ligne_refusee == ["adresse"]
+    assert F.controler({**FORMULAIRE_COMPLET, "nom_etablissement": ""}).a_manquer == ["nom_etablissement"]
     sans_horaires = {k: v for k, v in FORMULAIRE_COMPLET.items() if k != "horaires"}
     c = F.controler(sans_horaires)
     assert c.creation_permise and c.b_manquer == ["horaires"]
@@ -534,13 +537,24 @@ async def test_gabarit_verrouille(installe, monkeypatch):
     assert branche["id"] and branche["brouillon"]
 
 
-async def test_creation_refusee_sans_a_par_le_moteur(db_session, base_essai):  # noqa: F811
-    """Sans commune : l'étape « L'agent » échoue avec une phrase précise ; aucun agent n'est créé."""
+async def test_sans_commune_l_agent_s_installe_a_completer(db_session, base_essai):  # noqa: F811
+    """10B-f2 (décision d'Evan du 30/11) : sans commune l'installation n'est plus refusée (``gabarit_formulaire_incomplet`` ne vaut que sans nom) ; l'agent est
+    créé, la commune dite « non renseigné » dans son prompt, et seule sa mise en ligne est refusée."""
     cas = await _client_avec_sa_base(db_session, base_essai)
     sans = {**FORMULAIRE_COMPLET, "adresse": {"voie": "5 rue Louis Boilet", "code_postal": "60700"}}
     r = await I.installer_un_restaurant(cas.user, cas.org, sans, nom_base=base_essai)
-    assert r["echec"]["code"] == "gabarit_formulaire_incomplet" and "A:adresse" in r["echec"]["precisions"]
-    assert await db_client.get_all_workflows_for_listing(organization_id=cas.org, status="active") == []
+    assert r["echec"] is None, r["echec"]
+    assert "commune" in " ".join(
+        e["message"] for e in (await _refus_de_mise_en_ligne(cas, r["application"]["agents"]["accueil"]))["errors"]
+    ).casefold()
+    sans_nom = await I.installer_un_restaurant(cas.user, cas.org, {**FORMULAIRE_COMPLET, "nom_etablissement": ""}, nom_base=base_essai)
+    assert sans_nom["echec"]["code"] == "gabarit_formulaire_incomplet" and "A:nom_etablissement" in sans_nom["echec"]["precisions"]
+
+
+async def _refus_de_mise_en_ligne(cas, wid):
+    from api.services.builder.tests_agent.publication import verifier_avant_publication
+
+    return await verifier_avant_publication(await db_client.get_workflow(wid, organization_id=cas.org), await db_client.get_draft_version(wid), cas.org, cas.user.id)
 
 
 # --------------------------------------------------------------------------- #

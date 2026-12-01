@@ -81,7 +81,7 @@ async def lire_le_gabarit(nom: str, user: UserModel = Depends(get_user_with_sele
 async def controler_un_formulaire(nom: str, demande: DemandeDeFormulaire, user: UserModel = Depends(get_user_with_selected_organization)):
     _gabarit(nom)
     c = F.controler(demande.formulaire)
-    return {"creation_permise": c.creation_permise, "a_manquer": c.a_manquer, "b_manquer": c.b_manquer, "signalements": c.signalements}
+    return {"creation_permise": c.creation_permise, "a_manquer": c.a_manquer, "a_completer": c.a_completer, "mise_en_ligne_refusee": c.mise_en_ligne_refusee, "b_manquer": c.b_manquer, "signalements": c.signalements}
 
 
 @router.post("/{nom}/agents", status_code=202)
@@ -109,7 +109,7 @@ async def creer_depuis_le_gabarit(nom: str, demande: DemandeDeFormulaire, user: 
     # Un identifiant de tâche par installation : la même demande rejouée n'ajoute pas une seconde tâche.
     travail = await enqueue_job(FunctionNames.INSTALLER_UN_RESTAURANT, installation["id"], user.id, demande.formulaire, nom_base, _job_id=f"installer-un-restaurant-{installation['id']}")
     # ``None`` : arq tient déjà une tâche de cet identifiant (en file ou en cours, aucun résultat n'est gardé) ; la route le dit au lieu de promettre un nouveau départ.
-    return {"installation_id": installation["id"], "etat": "en_cours", "deja_en_file": travail is None, "b_manquer": c.b_manquer, "signalements": c.signalements}
+    return {"installation_id": installation["id"], "etat": "en_cours", "deja_en_file": travail is None, "a_completer": c.a_completer, "mise_en_ligne_refusee": c.mise_en_ligne_refusee, "b_manquer": c.b_manquer, "signalements": c.signalements}
 
 
 @router.get("/installations/{installation_id}")
@@ -155,6 +155,7 @@ async def etat_d_un_agent(workflow_id: int, user: UserModel = Depends(get_user_w
     return {
         **_vue(a),
         "b_manquer": F.controler(a["formulaire"], faits).b_manquer,
+        "a_completer": F.controler(a["formulaire"], faits).a_completer,
         "retouches": {e: await D.retouches_de_l_agent(user.selected_organization_id, a, e) for e in etapes_de(a["agents"])},
         "porte": {"verte": verte, "problemes": [{k: p.get(k) for k in ("etape", "slug", "nom", "code")} for p in problemes][:200]},
         "rodage": await D.etat_du_rodage(user.selected_organization_id, workflow_id),
