@@ -84,6 +84,14 @@ async def retrouver(e: Essai, **plus: Any) -> dict[str, Any]:
     return await e.tour(parole + (" " + plus.pop("_parole") if "_parole" in plus else ""), **{K.CASE_RETROUVER: demande}, **plus)
 
 
+def alertes_de_la_raison(alertes: list[tuple[str, str]], raison: str, court: str) -> list[str]:
+    """Les textes d'alerte d'une raison pour la commande ``court`` : repérés par le sujet de la table de 10B-d (``TEXTES_D_ALERTE``), plus par le code de la raison que l'ancien texte générique imprimait."""
+    from api.services.restauration.caisse.envoi_caisse import TEXTES_D_ALERTE
+
+    fin_du_sujet = TEXTES_D_ALERTE[raison].sujet.split("{court}", 1)[1]
+    return [t for s, t in alertes if court in t and s.endswith(fin_du_sujet)]
+
+
 def faits(retour: dict[str, Any], operation: str) -> dict[str, Any]:
     for r in retour.get("resultats") or []:
         if r.get("operation") == operation:

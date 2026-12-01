@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field, is_dataclass, replace
 from types import SimpleNamespace
 from typing import Any
@@ -305,7 +306,12 @@ def textes_du_code(p: dict[str, Any], dernier: Resultat | None, nee: dict[str, A
 
 def ordre_des_cases(fiche: dict[str, Any]) -> list[str]:
     """Les cases remplies de la fiche, dans l'ordre du code (jamais celui du modèle)."""
-    return [c for c in ORDRE_DES_CASES if fiche.get(c) not in (None, "", [], False)]
+    ordre = [c for c in ORDRE_DES_CASES if fiche.get(c) not in (None, "", [], False)]
+    if contrat.CASE_RETROUVER in ordre and "vider_le_panier" in ordre:
+        # R1 : « vider » dit avec la recherche d'une commande se joue APRÈS elle : le panier à vider est celui qu'elle reprend (ou, sur une prête, la demande est refusée et notée)
+        ordre.remove("vider_le_panier")
+        ordre.insert(ordre.index(contrat.CASE_RETROUVER) + 1, "vider_le_panier")
+    return ordre
 
 
 def _schema_de_la_fiche(ctx: Any) -> dict[str, Any]:
@@ -852,6 +858,7 @@ class LaFiche:
     dernier: Resultat | None = None
     fiche_qui_vide: bool = False  # T43 : le vidage ou l'annulation de cette fiche a vidé quelque chose (des lignes, des articles gardés, une commande enregistrée) ; l'annulation d'un panier déjà vide n'est pas un fait (M2 : « on vide et on annule » en est un)
     article_deja_note: list[dict[str, Any]] = field(default_factory=list)  # T36 : les articles redits, déjà au panier, que la fiche n'a pas ajoutés ; rendus au modèle (``faits.article_deja_note``)
+    sous_condition: set[str] = field(default_factory=set)  # 10B-d (G2) : les cases des lignes lues parce que la fiche cherche une commande ; gardées si elle est PRÊTE, sinon écartées (``case_sans_objet``)
     cle: str = ""  # la clé de la fiche DITE (``_cle_de_la_fiche``) : ``_case_ajouter`` la range quand un article est pris (``_ranger_l_article_redit`` aussi, T36), ``_fiche_redite`` la relit au tour d'après
 
     @property
@@ -896,14 +903,21 @@ async def _lire_appliquer_conclure(fiche_du_modele: dict[str, Any], ctx: Any, ex
 
 async def _lire_les_cases(ctx: Any, p: dict[str, Any], regles: Any, source: Any, fiche: dict[str, Any]):
     """La fiche entière : lisible, cases montrées dans ce tour (D52), bons types, réponse attendue, bonne question. Rend ``(fiche, réponse écartée, case écartée,
-    refus entier)``."""
+    refus entier, cases des lignes lues sous condition)``."""
     entier = B.fiche_illisible(fiche)
     if entier is not None:
-        return fiche, None, None, entier
+        return fiche, None, None, entier, set()
     fiche = {k: v for k, v in fiche.items() if v is not None}
     montrees = _cases_montrees(ctx)
     if montrees is None:
-        return fiche, None, None, B.refus("cases_pas_ouvertes", ["*"], reste="les cases de ce tour ne sont pas connues")
+        return fiche, None, None, B.refus("cases_pas_ouvertes", ["*"], reste="les cases de ce tour ne sont pas connues"), set()
+    sous_condition: set[str] = set()
+    if contrat.CASE_RETROUVER in montrees and fiche.get(contrat.CASE_RETROUVER):
+        # R1 : la recherche de la commande est dans cette fiche : si elle retrouve une PRÊTE, « enlevez le tiramisu » dit juste après est une demande sur elle (refusée et notée par la porte
+        # des cases du panier, comme au tour 2), jamais une case « sans objet » écartée en silence parce que le panier d'avant la fiche n'a pas de lignes
+        # 10B-d (G2) : seulement si la recherche la retrouve PRÊTE : ces cases ne sont lues qu'ici, écartées après la recherche sinon (``_ecarter_les_cases_sous_condition``)
+        sous_condition = {c for c in contrat.CASES_DES_LIGNES if fiche.get(c) not in (None, "", [], False) and not any(m.split("[")[0].split(".")[0] == c for m in montrees)}
+        montrees = [*montrees, *(c for c in contrat.tous_les_chemins() if c.split("[")[0].split(".")[0] in contrat.CASES_DES_LIGNES)]
     reponse_ecartee = None
     question = CONV.question_de(p)
     posee = contrat.question_posee(question, (ctx.fiche or {}).get(contrat.CLE_DU_TOUR, 0))
@@ -933,7 +947,7 @@ async def _lire_les_cases(ctx: Any, p: dict[str, Any], regles: Any, source: Any,
         if reponse_ecartee is not None:
             fiche = {k: v for k, v in fiche.items() if k != "reponse"}
         fiche = RQ.reponse_implicite(fiche, question, posee)
-    return fiche, reponse_ecartee, case_ecartee, entier
+    return fiche, reponse_ecartee, case_ecartee, entier, sous_condition
 
 
 async def _refus_des_cases(f: LaFiche, refus: list[dict]) -> None:
@@ -1146,7 +1160,7 @@ def _articles_completes_par_la_reponse(p: dict[str, Any], fiche: dict[str, Any],
 async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaFiche | dict[str, Any]:
     """Lire la fiche : ce qu'elle dit, ce que le code en refuse, ce qui est déjà fait. Rien n'est exécuté. Rend le plan, ou l'enveloppe d'un refus entier."""
     p = ctx.panier
-    fiche, reponse_ecartee, case_ecartee, entier = await _lire_les_cases(ctx, p, ctx.regles, ctx.source, fiche_du_modele)
+    fiche, reponse_ecartee, case_ecartee, entier, sous_condition = await _lire_les_cases(ctx, p, ctx.regles, ctx.source, fiche_du_modele)
     if entier is not None:
         return Enveloppe("REJETEE", raison=entier["raison"], a_faire=entier["a_faire"], plus={"refus": [entier], "cases_refusees": entier["cases"],
                                                                                               "fiche_appliquee": False}).vers_json()
@@ -1183,6 +1197,7 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
     f = LaFiche(ctx=ctx, ex=ex, fiche=fiche, tour=tour, cle=cle, reponse_ecartee=reponse_ecartee, case_ecartee=case_ecartee,
                 reponse=fiche.get("reponse") if isinstance(fiche.get("reponse"), dict) else None)
     f.d01 = d01
+    f.sous_condition = sous_condition
     f.article_deja_note = redits
     f.refus = [x for x in (reponse_ecartee, case_ecartee) if x is not None]
     await _refus_des_cases(f, f.refus)
@@ -1341,7 +1356,86 @@ async def _case_annuler_enregistree(f: LaFiche) -> tuple[Resultat, str]:
 ESSAIS_DE_RETROUVER = 2  # recherches sans résultat permises dans un appel : la première demande une donnée de plus, la seconde dit qu'il manque tout et ouvre le transfert
 
 
-CASES_DU_PANIER_REFUSEES_SANS_COMMANDE = frozenset({"ajouter", "retirer_article", "changer_quantite"})
+def _transfert_de_l_appel(ctx: Any) -> str:
+    """10B-d : le fait ``transfert`` (``possible`` / ``impossible``) que le modèle reçoit. ``possible`` SEULEMENT si l'outil de transfert du gabarit est vraiment montré dans cet appel :
+    la MÊME porte que la liste des outils (``CustomToolManager._transfert_expose`` : numéro réglé, ouverture, un seul renvoi), jamais une seconde règle ici. Sans quoi l'agent
+    dirait « je vous passe le restaurant » devant un outil que le modèle ne voit pas (refus n° 16). Le réglage « un seul renvoi » se lit sur les réglages de l'agent de l'étape."""
+    from api.services.workflow.pipecat_engine_custom_tools import POSE_PAR_LE_GABARIT, CustomToolManager
+
+    moteur = SimpleNamespace(_call_context_vars=ctx.appel or {}, _gathered_context=ctx.fiche, reglages_appel=getattr(ctx, "configurations", None))
+    outil = SimpleNamespace(category="transfer_call", definition={"type": "transfer_call", "config": {
+        "destination_source": "static", "destination": "{{" + CLE_NUMERO_TRANSFERT + "}}", "pose_par": POSE_PAR_LE_GABARIT}})
+    return "possible" if CustomToolManager(moteur, agent=SimpleNamespace())._transfert_expose(outil) else "impossible"
+
+
+CASES_QUI_ANNULENT_LA_COMMANDE = frozenset({"annuler_une_commande_enregistree"})
+CASES_D_UNE_DEMANDE_SUR_UNE_PRETE = frozenset(contrat.CASES_QUI_CHANGENT_LA_COMMANDE) | CASES_QUI_ANNULENT_LA_COMMANDE  # la seule liste des cases qui changent est celle du contrat
+RAISONS_D_UNE_COMMANDE_PRETE = frozenset({"prete_changement_demande", "prete_annulation_demandee"})
+
+
+def _la_visee_est_prete(fiche_de_l_appel: dict[str, Any]) -> bool:
+    return contrat.la_visee_est_prete(fiche_de_l_appel)
+
+
+def _noter_la_demande_non_reglee(f: LaFiche, raison: str, cases: Iterable[str] = ()) -> None:
+    """10B-d (X10) : ce que la personne a demandé et que personne n'a réglé (commande prête, introuvable, base en panne) est noté dans la fiche de l'appel, jamais en base :
+    la fin de l'appel en alerte le restaurant si aucun transfert n'a décroché. ``cases`` : les cases de la fiche refusées, dont ce qui était demandé est gardé (l'alerte dit
+    la différence demandée). Le lieu servi est celui de la source ; le numéro long de la commande visée reste une donnée du code."""
+    visee = f.ctx.fiche.get(contrat.CLE_COMMANDE_VISEE)
+    lieu = getattr(f.source, "lieu", None)
+    avant = f.ctx.fiche.get(contrat.CLE_DEMANDE_NON_REGLEE) or {}
+    demande = {**(avant.get("demande") or {} if avant.get("raison") == raison else {}), **{c: copy.deepcopy(f.fiche[c]) for c in cases if c in contrat.CASES_QUI_CHANGENT_LA_COMMANDE and c in f.fiche}}
+    f.ctx.fiche[contrat.CLE_DEMANDE_NON_REGLEE] = {
+        "raison": raison,
+        **({"etablissement_id": lieu.etablissement_id} if lieu is not None else {}),
+        **({"telephone": telephone} if (telephone := contexte_appelant_affiche(f.ctx)) else {}),  # le téléphone du client : l'alerte d'une commande introuvable ne connaît que lui
+        **({"numero": visee["numero"]} if isinstance(visee, dict) and raison in RAISONS_D_UNE_COMMANDE_PRETE else {}),
+        **({"demande": demande} if demande else {}),
+    }
+
+
+def _noter_la_demande_sur_une_prete(f: LaFiche, cases: Iterable[str]) -> None:
+    """La commande visée est prête et la fiche voulait la changer ou l'annuler : annulation si une des cases annule, sinon changement ; les autres cases (les informations)
+    ne sont pas une demande."""
+    cases = [c for c in cases if c in CASES_D_UNE_DEMANDE_SUR_UNE_PRETE]
+    if cases and _la_visee_est_prete(f.ctx.fiche):
+        annule = any(c in CASES_QUI_ANNULENT_LA_COMMANDE for c in cases)
+        _noter_la_demande_non_reglee(f, "prete_annulation_demandee" if annule else "prete_changement_demande", cases)
+
+
+def _laisser_la_prete_telle_quelle(f: LaFiche) -> Resultat:
+    """10B-d (audit, D3) : « laissez, c'est bon » ou « une commande à part » : la commande prête retrouvée est laissée telle quelle. La visée est relâchée (le panier d'un appel qui
+    n'a pas cette commande redevient celui d'une commande neuve : l'ajout suivant l'ouvre par le chemin ordinaire) et la demande notée sur elle tombe (aucune alerte). Rien n'est
+    écrit en base : la commande prête n'a jamais été touchée. Même case que « gardez-la » de l'annulation demandée (``garder_la_commande``), offerte tant que la prête est visée."""
+    fiche_de_l_appel = f.ctx.fiche
+    fiche_de_l_appel.pop(contrat.CLE_COMMANDE_VISEE, None)
+    if (fiche_de_l_appel.get(contrat.CLE_DEMANDE_NON_REGLEE) or {}).get("raison") in RAISONS_D_UNE_COMMANDE_PRETE:
+        fiche_de_l_appel.pop(contrat.CLE_DEMANDE_NON_REGLEE)
+    return Resultat("OK", {"commande_laissee_telle_quelle": True, "ou_en_est": "prete"}, "")
+
+
+async def _case_garder(f: LaFiche) -> Resultat:
+    """``garder_la_commande`` : sur une prête retrouvée, la laisser telle quelle ; sinon retirer la demande d'annulation (10B-c)."""
+    if _la_visee_est_prete(f.ctx.fiche):
+        return _laisser_la_prete_telle_quelle(f)
+    r = await moteur.garder_la_commande(f.source, f.p, f.appelant.appel_id)
+    if moteur.commande_de_l_appel(f.p) is not None:  # R2 : gardée, elle est rechargée ; un ajout dans la même fiche la change (comme après la recherche)
+        f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)
+    return r
+
+
+def _noter_la_prete_retrouvee(f: LaFiche, numero: str, numero_court: str, ou_en_est: str) -> None:
+    """10B-d (A1) : la commande retrouvée est prête : son numéro est gardé dans la fiche de l'appel (sans jamais être relâché par « laissez ») pour qu'une allergie dite dans l'appel
+    arrive à la cuisine. Une autre commande retrouvée ensuite, non prête, remplace cette note."""
+    fiche_de_l_appel = f.ctx.fiche
+    lieu = getattr(f.source, "lieu", None)
+    if ou_en_est != "prete":
+        fiche_de_l_appel.pop(contrat.CLE_PRETE_RETROUVEE, None)
+        return
+    fiche_de_l_appel[contrat.CLE_PRETE_RETROUVEE] = {
+        "numero": numero, "numero_court": numero_court, **({"etablissement_id": lieu.etablissement_id} if lieu is not None else {}),
+        **({"telephone": telephone} if (telephone := contexte_appelant_affiche(f.ctx)) else {}),
+    }
 
 
 async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
@@ -1352,7 +1446,7 @@ async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
     fiche_de_l_appel = f.ctx.fiche
     demande = {k: v for k, v in f.fiche[contrat.CASE_RETROUVER].items() if v not in (None, "", [])}
     essais = int(fiche_de_l_appel.get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0)
-    transfert_regle = bool((f.ctx.appel or {}).get(CLE_NUMERO_TRANSFERT))
+    transfert_regle = _transfert_de_l_appel(f.ctx) == "possible"
     r = await moteur.retrouver_commande(f.source, f.p, f.regles, f.appelant, demande=demande, essais=essais, transfert_regle=transfert_regle)
     if r.statut == "OK":
         numero = str(r.faits[CLE_NUMERO_RETROUVE])
@@ -1366,29 +1460,45 @@ async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
             fiche_de_l_appel[contrat.CLE_RETROUVEE_NON_RECHARGEE] = numero
             return Resultat("INDISPONIBLE", {"lecture_impossible": True, "commande_pas_rechargee": True}, ""), contrat.CASE_RETROUVER
         fiche_de_l_appel.pop(contrat.CLE_RETROUVEE_NON_RECHARGEE, None)
-        fiche_de_l_appel[contrat.CLE_COMMANDE_VISEE] = {"numero_court": r.faits["commande"]["numero_court"], "numero": numero}
+        fiche_de_l_appel.pop(contrat.CLE_DEMANDE_NON_REGLEE, None)  # retrouvée : ce qui n'était pas réglé (introuvable, base en panne) l'est
+        fiche_de_l_appel[contrat.CLE_COMMANDE_VISEE] = {"numero_court": r.faits["commande"]["numero_court"], "numero": numero, "ou_en_est": r.faits["ou_en_est"]}
+        _noter_la_prete_retrouvee(f, numero, str(r.faits["commande"]["numero_court"]), str(r.faits["ou_en_est"]))
         if reprise:
             f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)
     elif r.statut == "INTROUVABLE":
         fiche_de_l_appel[contrat.CLE_ESSAIS_DE_RETROUVER] = essais + 1
+        if r.faits.get("il_manque") == "rien":
+            _noter_la_demande_non_reglee(f, "introuvable")
+    elif r.statut == "INDISPONIBLE":
+        _noter_la_demande_non_reglee(f, "panne_de_base")
     return r, contrat.CASE_RETROUVER
 
 
-def _refuse_faute_de_commande_rechargee(f: LaFiche, case: str) -> bool:
-    """Second audit de Pierre (petits) : la commande cherchée est retrouvée mais ne s'est pas rechargée (base en panne) : une case du panier qui la changerait est refusée
-    (``commande_pas_modifiable``), jamais faite sur un panier vide qui deviendrait une commande neuve. ``True`` : refusée."""
-    if case not in CASES_DU_PANIER_REFUSEES_SANS_COMMANDE or not f.ctx.fiche.get(contrat.CLE_RETROUVEE_NON_RECHARGEE) or moteur.commande_de_l_appel(f.p) is not None:
+def _refuse_faute_de_commande_modifiable(f: LaFiche, case: str) -> bool:
+    """La porte unique d'une case qui changerait ou annulerait une commande que cet appel n'a pas : second audit de Pierre (petits), la commande retrouvée ne s'est pas rechargée
+    (base en panne) ; 10B-d (C8), la commande retrouvée est PRÊTE (jamais ``finie`` : une commande ``pas_passee`` se refait). Refus ``commande_pas_modifiable``, jamais faite sur un panier
+    vide qui deviendrait une commande neuve à côté d'une commande qui part ou qui est partie. Prête : la demande est notée et le refus porte les faits ``ou_en_est`` et
+    ``transfert``. ``True`` : refusée."""
+    fiche_de_l_appel = f.ctx.fiche
+    if moteur.commande_de_l_appel(f.p) is not None:
         return False
-    f.refus.append(B.refus("commande_pas_modifiable", [case], a_faire=(
-        "la commande qu'elle cherche est retrouvée mais ne se recharge pas (base indisponible) : rien n'est ajouté ni changé ; dis-lui avec tes mots que tu la rouvres, "
-        "et refais la recherche")))
+    prete = _la_visee_est_prete(fiche_de_l_appel)
+    if case in contrat.CASES_QUI_CHANGENT_LA_COMMANDE and fiche_de_l_appel.get(contrat.CLE_RETROUVEE_NON_RECHARGEE):
+        f.refus.append(B.refus("commande_pas_modifiable", [case], a_faire=(
+            "la commande qu'elle cherche est retrouvée mais ne se recharge pas (base indisponible) : rien n'est ajouté ni changé ; dis-lui avec tes mots que tu la rouvres, "
+            "et refais la recherche")))
+        return True
+    if not (prete and case in CASES_D_UNE_DEMANDE_SUR_UNE_PRETE):
+        return False
+    _noter_la_demande_sur_une_prete(f, [case])
+    f.refus.append(B.refus("commande_pas_modifiable", [case], ou_en_est="prete", transfert=_transfert_de_l_appel(f.ctx), a_faire=(
+        "la commande qu'elle a retrouvée est prête : rien n'est ajouté, changé ni annulé, sa demande est notée pour le restaurant ; dis-lui avec tes mots où elle en est, puis ce que le fait transfert permet ; "
+        "si elle veut une commande à part, ou dit de laisser, pose garder_la_commande (avec ses articles pour la commande à part)")))
     return True
 
 
 async def _case_du_panier(f: LaFiche, case: str) -> tuple[Resultat, str | None] | None:
     """Les cases qui changent les lignes du panier (``None`` : la case n'en est pas une, ou elle est refusée faute de commande rechargée)."""
-    if _refuse_faute_de_commande_rechargee(f, case):
-        return None
     cases = {"retirer_article": _case_retirer, "changer_quantite": _case_changer_quantite, "ajouter": _case_ajouter, "c_est_tout": _case_c_est_tout}
     return await cases[case](f) if case in cases else None
 
@@ -1415,10 +1525,7 @@ async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | Non
     if case == contrat.CASE_RETROUVER:
         return await _case_retrouver(f)
     if case == contrat.CASE_GARDER:
-        r = await moteur.garder_la_commande(f.source, f.p, f.appelant.appel_id)
-        if moteur.commande_de_l_appel(f.p) is not None:  # R2 : gardée, elle est rechargée ; un ajout dans la même fiche la change (comme après la recherche)
-            f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)
-        return r, case
+        return await _case_garder(f), case
     if case == "reponse":
         return None if f.reponse_sans_objet else await _case_reponse(f)
     return await _case_du_panier(f, case)
@@ -1434,12 +1541,29 @@ def heures_a_dire(f: LaFiche) -> list[Resultat]:
     return [r for r in f.bruts if r.manque == "heure_voulue" and not statut_qui_refuse(r.statut) and r.statut not in ("RETENU", "OK")][:1]
 
 
+def _case_passee(f: LaFiche, case: str) -> bool:
+    """Une case qui ne s'exécute pas : écartée, déjà faite, ou refusée par la porte de la commande modifiable (le refus est rangé dans la fiche)."""
+    return case in f.ecartees or "*" in f.ecartees or case in f.deja_faites or _refuse_faute_de_commande_modifiable(f, case)
+
+
+def _ecarter_les_cases_sous_condition(f: LaFiche) -> None:
+    """10B-d (G2) : la recherche est faite et la commande n'est pas PRÊTE (pas prête, introuvable, base en panne, ou recherche pas jouée) : les cases des lignes lues sous condition sont
+    ``case_sans_objet`` comme avant R1 : rien n'est changé sur des lignes que personne n'a lues. Retrouvée prête, elles restent : la porte des cases du panier les refuse et les note."""
+    cases, f.sous_condition = sorted(f.sous_condition), set()
+    for c in cases:
+        f.fiche.pop(c, None)
+    f.ecartees |= set(cases)
+    f.refus.append(B.refus("case_sans_objet", cases, a_faire="pas ouvert maintenant, rien n'en est pris ; le reste de la fiche est fait"))
+
+
 async def _appliquer(f: LaFiche) -> None:
     """Les cases dans l'ordre du code, chacune par son opération nommée."""
     if "ajouter" in f.deja_faites:
         _ranger_la_fiche_refaite(f)
+    if f.sous_condition and (contrat.CASE_RETROUVER in f.ecartees or contrat.CASE_RETROUVER in f.deja_faites or contrat.CASE_RETROUVER not in f.fiche):
+        _ecarter_les_cases_sous_condition(f)  # la recherche ne se joue pas dans cette fiche : rien ne dit que la commande est prête
     for case in ordre_des_cases(f.fiche):
-        if case in f.ecartees or "*" in f.ecartees or case in f.deja_faites:
+        if _case_passee(f, case):
             continue
         sortie = await _appliquer_la_case(f, case)
         if sortie is None:
@@ -1450,8 +1574,15 @@ async def _appliquer(f: LaFiche) -> None:
             f.dernier = r
             f.bruts.append(r)
         f.ex.executees.append(case)
+        if case == contrat.CASE_RETROUVER and f.sous_condition and not _retrouvee_prete(r):
+            _ecarter_les_cases_sous_condition(f)
         if case == contrat.CASE_RETROUVER and moteur.commande_de_l_appel(f.p) is None and _refuser_la_suite_de_retrouver(f):
             return
+
+
+def _retrouvee_prete(r: Resultat) -> bool:
+    """La recherche de cette fiche a retrouvé une commande PRÊTE (le fait du moteur, jamais une clé d'un tour d'avant)."""
+    return r.statut == "OK" and (r.faits or {}).get("ou_en_est") == "prete"
 
 
 def _refuser_la_suite_de_retrouver(f: LaFiche) -> bool:
@@ -1462,6 +1593,7 @@ def _refuser_la_suite_de_retrouver(f: LaFiche) -> bool:
     restantes = [c for c in ordre[ordre.index(contrat.CASE_RETROUVER) + 1:] if c not in f.ecartees and c not in f.deja_faites]
     if not restantes:
         return False
+    _noter_la_demande_sur_une_prete(f, restantes)
     f.refus.append(B.refus("commande_pas_modifiable", restantes, a_faire=(
         "rien n'est exécuté des cases refusées : la commande cherchée n'est pas reprise (faits de retrouver_une_commande_enregistree) ; "
         "dis-lui avec tes mots où elle en est, puis demande-lui ce qu'elle veut")))
@@ -2027,7 +2159,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
                 avant = p["version"]
                 etat_d_avant = {k: p.get(k) for k in ("enregistree", "annulee", "numero_de_la_commande_annulee")}
                 contexte = SimpleNamespace(source=source, panier=p, regles=regles, fiche=ctx.fiche, appel=ctx.appel, run_id=getattr(ctx, "run_id", None),
-                                           enregistrement=None)
+                                           enregistrement=None, configurations=getattr(ctx, "configurations", None))
                 retour = await executer_la_fiche(dict(arguments or {}), contexte)
                 etat_pour_le_modele.retenir(p, source)
                 DU.assembler(retour, poser_le_minimum(ctx, p, retour), await moteur.faits_du_metier_a_donner(ctx, source, p, regles, retour),

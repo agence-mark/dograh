@@ -28,11 +28,24 @@ def _resume(commande: dict[str, Any]) -> str:
     return ", ".join(f"{l['quantite']} {l['nom']}" for l in commande.get("lignes") or [])
 
 
-async def secours_de_la_commande(connexion: Connexion, organization_id: int | None, etablissement_id: int, commande: dict[str, Any], raison: str, *, nouvelle: bool = False) -> dict[str, Any]:
+MODELE_SMS_ENVOI_RATE = "Commande {{numero_court}} NON transmise a la caisse ({{raison}}) : {{resume}}. Client {{telephone}}"
+MODELE_SMS_RESTEE_NOUVELLE = "Commande {{numero_court}} sans reponse de la caisse ({{raison}}) : {{resume}}. Client {{telephone}}"
+RAISON_ALLERGIE_NON_TRANSMISE = "allergie_non_transmise"  # son texte porte déjà l'allergie : pas de ligne en plus
+NUMERO_MASQUE = "numéro masqué"  # 10B-d (A3) : ce que le restaurant lit quand l'appel n'avait pas de numéro (jamais « Client - » ni un blanc)
+LIGNE_ALLERGIE_DU_SMS = "ALLERGIE {{allergie_dite}}, prévenez la cuisine."  # 10B-d (A1) : en tête de tout SMS d'alerte d'une commande où une allergie a été dite
+LIGNE_REMPLACE = "Modification de {court}, l'ancienne est encore en caisse : corrigez-la, ne la refaites pas."  # 10B-d : une commande neuve qui en remplace une déjà partie
+
+
+async def secours_de_la_commande(
+    connexion: Connexion, organization_id: int | None, etablissement_id: int, commande: dict[str, Any], raison: str, *, nouvelle: bool = False,
+    modele_sms: str | None = None, ticket: bool = True, cle: str | None = None, detail: str = "", allergie: str = "",
+) -> dict[str, Any]:
+    """L'échelle de secours. ``modele_sms`` et ``ticket`` viennent de la table des textes d'alerte (10B-d) ; les défauts sont ceux d'un envoi raté (``ticket=True`` : la commande
+    s'imprime pour être saisie). Une commande sans numéro (un client qui n'a pas retrouvé la sienne) n'a ni ticket ni clé propre : ``cle`` est alors exigée."""
     bilan: dict[str, Any] = {"ticket": "aucune_imprimante", "sms": 0, "appel": "non_fait"}
-    numero = str(commande["numero"])
+    numero = str(commande.get("numero") or "")
     try:
-        if await liaison_db.imprimante(connexion, etablissement_id) is not None:
+        if ticket and numero and await liaison_db.imprimante(connexion, etablissement_id) is not None:
             async with connexion.transaction():  # son point de reprise : une erreur SQL du ticket ne défait pas la transaction de l'appelant (la marque du filet)
                 cree = await liaison_db.creer_le_ticket(connexion, etablissement_id, numero)
             bilan["ticket"] = "pose" if cree else "deja_la"
@@ -41,11 +54,16 @@ async def secours_de_la_commande(connexion: Connexion, organization_id: int | No
         logger.error(f"[.mark] Rescue ticket for order {numero} failed: {type(erreur).__name__}")
     if organization_id is not None:
         try:
-            fiche = {"numero_court": commande.get("numero_court") or numero[:8], "resume": _resume(commande), "telephone": (commande.get("client") or {}).get("telephone") or "", "raison": raison}
-            modele = ("Commande {{numero_court}} sans reponse de la caisse ({{raison}}) : {{resume}}. Client {{telephone}}" if nouvelle
-                      else "Commande {{numero_court}} NON transmise a la caisse ({{raison}}) : {{resume}}. Client {{telephone}}")
+            fiche = {"numero_court": commande.get("numero_court") or numero[:8], "resume": _resume(commande), "telephone": (commande.get("client") or {}).get("telephone") or NUMERO_MASQUE,
+                     "raison": raison, **({"detail": detail} if detail else {})}
+            modele = modele_sms or (MODELE_SMS_RESTEE_NOUVELLE if nouvelle else MODELE_SMS_ENVOI_RATE)
+            if allergie and modele_sms is not None and raison != RAISON_ALLERGIE_NON_TRANSMISE:  # 10B-d (A1) : l'allergie dite, EN TÊTE : le SMS coupé à 160 ne la perd jamais
+                modele = f"{LIGNE_ALLERGIE_DU_SMS} {modele}"
+                fiche["allergie_dite"] = allergie
+            if commande.get("modification") and modele_sms is None:
+                modele = f"{LIGNE_REMPLACE.format(court=commande['modification']['remplace'])} {modele}"
             for destinataire in await sms_resto.numeros_du_gerant(connexion, etablissement_id):
-                if await sms_resto.envoyer_un_sms(organization_id, destinataire, modele, fiche, f"secours:{etablissement_id}:{numero}"):
+                if await sms_resto.envoyer_un_sms(organization_id, destinataire, modele, fiche, cle or f"secours:{etablissement_id}:{numero}"):
                     bilan["sms"] += 1
         except Exception as erreur:  # noqa: BLE001
             logger.error(f"[.mark] Rescue SMS for order {numero} failed: {type(erreur).__name__}")

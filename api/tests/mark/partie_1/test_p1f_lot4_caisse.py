@@ -36,7 +36,7 @@ def test_les_quatre_messages_citent_le_numero_court_et_le_telephone_par_la_meme_
         EC.texte_du_total_non_relu(SANS_NUMERO_COURT),
     ]
     for sujet, corps in textes:
-        assert "8f0d6c64" in sujet and "Téléphone : -" in corps
+        assert "8f0d6c64" in sujet and "Téléphone : numéro masqué" in corps
     for sujet, corps in (EC.texte_du_secours(AVEC, "x"), AC.texte_de_l_annulation_perdue(AVEC, 5)):
         assert "C7" in sujet and "+33600000001" in corps
 

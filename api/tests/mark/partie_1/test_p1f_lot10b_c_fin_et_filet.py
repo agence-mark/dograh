@@ -29,6 +29,7 @@ from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import (
     CASE_ANNULER,
     REGINA,
     changer,
+    alertes_de_la_raison,
     ligne,
     lignes_de_l_appel,
     premiere_commande,
@@ -172,7 +173,7 @@ async def test_relecture_chez_la_caisse_a_la_fin(essai_de, monkeypatch, cas):
     else:
         assert prise.annulees == [ancienne] and (await ligne(e2, ancienne))["statut"] == "annulee"  # l'annulation part quand même (contrat § 3)
         raison = FIN.RAISON_PRETE_ANNULEE
-    assert [t for _, t in alertes if raison in t and court in t], alertes
+    assert alertes_de_la_raison(alertes, raison, court), alertes
 
 
 # --------------------------------------------------------------------------- garde 7

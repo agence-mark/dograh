@@ -23,13 +23,13 @@ from api.services.commande.porte import (
     A_FAIRE_DE_LA_COMMANDE_PERDUE,
     CLE_DES_PAROLES,
     ESSAIS_DE_RETROUVER,
+    _transfert_de_l_appel,
     faits_publics_de_la_commande,
     ouvrir_la_source,
     poser_l_issue,
     regles_de_la_commande,
 )
 from api.services.commande.porte import executer as executer_de_la_commande
-from api.services.etablissements.appel import CLE_NUMERO_TRANSFERT
 from api.services.integrations.connectors.catalogue import version_de_l_appel
 
 VERSION_DU_MOTEUR_UNIQUE = 7  # à partir d'ici le service retrouve par le même moteur que la fiche de la commande (tranche 10B-b) : plus de D60, deux données ou le numéro qui appelle
@@ -68,7 +68,7 @@ async def _retrouver_par_le_moteur_unique(ctx: Any, fiche: dict[str, Any], deman
     appelant = moteur.Appelant(affiche, str(ctx.run_id) if getattr(ctx, "run_id", None) else None)
     async with ouvrir_la_source(ctx) as source:
         r = await moteur.retrouver_commande(source, P.du_dossier(ctx.fiche), regles_de_la_commande(ctx), appelant, demande={c: v for c, v in demande.items() if v not in (None, "", [])},
-                                            essais=essais, transfert_regle=bool((ctx.appel or {}).get(CLE_NUMERO_TRANSFERT)))
+                                            essais=essais, transfert_regle=_transfert_de_l_appel(ctx) == "possible")
     resultats.append({"operation": "retrouver_une_commande_enregistree", "statut_du_module": r.statut, "faits": faits_publics_de_la_commande(r)})
     if r.statut == "INTROUVABLE":
         fiche[contrat.CLE_ESSAIS_DE_RETROUVER] = essais + 1

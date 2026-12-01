@@ -33,6 +33,7 @@ from api.tests.mark.partie_1 import aides_de_la_commande as AC
 from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import (
     CASE_ANNULER,
     REGINA,
+    alertes_de_la_raison,
     changer,
     faits,
     faits_du_changement,
@@ -165,7 +166,7 @@ async def test_retrait_refuse_de_l_ancienne_alerte_une_fois(essai_de, monkeypatc
     for _ in range(2):
         await _le_filet(e2)
     assert e2.source.prise.annulees == []
-    vues = [t for _, t in alertes if court in t and "retirer_l_ancien_ticket" in t]
+    vues = alertes_de_la_raison(alertes, "retirer_l_ancien_ticket", court)
     assert len(vues) == 1, alertes
 
 
@@ -274,7 +275,7 @@ async def test_annulation_perdue_base_coupee_au_oui_et_a_la_fin(essai_de, monkey
         assert (await ligne(e2, ancienne))["statut"] == "annulee" and e2.source.prise.annulees == [ancienne]
     else:
         assert e2.source.prise.annulees == []
-        assert len([t for _, t in alertes if court in t and FIN.RAISON_PRETE_ANNULEE in t]) == 1, alertes
+        assert len(alertes_de_la_raison(alertes, FIN.RAISON_PRETE_ANNULEE, court)) == 1, alertes
 
 
 async def test_demande_retentee_refusee_parce_que_remise_alerte_a_la_fin(essai_de, monkeypatch):
@@ -298,7 +299,7 @@ async def test_demande_retentee_refusee_parce_que_remise_alerte_a_la_fin(essai_d
 
     await CH.refaire_l_annulation(e2.source, e2.p, str(e2.ctx.run_id))  # la retente du tour suivant (le crochet de l'appel) : refusée par la base, la commande est remise
     await e2.finir_l_appel()
-    assert len([t for _, t in alertes if court in t and FIN.RAISON_PRETE_ANNULEE in t]) == 1, alertes
+    assert len(alertes_de_la_raison(alertes, FIN.RAISON_PRETE_ANNULEE, court)) == 1, alertes
 
 
 # --------------------------------------------------------------------------- point 7

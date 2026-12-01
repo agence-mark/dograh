@@ -31,7 +31,7 @@ from api.services.base_client import rattachement
 from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
 from api.services.commande.moteur.changement import CLE_ANNULATION_DEMANDEE_A_REFAIRE
-from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER
+from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, allergie_de_la_commande
 from api.services.commande.note import reunir_les_allergies
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.envoi_caisse import (
@@ -65,6 +65,17 @@ def numero_accorde(fiche: dict | None) -> str | None:
     return str(numero) if numero and ETAPE.courante(p) == ETAPE.ENREGISTREE else None
 
 
+def allergie_dite(fiche: dict | None) -> str:
+    """10B-d (A1) : l'allergie dite dans cet appel, à la fin : la porte unique de l'alerte d'une commande prête. Celle que le lecteur de la commande rend (``allergie_de_la_commande`` :
+    ce que le greffier a recopié dans le panier à un appel de la porte) ET celle qu'il a écrite depuis dans la fiche de l'appel (``fiche["allergie"]``), réunies : une allergie dite
+    après le dernier appel de la porte n'est jamais perdue. Vide : aucune."""
+    if not isinstance(fiche, dict):
+        return ""
+    du_panier = allergie_de_la_commande(P.du_dossier(fiche)) if isinstance(fiche.get(P.CLE), dict) else None
+    de_la_fiche = fiche.get("allergie")
+    return reunir_les_allergies(du_panier, de_la_fiche if isinstance(de_la_fiche, str) else None) or ""
+
+
 def allergie_non_transmise(fiche: dict | None) -> tuple[str, str] | None:
     """Second audit de Pierre (point 2) : ``(le numéro de la commande d'un autre appel, l'allergie dite)`` quand l'appel finit sur une commande reprise (gardée telle quelle, ou dont une
     allergie a retiré l'accord) sans l'avoir réécrite ni annulée, avec une allergie nouvelle que la cuisine ne connaît pas. ``None`` sinon."""
@@ -81,14 +92,22 @@ def allergie_non_transmise(fiche: dict | None) -> tuple[str, str] | None:
     return str(reprise["remplace"]), dite
 
 
+class _RienNEstParti(Exception):
+    """Aucun canal de l'alerte n'est parti : levée dans la transaction de la marque pour la défaire (R2)."""
+
+
 async def alerter_l_allergie_de_l_appel(c: Any, organization_id: int | None, appel_id: str, numero: str, allergie: str, secours: Secours = secours_par_defaut) -> None:
     """Second audit de Pierre (point 2) : le restaurant est alerté UNE fois par appel et par commande (``allergies_alertees_par``, posée avec l'alerte dans une transaction), que la
-    fin de l'appel ou le filet la joue."""
+    fin de l'appel ou le filet la joue. R2 : si aucun canal n'est parti (la panne est avalée plus bas), la marque est défaite avec la transaction : la fin rejouée alerte."""
     for etablissement_id in await liaison_db.ids_des_sites(c):
         if await liaison_db.etat_de_la_commande(c, etablissement_id, numero) is not None:
-            async with c.transaction():
-                if await liaison_db.marquer_l_allergie_alertee(c, etablissement_id, numero, appel_id):
-                    await alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, allergie)
+            try:
+                async with c.transaction():
+                    if await liaison_db.marquer_l_allergie_alertee(c, etablissement_id, numero, appel_id):
+                        if not await alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, allergie):
+                            raise _RienNEstParti
+            except _RienNEstParti:
+                logger.error(f"[.mark] Call {appel_id}: the allergy alert of order {numero} reached no one, its mark is undone for the next replay")
             return
 
 

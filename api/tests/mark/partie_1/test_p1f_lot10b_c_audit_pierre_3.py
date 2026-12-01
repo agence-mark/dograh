@@ -39,6 +39,7 @@ from api.tests.mark.partie_1.porte_essai import Essai
 from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_fable import _alertes
 from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import (
     REGINA,
+    alertes_de_la_raison,
     dans_le_retour,
     ligne,
     lignes_de_l_appel,
@@ -545,7 +546,7 @@ async def test_annulation_demandee_sur_une_commande_remise_avant_la_fin_alerte(e
     assert (await ligne(e2, ancienne))["annulation_demandee_par"] is not None
     await e2.monde.c.execute("UPDATE mark.resto_commande SET statut = 'terminee' WHERE numero = $1", uuid.UUID(ancienne))
     await e2.finir_l_appel()
-    assert len([t for _, t in alertes if court in t and FIN.RAISON_PRETE_ANNULEE in t]) == 1, alertes
+    assert len(alertes_de_la_raison(alertes, FIN.RAISON_PRETE_ANNULEE, court)) == 1, alertes
 
 
 # --------------------------------------------------------------------------- petits lus : la marque d'annulation sans appel

@@ -72,6 +72,7 @@ class VueDeLaCommande:
     objets_de_la_carte: dict[str, bool] = field(default_factory=dict)
     commande_visee: bool = False  # une commande déjà passée a été retrouvée dans cet appel (tranche 10B-b)
     annulation_demandee: bool = False  # cet appel a demandé l'annulation d'une commande d'un autre appel (10B-c, audit de Pierre, point 12)
+    visee_prete: bool = False  # la commande retrouvée dans cet appel est prête (10B-d, audit : elle ne se change ni ne s'annule, mais la demande se dit et se note : les cases du changement et de l'annulation restent montrées)
     reprise_gardee: bool = False  # une allergie a retiré l'accord d'une commande d'un autre appel reprise ici : elle reste la commande visée (10B-c, audit de Pierre, R1)
 
     @classmethod
@@ -82,10 +83,21 @@ class VueDeLaCommande:
 CLE_DES_OBJETS = "commande_objets_de_la_carte"
 CLE_DU_TOUR = "tour_de_la_personne"
 CLE_COMMANDE_VISEE = "commande_visee"  # dans la fiche de l'appel (jamais dans le panier) : ``{numero_court, numero}`` de la commande retrouvée par ``retrouver_une_commande_enregistree``
+# 10B-d : ce que la personne a demandé et que personne n'a réglé dans l'appel (dans la fiche de l'appel, jamais dans le panier) : ``{raison, etablissement_id, numero?, demande?}`` ; ``raison`` :
+# ``prete_changement_demande`` | ``prete_annulation_demandee`` (commande prête), ``introuvable``, ``panne_de_base``. La fin de l'appel en alerte l'établissement si aucun transfert n'a décroché.
+CLE_DEMANDE_NON_REGLEE = "demande_non_reglee"
+# 10B-d (A1) : la commande PRÊTE retrouvée dans cet appel, ``{numero, numero_court, etablissement_id, telephone}`` (dans la fiche de l'appel). Contrairement à ``CLE_COMMANDE_VISEE`` elle n'est jamais
+# relâchée par « laissez » : une allergie dite pendant l'appel arrive à la cuisine même quand la demande est retirée.
+CLE_PRETE_RETROUVEE = "prete_retrouvee"
 CLE_ESSAIS_DE_RETROUVER = "retrouver_essais"  # dans la fiche de l'appel : combien de recherches d'une commande déjà passée n'ont rien retrouvé (la base qui tombe ne compte pas)
 CLE_RETROUVEE_NON_RECHARGEE = "commande_retrouvee_non_rechargee"  # dans la fiche de l'appel : le numéro d'une commande retrouvée dont le rechargement a échoué (base coupée) ; tant qu'elle est là, le panier ne s'ouvre pas à côté
 CASE_RETROUVER = "retrouver_une_commande_enregistree"
 CASE_GARDER = "garder_la_commande"  # 10B-c (audit de Pierre, point 12) : « finalement, gardez-la », offerte seulement tant que la demande d'annulation tient
+
+
+def la_visee_est_prete(fiche_de_l_appel: dict[str, Any]) -> bool:
+    visee = fiche_de_l_appel.get(CLE_COMMANDE_VISEE)
+    return isinstance(visee, dict) and visee.get("ou_en_est") == "prete"
 
 
 def question_posee(question: dict | None, tour: int) -> bool:
@@ -112,6 +124,7 @@ def vue_de_l_appel(fiche: dict) -> VueDeLaCommande:
         ligne_de_formule=any(l.get("formule_id") or l.get("etapes") for l in p.get("lignes") or []),
         objets_de_la_carte=dict((fiche or {}).get(CLE_DES_OBJETS) or {}),
         commande_visee=bool((fiche or {}).get(CLE_COMMANDE_VISEE)),
+        visee_prete=la_visee_est_prete(fiche or {}),
         annulation_demandee=bool(p.get(ETAPE.CLE_ANNULATION_DEMANDEE)),
         reprise_gardee=ETAPE.reprise_gardee(p) is not None,
     )
@@ -201,7 +214,7 @@ def cases_d_annulation(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> 
     commande et annulez-la » dans une fiche. Audit de Pierre (R1) : une commande d'un autre appel reprise ici, dont une allergie a retiré l'accord, reste une commande
     enregistrée (celle de la caisse) : son annulation est celle d'une commande enregistrée, jamais un panier vidé qui la laisserait partir."""
     en_cours = bool((vue.lignes or vue.mode) and not vue.enregistree and not vue.annulee and not vue.reprise_gardee)
-    enregistree = bool(vue.enregistree and not vue.annulee) or vue.reprise_gardee or (retrouver_offerte and not retrouver_cachee(vue))
+    enregistree = bool(vue.enregistree and not vue.annulee) or vue.reprise_gardee or (retrouver_offerte and not retrouver_cachee(vue)) or vue.visee_prete  # prête : la demande d'annulation se dit, la porte la note et alerte, rien n'est annulé
     return ({"annuler_la_commande"} if en_cours else set()) | ({"annuler_une_commande_enregistree"} if enregistree else set())
 
 
@@ -229,13 +242,13 @@ def cases_cachees(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> set[s
     cachees = set(cases_de_la_carte(vue))
     if retrouver_cachee(vue):
         cachees.add(CASE_RETROUVER)
-    if not vue.annulation_demandee:
+    if not vue.annulation_demandee and not vue.visee_prete:  # prête : « laissez » et « une commande à part » relâchent la commande visée (10B-d, audit)
         cachees.add(CASE_GARDER)
     if not cases_de_fin_ouvertes(vue):
         cachees |= set(CASES_DE_FIN)
     elif not billet_visible(vue):
         cachees.add("rendu_sur")
-    if not vue.lignes:
+    if not vue.lignes and not vue.visee_prete:  # prête : le client peut vouloir « enlever le tiramisu », le panier ne la charge pas ; la porte refuse et note
         cachees |= set(CASES_DES_LIGNES)
     cachees |= {"annuler_la_commande", "annuler_une_commande_enregistree"} - cases_d_annulation(vue, retrouver_offerte)
     if reponse_selon_la_question(vue) == "absente":
