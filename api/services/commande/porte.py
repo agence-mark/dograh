@@ -121,6 +121,10 @@ A_FAIRE_DU_PRIX_AU_POIDS = ("dis-lui avec tes mots le poids de la ligne au poids
 A_FAIRE_DE_LA_REMISE = "dis-lui avec tes mots la remise que son code lui donne, avec son montant (faits.remises_a_dire)"  # C6 n° 11 (OFF3)
 A_FAIRE_DE_LA_REGLE = "dis-lui avec tes mots la règle de la ligne ou de l'article (faits.regle_de_la_ligne, faits.regles_a_dire)"
 A_FAIRE_DES_REFUS_A_DIRE = "dis-lui avec tes mots les refus de la fiche, avec leurs chiffres et leurs lieux (faits.refus_de_la_fiche)"
+A_FAIRE_DE_QUELLE_COMMANDE = ("plusieurs commandes de ce numéro (leurs numéros, heures et contenus sont dans les faits du retour) : demande-lui laquelle avec tes mots, puis refais la case "
+                              "retrouver_une_commande_enregistree avec ce qu'elle dit (le numéro de commande, ou un article dit par elle) ; rien n'est changé avant")
+A_FAIRE_DE_L_ANNULATION_DU_PANIER = ("le panier a des lignes (le fait lignes de ce refus) : rien n'est annulé, vidé ni changé par cette fiche ; demande-lui avec tes mots si c'est bien la commande en cours qu'elle veut annuler ou vider ; "
+                                     "sa confirmation, tu repasses la même fiche avec confirme")
 A_FAIRE_DE_L_ANNULATION = "demande-lui avec tes mots si elle est sûre de vouloir annuler sa commande, en disant le montant (faits.annulation_a_confirmer) ; rien n'est annulé avant son « oui »"
 A_FAIRE_DE_LA_COMMANDE_PERDUE = ("sa commande n'a pas été confirmée par la cuisine : dis-le-lui, et propose-lui de laisser un message à l'équipe pour qu'elle la rappelle ; "
                                  "si elle dit oui, laisser_un_message avec l'objet")
@@ -356,17 +360,27 @@ def _choix_proposes(r: Resultat, type_: str) -> list[str] | None:
     """Les choix que pose la question : les candidats d'un doute, ou (T41) les tailles d'une question ``variante`` (``options`` de la question du moteur), que le « oui » sans
     mot ne choisit pas entre elles (``_repondre_a_un_choix``) ; ``None`` quand la question n'en propose pas."""
     faits = r.faits or {}
+    if type_ == contrat.TYPE_QUELLE_COMMANDE:
+        return [str(c["numero_court"]) for c in faits.get("candidats") or [] if isinstance(c, dict) and c.get("numero_court")]
     if isinstance(faits.get("candidats"), list):
         return [str(c) for c in faits["candidats"]][:4]
     options = (faits.get("question") or {}).get("options")
     return [str(o) for o in options] if type_ == "variante" and isinstance(options, list) else None
 
 
+def _type_de_la_question(r: Resultat) -> str | None:
+    """Le type de la question qu'un retour du moteur ouvre (``None`` : aucune)."""
+    type_ = TYPES_DE_QUESTION.get(r.statut) or MANQUES_DE_QUESTION.get(r.manque or "") or (MANQUES_REFUSES_DE_QUESTION.get(r.manque or "") if statut_qui_refuse(r.statut) else None)
+    if r.statut == "AMBIGU" and (r.faits or {}).get("trouvee_par"):
+        return contrat.TYPE_QUELLE_COMMANDE  # Pierre 1 : plusieurs commandes retrouvées, et non un article en doute : la case de recherche reste offerte
+    if r.statut == "CHOIX_OBLIGATOIRE" and ((r.faits or {}).get("question") or {}).get("type") == formule_a_etapes.TYPE_DE_LA_QUESTION:
+        return formule_a_etapes.TYPE_DE_LA_QUESTION  # FOR2 : une étape de formule à choisir ouvre une question d'étape (sa réponse dans valeurs)
+    return type_
+
+
 def _question_de(r: Resultat, numero: int, tour: int, p_de_la_question: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """La question que pose un retour du moteur, numérotée par le code (E5) ; ``None`` quand le retour ne pose rien."""
-    type_ = TYPES_DE_QUESTION.get(r.statut) or MANQUES_DE_QUESTION.get(r.manque or "") or (MANQUES_REFUSES_DE_QUESTION.get(r.manque or "") if statut_qui_refuse(r.statut) else None)
-    if r.statut == "CHOIX_OBLIGATOIRE" and ((r.faits or {}).get("question") or {}).get("type") == formule_a_etapes.TYPE_DE_LA_QUESTION:
-        type_ = formule_a_etapes.TYPE_DE_LA_QUESTION  # FOR2 : une étape de formule à choisir ouvre une question d'étape (sa réponse dans valeurs)
+    type_ = _type_de_la_question(r)
     if type_ is None:
         return None
     # C7 B3 : le modèle pose la question avec ses mots (Evan 25/11 8 h 45) ; seule une question que le code dit lui-même (M108) garde son texte
@@ -444,6 +458,8 @@ async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: mote
         return moteur.repondre_au_numero_dicte(p, sens, appelant)  # DC10
     if question["type"] == moteur.TYPE_DE_LA_QUESTION_DU_NUMERO:
         return moteur.repondre_au_numero_affiche(p, sens, appelant)  # C7 : la seule voie par laquelle le numéro qui s'affiche est gardé ou refusé
+    if question["type"] == contrat.TYPE_QUELLE_COMMANDE:
+        return Resultat("OK", {"rien_ajoute": True}, "")  # Pierre 1 : rien à répondre ici, la case de recherche porte la réponse
     if question["type"] == RQ.TYPE_ANNULATION:
         if sens == "accepte":
             return await moteur.annuler_commande_enregistree(source, p, regles, appelant.appel_id)  # DC4, second temps : annulée, puis confirmée par le code
@@ -987,7 +1003,7 @@ async def _refus_des_cases(f: LaFiche, refus: list[dict]) -> None:
         refus.append(fin)
 
 
-def _dite_par_elle(champ: str, valeur: Any, paroles: list[str], dit: list[str]) -> bool:
+def _valeur_de_la_recherche_est_dite(champ: str, valeur: Any, paroles: list[str], dit: list[str]) -> bool:
     """Une valeur de la recherche d'une commande passée est dans ses mots : le téléphone par ses chiffres, le total et le numéro par leurs chiffres, le reste par ses mots."""
     if champ == "telephone":
         return valeur_dite_par_elle(valeur, "telephone", paroles)
@@ -1009,7 +1025,7 @@ def _refus_de_la_recherche(fiche: dict[str, Any], ctx: Any, paroles: list[str], 
         return None
     if int((ctx.fiche or {}).get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0) >= ESSAIS_DE_RETROUVER:
         return B.refus("deja_demande", [contrat.CASE_RETROUVER], reste="deux recherches n'ont rien retrouvé : la case ne se rejoue plus dans cet appel")
-    inventes = [c for c, v in demande.items() if v not in (None, "", []) and not _dite_par_elle(c, v, paroles, dit)]
+    inventes = [c for c, v in demande.items() if v not in (None, "", []) and not _valeur_de_la_recherche_est_dite(c, v, paroles, dit)]
     if inventes:
         return B.refus("valeur_pas_dans_ses_mots", [contrat.CASE_RETROUVER], valeurs={c: "" for c in inventes}, reste="une valeur pour retrouver une commande se prend seulement si elle est dite")
     return None
@@ -1111,9 +1127,9 @@ def _cases_non_prises(fiche: dict[str, Any]) -> list[str]:
 
 
 def _info_neuve(fiche: dict[str, Any]) -> bool:
-    """T36 (Evan, 29/11 20 h 55) : la fiche apporte une information neuve (paiement, prénom, numéro, adresse, heure, « c'est tout »…) : une case dite en plus de l'article, hors ``reponse`` ;
+    """T36 (Evan, 29/11 20 h 55) : la fiche apporte une information neuve (paiement, prénom, numéro, adresse, heure…) : une case dite en plus de l'article, hors ``reponse`` et ``c_est_tout`` (Pierre 4) ;
     une réponse sans valeur neuve ne justifie pas de prendre l'article pour le même."""
-    return any(c != "reponse" for c in _cases_non_prises(fiche))
+    return any(c not in ("reponse", "c_est_tout") for c in _cases_non_prises(fiche))  # Pierre 4 : « une autre margherita, c'est tout » n'apporte rien sur l'article redit
 
 
 def _articles_redits(fiche: dict[str, Any], completes: set[int] = frozenset()) -> list[dict[str, Any]]:
@@ -1448,6 +1464,8 @@ async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
     essais = int(fiche_de_l_appel.get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0)
     transfert_regle = _transfert_de_l_appel(f.ctx) == "possible"
     r = await moteur.retrouver_commande(f.source, f.p, f.regles, f.appelant, demande=demande, essais=essais, transfert_regle=transfert_regle)
+    if r.statut != "AMBIGU" and (f.question_avant or {}).get("type") == contrat.TYPE_QUELLE_COMMANDE:
+        RQ.fermer(f.p, f.question_avant)  # Pierre 1 : la question « quelle commande » est close par la recherche qui y répond (retrouvée, introuvable ou base en panne)
     if r.statut == "OK":
         numero = str(r.faits[CLE_NUMERO_RETROUVE])
         # Audit de Pierre (point 7) : la commande n'est « visée » (la recherche se cache) qu'APRÈS son rechargement ; une panne au rechargement lève avant la clé, la
@@ -1541,9 +1559,38 @@ def heures_a_dire(f: LaFiche) -> list[Resultat]:
     return [r for r in f.bruts if r.manque == "heure_voulue" and not statut_qui_refuse(r.statut) and r.statut not in ("RETENU", "OK")][:1]
 
 
+def _signature_du_panier(p: dict[str, Any]) -> list[Any]:
+    """T80 : ce qui fait « le même panier » entre la question et la confirmation : les lignes, leurs quantités, choix, retraits et notes (jamais la version : une information dite dans la
+    même fiche la fait avancer sans toucher aux lignes)."""
+    return [[l.get("n"), l.get("ref"), l.get("code"), l.get("quantite"), l.get("choix"), l.get("retires"), l.get("note")] for l in (*(p.get("lignes") or []), *(p.get("dits_en_attente") or []))]
+
+
+def _refuse_faute_de_confirmation(f: LaFiche, case: str) -> bool:
+    """T80, la porte unique qui défait le panier en cours : ``annuler_la_commande`` et ``vider_le_panier`` devant un panier qui a des lignes ne font rien au premier appel ; le refus
+    ``confirmation_necessaire`` rend le fait ``lignes`` (le panier a N lignes, confirmation du client nécessaire) et le modèle demande au client. Le second appel porte ``confirme`` : il
+    compte seulement si le refus du tour D'AVANT (le tour juste avant, jamais un plus ancien) l'a précédé devant le même panier (mêmes lignes : un ajout, un
+    retrait ou une modification entre les deux l'efface) ; le modèle qui pose ``confirme`` dès le premier appel n'a rien demandé. Seulement quand la version du gabarit montre la case
+    (la 6 ne la connaît pas). ``True`` : refusée."""
+    if case not in contrat.CASES_A_CONFIRMER or contrat.CASE_CONFIRME not in (_cases_montrees(f.ctx) or ()):
+        return False
+    lignes = len(f.p.get("lignes") or []) + len(f.p.get("dits_en_attente") or [])
+    if not lignes:
+        return False
+    avant = f.p.get(contrat.CLE_ANNULATION_A_CONFIRMER) or {}
+    if (f.fiche.get(contrat.CASE_CONFIRME) is True and avant.get("lignes") == lignes and avant.get("panier") == _signature_du_panier(f.p)
+            and int(avant.get("tour", f.tour)) == f.tour - 1):
+        f.p.pop(contrat.CLE_ANNULATION_A_CONFIRMER, None)
+        return False
+    f.p[contrat.CLE_ANNULATION_A_CONFIRMER] = {"lignes": lignes, "panier": _signature_du_panier(f.p), "tour": f.tour}
+    suite = [c for c in ordre_des_cases(f.fiche) if c != case and c not in f.ecartees and c not in f.deja_faites]
+    f.ecartees |= set(suite)  # piège n° 35 : la fiche d'un vidage non confirmé est refusée EN ENTIER (« on recommence tout, c'est au 12 rue de la République ») : rien n'est écrit, aucun fait de réussite, la confirmation rejoue la fiche
+    f.refus.append(B.refus("confirmation_necessaire", [case, *suite], lignes=lignes, a_faire=A_FAIRE_DE_L_ANNULATION_DU_PANIER))
+    return True
+
+
 def _case_passee(f: LaFiche, case: str) -> bool:
     """Une case qui ne s'exécute pas : écartée, déjà faite, ou refusée par la porte de la commande modifiable (le refus est rangé dans la fiche)."""
-    return case in f.ecartees or "*" in f.ecartees or case in f.deja_faites or _refuse_faute_de_commande_modifiable(f, case)
+    return case in f.ecartees or "*" in f.ecartees or case in f.deja_faites or _refuse_faute_de_commande_modifiable(f, case) or _refuse_faute_de_confirmation(f, case)
 
 
 def _ecarter_les_cases_sous_condition(f: LaFiche) -> None:
@@ -1553,7 +1600,7 @@ def _ecarter_les_cases_sous_condition(f: LaFiche) -> None:
     for c in cases:
         f.fiche.pop(c, None)
     f.ecartees |= set(cases)
-    f.refus.append(B.refus("case_sans_objet", cases, a_faire="pas ouvert maintenant, rien n'en est pris ; le reste de la fiche est fait"))
+    f.refus.append(B.refus_sans_objet(cases))
 
 
 async def _appliquer(f: LaFiche) -> None:
@@ -1574,6 +1621,8 @@ async def _appliquer(f: LaFiche) -> None:
             f.dernier = r
             f.bruts.append(r)
         f.ex.executees.append(case)
+        if case not in contrat.CASES_A_CONFIRMER and (f.p.get(contrat.CLE_ANNULATION_A_CONFIRMER) or {}).get("tour") != f.tour:
+            f.p.pop(contrat.CLE_ANNULATION_A_CONFIRMER, None)  # T80 : une autre case jouée après la question : le client a dit autre chose, la confirmation d'avant ne vaut plus
         if case == contrat.CASE_RETROUVER and f.sous_condition and not _retrouvee_prete(r):
             _ecarter_les_cases_sous_condition(f)
         if case == contrat.CASE_RETROUVER and moteur.commande_de_l_appel(f.p) is None and _refuser_la_suite_de_retrouver(f):
@@ -1894,6 +1943,8 @@ def _a_faire_de_la_fiche(refus, executees, nee) -> Any:
     a_faire = B.a_faire_des_refus(refus, executees)
     if nee is not None and nee.get("type") == RQ.TYPE_ANNULATION and not refus:
         a_faire = A_FAIRE_DE_L_ANNULATION
+    if nee is not None and nee.get("type") == contrat.TYPE_QUELLE_COMMANDE and not refus:
+        a_faire = A_FAIRE_DE_QUELLE_COMMANDE
     if nee is not None and nee.get("type") == formule_a_etapes.TYPE_DE_LA_QUESTION and not refus:
         a_faire = formule_a_etapes.A_FAIRE
     if nee is not None and nee.get("type") == "proposition" and not refus:
@@ -1909,12 +1960,12 @@ def _enveloppe_de_la_fiche(p, resultats, executees, refus, ecartees, dernier, ne
     q = CONV.question_de(p)
     question = None
     if isinstance(q, dict):
-        reponses = formule_a_etapes.REPONSES if q["type"] == formule_a_etapes.TYPE_DE_LA_QUESTION else None  # FOR2 : son choix, dans valeurs (B10)
+        reponses = formule_a_etapes.REPONSES if q["type"] == formule_a_etapes.TYPE_DE_LA_QUESTION else (("autre",) if q["type"] == contrat.TYPE_QUELLE_COMMANDE else None)  # FOR2 : son choix, dans valeurs (B10) ; Pierre 1 : pas de réponse, la case de recherche
         question = Question(q["id"], q["type"], q.get("texte") or "", *((reponses,) if reponses else ()))
     bloquant = (dernier is not None and (statut_qui_refuse(dernier.statut) or dernier.statut in ("INCOMPLETE", STATUT_MINIMUM))  # C2 : tout refus du module (liste d'exclusion)
                 and dernier.manque not in ("relecture",))
     statut = "PARTIEL" if refus or bloquant or refusants else ("ENREGISTREE" if dernier is not None and dernier.statut in STATUTS_ENREGISTRES else ("ANNULEE" if p.get("annulee") else "FAIT"))
-    if question is not None and statut == "FAIT" and q.get("type") in ("variante", "ambiguite", formule_a_etapes.TYPE_DE_LA_QUESTION):
+    if question is not None and statut == "FAIT" and q.get("type") in ("variante", "ambiguite", formule_a_etapes.TYPE_DE_LA_QUESTION, contrat.TYPE_QUELLE_COMMANDE):
         statut = "A_PRECISER"
     plus: dict[str, Any] = {"fiche_appliquee": bool(executees), "cases_executees": executees}
     if refus:

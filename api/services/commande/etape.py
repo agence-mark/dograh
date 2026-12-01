@@ -103,7 +103,7 @@ def annulee(p: dict[str, Any]) -> bool:
 def ecrite_par_cet_appel(enregistree: dict[str, Any] | None) -> bool:
     """10B-c (audit de Pierre, point 14) : cet appel a écrit une commande. Une commande d'un autre appel seulement reprise (``numero == remplace``) n'est pas écrite :
     tant que rien ne change, la commande est celle de l'autre appel."""
-    return bool(enregistree) and enregistree.get("numero") != enregistree.get("remplace")
+    return bool(enregistree) and (not enregistree.get("remplace") or enregistree.get("numero") != enregistree.get("remplace"))  # sans ``remplace`` : jamais une reprise
 
 
 def reprise_gardee(p: dict[str, Any]) -> dict[str, Any] | None:

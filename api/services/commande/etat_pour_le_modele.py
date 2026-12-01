@@ -270,12 +270,19 @@ CHAMPS_DU_GREFFIER = {"mode_de_retrait": "mode de retrait", "adresse": "adresse"
 LIGNE_DU_GREFFIER = "- Noté par le greffier (une proposition ; seule la fiche écrit dans la commande) : "
 
 
+def _commande_reprise(e: dict[str, Any]) -> str:
+    """T66a : le fait d'une commande retrouvée d'un appel précédent (son numéro, où elle en est en quatre mots fermés) ; texte au modèle, jamais à la voix."""
+    return f"Commande retrouvée d'un appel précédent (numéro {e.get('numero_court') or e.get('numero')}, {e.get('ou_en_est') or 'état inconnu'})"
+
+
 def ligne_de_l_appel(fiche: Any) -> str:
     """La ligne de la commande dans l'état de l'appel montré à l'accueil (``banc-b13/commande_b13.py`` ``etat_appel_v6``, mot pour mot)."""
     p = fiche.get(P.CLE) if isinstance(fiche, dict) else None
     p = P.du_dossier(fiche) if isinstance(p, dict) and "lignes" in p else P.nouveau()  # la montée d'un ancien panier : ``du_dossier``, seule
     if p.get("enregistree") and not p.get("annulee"):
         e = p["enregistree"] or {}
+        if not ETAPE.ecrite_par_cet_appel(e):  # T66a : une commande d'un autre appel seulement reprise n'est pas « de cet appel »
+            return f"- {_commande_reprise(e)}."
         return f"- Commande de cet appel : enregistrée (numéro {e.get('numero_court') or e.get('numero')})."
     if p.get("annulee"):
         return "- Commande de cet appel : annulée."
@@ -452,7 +459,12 @@ def texte(fiche: dict | None, appel: dict | None = None) -> str | None:
         connu = p.get(CLE_CONNU) if isinstance(p.get(CLE_CONNU), dict) else {}
         lignes_de_l_etat = [ENTETE]
         enregistree = p.get("enregistree")
-        if enregistree and not p.get("annulee"):
+        if enregistree and not p.get("annulee") and not ETAPE.ecrite_par_cet_appel(enregistree):
+            lignes_de_l_etat.append(  # T66a : une commande d'un autre appel seulement reprise : rien n'est « de cet appel » tant que rien ne change
+                f"- {_commande_reprise(enregistree)} : la changer passe par changer_quantite ou les cases du mode de retrait, de l'adresse et de l'heure ; "
+                "l'annuler, par annuler_une_commande_enregistree."
+            )
+        elif enregistree and not p.get("annulee"):
             numero = (enregistree or {}).get("numero_court") or (enregistree or {}).get("numero")
             lignes_de_l_etat.append(
                 f"- Commande de cet appel enregistrée (numéro {numero}) : la changer passe par changer_quantite ou les cases du mode de retrait, de "

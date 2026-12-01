@@ -5,6 +5,8 @@ Les essais passent par la vraie porte et la vraie source (montage ``porte_essai.
 
 from __future__ import annotations
 
+from api.tests.mark.partie_1.aides_de_la_commande import annuler_en_confirmant
+
 from pathlib import Path
 
 import pytest
@@ -296,7 +298,7 @@ async def test_annuler_ne_recommence_pas(essai_de):
     e = await essai_de()
     await _a_emporter(e)
     await _une_margherita(e)
-    r = await e.tour("non laissez tomber", annuler_la_commande=True)
+    r = await annuler_en_confirmant(e, "non laissez tomber", annuler_la_commande=True)
     assert e.p.get("annulee") is True and e.p["lignes"] == [] and r["statut"] == "ANNULEE", r
 
 
@@ -308,7 +310,7 @@ async def test_lire_n_efface_rien_vider_le_panier_vide(essai_de):
 
     await porte.executer(SimpleNamespace(nom="lire"), {"sujet": "panier"}, e.ctx, 5.0)
     assert e.lignes() == [("Margherita Normale", 1, ())]
-    await e.tour("on recommence", vider_le_panier=True, ajouter=[{"article": "regina", "quantite": 1, "variante": "Normale"}])
+    await annuler_en_confirmant(e, "on recommence", vider_le_panier=True, ajouter=[{"article": "regina", "quantite": 1, "variante": "Normale"}])
     assert e.lignes() == [("Regina Normale", 1, ())] and not e.p.get("annulee"), e.retours[-1]
 
 

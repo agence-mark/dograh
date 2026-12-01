@@ -15,6 +15,7 @@ from api.services.actions_communes import parole as PAROLE
 from api.services.actions_communes.du import CLE_DU
 from api.services.commande.porte import CLE_TEXTES_DU_CODE
 from api.services.workflow import parole_de_la_fiche as PF
+from api.tests.mark.partie_1.aides_de_la_commande import annuler_en_confirmant
 
 MARGHERITA = {"article": "margherita", "quantite": 1, "variante": "Normale"}
 ANNONCE = "C'est noté."  # la phrase du modèle des combinaisons (``combinaisons.ANNONCE``), écrite avant l'exécution
@@ -61,7 +62,7 @@ async def test_annulee_seule_le_client_entend_l_annulation(essai_de):
     e = await essai_de()
     await _livraison_sans_adresse(e)
     cases = {"annuler_la_commande": True}
-    r = await e.tour("annulez tout", **cases)
+    r = await annuler_en_confirmant(e, "annulez tout", **cases)
     assert not e.p.get("lignes") and e.p.get("mode") == "livraison" and r.get("statut") == "ANNULEE", (e.p, r)
     assert _fait_du_code(e) == {"fait": "annulee_en_cours"}, _fait_du_code(e)
 
@@ -71,7 +72,7 @@ async def test_videe_et_annulee_avec_une_heure_le_modele_repasse(essai_de):
     e = await essai_de()
     await _une_margherita_sans_proposition(e)
     cases = {"vider_le_panier": True, "annuler_la_commande": True, "heure": "dix-neuf heures"}
-    r = await e.tour("on vide et on annule, pour dix-neuf heures", **cases)
+    r = await annuler_en_confirmant(e, "on vide et on annule, pour dix-neuf heures", **cases)
     assert r.get("raison") == "annulation_ou_suite" and e.p.get("lignes"), (e.p, r)
     d = PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": ANNONCE, **cases})
     assert d.mode == PAROLE.SECOND_PASSAGE, d
@@ -83,7 +84,7 @@ async def test_la_phrase_qui_dit_l_annulation_et_demande_ce_qui_manque_est_dite(
     e = await essai_de()
     await _livraison_sans_adresse(e)
     cases = {"annuler_la_commande": True}
-    r = await e.tour("annulez tout", **cases)
+    r = await annuler_en_confirmant(e, "annulez tout", **cases)
     phrase = "C'est annulé. En livraison, à quelle adresse ?"
     assert not PF.annonce_non_fondee("La commande est annulée.", e.p), e.p  # la même règle juge la phrase du second passage
     d = PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": phrase, **cases})
@@ -120,7 +121,7 @@ async def test_videe_puis_annulee_le_client_entend_l_annulation(essai_de):
     e = await essai_de()
     await _une_margherita_sans_proposition(e)
     cases = {"vider_le_panier": True, "annuler_la_commande": True}
-    r = await e.tour("on vide et on annule", **cases)
+    r = await annuler_en_confirmant(e, "on vide et on annule", **cases)
     assert _fait_du_code(e) == {"fait": "annulee_en_cours"}, _fait_du_code(e)
     phrase = "C'est annulé. Qu'est-ce que je vous mets ?"
     d = PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": phrase, **cases})
@@ -152,7 +153,7 @@ async def test_le_journal_du_tour_est_ecrit_avant_le_jugement(essai_de):
     e = await essai_de()
     await _livraison_sans_adresse(e)
     cases = {"annuler_la_commande": True}
-    r = await e.tour("annulez tout", **cases)
+    r = await annuler_en_confirmant(e, "annulez tout", **cases)
     assert J.fait_accompli(e.p) == {"fait": "annulee_en_cours"} and not J.dit_a_un_tour_d_avant(e.p, J.FAIT_ACCOMPLI), e.p  # écrit avant tout jugement
     assert not PF.annonce_non_fondee("C'est annulé.", e.p)
     PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": "C'est annulé. En livraison, à quelle adresse ?", **cases})

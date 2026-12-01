@@ -50,6 +50,14 @@ def reste_sans(cases: Iterable[str]) -> str:
     return "refais la fiche sans " + ", ".join(sorted(set(cases)))
 
 
+def refus_sans_objet(cases: Iterable[str]) -> Refus:
+    """Une case que ce tour ne montre pas : rien n'en est pris. Sa consigne entière dit « le reste est fait » ; son ``reste`` (T58c) n'en dit rien : le refus partiel le dit une seule fois, avec les cases faites."""
+    debut = "pas ouvert maintenant, rien n'en est pris"
+    r = refus("case_sans_objet", cases, a_faire=debut + " ; le reste de la fiche est fait")
+    r.reste = debut
+    return r
+
+
 def a_faire_du_refus_partiel(premier: dict[str, Any], executees: Iterable[str]) -> str:
     """C6 (lot 19 bis) : quand une case est refusée mais que d'AUTRES cases de la même fiche ont été exécutées, le retour dit ce qui est fait (« rien n'est changé » serait faux).
     Il ne demande plus au modèle de ne pas refaire la fiche : une case déjà faite dans le tour n'est jamais refaite (``idempotence.case_deja_faite``, B4). Un refus de la fiche
@@ -78,7 +86,7 @@ def ecarter_les_cases_sans_objet(fiche: dict[str, Any], cases_montrees: Iterable
         return fiche, None, None
     cases = sans_objet["cases"]
     if all("[" not in c and "." not in c for c in cases) and set(fiche) - set(cases) - {"a_dire"}:
-        ecartee = refus("case_sans_objet", cases, a_faire="pas ouvert maintenant, rien n'en est pris ; le reste de la fiche est fait")
+        ecartee = refus_sans_objet(cases)
         return {k: v for k, v in fiche.items() if k not in cases}, ecartee, None
     return fiche, None, sans_objet
 

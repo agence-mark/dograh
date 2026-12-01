@@ -12,6 +12,8 @@ envoyer la ligne sans nouveau « oui ». Il la passe à ``annulee`` et alerte le
 
 from __future__ import annotations
 
+from api.tests.mark.partie_1.aides_de_la_commande import annuler_en_confirmant
+
 from api.db.bases_clients import restauration
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
 from api.tests.mark.partie_1.test_p1f_lot8_a1_allergie_apres_le_oui import (
@@ -170,7 +172,7 @@ async def test_t35_r1_la_retente_survit_a_une_annulation_du_panier_et_le_filet_n
     assert await _lignes(e) == [(numero, "retenue")], await _lignes(e)
     AC.appel_de_l_essai(e)
     await AC.tour_de_parole(e, "bon, laissez tomber, j'annule")  # T38 : la retente part à la parole, avant la fiche du tour
-    await e.tour("bon, laissez tomber, j'annule", annuler_la_commande=True)
+    await annuler_en_confirmant(e, "bon, laissez tomber, j'annule", annuler_la_commande=True)
     alertes: list = []
     await _le_filet(e, alertes)
     assert e.source.prise.recues == [] and await _lignes(e) == [(numero, "annulee")], (e.source.prise.recues, await _lignes(e))

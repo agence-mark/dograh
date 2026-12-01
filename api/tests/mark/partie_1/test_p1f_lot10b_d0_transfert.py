@@ -227,7 +227,10 @@ def test_une_commande_ordinaire_est_inchangee_par_l_outil():
     """La fiche de la commande, les outils des autres étapes et l'ordre des outils de la commande restent ceux d'avant ; seul l'outil de transfert s'ajoute."""
     c7 = _fichier_du_contrat(7)
     fiche = next(o for o in c7["etapes"]["commande"]["outils"] if o["function"]["name"] == "fiche")
-    assert hashlib.sha256(json.dumps(fiche, sort_keys=True, ensure_ascii=False).encode()).hexdigest() == FICHE_DE_LA_COMMANDE_V7
+    sans_confirme = json.loads(json.dumps(fiche).replace('"confirme"', '"__"'))  # T80 : la case ``confirme`` est la seule différence voulue avec la fiche d'avant (tranche correctifs B)
+    def _sans(o):
+        return {k: _sans(v) for k, v in o.items() if k != "__"} if isinstance(o, dict) else [_sans(x) for x in o] if isinstance(o, list) else o
+    assert hashlib.sha256(json.dumps(_sans(sans_confirme), sort_keys=True, ensure_ascii=False).encode()).hexdigest() == FICHE_DE_LA_COMMANDE_V7
     assert [n for n in _noms(c7, "commande") if n != NOM_DE_L_OUTIL] == ["fiche", "lire", "rendre_la_main", "signaler_un_probleme", "fin"]
     assert _noms(c7, "commande").index(NOM_DE_L_OUTIL) == 2  # après lire : l'ordre du nœud (fiche, lire, transfert), puis ceux du moteur
     for etape in ("accueil", "reservation", "service"):

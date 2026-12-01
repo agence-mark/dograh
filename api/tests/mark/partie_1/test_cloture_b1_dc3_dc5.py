@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from api.tests.mark.partie_1.aides_de_la_commande import annuler_en_confirmant
+
 from api.services.actions_communes import conversation as CONV
 from api.services.commande import etape as ETAPE_
 from api.services.commande import registre as RQ
@@ -39,7 +41,7 @@ async def _annulee(e) -> None:
     await e.tour("à emporter", mode_de_retrait="emporter")
     await e.tour("une margherita normale", ajouter=[{"article": "margherita", "quantite": 1, "variante": "Normale"}])
     q = CONV.question_de(e.p)
-    await e.tour("non, et annulez tout", reponse={"question_id": q["id"], "sens": "refuse"}, annuler_la_commande=True)
+    await annuler_en_confirmant(e, "non, et annulez tout", reponse={"question_id": q["id"], "sens": "refuse"}, annuler_la_commande=True)
     assert ETAPE_.courante(e.p) == RQ.ANNULEE, e.p
 
 

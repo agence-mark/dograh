@@ -6,6 +6,8 @@ bancs B10 à B12 (cas cités par leur nom). Aucun test n'appelle un fournisseur 
 
 from __future__ import annotations
 
+from api.tests.mark.partie_1.aides_de_la_commande import annuler_en_confirmant
+
 from types import SimpleNamespace
 
 from api.services.actions_communes import conversation as CONV
@@ -380,7 +382,7 @@ async def test_issue_annulee_et_abandonnee(essai_de):
     await e.tour("une margherita normale", ajouter=[{"article": "margherita", "quantite": 1, "variante": "Normale"}])
     q = CONV.question_de(e.p) or {}
     reponse = {"reponse": {"question_id": q["id"], "sens": "refuse"}} if q else {}  # « obligatoire tant qu'une question attend » (contrat, lot 2)
-    await e.tour("non, laissez tomber, j'annule", annuler_la_commande=True, **reponse)
+    await annuler_en_confirmant(e, "non, laissez tomber, j'annule", annuler_la_commande=True, **reponse)
     assert e.fiche_de_l_appel.get("call_disposition") == "commande_annulee", (e.fiche_de_l_appel.get("call_disposition"), e.retours[-1])
     assert PORTE.issue_de_fin_d_appel(e.fiche_de_l_appel) is None  # une issue est posée : la fin de l'appel n'y touche pas
     # l'appel finit avec une commande commencée, ni enregistrée ni annulée : « abandonnée », posée à la fin (2678)

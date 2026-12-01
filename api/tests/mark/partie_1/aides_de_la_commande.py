@@ -220,3 +220,11 @@ async def tour_de_parole(e, parole: str = "vous fermez à quelle heure ?", *, ll
     tache = getattr(appel, "retente", None)  # aucune retente lancée : rien à attendre
     if attendre and tache is not None:
         await asyncio.wait({tache}, timeout=5.0)
+
+
+async def annuler_en_confirmant(e, parole: str, **cases) -> dict:
+    """T80 : « annulez » devant un panier qui a des lignes est refusé (``confirmation_necessaire``) ; le client confirme, la même fiche est redite avec ``confirme``. Rend le dernier retour."""
+    r = await e.tour(parole, **cases)
+    if "confirmation_necessaire" in {x.get("raison") for x in r.get("refus") or []}:
+        r = await e.tour("oui, celle-là", **cases, confirme=True)
+    return r

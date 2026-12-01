@@ -8,6 +8,8 @@ Inchangés : « Annulez tout » seul (annulée), « Annulez tout, une regina à 
 
 from __future__ import annotations
 
+from api.tests.mark.partie_1.aides_de_la_commande import annuler_en_confirmant
+
 from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes.enveloppe import REFUS_DE_LA_FICHE
 from api.tests.mark.partie_1 import glossaire as GL
@@ -61,14 +63,14 @@ async def test_annuler_et_une_valeur_rien_ne_bouge(essai_de):
 async def test_annuler_seul_annule(essai_de):
     """A3. Client « Annulez tout. » : annulée comme avant, la fiche n'est pas refusée."""
     e = await _commande_commencee(essai_de)
-    r = await e.tour("annulez tout", annuler_la_commande=True)
+    r = await annuler_en_confirmant(e, "annulez tout", annuler_la_commande=True)
     assert e.p.get("annulee") and not e.p.get("lignes") and r.get("raison") != RAISON, (e.p, r)
 
 
 async def test_vider_puis_regina_sans_question(essai_de):
     """A4. Client « Annulez tout, une regina à la place. » dit avec ``vider_le_panier`` + ``ajouter`` : le panier vidé, la regina seule, aucune question de refus."""
     e = await _commande_commencee(essai_de)
-    r = await e.tour("annulez tout, une regina à la place", vider_le_panier=True, ajouter=[REGINA])
+    r = await annuler_en_confirmant(e, "annulez tout, une regina à la place", vider_le_panier=True, ajouter=[REGINA])
     assert [l["nom"] for l in e.p["lignes"]] == ["Regina Normale"] and r.get("raison") != RAISON, (e.p.get("lignes"), r)
     assert (question_posee(e) or {}).get("type") not in ("annulation_a_confirmer",), question_posee(e)
 
@@ -76,14 +78,14 @@ async def test_vider_puis_regina_sans_question(essai_de):
 async def test_cases_exclues_inchangees(essai_de):
     """A5. « Non, et annulez tout » (réponse refuse + annuler) et « Annulez tout, c'est tout » (annuler + c_est_tout) : annulée, comme avant."""
     e = await _commande_commencee(essai_de)
-    await e.tour("annulez tout, c'est tout", annuler_la_commande=True, c_est_tout=True)
+    await annuler_en_confirmant(e, "annulez tout, c'est tout", annuler_la_commande=True, c_est_tout=True)
     assert e.p.get("annulee") and not e.p.get("lignes"), e.p
     e = await essai_de("casa-italia")
     await a_emporter(e)
     await premier_article(e)
     q = question_posee(e)
     assert q.get("type") == "proposition", q
-    await e.tour("non, et annulez tout", reponse={"question_id": q["id"], "sens": "refuse"}, annuler_la_commande=True)
+    await annuler_en_confirmant(e, "non, et annulez tout", reponse={"question_id": q["id"], "sens": "refuse"}, annuler_la_commande=True)
     assert e.p.get("annulee") and not e.p.get("lignes"), e.p
 
 
@@ -104,7 +106,7 @@ async def test_annuler_pendant_une_question_de_taille(essai_de):
     r = await e.tour("annulez tout, et une margherita", annuler_la_commande=True, ajouter=[{"article": "margherita", "quantite": 1, "variante": "Normale"}])
     _rien_ne_bouge(r, ["ajouter"])
     assert _etat(e) == avant and question_posee(e).get("id") == q["id"], (avant, _etat(e), question_posee(e))
-    await e.tour("annulez tout", annuler_la_commande=True)
+    await annuler_en_confirmant(e, "annulez tout", annuler_la_commande=True)
     assert e.p.get("annulee") and not e.p.get("lignes") and (CONV.question_de(e.p) or {}).get("type") != "variante", (e.p, CONV.question_de(e.p))
 
 
