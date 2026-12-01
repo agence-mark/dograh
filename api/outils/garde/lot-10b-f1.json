@@ -1,7 +1,7 @@
 {
  "lot": "10b-f1",
  "mode": "rapide",
- "commit_teste": "34ff664bf0f68fb244073e9b2a971a89233e28c1",
+ "commit_teste": "bc926ccfbbb899974f2e9939202d55cac3628efc",
  "base_de_comparaison": "86c0668d5629911f8b4b6b5ae020adcfe9ab5d92",
  "poste": "sa13",
  "vert": true,
@@ -26,7 +26,7 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.75s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.53s ========================"
   },
   "noqa": {
    "vert": true,
@@ -35,18 +35,17 @@
   "donnes": {
    "vert": true,
    "tests": [
-    "tests/mark/partie_1/test_p1f_lot10b_f1_cases_et_textes.py",
-    "tests/mark/partie_1/test_p1f_lot10b_f1_corrections.py",
-    "tests/mark/partie_1/test_p1f_lot5_gabarit.py",
-    "tests/mark/partie_1/test_p1f_lot4_installation.py",
-    "tests/mark/partie_1/test_l17_gabarit.py",
-    "tests/mark/partie_1/test_p1f_lot1_une_source.py",
-    "tests/mark/partie_1/test_l02_contrat.py",
-    "tests/mark/partie_1/test_cloture_b4_passation.py",
-    "tests/mark/partie_1/test_p1f_lot5_passation.py",
-    "tests/mark/partie_1/test_decisions_evan_schema_suit_la_version.py"
+    "tests/mark/partie_1/test_p1f_lot10b_b_retrouver.py",
+    "tests/mark/partie_1/test_p1f_lot10b_b_version.py",
+    "tests/mark/partie_1/test_p1f_lot10b_b_cloisonnement.py",
+    "tests/mark/partie_1/test_p1f_lot10b_c_annuler.py",
+    "tests/mark/partie_1/test_p1f_lot10b_c_changer.py",
+    "tests/mark/partie_1/test_p1f_lot10b_c_base.py",
+    "tests/mark/partie_1/test_p1f_lot10b_c_audit_fable.py",
+    "tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre.py",
+    "tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_2.py"
    ],
-   "sortie": "PASSED tests/mark/partie_1/test_decisions_evan_schema_suit_la_version.py::test_barriere_refuse_en_6_une_case_de_7[6-True]\nPASSED tests/mark/partie_1/test_decisions_evan_schema_suit_la_version.py::test_barriere_refuse_en_6_une_case_de_7[7-False]\nPASSED tests/mark/partie_1/test_decisions_evan_schema_suit_la_version.py::test_textes_d_etat_suivent_la_version\nPASSED tests/mark/partie_1/test_decisions_evan_schema_suit_la_version.py::test_agent_sans_marque_repli_dit\nPASSED tests/mark/partie_1/test_decisions_evan_schema_suit_la_version.py::test_la_reservation_ignore_la_version\n================ 180 passed, 36 warnings in 155.33s (0:02:35) ================="
+   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_2.py::test_nouvel_accord_apres_une_allergie_dit_le_nouveau_total\nPASSED tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_2.py::test_gardez_la_puis_un_ajout_change_la_commande\nPASSED tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_2.py::test_annulation_deja_demandee_par_un_autre_appel\nPASSED tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_2.py::test_mot_du_remplacement_reglable\nPASSED tests/mark/partie_1/test_p1f_lot10b_c_audit_pierre_2.py::test_declinaison_dite_gardee_a_la_reprise\n================== 97 passed, 1 warning in 140.69s (0:02:20) =================="
   }
  }
 }
