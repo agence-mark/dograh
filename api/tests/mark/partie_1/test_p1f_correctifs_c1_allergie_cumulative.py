@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from api.services.workflow.fiche_au_fil_de_leau import cumuler
 
 REGLAGES = Path(__file__).resolve().parents[3] / "services" / "gabarits" / "restauration" / "reglages.json"
@@ -38,9 +40,6 @@ def _elements(texte: str) -> set[str]:
 
 
 PAIRES_CUMULEES = [("lait", "lait de soja aussi", "lait de soja"), ("noix", "noix de coco aussi", "noix de coco"), ("lait de soja", "lait aussi", "lait"), ("noix de coco", "noix aussi", "noix")]
-
-
-import pytest  # noqa: E402
 
 
 @pytest.mark.parametrize(("premiere", "seconde", "autre"), PAIRES_CUMULEES)
