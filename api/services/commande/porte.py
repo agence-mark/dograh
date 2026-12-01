@@ -858,6 +858,7 @@ class LaFiche:
     dernier: Resultat | None = None
     fiche_qui_vide: bool = False  # T43 : le vidage ou l'annulation de cette fiche a vidé quelque chose (des lignes, des articles gardés, une commande enregistrée) ; l'annulation d'un panier déjà vide n'est pas un fait (M2 : « on vide et on annule » en est un)
     article_deja_note: list[dict[str, Any]] = field(default_factory=list)  # T36 : les articles redits, déjà au panier, que la fiche n'a pas ajoutés ; rendus au modèle (``faits.article_deja_note``)
+    sous_condition: set[str] = field(default_factory=set)  # 10B-d (G2) : les cases des lignes lues parce que la fiche cherche une commande ; gardées si elle est PRÊTE, sinon écartées (``case_sans_objet``)
     cle: str = ""  # la clé de la fiche DITE (``_cle_de_la_fiche``) : ``_case_ajouter`` la range quand un article est pris (``_ranger_l_article_redit`` aussi, T36), ``_fiche_redite`` la relit au tour d'après
 
     @property
@@ -902,17 +903,20 @@ async def _lire_appliquer_conclure(fiche_du_modele: dict[str, Any], ctx: Any, ex
 
 async def _lire_les_cases(ctx: Any, p: dict[str, Any], regles: Any, source: Any, fiche: dict[str, Any]):
     """La fiche entière : lisible, cases montrées dans ce tour (D52), bons types, réponse attendue, bonne question. Rend ``(fiche, réponse écartée, case écartée,
-    refus entier)``."""
+    refus entier, cases des lignes lues sous condition)``."""
     entier = B.fiche_illisible(fiche)
     if entier is not None:
-        return fiche, None, None, entier
+        return fiche, None, None, entier, set()
     fiche = {k: v for k, v in fiche.items() if v is not None}
     montrees = _cases_montrees(ctx)
     if montrees is None:
-        return fiche, None, None, B.refus("cases_pas_ouvertes", ["*"], reste="les cases de ce tour ne sont pas connues")
+        return fiche, None, None, B.refus("cases_pas_ouvertes", ["*"], reste="les cases de ce tour ne sont pas connues"), set()
+    sous_condition: set[str] = set()
     if contrat.CASE_RETROUVER in montrees and fiche.get(contrat.CASE_RETROUVER):
         # R1 : la recherche de la commande est dans cette fiche : si elle retrouve une PRÊTE, « enlevez le tiramisu » dit juste après est une demande sur elle (refusée et notée par la porte
         # des cases du panier, comme au tour 2), jamais une case « sans objet » écartée en silence parce que le panier d'avant la fiche n'a pas de lignes
+        # 10B-d (G2) : seulement si la recherche la retrouve PRÊTE : ces cases ne sont lues qu'ici, écartées après la recherche sinon (``_ecarter_les_cases_sous_condition``)
+        sous_condition = {c for c in contrat.CASES_DES_LIGNES if fiche.get(c) not in (None, "", [], False) and not any(m.split("[")[0].split(".")[0] == c for m in montrees)}
         montrees = [*montrees, *(c for c in contrat.tous_les_chemins() if c.split("[")[0].split(".")[0] in contrat.CASES_DES_LIGNES)]
     reponse_ecartee = None
     question = CONV.question_de(p)
@@ -943,7 +947,7 @@ async def _lire_les_cases(ctx: Any, p: dict[str, Any], regles: Any, source: Any,
         if reponse_ecartee is not None:
             fiche = {k: v for k, v in fiche.items() if k != "reponse"}
         fiche = RQ.reponse_implicite(fiche, question, posee)
-    return fiche, reponse_ecartee, case_ecartee, entier
+    return fiche, reponse_ecartee, case_ecartee, entier, sous_condition
 
 
 async def _refus_des_cases(f: LaFiche, refus: list[dict]) -> None:
@@ -1156,7 +1160,7 @@ def _articles_completes_par_la_reponse(p: dict[str, Any], fiche: dict[str, Any],
 async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaFiche | dict[str, Any]:
     """Lire la fiche : ce qu'elle dit, ce que le code en refuse, ce qui est déjà fait. Rien n'est exécuté. Rend le plan, ou l'enveloppe d'un refus entier."""
     p = ctx.panier
-    fiche, reponse_ecartee, case_ecartee, entier = await _lire_les_cases(ctx, p, ctx.regles, ctx.source, fiche_du_modele)
+    fiche, reponse_ecartee, case_ecartee, entier, sous_condition = await _lire_les_cases(ctx, p, ctx.regles, ctx.source, fiche_du_modele)
     if entier is not None:
         return Enveloppe("REJETEE", raison=entier["raison"], a_faire=entier["a_faire"], plus={"refus": [entier], "cases_refusees": entier["cases"],
                                                                                               "fiche_appliquee": False}).vers_json()
@@ -1193,6 +1197,7 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
     f = LaFiche(ctx=ctx, ex=ex, fiche=fiche, tour=tour, cle=cle, reponse_ecartee=reponse_ecartee, case_ecartee=case_ecartee,
                 reponse=fiche.get("reponse") if isinstance(fiche.get("reponse"), dict) else None)
     f.d01 = d01
+    f.sous_condition = sous_condition
     f.article_deja_note = redits
     f.refus = [x for x in (reponse_ecartee, case_ecartee) if x is not None]
     await _refus_des_cases(f, f.refus)
@@ -1541,10 +1546,22 @@ def _case_passee(f: LaFiche, case: str) -> bool:
     return case in f.ecartees or "*" in f.ecartees or case in f.deja_faites or _refuse_faute_de_commande_modifiable(f, case)
 
 
+def _ecarter_les_cases_sous_condition(f: LaFiche) -> None:
+    """10B-d (G2) : la recherche est faite et la commande n'est pas PRÊTE (pas prête, introuvable, base en panne, ou recherche pas jouée) : les cases des lignes lues sous condition sont
+    ``case_sans_objet`` comme avant R1 : rien n'est changé sur des lignes que personne n'a lues. Retrouvée prête, elles restent : la porte des cases du panier les refuse et les note."""
+    cases, f.sous_condition = sorted(f.sous_condition), set()
+    for c in cases:
+        f.fiche.pop(c, None)
+    f.ecartees |= set(cases)
+    f.refus.append(B.refus("case_sans_objet", cases, a_faire="pas ouvert maintenant, rien n'en est pris ; le reste de la fiche est fait"))
+
+
 async def _appliquer(f: LaFiche) -> None:
     """Les cases dans l'ordre du code, chacune par son opération nommée."""
     if "ajouter" in f.deja_faites:
         _ranger_la_fiche_refaite(f)
+    if f.sous_condition and (contrat.CASE_RETROUVER in f.ecartees or contrat.CASE_RETROUVER in f.deja_faites or contrat.CASE_RETROUVER not in f.fiche):
+        _ecarter_les_cases_sous_condition(f)  # la recherche ne se joue pas dans cette fiche : rien ne dit que la commande est prête
     for case in ordre_des_cases(f.fiche):
         if _case_passee(f, case):
             continue
@@ -1557,8 +1574,15 @@ async def _appliquer(f: LaFiche) -> None:
             f.dernier = r
             f.bruts.append(r)
         f.ex.executees.append(case)
+        if case == contrat.CASE_RETROUVER and f.sous_condition and not _retrouvee_prete(r):
+            _ecarter_les_cases_sous_condition(f)
         if case == contrat.CASE_RETROUVER and moteur.commande_de_l_appel(f.p) is None and _refuser_la_suite_de_retrouver(f):
             return
+
+
+def _retrouvee_prete(r: Resultat) -> bool:
+    """La recherche de cette fiche a retrouvé une commande PRÊTE (le fait du moteur, jamais une clé d'un tour d'avant)."""
+    return r.statut == "OK" and (r.faits or {}).get("ou_en_est") == "prete"
 
 
 def _refuser_la_suite_de_retrouver(f: LaFiche) -> bool:

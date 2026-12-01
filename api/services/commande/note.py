@@ -49,6 +49,8 @@ def reunir_les_allergies(dite: str | None, reprise: str | None) -> str | None:
     nouvelle, ancienne = str(dite or "").strip(), str(reprise or "").strip()
     if norm(nouvelle) == AUCUNE:
         nouvelle = ""
+    if norm(ancienne) == AUCUNE:  # 10B-d (G1) : « aucune » n'est une allergie d'où qu'elle vienne (le greffier l'écrit aussi dans la fiche de l'appel, lue ici comme « reprise »)
+        ancienne = ""
     if not nouvelle or (ancienne and norm(nouvelle) in norm(ancienne)):
         return ancienne or None
     if not ancienne or norm(ancienne) in norm(nouvelle):
