@@ -1582,8 +1582,8 @@ def _refuse_faute_de_confirmation(f: LaFiche, case: str) -> bool:
         f.p.pop(contrat.CLE_ANNULATION_A_CONFIRMER, None)
         return False
     f.p[contrat.CLE_ANNULATION_A_CONFIRMER] = {"lignes": lignes, "panier": _signature_du_panier(f.p), "tour": f.tour}
-    suite = [c for c in ("retirer_article", "changer_quantite", "ajouter") if f.fiche.get(c) not in (None, "", [], False) and c not in f.ecartees and c not in f.deja_faites]
-    f.ecartees |= set(suite)  # « videz tout, une regina à la place » : rien du panier n'est pris tant que le vidage n'est pas confirmé, la regina n'entre pas dans le panier d'avant
+    suite = [c for c in ("retirer_article", "changer_quantite", "ajouter", "c_est_tout") if f.fiche.get(c) not in (None, "", [], False) and c not in f.ecartees and c not in f.deja_faites]
+    f.ecartees |= set(suite)  # « videz tout, une regina à la place » : rien du panier n'est pris ni mené à sa fin tant que le vidage n'est pas confirmé : la regina n'entre pas dans le panier d'avant, « c'est tout » ne clôt pas le panier d'avant
     f.refus.append(B.refus("confirmation_necessaire", [case, *suite], lignes=lignes, a_faire=A_FAIRE_DE_L_ANNULATION_DU_PANIER))
     return True
 
