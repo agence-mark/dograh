@@ -15,9 +15,12 @@ from api.db.bases_clients import restauration_commande as RC
 from api.db.bases_clients.restauration_temps import annonce_pour, temps_par_type
 from api.db.bases_clients import connexion as schema
 from api.tests.mark.partie_1.aides_briques import descendre_jusqu_a
-from api.tests.mark.test_base_client import base_essai, base_prete  # noqa: F401
+from api.tests.mark import test_base_client as BASE
 from api.tests.mark.test_restauration_classeur_carte import JEUDI_MIDI
-from api.tests.mark.test_restauration_classeur_commande import commerce  # noqa: F401
+from api.tests.mark import test_restauration_classeur_commande as CLASSEUR
+
+
+base_essai, base_prete, commerce = BASE.base_essai, BASE.base_prete, CLASSEUR.commerce
 
 
 async def _sans_delai(commerce, nom: str = "Senlis") -> int:
