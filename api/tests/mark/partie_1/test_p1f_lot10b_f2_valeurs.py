@@ -37,9 +37,9 @@ def test_seul_le_nom_est_exige_a_la_creation():
 
 
 def test_commune_et_service_manquants_refusent_la_mise_en_ligne_les_autres_trous_non():
-    """Nom seul : commune et service ouvert refusent la mise en ligne ; missions, voie, minimum de zone sont « à compléter » sans la refuser."""
+    """Nom seul : commune, service ouvert et horaires (D2) refusent la mise en ligne ; missions et voie sont « à compléter » sans la refuser ; un minimum de zone absent la refuse (D3)."""
     c = F.controler({"nom_etablissement": "Chez Neuf"})
-    assert c.mise_en_ligne_refusee == ["adresse", "services"]
+    assert c.mise_en_ligne_refusee == ["adresse", "services", "horaires"]
     assert {"missions", "adresse", "services"} <= set(c.a_completer)
     assert F.controler(FORMULAIRE_COMPLET).mise_en_ligne_refusee == [] and F.controler(FORMULAIRE_COMPLET).a_completer == []
     sans_commune = {**FORMULAIRE_COMPLET, "adresse": {"voie": "5 rue Louis Boilet", "code_postal": "60700"}}
@@ -49,7 +49,7 @@ def test_commune_et_service_manquants_refusent_la_mise_en_ligne_les_autres_trous
     assert c.mise_en_ligne_refusee == [] and "adresse" in c.a_completer
     sans_minimum = {**FORMULAIRE_COMPLET, "zones": [{"nom": "Pont", "communes": ["60509"]}]}
     c = F.controler(sans_minimum)
-    assert c.mise_en_ligne_refusee == [] and "zones.minimum" in c.a_completer
+    assert c.mise_en_ligne_refusee == ["zones.minimum"] and "zones.minimum" in c.a_completer and c.zones_sans_minimum == ["Pont"]  # 10B-f2 (D3)
 
 
 async def test_un_formulaire_reduit_au_nom_installe_un_agent(db_session, base_essai):
@@ -105,6 +105,8 @@ async def test_complete_plus_tard_la_publication_n_est_plus_refusee_sur_ce_motif
 # La porte : une seule, et aucun chemin qui publie sans passer par elle (méthode § 14 : une porte par protection, plus son test d'inventaire).
 ECRIVAINS_EN_LIGNE = {"publish_workflow_draft": {"routes/workflow.py"}, "publier_le_brouillon_de_branche": {"services/branches/service.py"},
                       "appliquer_la_fusion": {"services/branches/fusion.py"}}
+# 10B-f2 (D1) : ``actualisation`` appelle ``diffusion.appliquer_la_fusion``, une fonction PURE (elle rend une définition) : il écrit le BROUILLON (``update_workflow``) ou une branche, jamais une version en ligne.
+LIT_SANS_PUBLIER = {"services/gabarits/actualisation.py"}
 PORTE = {"routes/workflow.py": "verifier_avant_publication", "services/branches/service.py": "exiger_la_porte", "services/branches/fusion.py": "exiger_la_porte"}
 
 
@@ -130,11 +132,13 @@ def test_aucun_autre_chemin_ne_publie_sans_la_porte():
     qu'un appelant, placé après la porte."""
     sources = _sources()
     for ecrivain, permis in ECRIVAINS_EN_LIGNE.items():
-        appelants = {f for f, s in sources.items() if _fonctions_qui_appellent(s, ecrivain) and not re.search(rf"def {ecrivain}\b", s)}
+        appelants = {f for f, s in sources.items() if _fonctions_qui_appellent(s, ecrivain) and not re.search(rf"def {ecrivain}\b", s)} - LIT_SANS_PUBLIER
         assert appelants == permis, (ecrivain, sorted(appelants))
         for fichier in permis:
             for fonction in _fonctions_qui_appellent(sources[fichier], ecrivain):
                 assert PORTE[fichier] in ast.get_source_segment(sources[fichier], fonction), (fichier, fonction.name)
+    for fichier in LIT_SANS_PUBLIER:  # ce qui le range hors de l'inventaire : aucun des gestes qui mettent en ligne
+        assert not any(_fonctions_qui_appellent(sources[fichier], g) for g in ("publish_workflow_draft", "publier_le_brouillon_de_branche")), fichier
     assert [f for f, s in sources.items() if "porte_deja_passee=True" in s] == ["routes/workflow.py"]
     assert "verifier_avant_publication" in sources["services/branches/porte.py"]
     assert "donnees_manquantes_pour_la_mise_en_ligne" in sources["services/builder/tests_agent/publication.py"]
@@ -326,4 +330,5 @@ async def test_une_donnee_b_vide_ne_bloque_pas_la_publication_elle_reste_a_compl
         await c.close()
     refus = await _refus_de_publication(cas, r["application"]["agents"]["accueil"])
     dit = " ".join(e["message"] for e in (refus or {}).get("errors", [])).casefold()
-    assert "horaires" not in dit and "donnée à renseigner" not in dit, dit
+    # 10B-f2 (D2) : les horaires refusent la mise en ligne ; paiements, transfert, temps de préparation (autres données B) ne la refusent toujours pas
+    assert "les horaires" in dit and dit.count("donnée à renseigner") == 1, dit
