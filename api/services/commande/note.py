@@ -12,13 +12,15 @@ from typing import Any
 from api.services.actions_communes.forme import norm
 
 AUCUNE = "aucune"
+FORMES_AUCUNE = frozenset({AUCUNE, "aucun", "aucune allergie", "aucunes allergies", "pas d allergie", "pas d allergies", "sans allergie"})  # D5 : la seule liste (après ``norm`` : sans accent, sans ponctuation)
 TAILLE = 300  # la taille de la note envoyée avec la commande
 ENTETES = {"allergie": "Allergie : ", "consigne_livreur": "Pour le livreur : "}
 
 
 def est_aucune(texte: Any) -> bool:
-    """T78 : « aucune » (allergie ou consigne) n'est rien à noter ; la seule règle, pour la note, la réunion des allergies et la brique de l'allergie."""
-    return norm(str(texte or "")) == AUCUNE
+    """T78, D5 : « aucune », « aucune allergie », « pas d'allergie »… (allergie ou consigne) n'est rien à noter ; la seule règle, pour la note, la réunion des allergies, la brique de l'allergie
+    et la consigne du livreur. Une vraie allergie, même dite avec « aucune » (« aucune, sauf noix »), n'est pas dans la liste."""
+    return norm(str(texte or "")) in FORMES_AUCUNE
 
 
 def composer_la_note_de_commande(notes_fiche: list[dict[str, Any]], notes_greffier: dict[str, Any] | None) -> str | None:
