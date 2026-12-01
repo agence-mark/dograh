@@ -1,5 +1,6 @@
 """[.mark] Tranche des correctifs B (01/12), la porte de la commande : Pierre 4, Pierre 1, T80.
 
+Pierre 1 : deux commandes du même téléphone : la question « quelle commande » est posée, et « la T1 » est reçue par la case de recherche.
 Pierre 4 : « Une margherita. » puis « Une autre margherita, c'est tout. » : « c'est tout » n'est pas une information neuve sur l'article redit (T36 ne vaut que pour le paiement,
 le prénom, le numéro, l'adresse, l'heure). La fiche reste la fiche identique : rien n'est appliqué, le modèle demande « un de plus ou le même ? »."""
 
@@ -7,7 +8,11 @@ from __future__ import annotations
 
 from collections import Counter
 
+from api.services.actions_communes import conversation as CONV
+from api.services.commande import contrat as K
+from api.tests.mark.partie_1 import aides_de_la_commande as AC
 from api.tests.mark.partie_1.aides_de_la_commande import a_emporter
+from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import premiere_commande, second_appel
 
 MARGHERITA = {"article": "margherita", "quantite": 1, "variante": "Normale"}
 RAISON = "fiche_identique_au_tour_d_avant"
@@ -37,3 +42,51 @@ async def test_pierre4_une_autre_margherita_c_est_tout_pose_la_question(essai_de
     assert RAISON in _raisons(r) and _margheritas(e) == 1, r
     assert "c_est_tout" in (r["faits"].get("cases_non_prises") or []), r
     assert "article_deja_note" not in r["faits"], r
+
+
+# --------------------------------------------------------------------------- Pierre 1
+
+
+async def _deux_commandes_du_meme_telephone(essai_de):
+    """Deux commandes enregistrées et envoyées par deux appels du même téléphone (margherita, puis regina) : rend le premier essai, les deux numéros courts."""
+    e1, _, court1 = await premiere_commande(essai_de)
+    e2 = await second_appel(e1)
+    await a_emporter(e2)
+    await AC.premier_article(e2, "regina")
+    await AC.refuser_la_proposition(e2)
+    await AC.jusqu_a_l_enregistrement(e2)
+    court2 = str(e2.p["enregistree"]["numero_court"])
+    await e2.finir_l_appel()
+    assert court1 != court2
+    return e1, court1, court2
+
+
+async def test_pierre1_deux_commandes_la_question_quelle_commande_est_posee(essai_de):
+    """Client « Ma commande de tout à l'heure. » (deux commandes) : la question est posée, ses candidats sont les deux numéros, la case de recherche reste offerte (la réponse y passe)."""
+    e1, court1, court2 = await _deux_commandes_du_meme_telephone(essai_de)
+    e3 = await second_appel(e1)
+    r = await e3.tour("ma commande de tout à l'heure", **{K.CASE_RETROUVER: {}})
+    q = CONV.question_de(e3.p) or {}
+    assert q.get("type") == "quelle_commande" and (r.get("question") or {}).get("type") == "quelle_commande", r
+    assert sorted(q.get("choix") or []) == sorted([court1, court2]), q
+    assert K.CASE_RETROUVER in K.cases_visibles(e3.fiche_de_l_appel), q
+    assert "reponse" not in K.cases_visibles(e3.fiche_de_l_appel), q
+
+
+async def test_pierre1_la_reponse_par_le_numero_est_recue(essai_de):
+    """« La T1. » : la case de recherche reçoit le numéro, la commande est retrouvée, la question tombe."""
+    e1, court1, court2 = await _deux_commandes_du_meme_telephone(essai_de)
+    e3 = await second_appel(e1)
+    await e3.tour("ma commande de tout à l'heure", **{K.CASE_RETROUVER: {}})
+    r = await e3.tour(f"la {court1}", **{K.CASE_RETROUVER: {"numero_de_commande": court1}})
+    assert r.get("raison") != "case_sans_objet" and CONV.question_de(e3.p) is None, r
+    assert (e3.fiche_de_l_appel.get(K.CLE_COMMANDE_VISEE) or {}).get("numero_court") == court1, e3.fiche_de_l_appel
+
+
+async def test_pierre1_la_reponse_par_le_contenu_est_recue(essai_de):
+    """« La regina. » : le contenu départage les deux commandes."""
+    e1, court1, court2 = await _deux_commandes_du_meme_telephone(essai_de)
+    e3 = await second_appel(e1)
+    await e3.tour("ma commande de tout à l'heure", **{K.CASE_RETROUVER: {}})
+    await e3.tour("celle avec la regina", **{K.CASE_RETROUVER: {"articles": [{"nom": "regina", "quantite": 1}]}})
+    assert CONV.question_de(e3.p) is None and (e3.fiche_de_l_appel.get(K.CLE_COMMANDE_VISEE) or {}).get("numero_court") == court2, e3.fiche_de_l_appel
