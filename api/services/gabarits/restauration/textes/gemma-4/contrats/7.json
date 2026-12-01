@@ -541,7 +541,7 @@
      "type": "function",
      "function": {
       "name": "rendre_la_main",
-      "description": "Elle demande ce que la commande ne traite pas : une réservation, une commande d'un appel précédent, une réclamation, un message. Jamais pour une réponse, un article de plus ou une question sur un plat.",
+      "description": "Elle demande ce que la commande ne traite pas : une réservation, une réclamation, un message. Jamais pour une réponse, un article de plus ou une question sur un plat.",
       "parameters": {
        "type": "object",
        "properties": {},

@@ -42,6 +42,12 @@
    "de": "Vrai si elle veut annuler la commande de cet appel déjà enregistrée.",
    "vers": "Vrai si elle veut annuler la commande de cet appel déjà enregistrée, ou la commande retrouvée dans cet appel.",
    "ou": "case annuler_une_commande_enregistree de la fiche de la commande (tranche 10B-c : annuler une commande d'un autre appel, retrouvée dans la même fiche ou avant)"
+  },
+  {
+   "n": "10B-f1",
+   "de": "Elle demande ce que la commande ne traite pas : une réservation, une commande d'un appel précédent, une réclamation, un message. Jamais pour une réponse, un article de plus ou une question sur un plat.",
+   "vers": "Elle demande ce que la commande ne traite pas : une réservation, une réclamation, un message. Jamais pour une réponse, un article de plus ou une question sur un plat.",
+   "ou": "sortie rendre_la_main de la commande (tranche 10B-f1 : la commande traite elle-même la reprise d'une commande d'un appel précédent, retrouver, changer, annuler ; le service ne garde que où en est)"
   }
  ],
  "cases_ajoutees": [
