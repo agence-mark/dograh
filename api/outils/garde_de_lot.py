@@ -8,7 +8,7 @@
 
 Depuis la racine du dépôt. Contrôles : ``ruff`` (cliquet par compte, ``outils/base_ruff.json``), ``linter`` (import-linter, ``api/.importlinter``),
 ``inventaire`` (``outils/base_inventaire.json``), ``noqa`` (aucun ``noqa`` ajouté), ``touches`` (tests qui importent un module modifié),
-``combinaisons`` (profondeur 1), ``fusions`` (lots 2, 3, 6, 7 : fusions de deux gestes).
+``combinaisons`` (profondeur 1 en deux moitiés, puis les règles), ``fusions`` (lots 2, 3, 6, 7 : fusions de deux gestes).
 L'arbre doit être propre : le commit testé est HEAD. ``--creer-les-bases`` (lot 1 seulement) écrit les fichiers de base à l'état présent.
 """
 
@@ -277,19 +277,31 @@ def _controle_joue(poste: str | None, *args: str, **en_plus: object) -> dict:
 
 
 def _controle_touches(base: str) -> dict:
-    fichiers = [f for f in tests_touches(base) if not f.endswith(("test_combinaisons.py", "test_l05_latence.py"))]  # la profondeur 1 et la latence ont leur place à part
+    fichiers = [f for f in tests_touches(base) if not Path(f).name.startswith("test_combinaisons") and not f.endswith("test_l05_latence.py")]  # la profondeur 1 et la latence ont leur place à part
     if not fichiers:
         return {"vert": True, "fichiers": []}
     n = max(1, int(os.environ.get("GARDE_MORCEAUX", "6")))
     return {"morceaux": n, "fichiers": fichiers, "_jouer": [fichiers[i::n] for i in range(n)]}
 
 
+def _etats_des_recettes() -> list[str]:
+    source = (I.RACINE_API / "tests" / "mark" / "partie_1" / "combinaisons.py").read_text(encoding="utf-8")
+    return list(dict.fromkeys(re.findall(r'^    "(E\d+)": \[', source, re.M)))  # les clés de ``RECETTES`` : sans importer le test (il veut une base)
+
+
+def _controle_combinaisons() -> dict:
+    """Lot 0 des trois modules : la profondeur 1 par moitiés d'états, puis les règles ; chaque morceau sous 590 s, joué par --etape combinaisons."""
+    etats = _etats_des_recettes()
+    p1 = [f"tests/mark/partie_1/test_combinaisons_profondeur_1.py::test_profondeur_1[{e}]" for e in etats]
+    moitie = (len(p1) + 1) // 2
+    morceaux = [p1[:moitie], p1[moitie:], ["tests/mark/partie_1/test_combinaisons_regles.py"]]
+    return {"morceaux": 3, "fichiers": p1 + morceaux[2], "_jouer": morceaux, "_marqueur": "combinaisons and not combinaisons_longues"}
+
+
 def _controle_fusions(lot: str) -> dict:
     if lot not in ("2", "3", "6", "7"):
         return {"vert": True, "sans_objet": "fusions demandées aux lots 2, 3, 6 et 7"}
-    source = (I.RACINE_API / "tests" / "mark" / "partie_1" / "combinaisons.py").read_text(encoding="utf-8")
-    etats = list(dict.fromkeys(re.findall(r'^    "(E\d+)": \[', source, re.M)))  # les clés de ``RECETTES`` : sans importer le test (il veut une base)
-    ids = [f"tests/mark/partie_1/test_combinaisons.py::test_fusions_de_deux[{etat}]" for etat in etats]
+    ids = [f"tests/mark/partie_1/test_combinaisons_longues.py::test_fusions_de_deux[{etat}]" for etat in _etats_des_recettes()]
     return {"morceaux": len(ids), "fichiers": ids, "_jouer": [[i] for i in ids], "_marqueur": "combinaisons_longues"}
 
 
@@ -302,7 +314,7 @@ def controle(nom: str, lot: str, poste: str | None, base: str, tests: tuple[str,
         "noqa": lambda: {"vert": not (ajoutes := noqa_ajoutes(base)), "ajoutes": ajoutes},
         "donnes": lambda: _controle_joue(poste, *tests, tests=list(tests)),
         "touches": lambda: _controle_touches(base),
-        "combinaisons": lambda: _controle_joue(poste, "tests/mark/partie_1/test_combinaisons.py", "-m", "combinaisons and not combinaisons_longues"),
+        "combinaisons": _controle_combinaisons,
         "fusions": lambda: _controle_fusions(lot),
     }
     if nom not in controles:
