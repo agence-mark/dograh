@@ -14,11 +14,18 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from api.services.gabarits.formulaire import DONNEES as DONNEES_DU_FORMULAIRE
+
 MOTIF = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 
 # Le lieu où l'on mange (liste fermée du formulaire, niveau C) ; la valeur par défaut est la salle.
 LIEUX_DES_TABLES = ("salle", "terrasse", "salle_et_terrasse", "aucun")
 LIEU_PAR_DEFAUT = "salle"
+
+
+# 10B-f2 (Evan, 30/11 : « un trou vide ne bloque jamais ») : ce que dit le prompt d'une donnée que le formulaire n'a pas. Un FAIT donné au modèle, jamais une phrase
+# composée par le code pour la voix ; « à compléter » reste un état du portail et n'entre jamais dans un prompt.
+NON_RENSEIGNE = "non renseigné, tu ne peux pas le confirmer"
 
 
 class TrouManquant(Exception):
@@ -119,6 +126,9 @@ def valeurs_des_trous(definitions: Mapping[str, Mapping[str, str]], formulaire: 
             sortie[nom] = textes_des_styles[styles.valider(_donnee(formulaire, d["donnee"]))]
         else:
             valeur = _donnee(formulaire, d["donnee"])
-            if valeur is not None:
+            if valeur is not None and str(valeur).strip():
                 sortie[nom] = str(valeur)
+            elif d["donnee"].split(".")[0] in DONNEES_DU_FORMULAIRE:
+                sortie[nom] = f"({NON_RENSEIGNE})"  # une donnée du formulaire laissée vide : visible, jamais un trou ouvert ni une phrase tronquée
+            # une donnée que le formulaire ne connaît pas reste sans valeur : ``TrouManquant`` (la diffusion la refuse, lot 19 bis S5)
     return sortie

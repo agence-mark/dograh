@@ -19,9 +19,11 @@ from loguru import logger
 from api.db.bases_clients.connexion import connecter
 from api.db.bases_clients.horloge import horloge
 from api.db.bases_clients.restauration_commun import fuseau_de
+from api.services.gabarits.trous import NON_RENSEIGNE
 from api.services.mots_dits import montant_en_lettres, nom_dit
 from api.db.bases_clients import restauration_client
 from api.db.bases_clients.restauration_ecran import module_allume
+from api.db.bases_clients.restauration_reglage import reglage_du_type
 from api.db.bases_clients.restauration_zone import zones_de_l_etablissement
 from api.services.restauration.appel_et_memoire.appel import Lieu, identifiant_de_l_etablissement
 from api.services.restauration.source_commande import SourceClasseur
@@ -60,10 +62,18 @@ def phrase_des_zones(zones: list[dict[str, Any]]) -> str:
     return f"Nous livrons {_liste_dite(noms)}." if noms else ""
 
 
-def minimum_dit(zones: list[dict[str, Any]]) -> str:
-    """Le plus petit minimum non nul parmi les zones ; vide quand aucune zone n'en demande."""
+def minimum_dit(zones: list[dict[str, Any]], livraison_ouverte: bool = False) -> str:
+    """Le plus petit minimum non nul parmi les zones ; vide quand aucune zone n'en demande. 10B-f2 : ``0`` est « pas de minimum » (rien à dire), ``None`` (ou une
+    livraison ouverte sans aucune zone) est « non renseigné » : le modèle le sait et ne l'invente pas."""
+    if any(z.get("minimum") is None for z in zones) or (livraison_ouverte and not zones):
+        return NON_RENSEIGNE
     minima = [int(z["minimum"]) for z in zones if int(z.get("minimum") or 0) > 0]
     return f"{_euros(min(minima))} en livraison" if minima else ""
+
+
+def phrase_des_paiements(moyens_dits: list[str]) -> str:
+    """« par carte et en espèces » ; « non renseigné » quand l'établissement n'a coché aucun moyen (jamais « On règle , au retrait »)."""
+    return _liste_dite(moyens_dits) if moyens_dits else NON_RENSEIGNE
 
 
 async def valeurs(organization_id: int, workflow_id: int | None, appel: dict) -> dict[str, str]:
@@ -89,7 +99,7 @@ async def valeurs(organization_id: int, workflow_id: int | None, appel: dict) ->
 
         async def _paiements() -> str:
             moyens = (await source.reglages()).get("moyens_paiement") or []
-            return _liste_dite([source.libelles_des_moyens[m] for m in moyens if m in source.libelles_des_moyens])
+            return phrase_des_paiements([source.libelles_des_moyens[m] for m in moyens if m in source.libelles_des_moyens])
 
         async def _client() -> str:
             numero = (appel or {}).get("caller_number")
@@ -114,7 +124,7 @@ async def valeurs(organization_id: int, workflow_id: int | None, appel: dict) ->
             except Exception as erreur:  # noqa: BLE001 -- une étiquette qui échoue est absente, jamais l'appel
                 logger.warning(f"[.mark] Label {cle} not read ({type(erreur).__name__}): {erreur}")
         sortie["livraison_phrase_des_zones"] = phrase_des_zones(zones)
-        sortie["commande_minimum"] = minimum_dit(zones)
+        sortie["commande_minimum"] = minimum_dit(zones, livraison_ouverte=bool((await reglage_du_type(connexion, lieu.etablissement_id, "livraison") or {}).get("ouvert")))
     finally:
         await connexion.close()
     return sortie
