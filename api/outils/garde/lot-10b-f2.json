@@ -1,7 +1,7 @@
 {
  "lot": "10b-f2",
  "mode": "rapide",
- "commit_teste": "19910f0249e5925c60c9c384b25309cebe0b5a72",
+ "commit_teste": "eed648801ce06846fe745867a4cdd02773b16de7",
  "base_de_comparaison": "86c0668d5629911f8b4b6b5ae020adcfe9ab5d92",
  "poste": "sa10",
  "vert": true,
@@ -26,7 +26,7 @@
   },
   "inventaire": {
    "vert": true,
-   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.37s ========================"
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.39s ========================"
   },
   "noqa": {
    "vert": true,
@@ -35,32 +35,16 @@
   "donnes": {
    "vert": true,
    "tests": [
-    "tests/mark/partie_1/test_l04_cuisine.py",
-    "tests/mark/partie_1/test_p1f_lot4_appel.py",
-    "tests/mark/partie_1/test_p1f_lot7c2_fermeture.py",
-    "tests/mark/partie_1/test_p1f_lot8_ouverture_au_decroche.py",
-    "tests/mark/test_base_client.py",
-    "tests/mark/test_date_heure_appel.py",
-    "tests/mark/test_etablissements_heritage.py",
-    "tests/mark/test_etat_de_la_commande_pour_le_modele.py",
-    "tests/mark/test_etat_ouverture.py",
-    "tests/mark/test_etat_ouverture_branchement.py",
-    "tests/mark/test_fiche_etablissement_appel.py",
-    "tests/mark/test_fiche_partagee.py",
-    "tests/mark/test_horaires_ouverture_reglage.py",
-    "tests/mark/test_noms_d_objets.py",
-    "tests/mark/test_porte_parcours_motif_groupe.py",
-    "tests/mark/test_restauration_classeur_carte.py",
-    "tests/mark/test_restauration_contrat_classeur.py",
-    "tests/mark/test_restauration_cutoff_du_point_de_vente.py",
-    "tests/mark/test_restauration_ecran_routes.py",
-    "tests/mark/test_restauration_horaires_caisse.py",
-    "tests/mark/test_restauration_lot12_comptoir.py",
-    "tests/mark/test_restauration_precommande_ferme.py",
-    "tests/mark/test_restauration_temps_annonce.py",
-    "tests/mark/test_transfert_garanti.py"
+    "tests/mark/partie_1/test_p1f_lot10b_f2_valeurs.py",
+    "tests/mark/partie_1/test_p1f_lot10b_f2_valeurs_vivantes.py",
+    "tests/mark/partie_1/test_p1f_lot10b_f2_deux_restaurants.py",
+    "tests/mark/partie_1/test_p1f_lot10b_f2_motifs.py",
+    "tests/mark/partie_1/test_l17_gabarit.py",
+    "tests/mark/partie_1/test_l19bis_installation.py",
+    "tests/mark/partie_1/test_l19bis_caisse.py",
+    "tests/mark/partie_1/test_lm_manques.py"
    ],
-   "sortie": "PASSED tests/mark/test_transfert_garanti.py::test_fige_le_message_de_l_outil_est_lu_dans_sa_configuration\nPASSED tests/mark/test_transfert_garanti.py::test_fige_la_phrase_est_dite_puis_le_transfert_part_sans_tour_de_modele\nPASSED tests/mark/test_transfert_garanti.py::test_fige_une_phrase_non_jouee_le_modele_reprend_la_parole\nPASSED tests/mark/test_transfert_garanti.py::test_fige_un_outil_qui_dit_son_message_part_tout_de_suite_sans_phrase_du_code\nPASSED tests/mark/test_transfert_garanti.py::test_fige_rien_si_la_personne_parle_avant_la_fin_de_la_phrase\n=========== 520 passed, 2 xfailed, 40 warnings in 214.97s (0:03:34) ==========="
+   "sortie": "PASSED tests/mark/partie_1/test_lm_manques.py::test_lm03_les_minutes_de_zone_s_ecrivent_par_la_couche_d_acces\nPASSED tests/mark/partie_1/test_lm_manques.py::test_lm04_fin_d_aujourd_hui_prime_et_s_efface_a_minuit\nPASSED tests/mark/partie_1/test_lm_manques.py::test_lm05_le_plus_prudent_gagne\nPASSED tests/mark/partie_1/test_lm_manques.py::test_lm06_la_fin_d_aujourd_hui_s_ecrit_par_la_couche_d_acces\nPASSED tests/mark/partie_1/test_lm_manques.py::test_lm07_migration_045_montee_descente\n================ 130 passed, 64 warnings in 275.47s (0:04:35) ================="
   }
  }
 }
