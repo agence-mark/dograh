@@ -132,3 +132,17 @@ def test_t66a_commande_ecrite_par_cet_appel_reste_dite_de_cet_appel():
     ordinaire = {"numero": "n-2", "numero_court": "T2", "ou_en_est": "en_caisse", "total": 1090}
     assert EM.ligne_de_l_appel(_fiche_avec(ordinaire)) == "- Commande de cet appel : enregistrée (numéro T2)."
     assert "Commande de cet appel enregistrée (numéro T2)" in (EM.texte(_fiche_avec(ordinaire)) or "")
+
+
+# --------------------------------------------------------------------------- T58c
+
+
+def test_t58c_la_consigne_d_une_case_ecartee_dit_le_reste_fait_une_seule_fois():
+    """Refus partiel d'une case écartée (« pas ouvert maintenant ») : la consigne ne colle pas deux fois « le reste de la fiche est fait »."""
+    from api.services.actions_communes import barrieres as B
+
+    ecartee = B.refus("case_sans_objet", ["rendu_sur"], a_faire="pas ouvert maintenant, rien n'en est pris ; le reste de la fiche est fait")
+    texte = B.a_faire_du_refus_partiel(ecartee, ["ajouter"])
+    assert texte.count("le reste de la fiche est") == 1 and "ajouter" in texte and "rendu_sur refusé" in texte, texte
+    ordinaire = B.refus("valeur_pas_dans_ses_mots", ["prenom"], reste="le prénom se prend seulement s'il est dit")
+    assert B.a_faire_du_refus_partiel(ordinaire, ["ajouter"]) == "prenom refusé : le prénom se prend seulement s'il est dit ; le reste de la fiche est déjà fait (ajouter)"
