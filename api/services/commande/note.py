@@ -20,7 +20,7 @@ ENTETES = {"allergie": "Allergie : ", "consigne_livreur": "Pour le livreur : "}
 def est_aucune(texte: Any) -> bool:
     """T78, D5 : « aucune », « aucune allergie », « pas d'allergie »… (allergie ou consigne) n'est rien à noter ; la seule règle, pour la note, la réunion des allergies, la brique de l'allergie
     et la consigne du livreur. Une vraie allergie, même dite avec « aucune » (« aucune, sauf noix »), n'est pas dans la liste."""
-    return norm(str(texte or "")) in FORMES_AUCUNE
+    return norm(str(texte or "").replace("’", "'")) in FORMES_AUCUNE  # « d’allergie » (apostrophe courbe) : norm retire le caractère non ASCII
 
 
 def composer_la_note_de_commande(notes_fiche: list[dict[str, Any]], notes_greffier: dict[str, Any] | None) -> str | None:
