@@ -1874,15 +1874,16 @@ def courriel_lu(
 
 
 def cumuler(ancienne: Any, nouvelle: Any) -> Any:
-    """D7 : ce que tient un champ cumulatif après une note. La note qui reprend
-    tout l'ancien texte le remplace ; celle qui y est déjà ne change rien ; sinon
-    elle s'ajoute."""
+    """D7 : ce que tient un champ cumulatif après une note. La note qui reprend tout l'ancien texte le remplace ; celle qui y est déjà ne change rien ; sinon elle s'ajoute.
+    C1-c (point 17 de Pierre) : « reprend » et « déjà » se jugent élément par élément, mots entiers (``note.deja_dit``, la seule comparaison des textes libres) :
+    « lait » puis « lait de soja aussi » gardent les deux ; dans le doute on garde les deux."""
+    from api.services.commande.note import deja_dit
+
     if _est_vide(ancienne):
         return nouvelle
-    mots_ancienne, mots_nouvelle = set(_mots(str(ancienne))), set(_mots(str(nouvelle)))
-    if mots_ancienne <= mots_nouvelle:
+    if deja_dit(ancienne, nouvelle):
         return nouvelle
-    if mots_nouvelle <= mots_ancienne:
+    if deja_dit(nouvelle, ancienne):
         return ancienne
     return f"{ancienne} ; {nouvelle}"
 

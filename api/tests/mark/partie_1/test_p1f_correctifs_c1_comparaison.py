@@ -108,3 +108,17 @@ def test_inventaire_aucune_inclusion_de_texte_libre_ne_revient_dans_le_code():
                 if INCLUSION_DE_TEXTE.search(ligne) and not ligne.lstrip().startswith("#"):
                     trouves.append(f"{fichier.relative_to(racine).as_posix()}:{n}")
     assert not trouves, trouves
+
+
+def test_inventaire_cumuler_de_la_fiche_ne_compare_que_par_deja_dit():
+    """B2 (piège 33) : ``cumuler`` (``workflow/fiche_au_fil_de_leau.py``), qui tient les champs cumulatifs de la fiche (l'allergie du greffier), ne compare plus par sous-ensemble de mots ni par
+    ``in`` : il passe par ``note.deja_dit``. Un ``<=``, un ``issubset`` ou un ``in`` qui revient dans sa fonction fait échouer ce test."""
+    import ast
+
+    racine = Path(__file__).resolve().parents[3]
+    arbre = ast.parse((racine / "services" / "workflow" / "fiche_au_fil_de_leau.py").read_text(encoding="utf-8"))
+    cumuler = next(n for n in ast.walk(arbre) if isinstance(n, ast.FunctionDef) and n.name == "cumuler")
+    comparaisons = [type(op).__name__ for n in ast.walk(cumuler) if isinstance(n, ast.Compare) for op in n.ops if isinstance(op, (ast.LtE, ast.Lt, ast.In, ast.NotIn, ast.Gt, ast.GtE))]
+    sous_ensembles = [n.attr for n in ast.walk(cumuler) if isinstance(n, ast.Attribute) and n.attr in {"issubset", "issuperset"}]
+    appels = {n.func.id for n in ast.walk(cumuler) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    assert not comparaisons and not sous_ensembles and "deja_dit" in appels, (comparaisons, sous_ensembles, appels)
