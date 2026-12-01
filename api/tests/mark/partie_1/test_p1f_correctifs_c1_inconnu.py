@@ -67,3 +67,11 @@ async def test_temoin_le_titulaire_connait_l_allergie_de_sa_commande(essai_de):
     await retrouver(e2)
     r = await e2.tour("et une regina normale en plus", ajouter=[REGINA])
     assert "noix" in dans_le_retour(r) and "a_confirmer_par_l_equipe" in dans_le_retour(r), r
+
+
+async def test_point_7_l_inconnu_qui_dit_l_allergie_la_recoit_comme_un_fait(essai_de):
+    """Client (inconnu) « Ma fille est allergique aux noix. » : dite dans CET appel, elle est donnée au modèle et la note la porte une fois."""
+    _, e2 = await _inconnu(essai_de)
+    e2.fiche_de_l_appel["allergie"] = "noix"  # le greffier la note
+    r = await e2.tour("et une regina normale en plus, ma fille est allergique aux noix", ajouter=[REGINA])
+    assert "noix" in dans_le_retour(r) and "a_confirmer_par_l_equipe" in dans_le_retour(r), r

@@ -176,13 +176,14 @@ async def reprendre_la_commande_visee(
     for cle in _REPRISES_DE_LA_COMMANDE:
         p[cle] = copy.deepcopy(lue[cle])
     p["lignes"] = [{**copy.deepcopy(l), "n": 0, "attente": None} for l in lue["lignes"]]
+    allergie_reprise, note_reprise = separer_l_allergie(lue["note"])  # la note du panier est le reste : c'est la MÊME valeur qui est gardée au code (point 6 de Pierre : masquer par l'origine, jamais par un texte recalculé)
     if trouvee_par == "deux_donnees":
         p[ETAPE.CLE_DONNEES_GARDEES_AU_CODE] = {"telephone": (lue["client"] or {}).get("telephone"), "voie": P.voie_de_l_adresse(lue["adresse"]),
-                                                "consigne_livreur": lue["consigne_livreur"], "note": lue["note"],
+                                                "consigne_livreur": lue["consigne_livreur"], "note": note_reprise,
                                                 "prenom": (lue["client"] or {}).get("prenom"), "moyen": P.moyen_du_paiement({"paiement": lue["paiement"]}),
                                                 "commune": (lue["adresse"] or {}).get("commune") if isinstance(lue["adresse"], dict) else None}
     _noter_les_numeros_recharges_comme_dits(p)
-    p[CLE_ALLERGIE_DE_LA_REPRISE], p["note"] = separer_l_allergie(lue["note"])  # points 3 et 8 : l'allergie est une donnée du code, toujours remise en tête ; la note libre est le reste
+    p[CLE_ALLERGIE_DE_LA_REPRISE], p["note"] = allergie_reprise, note_reprise  # points 3 et 8 : l'allergie est une donnée du code, toujours remise en tête ; la note libre est le reste
     P.toucher(p)  # les lignes reçoivent leur numéro à la suite (``prochaine_ligne``), la version avance
     enregistree = {"numero": lue["numero"], "numero_court": lue["numero_court"], "heure_annoncee": lue["heure_annoncee"], "total": lue["total"],
                    "remplace": remplace or lue["numero"], "ou_en_est": ou_en_est, "remises": lue["remises"]}
