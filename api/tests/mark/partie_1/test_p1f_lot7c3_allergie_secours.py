@@ -49,12 +49,12 @@ def test_ca_depend_dit_les_options_qui_contiennent_et_ce_qui_reste_a_confirmer(m
 
 
 def test_la_liste_des_allergenes_et_ce_qui_reste_a_confirmer_selon_le_choix(monkeypatch):
-    _verifie(A._signalement_dit(Source(), fiche(["lait", "gluten"]), None, "allergènes"), {'signalement': 'liste', 'presents': ['du lait', 'du gluten'], 'option': None, 'article': 'Pizza reine', 'options_a_confirmer': None})
-    _verifie(A._signalement_dit(Source(), fiche([]), None, "allergènes"), {'signalement': 'liste', 'presents': [], 'option': None, 'article': 'Pizza reine', 'options_a_confirmer': None})
+    _verifie(A._signalement_dit(Source(), fiche(["lait", "gluten"]), None, "", la_liste=True), {'signalement': 'liste', 'presents': ['du lait', 'du gluten'], 'option': None, 'article': 'Pizza reine', 'options_a_confirmer': None})
+    _verifie(A._signalement_dit(Source(), fiche([]), None, "", la_liste=True), {'signalement': 'liste', 'presents': [], 'option': None, 'article': 'Pizza reine', 'options_a_confirmer': None})
     monkeypatch.setattr(A, "_options_obligatoires", lambda f: [option("sauce maison", None)])
-    r = _verifie(A._signalement_dit(Source(), fiche(["lait"]), None, "allergènes"), {'signalement': 'liste', 'presents': ['du lait'], 'option': None, 'article': 'Pizza reine', 'options_a_confirmer': True})
+    r = _verifie(A._signalement_dit(Source(), fiche(["lait"]), None, "", la_liste=True), {'signalement': 'liste', 'presents': ['du lait'], 'option': None, 'article': 'Pizza reine', 'options_a_confirmer': True})
     assert r.faits["options_a_confirmer"] is True
-    _verifie(A._signalement_dit(Source(), fiche(["lait"]), option("sauce maison", None), "allergènes"), {'signalement': 'liste', 'presents': ['du lait'], 'option': 'sauce maison', 'article': 'Pizza reine', 'options_a_confirmer': True})
+    _verifie(A._signalement_dit(Source(), fiche(["lait"]), option("sauce maison", None), "", la_liste=True), {'signalement': 'liste', 'presents': ['du lait'], 'option': 'sauce maison', 'article': 'Pizza reine', 'options_a_confirmer': True})
 
 
 def test_plusieurs_allergenes_une_reponse_chacun_et_le_reste_non_reconnu():
