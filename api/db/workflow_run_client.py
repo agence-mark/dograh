@@ -277,6 +277,20 @@ class WorkflowRunClient(BaseDBClient):
             )
             return [(int(r[0]), bool(r[1]), str(r[2]), r[3]) for r in result.all()]
 
+    async def get_workflow_runs_valeurs_de_la_fiche(self, run_ids: list[int], *, organization_id: int, cle: str) -> list[tuple[int, str]]:
+        """[.mark] C1 (B1 de l'audit) : ``(id, valeur)`` of ``gathered_context[cle]`` (a text written at the top of the call's sheet) for several runs in ONE query, only for runs whose
+        workflow belongs to ``organization_id`` (the filter is in the query) and whose value is a non-empty text; the others are absent. The key is an argument: this layer knows no business word."""
+        if not run_ids:
+            return []
+        valeur = WorkflowRunModel.gathered_context[cle].as_string()
+        async with self.async_session() as session:
+            result = await session.execute(
+                select(WorkflowRunModel.id, valeur)
+                .join(WorkflowModel, WorkflowModel.id == WorkflowRunModel.workflow_id)
+                .where(WorkflowRunModel.id == any_(bindparam("run_ids", value=list(run_ids), type_=ARRAY(Integer))), WorkflowModel.organization_id == organization_id, valeur.isnot(None))
+            )
+            return [(int(r[0]), str(r[1])) for r in result.all() if str(r[1]).strip()]
+
     async def get_workflow_runs_with_context_value(
         self, *, organization_id: int, depuis: Any, cle_de_la_fiche: str, cle_de_la_valeur: str
     ) -> list[tuple[int, bool, str, Any, str]]:

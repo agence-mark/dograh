@@ -7,6 +7,8 @@ noté terminé par la fin d'appel : le filet passe / avant : la commande part sa
 |---|---|
 | ``test_allergie_seulement_dans_la_fiche_le_filet_la_porte`` | la note envoyée par le filet porte l'allergie, ou une alerte part |
 | ``test_temoin_sans_allergie_le_filet_envoie_comme_avant`` | aucune allergie : note vide, aucune alerte |
+
+L'inventaire (le filet donne la fiche entière à la porte) est dans ``test_p1f_correctifs_c1_fin_d_appel.py``.
 """
 
 from __future__ import annotations

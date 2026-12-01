@@ -96,3 +96,7 @@ def test_inventaire_tout_chemin_de_fin_passe_par_la_porte_de_ce_qui_n_est_pas_pa
     assert appels >= 2 and not sans_fiche, (appels, sans_fiche)
     corps = (racine / "services/restauration/caisse/envoi_a_la_fin.py").read_text(encoding="utf-8")
     assert corps.index("await dire_ce_qui_n_est_pas_parti(") < corps.index("await accorder_la_retenue(c, etablissement_id, numero")
+    filet = (racine / "services/restauration/caisse/rattrapage.py").read_text(encoding="utf-8")  # B1 : le filet donne à la porte la fiche ENTIÈRE (panier et allergie du greffier), jamais le panier seul
+    assert "fiche=_fiche_de_l_etat(etat)" in filet and "{P.CLE: etat.commande} if etat.commande is not None else None)" not in filet
+    corps_de_la_fiche = filet[filet.index("def _fiche_de_l_etat"):filet.index("def appel_fini")]
+    assert "CLE_ALLERGIE_DE_LA_FICHE: etat.allergie" in corps_de_la_fiche and "P.CLE: etat.commande" in corps_de_la_fiche

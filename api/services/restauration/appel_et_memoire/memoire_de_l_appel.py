@@ -323,6 +323,9 @@ async def appel_termine_en_base(cle: str) -> bool:
         return False
 
 
+CLE_ALLERGIE_DE_LA_FICHE = "allergie"  # le champ du greffier, écrit en haut de la fiche de l'appel
+
+
 @dataclass(frozen=True)
 class EtatDeLAppel:
     """Ce que la base principale dit d'un appel au filet du rattrapage (lot 8b-1b) : noté terminé, à la voix ou au clavier, et le panier de sa fiche finale (T37 : la fiche est écrite
@@ -331,6 +334,7 @@ class EtatDeLAppel:
     termine: bool
     au_clavier: bool
     commande: dict | None = None
+    allergie: str | None = None  # C1 (B1) : ce que le greffier a noté dans la fiche de l'appel (``fiche["allergie"]``), que le panier ne porte pas toujours
 
 
 async def etats_des_appels_en_base(cles: list[str], organization_id: int) -> dict[str, EtatDeLAppel] | None:
@@ -348,8 +352,13 @@ async def etats_des_appels_en_base(cles: list[str], organization_id: int) -> dic
     except Exception:
         logging.exception("[.mark] Catch-up net: the calls' state could not be read")  # le journal standard : l'erreur y est écrite avec sa pile
         return None
+    try:
+        allergies = dict(await db_client.get_workflow_runs_valeurs_de_la_fiche(ids, organization_id=organization_id, cle=CLE_ALLERGIE_DE_LA_FICHE))
+    except Exception:
+        logging.exception("[.mark] Catch-up net: the calls' notes could not be read")  # une allergie qu'on n'a pas pu lire : le filet ne décide rien (rejoué au passage suivant)
+        return None
     return {
-        str(i): EtatDeLAppel(termine=fini, au_clavier=mode == WorkflowRunMode.TEXTCHAT.value, commande=commande if isinstance(commande, dict) else None)
+        str(i): EtatDeLAppel(termine=fini, au_clavier=mode == WorkflowRunMode.TEXTCHAT.value, commande=commande if isinstance(commande, dict) else None, allergie=allergies.get(int(i)))
         for i, fini, mode, commande in lignes
     }
 

@@ -37,6 +37,7 @@ from api.schemas.workflow_configurations import MAX_CALL_DURATION_SECONDS
 from api.services.restauration.appel_et_memoire.memoire_de_l_appel import (
     AnnulationAPoser,
     FicheFinie,
+    CLE_ALLERGIE_DE_LA_FICHE,
     EtatDeLAppel,
     annulations_a_poser_en_base,
     fiches_aux_notes_en_base,
@@ -174,6 +175,13 @@ async def _regler_les_annulations_des_appels_finis(
         apres = (page[-1][2], page[-1][0])
 
 
+def _fiche_de_l_etat(etat: EtatDeLAppel | None) -> dict | None:
+    """C1 (B1) : la fiche de l'appel telle que la fin d'appel la tient, relue en base : le panier et l'allergie du greffier. Rien lu : ``None``."""
+    if etat is None or (etat.commande is None and not etat.allergie):
+        return None
+    return {**({P.CLE: etat.commande} if etat.commande is not None else {}), **({CLE_ALLERGIE_DE_LA_FICHE: etat.allergie} if etat.allergie else {})}
+
+
 def appel_fini(etat: EtatDeLAppel | None, dernier_oui: datetime, moment: datetime) -> bool:
     """L'appel est-il fini ? Noté terminé ; ou, à la voix, plus long que tout appel depuis le dernier « oui » (planté sans être noté). Au clavier, le balayage des parties
     inactives le note terminé. Inconnu : non. Un appel peut-être encore en cours n'est jamais pris pour fini (§ 17 : rien ne part pendant l'appel)."""
@@ -195,7 +203,7 @@ async def _une_retenue(
         if sans_accord:
             return await ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id, etablissement_id, numero, secours)
         logger.warning(f"[.mark] Order {numero}: its call ended without its end hook, the catch-up sends it")
-        await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero, secours=secours, fiche={P.CLE: etat.commande} if etat.commande is not None else None)
+        await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero, secours=secours, fiche=_fiche_de_l_etat(etat))
         return 1
     if maj_le > moment - LIMITE_DU_FILET:
         return 0
