@@ -309,3 +309,21 @@ def test_x24_voit_rouge_quand_on_reinjecte_casa_ou_un_plat():
     plat = sorted(n for n in _noms_des_cartes() if len(n) >= 6)[0]
     for intrus in ("Casa Italia", plat):
         assert _cite(f"Bienvenue chez {intrus}, que puis-je faire", valeurs), intrus
+
+
+async def test_une_donnee_b_vide_ne_bloque_pas_la_publication_elle_reste_a_completer(db_session, base_essai):  # noqa: F811
+    """Fiche 10B-f, « À compléter est un état du portail » : horaires, paiements, transfert… (niveau B) vides ne refusent plus la mise en ligne ; l'agent dit qu'il ne sait pas."""
+    from api.db.bases_clients import connexion as schema
+
+    cas = await _client_avec_sa_base(db_session, base_essai)
+    formulaire = {"nom_etablissement": "Chez Neuf", "missions": ["renseignements"], "adresse": {"commune": "Creil"}, "services": ["emporter"]}
+    r = await I.installer_un_restaurant(cas.user, cas.org, formulaire, nom_base=base_essai)
+    assert r["echec"] is None, r["echec"]
+    c = await schema.connecter(base_essai)
+    try:
+        await c.execute("UPDATE mark.resto_reglage_type SET ouvert = true WHERE type = 'emporter'")
+    finally:
+        await c.close()
+    refus = await _refus_de_publication(cas, r["application"]["agents"]["accueil"])
+    dit = " ".join(e["message"] for e in (refus or {}).get("errors", [])).casefold()
+    assert "horaires" not in dit and "donnée à renseigner" not in dit, dit
