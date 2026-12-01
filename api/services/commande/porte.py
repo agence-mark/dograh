@@ -995,7 +995,7 @@ async def _refus_des_cases(f: LaFiche, refus: list[dict]) -> None:
         refus.append(fin)
 
 
-def _dite_par_elle(champ: str, valeur: Any, paroles: list[str], dit: list[str]) -> bool:
+def _valeur_de_la_recherche_est_dite(champ: str, valeur: Any, paroles: list[str], dit: list[str]) -> bool:
     """Une valeur de la recherche d'une commande passée est dans ses mots : le téléphone par ses chiffres, le total et le numéro par leurs chiffres, le reste par ses mots."""
     if champ == "telephone":
         return valeur_dite_par_elle(valeur, "telephone", paroles)
@@ -1017,7 +1017,7 @@ def _refus_de_la_recherche(fiche: dict[str, Any], ctx: Any, paroles: list[str], 
         return None
     if int((ctx.fiche or {}).get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0) >= ESSAIS_DE_RETROUVER:
         return B.refus("deja_demande", [contrat.CASE_RETROUVER], reste="deux recherches n'ont rien retrouvé : la case ne se rejoue plus dans cet appel")
-    inventes = [c for c, v in demande.items() if v not in (None, "", []) and not _dite_par_elle(c, v, paroles, dit)]
+    inventes = [c for c, v in demande.items() if v not in (None, "", []) and not _valeur_de_la_recherche_est_dite(c, v, paroles, dit)]
     if inventes:
         return B.refus("valeur_pas_dans_ses_mots", [contrat.CASE_RETROUVER], valeurs={c: "" for c in inventes}, reste="une valeur pour retrouver une commande se prend seulement si elle est dite")
     return None
