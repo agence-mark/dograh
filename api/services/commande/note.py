@@ -23,6 +23,38 @@ def est_aucune(texte: Any) -> bool:
     return norm(str(texte or "").replace("’", "'")) in FORMES_AUCUNE  # « d’allergie » (apostrophe courbe) : norm retire le caractère non ASCII
 
 
+def _morceaux(texte: Any) -> list[tuple[str, tuple[str, ...]]]:
+    """C1-c (point 1 de Pierre, piège 33) : un texte libre en éléments ``(texte tel que dit, ses mots entiers)``, coupé à « , », « ; », au retour à la ligne et au mot « et ». Jamais
+    d'inclusion de texte : « lait » est dans « lait de soja », mais ce n'est pas le même élément."""
+    sortie = []
+    for bloc in str(texte or "").lower().replace(",", ";").replace("\n", ";").split(";"):
+        groupe: list[str] = []
+        for mot in [*bloc.split(), "et"]:  # le « et » final ferme le dernier groupe
+            if mot != "et":
+                groupe.append(mot)
+                continue
+            dit = " ".join(groupe)
+            mots = tuple(norm(dit.replace("œ", "oe")).split())
+            if mots:
+                sortie.append((dit, mots))
+            groupe = []
+    return sortie
+
+
+def deja_dit(candidat: Any, *textes: Any) -> bool:
+    """LA seule comparaison des textes libres d'une allergie, d'un retrait ou d'une consigne : vrai quand chaque élément du ``candidat`` est, mot pour mot, un élément de l'un des
+    ``textes``. Dans le doute (un mot commun seulement), faux : les deux sont gardés."""
+    connus = {mots for texte in textes for _, mots in _morceaux(texte)}
+    voulus = [mots for _, mots in _morceaux(candidat)]
+    return bool(voulus) and all(mots in connus for mots in voulus)
+
+
+def ajouter_une_fois(ligne: dict[str, Any], note: str, taille: int) -> None:
+    """La note d'une ligne reçoit ``note`` une fois (``deja_dit``), à la suite de ce qu'elle porte, bornée à ``taille``."""
+    if note and not deja_dit(note, ligne.get("note")):
+        ligne["note"] = (f"{ligne['note']} ; {note}" if ligne.get("note") else note)[:taille]
+
+
 def composer_la_note_de_commande(notes_fiche: list[dict[str, Any]], notes_greffier: dict[str, Any] | None) -> str | None:
     """E22 : l'allergie notée par le greffier OUVRE la note, toujours avec son en-tête, même si son mot figure déjà dans une autre note (« sans noix »
     est une préférence, pas une allergie) ; puis les notes de la fiche, puis la consigne du greffier si elle n'y est pas déjà. La coupe à la taille de
@@ -32,7 +64,7 @@ def composer_la_note_de_commande(notes_fiche: list[dict[str, Any]], notes_greffi
     tete = ENTETES["allergie"] + allergie if allergie and not est_aucune(allergie) else None
     parts = [str(n["texte"]) for n in notes_fiche if str(n.get("texte") or "").strip()]
     consigne = str(greffier.get("consigne_livreur") or "").strip()
-    if consigne and not est_aucune(consigne) and not any(norm(consigne) in norm(p) for p in parts):
+    if consigne and not est_aucune(consigne) and not deja_dit(consigne, *parts):
         parts.append(ENTETES["consigne_livreur"] + consigne)
     reste = " ; ".join(parts)
     if tete is None:
@@ -51,15 +83,25 @@ def separer_l_allergie(note: str | None) -> tuple[str | None, str | None]:
     return allergie.strip() or None, reste.strip() or None
 
 
+def note_avec_l_allergie(note: str | None, allergie: str) -> str:
+    """C1 (point 2 de Pierre) : la note d'une commande écrite, dont l'allergie (celle qui l'ouvre) devient ``allergie`` ; le reste de la note ne bouge pas. Même coupe que ``composer_la_note_de_commande``."""
+    _, reste = separer_l_allergie(note)
+    tete = ENTETES["allergie"] + allergie
+    return (tete + (" ; " + reste if reste else ""))[: max(TAILLE, len(tete))]
+
+
 def reunir_les_allergies(dite: str | None, reprise: str | None) -> str | None:
-    """L'allergie notée dans cet appel et celle que la commande reprise portait : jamais l'une à la place de l'autre ; une allergie qui contient déjà l'autre est seule gardée."""
+    """L'allergie notée dans cet appel et celle que la commande reprise portait : jamais l'une à la place de l'autre. Comparées élément par élément, mots entiers (``deja_dit``) :
+    « lait » et « lait de soja » restent tous les deux ; un texte dont tous les éléments sont déjà dits n'est pas redit."""
     nouvelle, ancienne = str(dite or "").strip(), str(reprise or "").strip()
     if est_aucune(nouvelle):
         nouvelle = ""
     if est_aucune(ancienne):  # 10B-d (G1) : « aucune » n'est une allergie d'où qu'elle vienne (le greffier l'écrit aussi dans la fiche de l'appel, lue ici comme « reprise »)
         ancienne = ""
-    if not nouvelle or (ancienne and norm(nouvelle) in norm(ancienne)):
+    if not nouvelle or deja_dit(nouvelle, ancienne):
         return ancienne or None
-    if not ancienne or norm(ancienne) in norm(nouvelle):
+    if not ancienne or deja_dit(ancienne, nouvelle):
         return nouvelle
-    return f"{ancienne}, {nouvelle}"
+    connus = {mots for _, mots in _morceaux(ancienne)}
+    neufs = [texte for texte, mots in _morceaux(nouvelle) if mots not in connus]
+    return ", ".join([ancienne, *neufs])

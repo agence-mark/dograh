@@ -174,7 +174,8 @@
     "type": "string",
     "origine": "dicte",
     "description": "Une allergie ou une intolérance que la personne a dite elle-même, avec ses mots. Vide sinon.",
-    "lecteur": null
+    "lecteur": null,
+    "cumulatif": true
    },
    {
     "nom": "objet_message",

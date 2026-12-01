@@ -5,6 +5,7 @@ Le moteur est découpé par sujet (``moteur/__init__.py`` garde tous les noms pu
 
 from __future__ import annotations
 
+import copy
 import re
 from datetime import datetime
 from typing import Any
@@ -376,6 +377,11 @@ async def verifier_le_creneau(source: Source, p: dict[str, Any]) -> Resultat | N
         return None
     refus = await source.verifier_un_creneau(p["mode"], datetime.fromisoformat(p["heure_voulue"]), commande_remplacee(p))  # point 11 : l'heure gardée n'est pas contrôlée
     if refus is not None:
+        recue = p.get("commande_enregistree") if ETAPE.enregistree(p) else None
+        if isinstance(recue, dict):
+            # C1 (point 10 de Pierre) : une commande enregistrée garde l'heure que la base a reçue ; le refus du créneau demandé ne la retire pas (rien ne change, rien n'est réécrit)
+            p["heure_voulue"], p["heure_voulue_dite"], p["moment_voulu"] = (copy.deepcopy(recue.get(k)) for k in ("heure_voulue", "heure_voulue_dite", "moment_voulu"))
+            return avec_le_panier(refus, p)
         P.toucher(p)  # l'heure retirée change l'empreinte, comme l'heure posée
         p["heure_voulue"] = p["heure_voulue_dite"] = p["moment_voulu"] = None
         return avec_le_panier(refus, p)

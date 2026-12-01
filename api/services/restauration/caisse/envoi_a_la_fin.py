@@ -25,16 +25,17 @@ from api.db.bases_clients import connexion as base_client
 from api.db.bases_clients import restauration
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import accorder_la_retenue, commande_complete
-from api.db.bases_clients.restauration_commun import fuseau_de
+from api.db.bases_clients.restauration_commun import PANNES_DE_BASE, fuseau_de
 from api.services.actions_communes.euros import en_euros
 from api.services.base_client import rattachement
 from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
 from api.services.commande.moteur.changement import CLE_ANNULATION_DEMANDEE_A_REFAIRE
 from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, allergie_de_la_commande
-from api.services.commande.note import reunir_les_allergies
+from api.services.commande.note import deja_dit, note_avec_l_allergie, reunir_les_allergies, separer_l_allergie
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.envoi_caisse import (
+    RAISON_ACCORD_RETIRE,
     Secours,
     alerter,
     alerter_l_allergie_non_transmise,
@@ -111,6 +112,47 @@ async def alerter_l_allergie_de_l_appel(c: Any, organization_id: int | None, app
             return
 
 
+async def dire_ce_qui_n_est_pas_parti(c: Any, organization_id: int | None, etablissement_id: int, numero: str, fiche: dict | None) -> None:
+    """C1-b (points 2, 4 et 14 de Pierre, piège 37) : LA porte « à la fin, ce qui a été dit au client et n'est pas parti » : la fin de l'appel et le filet la jouent avant d'envoyer une commande
+    ``retenue``. L'allergie dite dans cet appel (``allergie_dite``, panier et fiche) que la note de la ligne n'a pas est AJOUTÉE à la note ; si la note ne peut être écrite (elle a bougé, la
+    ligne est partie), le restaurant est alerté une fois (``alerter_l_allergie_de_l_appel``). Sans fiche (le filet qui n'a pas pu la lire) ou sans allergie dite : rien."""
+    dite = allergie_dite(fiche)
+    if not dite or (lue := await liaison_db.note_de_la_retenue(c, etablissement_id, numero)) is None:
+        return
+    note, appel_id = lue
+    deja, _ = separer_l_allergie(note)
+    if deja_dit(dite, deja):
+        return
+    if not await liaison_db.completer_la_note_de_la_retenue(c, etablissement_id, numero, note, note_avec_l_allergie(note, reunir_les_allergies(dite, deja) or dite)):
+        await alerter_l_allergie_de_l_appel(c, organization_id, appel_id or "", numero, dite)
+
+
+async def alerter_l_accord_retire(c: Any, organization_id: int | None, fiche: dict | None, secours: Secours = secours_par_defaut) -> None:
+    """C1-b (point 14 de Pierre, piège 37) : la ligne que cet appel avait écrite au « oui » et qu'une allergie dite ensuite a retirée (``CLE_DE_LA_LIGNE_ANNULEE``) ; l'appel finit sans la
+    rouvrir ni la réécrire, le client croit sa commande prise : le restaurant est alerté UNE fois (``RAISON_ACCORD_RETIRE``, marque et alerte dans UNE transaction, la fin de l'appel et le
+    filet jouent la même règle). Le retrait reste : la ligne est déjà annulée. Une annulation demandée par le client, une commande accordée ou jamais écrite : rien."""
+    if not isinstance(fiche, dict) or not isinstance(fiche.get(P.CLE), dict):
+        return
+    p = P.du_dossier(fiche)
+    numero = p.get(ETAPE.CLE_DE_LA_LIGNE_ANNULEE)
+    if not numero or p.get("annulee") or numero_accorde(fiche):
+        return
+    for etablissement_id in await liaison_db.ids_des_sites(c):
+        etat = await liaison_db.etat_de_la_commande(c, etablissement_id, str(numero))
+        if etat is None:
+            continue
+        if etat["statut"] == "annulee":
+            try:
+                async with c.transaction():
+                    if await liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, str(numero)):
+                        logger.error(f"[.mark] Order {numero}: its agreement was withdrawn and the call ended without a new one, the restaurant is alerted")
+                        if not await alerter(c, organization_id, etablissement_id, str(numero), secours, RAISON_ACCORD_RETIRE):
+                            raise _RienNEstParti  # piège 36 : aucun canal n'est parti, la marque est défaite, la fin rejouée alerte
+            except _RienNEstParti:
+                logger.error(f"[.mark] Order {numero}: the withdrawn-agreement alert reached no one, its mark is undone for the next replay")
+        return
+
+
 async def envoyer_la_commande_de_l_appel(organization_id: int | None, run_id: Any, fiche: dict | None) -> None:
     """Voir le module. Une fiche sans commande (``None``, ou sans panier) : la base n'est pas ouverte."""
     if not isinstance(fiche, dict) or not isinstance(fiche.get(P.CLE), dict) or not run_id:
@@ -143,9 +185,10 @@ async def envoyer_les_commandes_retenues(c: Any, organization_id: int | None, no
     accorde = numero_accorde(fiche)
     for ligne in lignes:
         if ligne["numero"] == accorde:
-            await envoyer_la_commande_retenue(c, organization_id, nom_base, ligne["site_id"], ligne["numero"])
+            await envoyer_la_commande_retenue(c, organization_id, nom_base, ligne["site_id"], ligne["numero"], fiche=fiche)
         else:
-            await _annuler(c, ligne["site_id"], ligne["numero"])
+            await ne_pas_envoyer_une_retenue_sans_accord(c, organization_id, ligne["site_id"], ligne["numero"], secours_par_defaut)  # C1-b (point 14) : le client croit sa commande prise, le restaurant est alerté une fois
+    await alerter_l_accord_retire(c, organization_id, fiche)
     if (dite := allergie_non_transmise(fiche)) is not None:
         await alerter_l_allergie_de_l_appel(c, organization_id, appel_id, dite[0], dite[1])
     if a_poser := P.du_dossier(fiche).get(CLE_ANNULATION_DEMANDEE_A_REFAIRE):
@@ -174,13 +217,29 @@ async def poser_l_annulation_restee(c: Any, organization_id: int | None, appel_i
     return None
 
 
+async def ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id: int, etablissement_id: int, numero: str, secours: Secours) -> int:
+    """Lot 8b-3 (T35) : l'accord de cette ligne a été retiré (allergie ou annulation dite après le « oui », lue dans la fiche finale ou dans la marque) et son annulation n'a pas abouti : le filet ne l'envoie jamais sans nouveau « oui ». Il
+    alerte le restaurant UNE fois (la marque et l'alerte vont dans UNE transaction, comme la limite du filet), puis passe la ligne à « annulée » ; une annulation qui échoue encore
+    est journalisée ; la ligne reste ``retenue`` et marquée, alertée, hors de la lecture du filet : elle ne part jamais, le restaurant la voit. Le client n'entend rien de
+    neuf. Rend 0 : rien ne part."""
+    async with connexion.transaction():
+        if await liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero):
+            logger.error(f"[.mark] Order {numero}: its agreement was withdrawn and its cancellation failed, the catch-up does not send it, the restaurant is alerted")
+            await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ACCORD_RETIRE)
+    try:
+        await _annuler(connexion, etablissement_id, numero)
+    except PANNES_DE_BASE:  # R1 : jamais envoyée ; la marque et l'alerte la gardent hors d'envoi
+        logger.exception(f"[.mark] Order {numero}: the catch-up could not cancel a line whose agreement was withdrawn")
+    return 0
+
+
 async def _annuler(c: Any, etablissement_id: int, numero: str) -> None:
     """Jamais réaccordée : annulée sans caisse. Le portail n'en a jamais rien su (``commande.creee`` part avec l'envoi) : aucun événement."""
     await restauration.changer_statut(c, etablissement_id, numero, "retenue", "annulee", "agent")
 
 
 async def envoyer_la_commande_retenue(
-    c: Any, organization_id: int | None, nom_base: str, etablissement_id: int, numero: str, *, secours: Secours | None = None
+    c: Any, organization_id: int | None, nom_base: str, etablissement_id: int, numero: str, *, secours: Secours | None = None, fiche: dict | None = None
 ) -> None:
     """Accordée : ``retenue → nouvelle``, puis ``commande.creee``, le SMS et l'envoi. Le geste de la fin de l'appel, et du filet du rattrapage (E11). 10B-c (C1) : une
     neuve qui ``remplace`` une commande d'un autre appel passe d'abord par ``_remplacement_permis``."""
@@ -192,6 +251,7 @@ async def envoyer_la_commande_retenue(
         permis, ancienne = await _remplacement_permis(c, organization_id, nom_base, etablissement_id, numero, etat["remplace"], secours or secours_par_defaut)
         if not permis:
             return
+    await dire_ce_qui_n_est_pas_parti(c, organization_id, etablissement_id, numero, fiche)  # C1-b : l'allergie dite après le « oui » entre dans la note avant que la ligne parte
     accord = await accorder_la_retenue(c, etablissement_id, numero, "agent", ancienne=ancienne)
     if accord.faits.get("raison") == "deja_remplacee":
         # G2 : un autre appel a déjà remplacé cette commande : cette neuve n'est ni envoyée ni gardée, le restaurant est alerté

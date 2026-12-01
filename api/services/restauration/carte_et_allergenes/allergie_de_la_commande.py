@@ -29,8 +29,9 @@ RAISON_ALLERGIE = "allergie_sans_reponse"  # un préalable manquant (statut INCO
 
 def allergie_connue(p: dict[str, Any]) -> str | None:
     """L'allergie de la commande (la donnée structurée : celle que le greffier a notée dans l'appel, avec celle de la commande d'un autre appel reprise ici, ``allergie_de_la_commande``) :
-    jamais lue dans les mots de la personne (D1)."""
-    return allergie_de_la_commande(p)
+    jamais lue dans les mots de la personne (D1). C1 (point 7 de Pierre, décision d'Evan 01/12) : celle d'une commande retrouvée par deux données (un autre téléphone) reste au code et sur le
+    ticket (``allergie_de_la_commande``) ; le modèle ne la reçoit pas, sauf si la personne la dit dans cet appel (les notes du greffier)."""
+    return allergie_de_la_commande(p, pour_le_modele=True)
 
 
 def _options_de_la_fiche(groupes: list[dict[str, Any]]) -> list[dict[str, Any]]:

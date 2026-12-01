@@ -28,7 +28,7 @@ from loguru import logger
 
 from api.db.bases_clients import connexion as base_client
 from api.db.bases_clients import restauration, restauration_liaison as liaison_db
-from api.db.bases_clients.restauration_commun import MODES, PANNES_DE_BASE, maintenant
+from api.db.bases_clients.restauration_commun import MODES, maintenant
 from api.db.bases_clients.restauration_reglage import reglages_du_module
 from api.services.base_client.rattachement import organisations_rattachees
 from api.services.commande import panier as P
@@ -37,6 +37,7 @@ from api.schemas.workflow_configurations import MAX_CALL_DURATION_SECONDS
 from api.services.restauration.appel_et_memoire.memoire_de_l_appel import (
     AnnulationAPoser,
     FicheFinie,
+    CLE_ALLERGIE_DE_LA_FICHE,
     EtatDeLAppel,
     annulations_a_poser_en_base,
     fiches_aux_notes_en_base,
@@ -44,13 +45,15 @@ from api.services.restauration.appel_et_memoire.memoire_de_l_appel import (
 )
 from api.services.restauration.caisse.envoi_a_la_fin import (
     allergie_non_transmise,
+    alerter_l_accord_retire,
+    ne_pas_envoyer_une_retenue_sans_accord,
     alerter_l_allergie_de_l_appel,
     envoyer_la_commande_retenue,
     numero_accorde,
     poser_l_annulation_restee,
     regler_les_annulations_demandees,
 )
-from api.services.restauration.caisse.envoi_caisse import RAISON_ACCORD_RETIRE, Secours, alerter, envoyer_la_commande, retirer_l_ancienne, secours_par_defaut
+from api.services.restauration.caisse.envoi_caisse import Secours, alerter, envoyer_la_commande, retirer_l_ancienne, secours_par_defaut
 from api.services.restauration.caisse.prises.prise import ContexteDePrise, capacites_de, prise_de_l_etablissement
 from api.services.restauration.caisse.synchro_caisse import importer_la_caisse
 
@@ -128,7 +131,10 @@ async def _alerter_les_allergies_restees(connexion, organization_id: int, fiches
     commande (``alerter_l_allergie_de_l_appel``). Une lecture ratée ne décide rien (rejouée au passage suivant)."""
     moment = await maintenant(connexion)
     for fiche in await fiches_aux_notes(organization_id, moment - FENETRE_DES_ANNULATIONS_RESTEES) or []:
-        if not appel_fini(fiche.etat, fiche.cree_le or moment, moment) or (dite := allergie_non_transmise({P.CLE: fiche.etat.commande})) is None:
+        if not appel_fini(fiche.etat, fiche.cree_le or moment, moment):
+            continue
+        await alerter_l_accord_retire(connexion, organization_id, {P.CLE: fiche.etat.commande}, secours)
+        if (dite := allergie_non_transmise({P.CLE: fiche.etat.commande})) is None:
             continue
         await alerter_l_allergie_de_l_appel(connexion, organization_id, fiche.appel_id, dite[0], dite[1], secours)
 
@@ -169,6 +175,13 @@ async def _regler_les_annulations_des_appels_finis(
         apres = (page[-1][2], page[-1][0])
 
 
+def _fiche_de_l_etat(etat: EtatDeLAppel | None) -> dict | None:
+    """C1 (B1) : la fiche de l'appel telle que la fin d'appel la tient, relue en base : le panier et l'allergie du greffier. Rien lu : ``None``."""
+    if etat is None or (etat.commande is None and not etat.allergie):
+        return None
+    return {**({P.CLE: etat.commande} if etat.commande is not None else {}), **({CLE_ALLERGIE_DE_LA_FICHE: etat.allergie} if etat.allergie else {})}
+
+
 def appel_fini(etat: EtatDeLAppel | None, dernier_oui: datetime, moment: datetime) -> bool:
     """L'appel est-il fini ? Noté terminé ; ou, à la voix, plus long que tout appel depuis le dernier « oui » (planté sans être noté). Au clavier, le balayage des parties
     inactives le note terminé. Inconnu : non. Un appel peut-être encore en cours n'est jamais pris pour fini (§ 17 : rien ne part pendant l'appel)."""
@@ -188,9 +201,9 @@ async def _une_retenue(
         else:
             sans_accord = await liaison_db.accord_retire(connexion, etablissement_id, numero)
         if sans_accord:
-            return await _ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id, etablissement_id, numero, secours)
+            return await ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id, etablissement_id, numero, secours)
         logger.warning(f"[.mark] Order {numero}: its call ended without its end hook, the catch-up sends it")
-        await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero, secours=secours)
+        await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero, secours=secours, fiche=_fiche_de_l_etat(etat))
         return 1
     if maj_le > moment - LIMITE_DU_FILET:
         return 0
@@ -198,22 +211,6 @@ async def _une_retenue(
         if await liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero):
             logger.error(f"[.mark] Order {numero}: retained, its call never ended, the restaurant is alerted")
             await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_DU_FILET)
-    return 0
-
-
-async def _ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id: int, etablissement_id: int, numero: str, secours: Secours) -> int:
-    """Lot 8b-3 (T35) : l'accord de cette ligne a été retiré (allergie ou annulation dite après le « oui », lue dans la fiche finale ou dans la marque) et son annulation n'a pas abouti : le filet ne l'envoie jamais sans nouveau « oui ». Il
-    alerte le restaurant UNE fois (la marque et l'alerte vont dans UNE transaction, comme la limite du filet), puis passe la ligne à « annulée » ; une annulation qui échoue encore
-    est journalisée ; la ligne reste ``retenue`` et marquée, alertée, hors de la lecture du filet : elle ne part jamais, le restaurant la voit. Le client n'entend rien de
-    neuf. Rend 0 : rien ne part."""
-    async with connexion.transaction():
-        if await liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero):
-            logger.error(f"[.mark] Order {numero}: its agreement was withdrawn and its cancellation failed, the catch-up does not send it, the restaurant is alerted")
-            await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ACCORD_RETIRE)
-    try:
-        await restauration.changer_statut(connexion, etablissement_id, numero, "retenue", "annulee", "agent")
-    except PANNES_DE_BASE:  # R1 : jamais envoyée ; la marque et l'alerte la gardent hors d'envoi
-        logger.exception(f"[.mark] Order {numero}: the catch-up could not cancel a line whose agreement was withdrawn")
     return 0
 
 
