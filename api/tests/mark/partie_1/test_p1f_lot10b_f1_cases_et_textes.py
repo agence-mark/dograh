@@ -48,3 +48,15 @@ def test_jamais_les_deux_annulations():
     assert vues == 2 * 2 ** 7 * 2
     prete_avec_panier = K.VueDeLaCommande(mode="emporter", lignes=1, commande_visee=True, visee_prete=True)
     assert K.cases_d_annulation(prete_avec_panier) == {ANNULER_ENREGISTREE}  # la commande prête visée gagne : la porte note la demande et alerte
+
+
+def test_jamais_les_deux_annulations_par_la_fiche_de_l_appel():
+    """X4 : le chemin que lit le connecteur (``cases_visibles``, depuis la fiche de l'appel) : une commande prête retrouvée et un panier commencé ne montrent qu'une annulation."""
+    from api.services.commande import panier as P
+
+    fiche = {K.CLE_COMMANDE_VISEE: {"numero_court": "12", "ou_en_est": "prete"}}
+    p = P.du_dossier(fiche)
+    p["mode"], p["lignes"] = "emporter", [{"ref": "x"}]
+    visibles = K.cases_visibles(fiche, 7)
+    assert ANNULER_ENREGISTREE in visibles and ANNULER_EN_COURS not in visibles
+    assert "vider_le_panier" in visibles  # le panier se vide par sa propre case
