@@ -22,7 +22,6 @@ from api.db import db_client
 from api.db.gabarits_client import etapes_de
 from api.db.protection_principale import PrincipaleProtegee
 from api.services.gabarits import diffusion as D
-from api.services.gabarits import formulaire as F
 from api.services.gabarits import gabarit as G
 from api.services.gabarits import installation as I
 from api.services.gabarits import styles as ST

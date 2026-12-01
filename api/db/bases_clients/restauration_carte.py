@@ -387,14 +387,9 @@ async def etat_combine(connexion: asyncpg.Connection, etablissement_id: int, typ
     ouvert_force = force_actif and force == "OUVERT"
     for f in fermetures:
         fermes["fermeture_exceptionnelle"] = f["au"]
-    # Des horaires connus ferment hors plage. 10B-f2 (D2) : sans horaire écrit, le code ne sait pas : il ne dit jamais « ouvert » (un fait, « horaires non renseignés »,
-    # que la porte de prise de commande refuse et que le modèle dit tel quel) ; seul un forçage « ouvert » de l'équipe passe outre.
-    if not horaires and not ouvert_force:
-        fermes["horaires_non_renseignes"] = None
-    elif horaires and not ouvert_force and not any(
-        h["jour"] == local.isoweekday() and h["ouverture"] <= local.time() < h["fermeture"] for h in horaires
-    ):
-        fermes["ferme_horaires"] = None
+    # Hors plage : fermé. 10B-f2 (D2) : SANS horaire écrit, jamais « ouvert » : le fait « horaires non renseignés » (la porte de commande le refuse), sauf forçage « ouvert » de l'équipe.
+    if not ouvert_force and not any(h["jour"] == local.isoweekday() and h["ouverture"] <= local.time() < h["fermeture"] for h in horaires):
+        fermes["ferme_horaires" if horaires else "horaires_non_renseignes"] = None
     if reglage is not None:
         if not reglage["ouvert"]:
             fermes["type_ferme"] = None

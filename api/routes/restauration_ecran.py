@@ -86,6 +86,14 @@ async def get_module(user: UserModel = Depends(get_user_with_selected_organizati
         return await _module_rendu(connexion)
 
 
+async def _textes_apres_les_services(organisation: int, etablissement_id: int, changements: dict) -> None:
+    """10B-f2 (D1) : un service ouvert ou fermé change ce que dit le prompt du lieu : les textes de l'agent sont réécrits d'après la base (ne lève jamais)."""
+    if changements.get("types"):
+        from api.services.gabarits.actualisation import actualiser_les_textes
+
+        await actualiser_les_textes(organisation, etablissement_id=etablissement_id)
+
+
 @router.put("/module", response_model=ModuleRendu)
 async def put_module(corps: ModuleDemande, user: UserModel = Depends(get_user_with_selected_organization)) -> ModuleRendu:
     """Add the module (one settings row per establishment) or remove it. Removing deletes nothing: menu, rooms, orders and zones stay."""
@@ -315,10 +323,7 @@ async def put_reglages(etablissement_id: int, corps: ReglagesChanges, user: User
             await ecran.ecrire_les_reglages(connexion, etablissement_id, {k: v for k, v in changements.items() if v is not None}, rattachement.auteur_de(user))
         except ecran.ZoneInconnue:
             raise refus(404, "Row not found.") from None
-        if changements.get("types"):  # 10B-f2 (D1) : un service ouvert ou fermé change ce que dit le prompt du lieu
-            from api.services.gabarits.actualisation import actualiser_les_textes
-
-            await actualiser_les_textes(user.selected_organization_id, etablissement_id=etablissement_id)
+        await _textes_apres_les_services(user.selected_organization_id, etablissement_id, changements)
         return await _reglages_rendus(connexion, etablissement_id)
 
 
