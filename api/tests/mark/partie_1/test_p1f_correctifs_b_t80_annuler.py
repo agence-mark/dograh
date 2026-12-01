@@ -131,3 +131,15 @@ async def test_d4_vider_avec_confirme_des_le_premier_appel_est_refuse(essai_de):
     e = await _pizza_et_coca(essai_de)
     r = await e.tour("videz tout", vider_le_panier=True, confirme=True)
     assert _refus(r) and len(e.p["lignes"]) == 2, (e.p, r)
+
+
+async def test_d4_un_vidage_non_confirme_refuse_la_fiche_en_entier(essai_de):
+    """Coordinateur : « On recommence tout, note-le sans oignon » : rien n'est écrit, aucun fait de réussite, le refus porte les lignes et nomme l'autre case ; la confirmation rejoue la fiche."""
+    e = await _pizza_et_coca(essai_de)
+    avant = e.p.get("note_generale")
+    r = await e.tour("on recommence tout, sans oignon", vider_le_panier=True, note_generale="sans oignon")
+    assert _refus(r) and _refus(r)[-1].get("lignes") == 2 and len(e.p["lignes"]) == 2, (e.p, r)
+    assert "note_generale" in _refus(r)[-1].get("cases", []), r
+    assert not r.get("resultats") and e.p.get("note_generale") == avant, (e.p, r)
+    r = await e.tour("oui", vider_le_panier=True, note_generale="sans oignon", confirme=True)
+    assert not _refus(r) and not e.p.get("lignes"), (e.p, r)
