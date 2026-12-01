@@ -25,6 +25,7 @@ from api.tests.mark.test_base_client import base_essai, base_prete  # noqa: F401
 from api.tests.mark.test_restauration_classeur_commande import commerce  # noqa: F401
 from api.tests.mark.banc_a.commun import faire_monde  # noqa: F401
 from api.tests.mark.partie_1.porte_essai import essai_de  # noqa: F401
+from api.tests.mark.partie_1.aides_de_la_commande import annuler_en_confirmant
 
 JEUDI = 4
 
@@ -56,7 +57,7 @@ async def test_vider_le_panier_recommence(essai_de):
     q = CONV.question_de(e.p) or {}
     if q:  # la proposition en plus attend sa réponse : elle est refusée avant de tout recommencer
         await e.tour("non merci", reponse={"question_id": q["id"], "sens": "refuse"})
-    await e.tour("on recommence", vider_le_panier=True)
+    await annuler_en_confirmant(e, "on recommence", vider_le_panier=True)
     assert e.p["lignes"] == [] and e.p["mode"] == "emporter", e.retours[-1]
 
 

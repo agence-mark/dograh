@@ -72,7 +72,7 @@ async def test_videe_et_annulee_avec_une_heure_le_modele_repasse(essai_de):
     e = await essai_de()
     await _une_margherita_sans_proposition(e)
     cases = {"vider_le_panier": True, "annuler_la_commande": True, "heure": "dix-neuf heures"}
-    r = await e.tour("on vide et on annule, pour dix-neuf heures", **cases)
+    r = await annuler_en_confirmant(e, "on vide et on annule, pour dix-neuf heures", **cases)
     assert r.get("raison") == "annulation_ou_suite" and e.p.get("lignes"), (e.p, r)
     d = PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": ANNONCE, **cases})
     assert d.mode == PAROLE.SECOND_PASSAGE, d
@@ -121,7 +121,7 @@ async def test_videe_puis_annulee_le_client_entend_l_annulation(essai_de):
     e = await essai_de()
     await _une_margherita_sans_proposition(e)
     cases = {"vider_le_panier": True, "annuler_la_commande": True}
-    r = await e.tour("on vide et on annule", **cases)
+    r = await annuler_en_confirmant(e, "on vide et on annule", **cases)
     assert _fait_du_code(e) == {"fait": "annulee_en_cours"}, _fait_du_code(e)
     phrase = "C'est annulé. Qu'est-ce que je vous mets ?"
     d = PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": phrase, **cases})

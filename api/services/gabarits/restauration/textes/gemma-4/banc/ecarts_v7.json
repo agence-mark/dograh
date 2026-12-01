@@ -196,14 +196,15 @@
    "n": "T80-confirme",
    "apres": "annuler_la_commande",
    "quand": [
-    "annuler_la_commande"
+    "annuler_la_commande",
+    "vider_le_panier"
    ],
    "case": "confirme",
    "schema": {
     "type": "boolean",
-    "description": "Vrai seulement quand elle vient de confirmer qu'elle veut annuler la commande en cours que le code t'a rendue en fait : jamais avant d'avoir posé la question."
+    "description": "Vrai seulement quand elle vient de confirmer qu'elle veut annuler ou vider la commande en cours que le code t'a rendue en fait : jamais avant d'avoir posé la question."
    },
-   "ou": "case confirme de la fiche de la commande, avec annuler_la_commande (tranche correctifs B, T80 : le panier a des lignes, le client confirme avant de le vider ; version 7 seulement)"
+   "ou": "case confirme de la fiche de la commande, avec annuler_la_commande ou vider_le_panier (tranche correctifs B, T80 : le panier a des lignes, le client confirme avant de le vider ; version 7 seulement)"
   }
  ],
  "cases_decrites": [

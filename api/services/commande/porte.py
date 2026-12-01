@@ -123,7 +123,8 @@ A_FAIRE_DE_LA_REGLE = "dis-lui avec tes mots la règle de la ligne ou de l'artic
 A_FAIRE_DES_REFUS_A_DIRE = "dis-lui avec tes mots les refus de la fiche, avec leurs chiffres et leurs lieux (faits.refus_de_la_fiche)"
 A_FAIRE_DE_QUELLE_COMMANDE = ("plusieurs commandes de ce numéro (leurs numéros, heures et contenus sont dans les faits du retour) : demande-lui laquelle avec tes mots, puis refais la case "
                               "retrouver_une_commande_enregistree avec ce qu'elle dit (le numéro de commande, ou un article dit par elle) ; rien n'est changé avant")
-A_FAIRE_DE_L_ANNULATION_DU_PANIER = "le panier a des lignes (le fait lignes de ce refus) : rien n'est annulé ; demande-lui avec tes mots si c'est bien la commande en cours qu'elle veut annuler ; sa confirmation, tu repasses annuler_la_commande avec confirme"
+A_FAIRE_DE_L_ANNULATION_DU_PANIER = ("le panier a des lignes (le fait lignes de ce refus) : rien n'est annulé, vidé ni changé par cette fiche ; demande-lui avec tes mots si c'est bien la commande en cours qu'elle veut annuler ou vider ; "
+                                     "sa confirmation, tu repasses la même fiche avec confirme")
 A_FAIRE_DE_L_ANNULATION = "demande-lui avec tes mots si elle est sûre de vouloir annuler sa commande, en disant le montant (faits.annulation_a_confirmer) ; rien n'est annulé avant son « oui »"
 A_FAIRE_DE_LA_COMMANDE_PERDUE = ("sa commande n'a pas été confirmée par la cuisine : dis-le-lui, et propose-lui de laisser un message à l'équipe pour qu'elle la rappelle ; "
                                  "si elle dit oui, laisser_un_message avec l'objet")
@@ -1559,21 +1560,25 @@ def heures_a_dire(f: LaFiche) -> list[Resultat]:
 
 
 def _refuse_faute_de_confirmation(f: LaFiche, case: str) -> bool:
-    """T80, la porte unique de l'annulation du panier en cours : ``annuler_la_commande`` devant un panier qui a des lignes ne vide rien au premier appel ; le refus ``confirmation_necessaire``
-    rend le fait ``lignes`` (le panier a N lignes, confirmation du client nécessaire) et le modèle demande au client. Le second appel porte ``confirme`` : il compte seulement si un refus
-    d'un tour d'AVANT l'a précédé devant le même nombre de lignes (le modèle qui pose ``confirme`` dès le premier appel n'a rien demandé). Seulement quand la version du gabarit montre
-    la case (la 6 ne la connaît pas). ``True`` : refusée."""
-    if case != "annuler_la_commande" or contrat.CASE_CONFIRME not in (_cases_montrees(f.ctx) or ()):
+    """T80, la porte unique qui défait le panier en cours : ``annuler_la_commande`` et ``vider_le_panier`` devant un panier qui a des lignes ne font rien au premier appel ; le refus
+    ``confirmation_necessaire`` rend le fait ``lignes`` (le panier a N lignes, confirmation du client nécessaire) et le modèle demande au client. Le second appel porte ``confirme`` : il
+    compte seulement si le refus du tour D'AVANT (le tour juste avant, jamais un plus ancien) l'a précédé devant le même panier (même nombre de lignes, même version : un ajout, un
+    retrait ou une modification entre les deux l'efface) ; le modèle qui pose ``confirme`` dès le premier appel n'a rien demandé. Seulement quand la version du gabarit montre la case
+    (la 6 ne la connaît pas). ``True`` : refusée."""
+    if case not in contrat.CASES_A_CONFIRMER or contrat.CASE_CONFIRME not in (_cases_montrees(f.ctx) or ()):
         return False
     lignes = len(f.p.get("lignes") or []) + len(f.p.get("dits_en_attente") or [])
     if not lignes:
         return False
     avant = f.p.get(contrat.CLE_ANNULATION_A_CONFIRMER) or {}
-    if f.fiche.get(contrat.CASE_CONFIRME) is True and avant.get("lignes") == lignes and int(avant.get("tour", f.tour)) < f.tour:
+    if (f.fiche.get(contrat.CASE_CONFIRME) is True and avant.get("lignes") == lignes and avant.get("version") == f.p.get("version")
+            and int(avant.get("tour", f.tour)) == f.tour - 1):
         f.p.pop(contrat.CLE_ANNULATION_A_CONFIRMER, None)
         return False
-    f.p[contrat.CLE_ANNULATION_A_CONFIRMER] = {"lignes": lignes, "tour": f.tour}
-    f.refus.append(B.refus("confirmation_necessaire", [case], lignes=lignes, a_faire=A_FAIRE_DE_L_ANNULATION_DU_PANIER))
+    f.p[contrat.CLE_ANNULATION_A_CONFIRMER] = {"lignes": lignes, "version": f.p.get("version"), "tour": f.tour}
+    suite = [c for c in ("retirer_article", "changer_quantite", "ajouter") if f.fiche.get(c) not in (None, "", [], False) and c not in f.ecartees and c not in f.deja_faites]
+    f.ecartees |= set(suite)  # « videz tout, une regina à la place » : rien du panier n'est pris tant que le vidage n'est pas confirmé, la regina n'entre pas dans le panier d'avant
+    f.refus.append(B.refus("confirmation_necessaire", [case, *suite], lignes=lignes, a_faire=A_FAIRE_DE_L_ANNULATION_DU_PANIER))
     return True
 
 
@@ -1610,6 +1615,8 @@ async def _appliquer(f: LaFiche) -> None:
             f.dernier = r
             f.bruts.append(r)
         f.ex.executees.append(case)
+        if case not in contrat.CASES_A_CONFIRMER and (f.p.get(contrat.CLE_ANNULATION_A_CONFIRMER) or {}).get("tour") != f.tour:
+            f.p.pop(contrat.CLE_ANNULATION_A_CONFIRMER, None)  # T80 : une autre case jouée après la question : le client a dit autre chose, la confirmation d'avant ne vaut plus
         if case == contrat.CASE_RETROUVER and f.sous_condition and not _retrouvee_prete(r):
             _ecarter_les_cases_sous_condition(f)
         if case == contrat.CASE_RETROUVER and moteur.commande_de_l_appel(f.p) is None and _refuser_la_suite_de_retrouver(f):

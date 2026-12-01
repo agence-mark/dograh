@@ -11,6 +11,7 @@ from __future__ import annotations
 from api.services.actions_communes import conversation as CONV
 from api.tests.mark.partie_1 import glossaire as GL
 from api.tests.mark.partie_1.aides_de_la_commande import a_emporter, question_posee
+from api.tests.mark.partie_1.aides_de_la_commande import annuler_en_confirmant
 
 MARGHERITA = {"article": "margherita", "quantite": 1, "variante": "Normale"}
 RAISON = "fiche_identique_au_tour_d_avant"
@@ -90,7 +91,7 @@ async def test_fiche_qui_change_le_panier_inchangee(essai_de):
     e = await essai_de("casa-italia")
     await a_emporter(e)
     await e.tour("une margherita normale", ajouter=[MARGHERITA])
-    r = await e.tour("on recommence, une margherita normale, par carte", ajouter=[MARGHERITA], vider_le_panier=True, moyen_de_paiement="carte_bancaire")
+    r = await annuler_en_confirmant(e, "on recommence, une margherita normale, par carte", ajouter=[MARGHERITA], vider_le_panier=True, moyen_de_paiement="carte_bancaire")
     assert RAISON not in _raisons(r) and _margheritas(e) == 1, r
     assert "article_deja_note" not in r.get("faits", {}), r
 

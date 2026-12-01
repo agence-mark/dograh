@@ -310,7 +310,7 @@ async def test_lire_n_efface_rien_vider_le_panier_vide(essai_de):
 
     await porte.executer(SimpleNamespace(nom="lire"), {"sujet": "panier"}, e.ctx, 5.0)
     assert e.lignes() == [("Margherita Normale", 1, ())]
-    await e.tour("on recommence", vider_le_panier=True, ajouter=[{"article": "regina", "quantite": 1, "variante": "Normale"}])
+    await annuler_en_confirmant(e, "on recommence", vider_le_panier=True, ajouter=[{"article": "regina", "quantite": 1, "variante": "Normale"}])
     assert e.lignes() == [("Regina Normale", 1, ())] and not e.p.get("annulee"), e.retours[-1]
 
 

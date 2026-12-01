@@ -14,6 +14,7 @@ from collections import Counter
 
 from api.services.commande import panier as P
 from api.tests.mark.partie_1.aides_de_la_commande import a_emporter
+from api.tests.mark.partie_1.aides_de_la_commande import annuler_en_confirmant
 
 MARGHERITA = {"article": "margherita", "quantite": 1, "variante": "Normale"}
 REGINA = {"article": "regina", "quantite": 1, "variante": "Normale"}
@@ -141,7 +142,7 @@ async def test_vider_le_panier_et_redire_le_meme_article_est_pris(essai_de):
     e = await essai_de()
     await a_emporter(e)
     await e.tour("une margherita normale", ajouter=[MARGHERITA])
-    r = await e.tour("on recommence, une margherita normale", ajouter=[MARGHERITA], vider_le_panier=True)
+    r = await annuler_en_confirmant(e, "on recommence, une margherita normale", ajouter=[MARGHERITA], vider_le_panier=True)
     assert RAISON not in _raisons(r) and _margheritas(e) == 1, r
 
 

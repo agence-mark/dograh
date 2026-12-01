@@ -67,7 +67,7 @@ async def test_famille_2_annuler_dans_la_fiche_vide_puis_l_article_entre(essai_d
     await e.tour("une margherita normale", ajouter=[{"article": "margherita", "quantite": 1, "variante": "Normale"}])
     if CONV.question_de(e.p):  # la proposition qui suit la margherita est refusée : plus aucune question n'attend
         await e.tour("non", reponse={"question_id": CONV.question_de(e.p)["id"], "sens": "refuse"})
-    r = await e.tour("annulez tout, une regina à la place", ajouter=[REGINA], vider_le_panier=True)
+    r = await annuler_en_confirmant(e, "annulez tout, une regina à la place", ajouter=[REGINA], vider_le_panier=True)
     assert _noms(e) == ["Regina Normale"] and not e.p.get("annulee") and not r.get("refus"), (e.p.get("lignes"), r.get("refus"))
     assert _dit_par_le_code(e) == "", _dit_par_le_code(e)  # C6 n° 7 : rien n'est dit par le code
 

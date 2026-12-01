@@ -70,7 +70,7 @@ async def test_annuler_seul_annule(essai_de):
 async def test_vider_puis_regina_sans_question(essai_de):
     """A4. Client « Annulez tout, une regina à la place. » dit avec ``vider_le_panier`` + ``ajouter`` : le panier vidé, la regina seule, aucune question de refus."""
     e = await _commande_commencee(essai_de)
-    r = await e.tour("annulez tout, une regina à la place", vider_le_panier=True, ajouter=[REGINA])
+    r = await annuler_en_confirmant(e, "annulez tout, une regina à la place", vider_le_panier=True, ajouter=[REGINA])
     assert [l["nom"] for l in e.p["lignes"]] == ["Regina Normale"] and r.get("raison") != RAISON, (e.p.get("lignes"), r)
     assert (question_posee(e) or {}).get("type") not in ("annulation_a_confirmer",), question_posee(e)
 
