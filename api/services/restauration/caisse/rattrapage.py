@@ -28,7 +28,7 @@ from loguru import logger
 
 from api.db.bases_clients import connexion as base_client
 from api.db.bases_clients import restauration, restauration_liaison as liaison_db
-from api.db.bases_clients.restauration_commun import MODES, PANNES_DE_BASE, maintenant
+from api.db.bases_clients.restauration_commun import MODES, maintenant
 from api.db.bases_clients.restauration_reglage import reglages_du_module
 from api.services.base_client.rattachement import organisations_rattachees
 from api.services.commande import panier as P
@@ -52,7 +52,7 @@ from api.services.restauration.caisse.envoi_a_la_fin import (
     poser_l_annulation_restee,
     regler_les_annulations_demandees,
 )
-from api.services.restauration.caisse.envoi_caisse import RAISON_ACCORD_RETIRE, Secours, alerter, envoyer_la_commande, retirer_l_ancienne, secours_par_defaut
+from api.services.restauration.caisse.envoi_caisse import Secours, alerter, envoyer_la_commande, retirer_l_ancienne, secours_par_defaut
 from api.services.restauration.caisse.prises.prise import ContexteDePrise, capacites_de, prise_de_l_etablissement
 from api.services.restauration.caisse.synchro_caisse import importer_la_caisse
 

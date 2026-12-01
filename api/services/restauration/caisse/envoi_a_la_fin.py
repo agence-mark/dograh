@@ -227,7 +227,7 @@ async def ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id: int
             logger.error(f"[.mark] Order {numero}: its agreement was withdrawn and its cancellation failed, the catch-up does not send it, the restaurant is alerted")
             await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ACCORD_RETIRE)
     try:
-        await restauration.changer_statut(connexion, etablissement_id, numero, "retenue", "annulee", "agent")
+        await _annuler(connexion, etablissement_id, numero)
     except PANNES_DE_BASE:  # R1 : jamais envoyée ; la marque et l'alerte la gardent hors d'envoi
         logger.exception(f"[.mark] Order {numero}: the catch-up could not cancel a line whose agreement was withdrawn")
     return 0
