@@ -83,7 +83,7 @@ async def test_d1_le_prompt_installe_au_nom_seul_est_reecrit_quand_on_complete_l
 
     cas, wid = await _installer_au_nom_seul(db_session, base_essai)
     avant = await _brouillon_dit(wid)
-    assert NON_RENSEIGNE in avant and PAS_SUR_PLACE in avant
+    assert NON_RENSEIGNE in avant
     await _completer_dans_la_base(base_essai)
     await A.actualiser_les_textes(cas.org)
     apres = await _brouillon_dit(wid)
@@ -161,3 +161,12 @@ def test_d1_tout_geste_qui_ecrit_la_fiche_ou_les_services_passe_par_la_reecritur
         assert appelants == permis, (geste, sorted(appelants))
         for f in permis - SANS_AGENT_INSTALLE:
             assert "actualiser_les_textes" in sources[f], (geste, f)
+
+
+def test_d1_sans_aucun_service_connu_la_phrase_du_lieu_ne_dit_pas_qu_on_ne_mange_pas_sur_place():
+    """Aucun service dit : le prompt ne l'affirme pas (« On ne mange pas sur place » serait un fait inventé) ; avec des services sans salle, il le dit."""
+    from api.services.gabarits import trous as T
+
+    assert PAS_SUR_PLACE not in T.phrase_du_lieu({"services": []}) and NON_RENSEIGNE in T.phrase_du_lieu({})
+    assert T.phrase_du_lieu({"services": ["emporter"]}).startswith(PAS_SUR_PLACE)
+    assert T.phrase_du_lieu({"services": ["sur_place"]}).startswith("On mange en salle")
