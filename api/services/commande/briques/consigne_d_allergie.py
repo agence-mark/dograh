@@ -7,14 +7,14 @@ en note de la commande (E22, lot 6 : ``note.ENTETES["allergie"]``), que la donn�
 from __future__ import annotations
 
 from api.services.commande.briques.registre import Brique, enregistrer
-from api.services.commande.note import ENTETES
+from api.services.commande.note import ENTETES, est_aucune
 
 
 def brique_inf6_repeter_et_noter(consigne: str | None, allergie_dite: str | None) -> dict[str, str | None]:
     """``{"consigne": texte à répéter ou None, "note": « Allergie : ... » ou None}`` ; rien n'est inventé quand une des deux manque."""
     consigne = " ".join((consigne or "").split()) or None
     dite = " ".join((allergie_dite or "").split())
-    return {"consigne": consigne, "note": f"{ENTETES['allergie']}{dite}" if dite else None}
+    return {"consigne": consigne, "note": f"{ENTETES['allergie']}{dite}" if dite and not est_aucune(dite) else None}
 
 
 enregistrer(Brique(
