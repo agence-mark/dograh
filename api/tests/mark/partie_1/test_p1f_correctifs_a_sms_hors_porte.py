@@ -138,7 +138,7 @@ async def test_une_erreur_du_flux_ne_coupe_pas_le_sms(monkeypatch, envoyes):
     source = _source(monkeypatch, MOBILE)
 
     async def casse(*_a, **_k):
-        raise RuntimeError("flux refusé")
+        raise flux.EvenementRefuse("refusé")
 
     monkeypatch.setattr(flux, "emettre", casse)
     await source.apres_le_geste("reserver", CREEE, CTX)

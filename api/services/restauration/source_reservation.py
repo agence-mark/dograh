@@ -99,7 +99,7 @@ class SourceReservation:
         type_ = "reservation.creee" if geste == "reserver" else "reservation.changee"
         try:
             await flux.emettre(ctx.organization_id, self.lieu.etablissement_id, type_, {"reservation_id": r.faits["numero"]})
-        except Exception as erreur:  # T77 : le portail qui n'apprend pas ne coupe jamais le SMS (dit au journal)
+        except flux.EvenementRefuse as erreur:  # T77 : le seul refus du flux (les pannes sont déjà rendues en None) ne coupe jamais le SMS ; il se voit au journal
             logger.error(f"[.mark] Reservation {geste}: live feed not written: {type(erreur).__name__}")
         # Lot 7 (E-18) : le SMS de la réservation, seulement si l'établissement l'a allumé (éteint par défaut) ; ne défait jamais la réservation.
         # T77 : le téléphone se lit dans le composeur donné à la porte (``envois``), qui ne lève jamais : aucune lecture ni envoi hors d'elle.
