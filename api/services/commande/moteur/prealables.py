@@ -77,11 +77,16 @@ async def chiffrer_le_panier(source: Source, p: dict[str, Any], regles: Reglages
     # Le client (son numéro, jamais son nom) : la source peut en avoir besoin pour une remise qui le reconnaît (fidélité, lot 7).
     telephone = (p.get("client") or {}).get("telephone") or (p.get("client") or {}).get("telephone_affiche")
     # Audit de Pierre (point 6) : une commande qui en remplace une déjà comptée (``remplace``) garde son rang de client, jamais un de plus
-    # C2 (point 9) : une commande déjà écrite par CET appel (``retenue``, comptée dès l'écriture) que le client change après le « oui » est réécrite à sa place : son rang est le sien, sans elle
-    # dans le compte, jamais « 1 + compte » (la neuve ne serait pas la dixième mais la onzième)
-    ecrite = (p.get("enregistree") or {}).get("numero") if ETAPE.ecrite_par_cet_appel(p.get("enregistree")) else None
-    client = {"telephone": telephone, "remplace": commande_remplacee(p) or ecrite} if telephone else None
+    client = {"telephone": telephone, "remplace": commande_a_ne_pas_compter(p)} if telephone else None
     return await source.chiffrer(p["mode"], lignes, _zone_id(p), {"client": client, "servi_le": _servi_le(p), "codes": list(p.get("codes_dits") or []), "remplace": commande_remplacee(p)})
+
+
+def commande_a_ne_pas_compter(p: dict[str, Any]) -> str | None:
+    """C2 (points 9 et 13) : la commande qui ne compte pas contre la neuve : celle d'un autre appel qu'elle remplace (``commande_remplacee``), sinon celle que CET appel a déjà écrite
+    (``retenue``, comptée dès l'écriture) et que le client change après le « oui » : elle est réécrite à sa place, son rang de fidélité et sa place dans le quart d'heure sont les siens,
+    jamais « 1 + compte » ni un quart déjà plein de sa propre commande."""
+    ecrite = (p.get("enregistree") or {}).get("numero") if ETAPE.ecrite_par_cet_appel(p.get("enregistree")) else None
+    return commande_remplacee(p) or (str(ecrite) if ecrite else None)
 
 
 def commande_remplacee(p: dict[str, Any]) -> str | None:
@@ -196,14 +201,14 @@ async def resoudre_l_heure_selon_l_ouverture(source: Source, p: dict[str, Any], 
             r, voulue = meme_jour, datetime.fromisoformat(meme_jour.faits["heure_voulue"])
     if not p.get("mode"):
         return r
-    if not _sans_jour_dit(texte, voulue) or await source.verifier_un_creneau(p["mode"], voulue, commande_remplacee(p)) is None:
+    if not _sans_jour_dit(texte, voulue) or await source.verifier_un_creneau(p["mode"], voulue, commande_a_ne_pas_compter(p)) is None:
         return r
     prochaine = (await source.etat(p["mode"])).get("prochaine_ouverture")
     if not isinstance(prochaine, datetime) or prochaine.date() == voulue.date():
         return r
     jour = prochaine.astimezone(voulue.tzinfo)
     autre = _avec_le_moment(await source.resoudre_une_date(f"{jour.day}/{jour.month}", f"{voulue.hour}:{voulue.minute:02d}"), texte)
-    if autre is not None and autre.statut == "RETENU" and await source.verifier_un_creneau(p["mode"], datetime.fromisoformat(autre.faits["heure_voulue"]), commande_remplacee(p)) is None:
+    if autre is not None and autre.statut == "RETENU" and await source.verifier_un_creneau(p["mode"], datetime.fromisoformat(autre.faits["heure_voulue"]), commande_a_ne_pas_compter(p)) is None:
         return autre
     return r
 
@@ -378,7 +383,7 @@ async def verifier_le_creneau(source: Source, p: dict[str, Any]) -> Resultat | N
     de la source, et l'heure n'est pas gardée (on en demande une autre)."""
     if not p.get("heure_voulue") or not p.get("mode"):
         return None
-    refus = await source.verifier_un_creneau(p["mode"], datetime.fromisoformat(p["heure_voulue"]), commande_remplacee(p))  # point 11 : l'heure gardée n'est pas contrôlée
+    refus = await source.verifier_un_creneau(p["mode"], datetime.fromisoformat(p["heure_voulue"]), commande_a_ne_pas_compter(p))  # point 11 : l'heure gardée n'est pas contrôlée
     if refus is not None:
         recue = p.get("commande_enregistree") if ETAPE.enregistree(p) else None
         if isinstance(recue, dict):

@@ -875,7 +875,7 @@ async def _remises_et_total(
     if brouillon.get("remises"):
         retenues, offertes, motif = await _remises_du_panier(
             connexion, etablissement_id, panier, brouillon["mode"], calculees, sous_total, moment,
-            {**(brouillon.get("client") or {}), "remplace": brouillon.get("remplace") or brouillon.get("rang_sans")}, brouillon["remises"], brouillon.get("codes") or (),  # point 6 : le rang de la remplacée ; C2 point 9 : ou de la commande de l'appel réécrite
+            {**(brouillon.get("client") or {}), "remplace": brouillon.get("remplace") or brouillon.get("reecrite")}, brouillon["remises"], brouillon.get("codes") or (),  # point 6 : le rang de la remplacée ; C2 point 9 : ou de la commande de l'appel réécrite
         )
         if motif:
             return _refus("REFUSEE", raison=motif), [], calculees, sous_total, 0
@@ -1089,8 +1089,9 @@ async def reecrire_la_commande(
     Lot 8b-2 (§ 17 l.407 : annuler = vider, on peut recommander dans le même appel) : ``rouvrir`` accepte aussi la ligne que CET appel a annulée sans qu'elle soit jamais partie
     (``annulee``, ``envoyee_le`` vide, même ``appel_id``) : elle redevient ``retenue`` avec la nouvelle version, même numéro et même numéro court ; le compte de commandes du client,
     diminué à l'annulation, remonte d'une."""
-    # C2 (point 9) : la commande réécrite est déjà dans le compte du client (comptée à son écriture) : son rang se lit sans elle, comme celui d'une commande remplacée
-    brouillon = {**brouillon, "rang_sans": str(numero)}
+    # C2 (points 9 et 13) : la commande réécrite est déjà dans le compte du client et dans son quart d'heure (comptée à son écriture) : elle se lit comme une commande remplacée, sans elle
+    # dans le rang de fidélité ni dans la capacité (``reecrite`` : son numéro ; la remplacée d'un autre appel, elle, reste ``remplace``)
+    brouillon = {**brouillon, "reecrite": str(numero)}
     refus, a, annonce = await _controler_la_commande(connexion, etablissement_id, brouillon, jeton_relecture, "retenue")
     if refus is not None or a is None:
         return refus or _refus("ARGUMENT_INVALIDE")
@@ -1187,7 +1188,7 @@ async def _controler_la_commande(
     fuseau = ZoneInfo(await fuseau_de(connexion, etablissement_id))
     mode = brouillon.get("mode")
     heure_voulue = brouillon.get("heure_voulue")
-    remplacee = await commande_remplacee(connexion, etablissement_id, brouillon.get("remplace"))  # point 11 : l'heure gardée n'est jamais contrôlée
+    remplacee = await commande_remplacee(connexion, etablissement_id, brouillon.get("remplace") or brouillon.get("reecrite"))  # point 11 : l'heure gardée n'est jamais contrôlée
     sans_ajout = await _ne_prepare_rien_de_plus(connexion, etablissement_id, brouillon, remplacee, heure_voulue, mode)
     refus = (_manques_de_la_demande(brouillon, jeton_relecture, maintenant_, gardee=heure_gardee(remplacee, heure_voulue, mode))
              or (None if sans_ajout else await creneau_refuse(connexion, etablissement_id, mode, heure_voulue, maintenant_, fuseau, remplacee=remplacee)))
