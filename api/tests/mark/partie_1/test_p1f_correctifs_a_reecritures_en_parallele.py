@@ -9,7 +9,7 @@ import asyncio
 
 from api.services.gabarits import actualisation as A
 from api.tests.mark.partie_1.test_p1f_lot10b_f2_valeurs_vivantes import _brouillon_dit, _completer_dans_la_base, _installer_au_nom_seul
-from api.tests.mark.test_base_client import base_essai  # noqa: F401
+from api.tests.mark.test_base_client import base_essai
 
 
 async def _changer_de_commune(base: str, commune: str) -> None:
@@ -22,7 +22,7 @@ async def _changer_de_commune(base: str, commune: str) -> None:
         await c.close()
 
 
-async def test_deux_reecritures_en_meme_temps_gardent_la_derniere_valeur_de_la_base(db_session, base_essai, monkeypatch):  # noqa: F811
+async def test_deux_reecritures_en_meme_temps_gardent_la_derniere_valeur_de_la_base(db_session, base_essai, monkeypatch):
     from api.db.bases_clients import restauration_formulaire as RF
 
     cas, wid = await _installer_au_nom_seul(db_session, base_essai)
