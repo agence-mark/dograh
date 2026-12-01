@@ -60,3 +60,17 @@ def test_jamais_les_deux_annulations_par_la_fiche_de_l_appel():
     visibles = K.cases_visibles(fiche, 7)
     assert ANNULER_ENREGISTREE in visibles and ANNULER_EN_COURS not in visibles
     assert "vider_le_panier" in visibles  # le panier se vide par sa propre case
+
+
+def _description(contrat: dict, etape: str, case: str) -> str:
+    cases = next(o for o in contrat["etapes"][etape]["outils"] if "fiche" in o["function"]["name"] or case in o["function"]["parameters"]["properties"])
+    return cases["function"]["parameters"]["properties"][case]["description"]
+
+
+def test_garder_la_commande_decrit_ses_usages():
+    """La description couvre l'annulation, « laissez » et la commande à part ; elle ne dit pas ce que la commande devient et ne porte aucune phrase à dire."""
+    d = _description(_contrat(7), "commande", "garder_la_commande").lower()
+    assert "annul" in d and "laissez" in d and "à part" in d
+    assert "prête" in d
+    assert not any(g in d for g in ("«", "»", '"'))  # aucune phrase entre guillemets : rien à dire, la case décrit seulement ce que la personne veut
+    assert "modifiée" not in d and "annulée" not in d
