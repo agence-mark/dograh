@@ -86,6 +86,29 @@ def test_pas_de_fait_accompli_sans_garantie():
     assert "«" not in ligne and "»" not in ligne
 
 
+def test_la_commande_dit_comment_traiter_une_commande_d_un_appel_precedent():
+    """n° 3 : la consigne de la commande nomme les cases et les faits de la reprise : retrouver, annuler une commande enregistrée, garder, transfert, commande prête."""
+    texte = G.charger().textes["commande"]
+    for mot in ("retrouver_une_commande_enregistree", "annuler_une_commande_enregistree", "garder_la_commande", "transferer_au_restaurant", "prête"):
+        assert mot in texte, mot
+
+
+def test_routage_d_un_appel_precedent():
+    """n° 3 : la commande traite tout ce qui touche une commande d'un appel précédent ; le service ne garde que « où en est » ; l'accueil et la sortie de la commande disent la même chose."""
+    g = G.charger()
+    service = g.textes["service"]
+    assert "plus possible" not in service and "changer une commande" not in service
+    assert "où en est une commande d'un appel précédent" in service
+    assert "changer" in g.passages["commande"] and "annuler" in g.passages["commande"] and "appel précédent" in g.passages["commande"]
+    assert "changer" not in g.passages["service"] and "annuler" not in g.passages["service"] and "où en est" in g.passages["service"]
+    for nom in ("accueil", "accueil_repris"):
+        t = g.textes[nom]
+        assert "changer ou annuler une commande d'un appel précédent" in t and "où en est une commande d'un appel précédent" in t, nom
+    assert "la sortie rendre_la_main" in service  # test_p1f_lot5_gabarit : le texte du service garde sa sortie
+    sortie = next(o for o in _contrat(7)["etapes"]["commande"]["outils"] if o["function"]["name"] == "rendre_la_main")["function"]["description"]
+    assert "appel précédent" not in sortie  # la commande traite ce cas, elle ne le rend pas
+
+
 def test_version_6_inchangee():
     """base : ``6.json`` est celui de la base ``d1f216197`` (sha256 après fins de ligne LF : le poste Windows écrit CRLF)."""
     octets = (TX.DOSSIER / TX.TEMOIN / "contrats" / "6.json").read_bytes().replace(b"\r\n", b"\n")
