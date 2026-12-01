@@ -294,7 +294,7 @@ async def test_d3_une_zone_sans_minimum_est_signalee_gardee_et_refuse_la_mise_en
          "adresse": {"voie": "1 rue des Tilleuls", "code_postal": "60100", "commune": "Creil", "insee": "60175"}}
     r = await I.installer_un_restaurant(cas.user, cas.org, f, nom_base=base_essai)
     assert r["echec"] is None, r["echec"]
-    assert r["application"]["zones_sans_minimum"] == ["Nogent"]
+    assert r["etape_6"]["zones_sans_minimum"] == ["Nogent"]  # le rapport d installation
     wid = r["application"]["agents"]["accueil"]
     c = await schema.connecter(base_essai)
     try:

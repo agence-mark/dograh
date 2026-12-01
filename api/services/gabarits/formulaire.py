@@ -255,6 +255,7 @@ class Controle:
     # (``mise_en_ligne_refusee``, une partie de ``a_completer``) refusent la MISE EN LIGNE, par la porte de publication.
     a_completer: list[str] = field(default_factory=list)  # données A (hors nom) absentes ou fausses : signalées, jamais bloquantes à l'installation
     mise_en_ligne_refusee: list[str] = field(default_factory=list)  # ce qui refuse la mise en ligne (``adresse`` : la commune ; ``services`` ; ``horaires``, 10B-f2 D2)
+    zones_sans_minimum: list[str] = field(default_factory=list)  # 10B-f2 (D3) : « zone X : minimum à compléter », une par zone
     b_manquer: list[str] = field(default_factory=list)  # données B requises absentes : signalées « à compléter », jamais bloquantes
     signalements: list[str] = field(default_factory=list)  # ce qui n'est pas compris (une règle inconnue) : signalé, jamais bloquant
 
@@ -305,7 +306,23 @@ def _a(f: Mapping[str, Any], faits: Mapping[str, Any]) -> tuple[list[str], list[
         zones = f.get("zones") or []
         if not zones or any(not _texte(z.get("nom")) or not isinstance(z.get("minimum"), int) or z["minimum"] < 0 for z in zones if isinstance(z, Mapping)):
             manque.append("zones.minimum")
+        if zones_sans_minimum(f, faits):
+            refus.append("zones.minimum")  # 10B-f2 (D3) : une zone dont le minimum manque n'est jamais mise en ligne
     return ([] if _texte(f.get("nom_etablissement")) else ["nom_etablissement"]), manque, refus
+
+
+def zones_sans_minimum(f: Mapping[str, Any], faits: Mapping[str, Any]) -> list[str]:
+    """10B-f2 (D3) : les zones du formulaire dont le minimum de commande manque et que la base ne porte pas encore (``faits["zones.ecrites"]`` : les noms des zones
+    écrites, qui ne le sont qu'avec un minimum ; une zone complétée au portail y entre). Seulement si la livraison est ouverte. Jamais un « 0 » inventé."""
+    services = f.get("services")
+    if not isinstance(services, list) or "livraison" not in services:
+        return []
+    ecrites = set(faits.get("zones.ecrites") or ())
+    return [
+        str(z.get("nom") or "?").strip() or "?"
+        for z in f.get("zones") or []
+        if isinstance(z, Mapping) and not (isinstance(z.get("minimum"), int) and z["minimum"] >= 0 and _texte(z.get("nom"))) and str(z.get("nom") or "").strip() not in ecrites
+    ]
 
 
 def _b_present(cle: str, f: Mapping[str, Any], faits: Mapping[str, Any]) -> bool:
@@ -345,7 +362,7 @@ def controler(formulaire: Mapping[str, Any], faits: Mapping[str, Any] | None = N
     f = completer(formulaire)
     faits = faits or {}
     nom, a_completer, refus = _a(f, faits)
-    controle = Controle(a_manquer=nom, a_completer=a_completer, mise_en_ligne_refusee=refus)
+    controle = Controle(a_manquer=nom, a_completer=a_completer, mise_en_ligne_refusee=refus, zones_sans_minimum=zones_sans_minimum(f, faits))
     missions = set(f.get("missions") or ()) if isinstance(f.get("missions"), list) else set()
     services = set(f.get("services") or ()) if isinstance(f.get("services"), list) else set()
     for d in DONNEES.values():

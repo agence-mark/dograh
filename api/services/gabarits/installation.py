@@ -538,6 +538,7 @@ async def installer(
         "commit_fork": fait.get("commit_fork"),
         "b_manquer": controle.b_manquer,
         "a_completer": controle.a_completer,
+        "zones_sans_minimum": controle.zones_sans_minimum,  # 10B-f2 (D3) : « zone X : minimum à compléter », rien n'est écrit à 0
         "signalements": controle.signalements,
         "outils_sans_action": sorted(G.outils_sans_action(g)),
         "tests_generes": fait.get("tests_generes"),
