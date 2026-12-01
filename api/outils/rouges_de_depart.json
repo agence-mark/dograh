@@ -1,6 +1,6 @@
 {
  "commit_de_depart": "7bdfd515",
- "note": "vus rouges à la base 7bdfd515 dans une copie propre, avant toute modification du lot 1 ; à corriger par le lot qui tient leur fichier (lots 2 et 3 : étape et exécution) ; 01/12 (C1) : les deux tests T45 sont rouges aussi à la tête de -menage 4732abbc8 (vus rouges avec api/services et api/db remis à ce commit), hors de C1 : à corriger par le coordinateur ; 01/12 (C1) : les quatre tests de test_p1f_lot9_alerte_commande_restee_nouvelle.py sont aussi rouges sur sa13 avec api/services et api/db remis à 4732abbc8 (hors C1) ; 01/12 (C1) : test_seuls_le_choix_du_mode... rouge aussi à 4732abbc8 (moteur/changement.py:308 écrit le mode, avant C1)",
+ "note": "vus rouges à la base 7bdfd515 dans une copie propre, avant toute modification du lot 1 ; à corriger par le lot qui tient leur fichier (lots 2 et 3 : étape et exécution) ; 01/12 (C1) : les deux tests T45 sont rouges aussi à la tête de -menage 4732abbc8 (vus rouges avec api/services et api/db remis à ce commit), hors de C1 : à corriger par le coordinateur ; 01/12 (C1) : les quatre tests de test_p1f_lot9_alerte_commande_restee_nouvelle.py sont aussi rouges sur sa13 avec api/services et api/db remis à 4732abbc8 (hors C1) ; 01/12 (C1) : test_seuls_le_choix_du_mode... rouge aussi à 4732abbc8 (moteur/changement.py:308 écrit le mode, avant C1) ; 01/12 (C1) : test_une_commande_sans_reponse_previent... rouge aussi à 4732abbc8 (même cause que les quatre du lot9 : heure du jour)",
  "tests": [
   "tests/mark/partie_1/test_p1f_lot8_t45_juge_apres_le_vidage.py::test_garde_le_code_qui_ajoute_apres_le_vidage_sans_question_est_une_faute",
   "tests/mark/partie_1/test_p1f_lot8_t45_juge_apres_le_vidage.py::test_la_fiche_redite_apres_le_vidage_est_la_meme_que_celle_du_vidage",
@@ -8,6 +8,7 @@
   "tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_sans_heure_promise_le_delai_regle_decide_seul",
   "tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_une_commande_des_que_possible_ne_suit_que_le_delai_regle",
   "tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_une_heure_promise_lointaine_garde_le_delai_regle",
-  "tests/mark/partie_1/test_p1f_lot2_etape.py::test_seuls_le_choix_du_mode_et_le_panier_neuf_ecrivent_le_mode"
+  "tests/mark/partie_1/test_p1f_lot2_etape.py::test_seuls_le_choix_du_mode_et_le_panier_neuf_ecrivent_le_mode",
+  "tests/mark/test_restauration_rattrapage.py::test_une_commande_sans_reponse_previent_une_fois_et_seulement_quand_il_le_faut"
  ]
 }

@@ -18,10 +18,9 @@ from api.services.actions_communes.consignes import ALLERGIE as ALLERGIE_RANG
 from api.services.actions_communes.du import FAITS_A_DIRE_PAR_LE_MODELE, Du
 from api.services.commande.briques import allergenes_du_produit, allergenes_d_une_option, regime_d_un_article, halal, epice_en_descripteur, consigne_d_allergie, nutrition_et_degre, prix_a_partir_de
 from api.services.commande.briques import formule as FO
-from api.services.commande.note import reunir_les_allergies
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
-from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, Reglages, allergie_de_la_commande, articles_de_la_rubrique, avec_le_panier
+from api.services.commande.moteur.socle import Reglages, allergie_de_la_commande, articles_de_la_rubrique, avec_le_panier
 from api.services.commande.moteur.articles import groupes_a_remplir
 from api.services.commande.moteur.changement import tenter_l_annulation
 from api.services.restauration.carte_et_allergenes.signalements import CODE_DU_REGIME, codes_des_signalements
@@ -32,9 +31,7 @@ def allergie_connue(p: dict[str, Any]) -> str | None:
     """L'allergie de la commande (la donnée structurée : celle que le greffier a notée dans l'appel, avec celle de la commande d'un autre appel reprise ici, ``allergie_de_la_commande``) :
     jamais lue dans les mots de la personne (D1). C1 (point 7 de Pierre, décision d'Evan 01/12) : celle d'une commande retrouvée par deux données (un autre téléphone) reste au code et sur le
     ticket (``allergie_de_la_commande``) ; le modèle ne la reçoit pas, sauf si la personne la dit dans cet appel (les notes du greffier)."""
-    if p.get(ETAPE.CLE_DONNEES_GARDEES_AU_CODE):
-        return reunir_les_allergies((p.get(CLE_NOTES_DU_GREFFIER) or {}).get("allergie"), None)
-    return allergie_de_la_commande(p)
+    return allergie_de_la_commande(p, pour_le_modele=True)
 
 
 def _options_de_la_fiche(groupes: list[dict[str, Any]]) -> list[dict[str, Any]]:
