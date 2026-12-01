@@ -77,7 +77,10 @@ async def chiffrer_le_panier(source: Source, p: dict[str, Any], regles: Reglages
     # Le client (son numéro, jamais son nom) : la source peut en avoir besoin pour une remise qui le reconnaît (fidélité, lot 7).
     telephone = (p.get("client") or {}).get("telephone") or (p.get("client") or {}).get("telephone_affiche")
     # Audit de Pierre (point 6) : une commande qui en remplace une déjà comptée (``remplace``) garde son rang de client, jamais un de plus
-    client = {"telephone": telephone, "remplace": commande_remplacee(p)} if telephone else None
+    # C2 (point 9) : une commande déjà écrite par CET appel (``retenue``, comptée dès l'écriture) que le client change après le « oui » est réécrite à sa place : son rang est le sien, sans elle
+    # dans le compte, jamais « 1 + compte » (la neuve ne serait pas la dixième mais la onzième)
+    ecrite = (p.get("enregistree") or {}).get("numero") if ETAPE.ecrite_par_cet_appel(p.get("enregistree")) else None
+    client = {"telephone": telephone, "remplace": commande_remplacee(p) or ecrite} if telephone else None
     return await source.chiffrer(p["mode"], lignes, _zone_id(p), {"client": client, "servi_le": _servi_le(p), "codes": list(p.get("codes_dits") or []), "remplace": commande_remplacee(p)})
 
 

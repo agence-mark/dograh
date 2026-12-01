@@ -869,7 +869,7 @@ async def _remises_et_total(
     if brouillon.get("remises"):
         retenues, offertes, motif = await _remises_du_panier(
             connexion, etablissement_id, panier, brouillon["mode"], calculees, sous_total, moment,
-            {**(brouillon.get("client") or {}), "remplace": brouillon.get("remplace")}, brouillon["remises"], brouillon.get("codes") or (),  # point 6 : le rang de la remplacée
+            {**(brouillon.get("client") or {}), "remplace": brouillon.get("remplace") or brouillon.get("rang_sans")}, brouillon["remises"], brouillon.get("codes") or (),  # point 6 : le rang de la remplacée ; C2 point 9 : ou de la commande de l'appel réécrite
         )
         if motif:
             return _refus("REFUSEE", raison=motif), [], calculees, sous_total, 0
@@ -1083,6 +1083,8 @@ async def reecrire_la_commande(
     Lot 8b-2 (§ 17 l.407 : annuler = vider, on peut recommander dans le même appel) : ``rouvrir`` accepte aussi la ligne que CET appel a annulée sans qu'elle soit jamais partie
     (``annulee``, ``envoyee_le`` vide, même ``appel_id``) : elle redevient ``retenue`` avec la nouvelle version, même numéro et même numéro court ; le compte de commandes du client,
     diminué à l'annulation, remonte d'une."""
+    # C2 (point 9) : la commande réécrite est déjà dans le compte du client (comptée à son écriture) : son rang se lit sans elle, comme celui d'une commande remplacée
+    brouillon = {**brouillon, "rang_sans": str(numero)}
     refus, a, annonce = await _controler_la_commande(connexion, etablissement_id, brouillon, jeton_relecture, "retenue")
     if refus is not None or a is None:
         return refus or _refus("ARGUMENT_INVALIDE")
