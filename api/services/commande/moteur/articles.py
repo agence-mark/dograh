@@ -426,9 +426,10 @@ async def poser_le_code_de_remise(source: Source, p: dict[str, Any], regles: Reg
     ``None`` : rien à faire."""
     if not str(dit or "").strip():
         return avec_le_panier(_r("OK", {"reduction_annoncee": True}, "", "code_de_remise"), p) if reduction_annoncee else None
-    verdict = code_de_remise.brique_off3_verifier_le_code(dit, await source.codes_de_remise())
+    servi_le = _servi_le(p)  # I1 (audit C2) : le code se juge à l'heure de la commande, comme le chiffrage et l'écriture
+    verdict = code_de_remise.brique_off3_verifier_le_code(dit, await (source.codes_de_remise(servi_le=servi_le) if servi_le else source.codes_de_remise()))
     if "raison" in verdict:
-        faits = {"raison": code_de_remise.RAISON, "dit": verdict["dit"]}
+        faits = {"raison": verdict["raison"], "dit": verdict["dit"]}
         return avec_le_panier(_r("HORS_CARTE", faits, ""), p)
     if verdict["code"] not in p.setdefault("codes_dits", []):
         p["codes_dits"].append(verdict["code"])

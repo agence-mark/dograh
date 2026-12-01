@@ -180,7 +180,9 @@ async def remises_en_cours(connexion: asyncpg.Connection, etablissement_id: int,
 async def remises_a_code(connexion: asyncpg.Connection, etablissement_id: int, moment: datetime) -> list[dict]:
     """[.mark] Lot 14 (OFF3) : les remises à code ACTIVES de CET établissement valables à ce moment, ``{code, ref, nom, phrase}``. Une remise brouillon, suspendue,
     expirée ou d'un autre établissement n'y figure pas : son code est un code inconnu."""
-    return [{"code": r["code"], "ref": r["ref"] or str(r["id"]), "nom": r["nom"], "phrase": r["phrase"]}
+    local = moment.astimezone(ZoneInfo(await fuseau_de(connexion, etablissement_id)))
+    # I1 (audit C2) : ``hors_creneau`` = le code est connu mais son créneau (jours, heures) ne couvre pas CE moment : jamais « accepté »
+    return [{"code": r["code"], "ref": r["ref"] or str(r["id"]), "nom": r["nom"], "phrase": r["phrase"], "hors_creneau": not disponible_a(json_lu(r["moment"]), local)}
             for r in await remises_actives_a(connexion, etablissement_id, moment) if r["code"] and r["mecanisme"] in FAMILLE_DU_MECANISME]
 
 

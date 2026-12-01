@@ -14,12 +14,15 @@ from api.services.actions_communes.barriere_des_chiffres import code_lu
 from api.services.commande.briques.registre import Brique, enregistrer
 
 RAISON = "code_inconnu"
+RAISON_HORS_CRENEAU = "hors_creneau"
 
 
 def brique_off3_verifier_le_code(dit: Any, codes: list[dict[str, Any]]) -> dict[str, Any]:
     """``{"code", "ref", "nom", "phrase"}`` quand le code dit est celui d'une remise active ; sinon le refus ``{"raison": "code_inconnu", "dit"}`` (jamais de code deviné)."""
     lu = code_lu(dit)
     trouve = next((c for c in codes if lu and c["code"] == lu), None)
+    if trouve and trouve.get("hors_creneau"):
+        return {"raison": RAISON_HORS_CRENEAU, "dit": str(dit or "")}  # I1 (audit C2) : connu, mais pas à l'heure de la commande
     return {"code": trouve["code"], "ref": trouve["ref"], "nom": trouve["nom"], "phrase": trouve.get("phrase")} if trouve else {"raison": RAISON, "dit": str(dit or "")}
 
 
