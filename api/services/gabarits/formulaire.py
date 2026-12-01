@@ -254,7 +254,7 @@ class Controle:
     # 10B-f2 (Evan, 30/11 : « un trou vide ne bloque jamais ») : les autres données A manquantes s'installent « à compléter » ; seules la commune et le service ouvert
     # (``mise_en_ligne_refusee``, une partie de ``a_completer``) refusent la MISE EN LIGNE, par la porte de publication.
     a_completer: list[str] = field(default_factory=list)  # données A (hors nom) absentes ou fausses : signalées, jamais bloquantes à l'installation
-    mise_en_ligne_refusee: list[str] = field(default_factory=list)  # de ``a_completer``, ce qui refuse la mise en ligne (``adresse`` : la commune ; ``services``)
+    mise_en_ligne_refusee: list[str] = field(default_factory=list)  # ce qui refuse la mise en ligne (``adresse`` : la commune ; ``services`` ; ``horaires``, 10B-f2 D2)
     b_manquer: list[str] = field(default_factory=list)  # données B requises absentes : signalées « à compléter », jamais bloquantes
     signalements: list[str] = field(default_factory=list)  # ce qui n'est pas compris (une règle inconnue) : signalé, jamais bloquant
 
@@ -299,6 +299,8 @@ def _a(f: Mapping[str, Any], faits: Mapping[str, Any]) -> tuple[list[str], list[
         refus.append("services")
     if not ((isinstance(services, list) and services and all(s in SERVICES for s in services)) or ("services" in faits and ouverts)):
         manque.append("services")
+    if not _b_present("horaires", f, faits):
+        refus.append("horaires")  # 10B-f2 (D2) : sans horaires l'agent ne peut pas dire qu'on est ouvert ; installé, jamais mis en ligne
     if isinstance(services, list) and "livraison" in services:
         zones = f.get("zones") or []
         if not zones or any(not _texte(z.get("nom")) or not isinstance(z.get("minimum"), int) or z["minimum"] < 0 for z in zones if isinstance(z, Mapping)):

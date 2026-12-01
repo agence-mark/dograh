@@ -46,7 +46,9 @@ async def resto(base_prete):
     try:
         await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('Entreprise')")
         a = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'a', 'a', 'Europe/Paris' FROM mark.entreprise RETURNING id")
+        await c.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) SELECT id, j, '00:00', '23:59' FROM mark.site, generate_series(1, 7) j WHERE NOT EXISTS (SELECT 1 FROM mark.horaire h WHERE h.site_id = mark.site.id)")  # 10B-f2 : sans horaires, rien n'est ouvert
         b = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'b', 'b', 'Europe/Paris' FROM mark.entreprise RETURNING id")
+        await c.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) SELECT id, j, '00:00', '23:59' FROM mark.site, generate_series(1, 7) j WHERE NOT EXISTS (SELECT 1 FROM mark.horaire h WHERE h.site_id = mark.site.id)")  # 10B-f2 : sans horaires, rien n'est ouvert
         with horloge.remplacer(base_prete, JEUDI_MIDI):
             await importer_carte(c, a, CARTE, "caisse")
             yield SimpleNamespace(c=c, a=a, b=b, base=base_prete)
@@ -153,6 +155,7 @@ async def test_la_purge_d_une_base_ne_touche_jamais_une_autre_base(resto, monkey
     try:
         await c2.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('Autre')")
         site2 = await c2.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'x', 'x', 'Europe/Paris' FROM mark.entreprise RETURNING id")
+        await c2.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) SELECT id, j, '00:00', '23:59' FROM mark.site, generate_series(1, 7) j WHERE NOT EXISTS (SELECT 1 FROM mark.horaire h WHERE h.site_id = mark.site.id)")  # 10B-f2 : sans horaires, rien n'est ouvert
         await importer_carte(c2, site2, CARTE, "caisse")
         vieux = JEUDI_MIDI - timedelta(days=40)
         with horloge.remplacer(autre, vieux):
@@ -211,6 +214,7 @@ async def test_la_tache_de_nuit_lit_les_agents_du_module_et_purge_la_base_puis_l
     try:
         await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('Entreprise')")
         a = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'a', 'a', 'Europe/Paris' FROM mark.entreprise RETURNING id")
+        await c.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) SELECT id, j, '00:00', '23:59' FROM mark.site, generate_series(1, 7) j WHERE NOT EXISTS (SELECT 1 FROM mark.horaire h WHERE h.site_id = mark.site.id)")  # 10B-f2 : sans horaires, rien n'est ouvert
         await importer_carte(c, a, CARTE, "caisse")
         assert await agents_du_module(c) == []  # le module n'est allumé nulle part : aucune copie d'appel n'est touchée
         await proprietaire.execute("INSERT INTO mark.module (code, libelle) VALUES ('restauration', 'Restauration')")

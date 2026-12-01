@@ -143,6 +143,7 @@ async def test_la_facade_suffit_de_l_import_a_la_purge(base_prete):
     try:
         await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('Entreprise')")
         a = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'a', 'a', 'Europe/Paris' FROM mark.entreprise RETURNING id")
+        await c.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) SELECT id, j, '00:00', '23:59' FROM mark.site, generate_series(1, 7) j WHERE NOT EXISTS (SELECT 1 FROM mark.horaire h WHERE h.site_id = mark.site.id)")  # 10B-f2 : sans horaires, rien n'est ouvert
         with horloge.remplacer(base_prete, JEUDI_MIDI - timedelta(days=40)):
             bilan = await restauration.importer_carte(c, a, CARTE, "caisse")
             assert bilan["ajoutes"] > 0 and bilan["sans_code_caisse"] == []

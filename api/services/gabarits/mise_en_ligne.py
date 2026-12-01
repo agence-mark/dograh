@@ -20,6 +20,7 @@ TEXTE_PERIME = ("the agent's texts still carry « non renseigné » for data the
 RAISONS = {
     "adresse": ("the establishment's town is not filled in: the agent cannot say where the restaurant is", "donnee_manquante_commune"),
     "services": ("no service is open (takeaway, delivery, dine-in): the agent cannot say what the restaurant offers", "donnee_manquante_services"),
+    "horaires": ("no opening hours are filled in: the agent cannot say when the restaurant is open", "donnee_manquante_horaires"),
 }
 
 
@@ -64,7 +65,7 @@ async def donnees_manquantes_pour_la_mise_en_ligne(organization_id: int, workflo
         faits = {}
     refus = [
         {"slug": f"genere-donnee-{cle}", "nom": f"Donnée à renseigner : {F.DONNEES[cle].libelle}", "raison": RAISONS[cle][0], "code": RAISONS[cle][1], "parametres": {}}
-        for cle in F.controler(formulaire, {k: faits[k] for k in ("adresse", "services") if k in faits}).mise_en_ligne_refusee
+        for cle in F.controler(formulaire, {k: faits[k] for k in ("adresse", "services", "horaires") if k in faits}).mise_en_ligne_refusee
     ]
     if le_brouillon_porte_un_trou_vide(brouillon):
         refus.append({"slug": "genere-donnee-textes", "nom": "Textes de l'agent à réécrire d'après la fiche", "raison": TEXTE_PERIME[0], "code": TEXTE_PERIME[1], "parametres": {}})

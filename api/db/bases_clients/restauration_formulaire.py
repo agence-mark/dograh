@@ -14,6 +14,7 @@ from typing import Any
 
 import asyncpg
 
+from api.db.bases_clients.horaires_caisse import horaires_du_classeur
 from api.db.bases_clients.restauration_carte import importer_carte
 from api.db.bases_clients.restauration_commun import poser_session
 
@@ -140,7 +141,11 @@ async def ecrire_le_formulaire(connexion: asyncpg.Connection, cle: str, f: Mappi
     async with connexion.transaction():
         await poser_session(connexion, "mark", auteur)
         site = await _ecrire_le_site(connexion, cle, f)
-        await connexion.execute("INSERT INTO mark.resto_reglage (site_id) VALUES ($1) ON CONFLICT DO NOTHING", site)
+        # 10B-f2 (D2) : à la création de la ligne, les moyens de paiement sont ceux que le formulaire dit, sinon AUCUN (jamais « carte et espèces » par défaut de la base) ;
+        # une ligne qui existe (réglée au portail, installation rejouée) n'est jamais touchée ici.
+        await connexion.execute(
+            "INSERT INTO mark.resto_reglage (site_id, moyens_paiement) VALUES ($1, $2::text[]) ON CONFLICT DO NOTHING", site, list(f.get("moyens_paiement") or [])
+        )
         await _ecrire_les_services(connexion, site, f)
         await _ecrire_la_reservation(connexion, site, f)
     bilan = None
@@ -179,7 +184,7 @@ async def faits_de_l_etablissement(connexion: asyncpg.Connection, etablissement_
     zones = await un("SELECT count(*) FROM mark.resto_zone WHERE site_id = $1", id_)
     faits = {
         "carte": bool(await un("SELECT count(*) FROM mark.resto_produit WHERE site_id = $1 AND NOT masque", id_)),
-        "horaires": bool(await un("SELECT count(*) FROM mark.horaire WHERE site_id = $1", id_)),
+        "horaires": bool(await horaires_du_classeur(connexion, id_)),  # 10B-f2 (D2) : ceux que lit l'état d'ouverture (la caisse quand elle fait foi, sinon la fiche)
         "temps_de_preparation": bool(types_ouverts) and not types_ouverts_sans_delai,
         "transfert": bool((await un("SELECT numero_transfert FROM mark.site WHERE id = $1", id_) or "").strip()),
         "reservation.capacite": await un("SELECT couverts_simultanes FROM mark.resto_regle_reservation WHERE site_id = $1", id_) is not None,
