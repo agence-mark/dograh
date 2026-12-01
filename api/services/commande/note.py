@@ -7,7 +7,6 @@ n'est jamais perdue (n8). Propre à la commande : la réservation n'a pas de not
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from api.services.actions_communes.forme import norm
@@ -24,17 +23,21 @@ def est_aucune(texte: Any) -> bool:
     return norm(str(texte or "").replace("’", "'")) in FORMES_AUCUNE  # « d’allergie » (apostrophe courbe) : norm retire le caractère non ASCII
 
 
-_COUPURES = re.compile(r"[;,\n]|\bet\b")
-
-
 def _morceaux(texte: Any) -> list[tuple[str, tuple[str, ...]]]:
-    """C1-c (point 1 de Pierre, piège 33) : un texte libre en éléments ``(texte tel que dit, ses mots entiers)``, coupé à « , », « ; » et « et ». Jamais d'inclusion de texte :
-    « lait » est dans « lait de soja », mais ce n'est pas le même élément."""
+    """C1-c (point 1 de Pierre, piège 33) : un texte libre en éléments ``(texte tel que dit, ses mots entiers)``, coupé à « , », « ; », au retour à la ligne et au mot « et ». Jamais
+    d'inclusion de texte : « lait » est dans « lait de soja », mais ce n'est pas le même élément."""
     sortie = []
-    for brut in _COUPURES.split(str(texte or "").lower()):
-        mots = tuple(norm(brut.replace("œ", "oe")).split())
-        if mots:
-            sortie.append((brut.strip(), mots))
+    for bloc in str(texte or "").lower().replace(",", ";").replace("\n", ";").split(";"):
+        groupe: list[str] = []
+        for mot in [*bloc.split(), "et"]:  # le « et » final ferme le dernier groupe
+            if mot != "et":
+                groupe.append(mot)
+                continue
+            dit = " ".join(groupe)
+            mots = tuple(norm(dit.replace("œ", "oe")).split())
+            if mots:
+                sortie.append((dit, mots))
+            groupe = []
     return sortie
 
 
