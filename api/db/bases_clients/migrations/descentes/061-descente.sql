@@ -5,7 +5,7 @@
 SET search_path = mark;
 
 ALTER TABLE IF EXISTS resto_zone DROP CONSTRAINT IF EXISTS resto_zone_delai_connu;
-UPDATE resto_zone SET delai = 0 WHERE delai IS NULL;
+DO $$ BEGIN IF to_regclass('mark.resto_zone') IS NOT NULL THEN UPDATE mark.resto_zone SET delai = 0 WHERE delai IS NULL; END IF; END $$;
 ALTER TABLE IF EXISTS resto_zone ALTER COLUMN delai SET DEFAULT 0;
 ALTER TABLE IF EXISTS resto_zone ALTER COLUMN delai SET NOT NULL;
 ALTER TABLE IF EXISTS resto_zone DROP CONSTRAINT IF EXISTS resto_zone_delai_check;
