@@ -90,3 +90,15 @@ async def test_pierre1_la_reponse_par_le_contenu_est_recue(essai_de):
     await e3.tour("ma commande de tout à l'heure", **{K.CASE_RETROUVER: {}})
     await e3.tour("celle avec une regina", **{K.CASE_RETROUVER: {"articles": ["une regina"]}})
     assert CONV.question_de(e3.p) is None and (e3.fiche_de_l_appel.get(K.CLE_COMMANDE_VISEE) or {}).get("numero_court") == court2, e3.fiche_de_l_appel
+
+
+# --------------------------------------------------------------------------- T78
+
+
+def test_t78_allergie_aucune_n_est_pas_une_note():
+    """« Allergie : aucune » n'est jamais écrite en note (une seule règle, celle de ``note.py``) ; une vraie allergie l'est toujours."""
+    from api.services.commande.briques.consigne_d_allergie import brique_inf6_repeter_et_noter as r
+
+    for dit in ("aucune", "Aucune", "  aucune ", "AUCUNE"):
+        assert r("Prévenez la cuisine", dit)["note"] is None, dit
+    assert r(None, "noix") == {"consigne": None, "note": "Allergie : noix"}
