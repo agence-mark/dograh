@@ -67,6 +67,8 @@ def phrase_du_lieu(formulaire: Mapping[str, Any]) -> str:
     """Où l'on mange et ce qu'on commande, d'après les services ouverts (A), les missions et le lieu des tables (C). La partie « ce qu'on
     commande » reste la variable d'appel ``{{commande_types_ouverts}}`` : le code la dit d'après les types ouverts du moment."""
     services = set(formulaire.get("services") or ())
+    if not services:
+        return f"({NON_RENSEIGNE})"  # 10B-f2 : aucun service dit, le prompt n'affirme rien (jamais « On ne mange pas sur place » pour un restaurant qui n'a rien déclaré)
     sur_reservation = "prise_de_reservation" in set(formulaire.get("missions") or ())
     commande = bool(services & {"emporter", "livraison"})
     lieu = _lieu(formulaire)

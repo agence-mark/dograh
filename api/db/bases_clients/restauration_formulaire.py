@@ -192,3 +192,12 @@ async def faits_de_l_etablissement(connexion: asyncpg.Connection, etablissement_
     if not zones:  # sans zone, rien à dire de leurs frais ; avec des zones la base ne dit RIEN (frais et délai : NOT NULL à 0, « 0 » et « non saisi » ne se distinguent pas ; Pierre A6)
         faits["zones.frais_et_delai"] = False
     return faits
+
+
+async def faits_des_textes(connexion: asyncpg.Connection, etablissement_id: int) -> dict[str, Any]:
+    """Ce que la BASE dit des données que les textes de l'agent citent (10B-f2, D1) : l'adresse de la fiche et les services ouverts. Le prompt est réécrit d'après
+    elle (``gabarits.actualisation``) ; ce que le formulaire figé à l'installation dit n'y compte plus."""
+    site = await connexion.fetchrow("SELECT adresse_voie, adresse_cp, adresse_insee, adresse_commune FROM mark.site WHERE id = $1", etablissement_id)
+    adresse = {"voie": site["adresse_voie"], "code_postal": site["adresse_cp"], "insee": site["adresse_insee"], "commune": site["adresse_commune"]} if site else {}
+    ouverts = {r["type"] for r in await connexion.fetch("SELECT type FROM mark.resto_reglage_type WHERE site_id = $1 AND ouvert", etablissement_id)}
+    return {"adresse": {k: v for k, v in adresse.items() if v and str(v).strip()}, "services": [s for s in TYPES_DES_SERVICES if s in ouverts]}

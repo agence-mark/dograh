@@ -315,6 +315,10 @@ async def put_reglages(etablissement_id: int, corps: ReglagesChanges, user: User
             await ecran.ecrire_les_reglages(connexion, etablissement_id, {k: v for k, v in changements.items() if v is not None}, rattachement.auteur_de(user))
         except ecran.ZoneInconnue:
             raise refus(404, "Row not found.") from None
+        if changements.get("types"):  # 10B-f2 (D1) : un service ouvert ou fermé change ce que dit le prompt du lieu
+            from api.services.gabarits.actualisation import actualiser_les_textes
+
+            await actualiser_les_textes(user.selected_organization_id, etablissement_id=etablissement_id)
         return await _reglages_rendus(connexion, etablissement_id)
 
 

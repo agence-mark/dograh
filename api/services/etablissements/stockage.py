@@ -138,6 +138,13 @@ async def enregistrer_miroir(
         )
 
 
+async def _actualiser_les_textes_des_agents(organization_id: int, *, cle: str | None = None) -> None:
+    """[.mark] 10B-f2 (D1) : un agent installé depuis un gabarit dit ce que la fiche dit ; ses textes sont réécrits après chaque enregistrement (ne lève jamais)."""
+    from api.services.gabarits.actualisation import actualiser_les_textes
+
+    await actualiser_les_textes(organization_id, cle=cle)
+
+
 async def enregistrer_etablissements(
     organization_id: int,
     catalogue: CatalogueEtablissements,
@@ -163,6 +170,7 @@ async def enregistrer_etablissements(
     from api.services.etablissements.copie import publier_copie
 
     await publier_copie(organization_id)
+    await _actualiser_les_textes_des_agents(organization_id)
     return catalogue
 
 
@@ -194,6 +202,7 @@ async def enregistrer_un_etablissement(
     from api.services.etablissements.copie import publier_copie
 
     await publier_copie(organization_id)
+    await _actualiser_les_textes_des_agents(organization_id, cle=fiche.id)
     return catalogue
 
 

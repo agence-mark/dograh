@@ -101,7 +101,7 @@ async def test_d1_sans_reecriture_la_mise_en_ligne_est_refusee_avec_sa_raison(db
     refus = await _refus(cas, wid)
     assert "texte_non_a_jour" in _codes(refus), _codes(refus)
     dit = " ".join(e["message"] for e in refus["errors"]).casefold()
-    assert "not up to date" in dit or "à jour" in dit, dit
+    assert "textes de l'agent à réécrire" in dit and "non renseigné" in dit, dit
     assert any(t["code"] == "texte_non_a_jour" for t in tests_generes_rouges(refus))
 
 
@@ -116,7 +116,7 @@ async def test_d1_enregistrer_la_fiche_reecrit_le_prompt(db_session, base_essai)
     fiche = Etablissement(id="chez-neuf", nom="Chez Neuf", adresse=AdresseEtablissement(code_postal="60100", code_insee="60175", commune="Creil", voie="9 rue des Tilleuls"))
     await stockage.enregistrer_un_etablissement(cas.org, fiche, "essai")
     apres = await _brouillon_dit(wid)
-    assert "Creil" in apres and NON_RENSEIGNE not in apres, [l for l in apres.splitlines() if NON_RENSEIGNE in l]
+    assert "à Creil" in apres and "à (non renseigné" not in apres  # la commune suit ; le lieu reste « non renseigné » tant qu'aucun service n'est ouvert
 
 
 async def test_d1_un_service_ouvert_reecrit_aussi_la_phrase_du_lieu(db_session, base_essai):
