@@ -76,3 +76,58 @@ def test_t80_une_seule_porte_vide_le_panier_en_cours():
     texte = (RACINE / "services/commande/porte.py").read_text(encoding="utf-8")
     assert len(re.findall(r"\bawait annuler\(", texte)) == 1, "une seule porte appelle annuler()"
     assert "_refuse_faute_de_confirmation(f, case)" in texte
+
+
+# --------------------------------------------------------------------------- D4 : la confirmation ne se contourne pas
+
+async def _pizza_et_coca(essai_de):
+    e = await _avec_une_pizza(essai_de)
+    await e.tour("et un coca", ajouter=[{"article": "coca", "quantite": 1}])
+    await refuser_la_proposition(e)
+    assert len(e.p["lignes"]) == 2, e.p["lignes"]
+    return e
+
+
+async def test_d4_gardez_la_puis_plus_tard_annulez_pose_une_nouvelle_question(essai_de):
+    """Client « Annulez. » / Agent « Vous êtes sûre ? » / Client « Non, gardez-la. » (une autre case est jouée) ; plus tard « Annulez. » : le ``confirme`` du modèle n'a rien demandé, nouvelle question."""
+    e = await _pizza_et_coca(essai_de)
+    await e.tour("annulez ma commande", annuler_la_commande=True)
+    await e.tour("non, gardez-la, c'est à emporter", mode_de_retrait="emporter")
+    r = await e.tour("bon finalement annulez", annuler_la_commande=True, confirme=True)
+    assert _refus(r) and len(e.p["lignes"]) == 2 and not e.p.get("annulee"), (e.p, r)
+
+
+async def test_d4_un_tour_sans_case_entre_deux_ne_garde_pas_la_confirmation(essai_de):
+    e = await _pizza_et_coca(essai_de)
+    await e.tour("annulez ma commande", annuler_la_commande=True)
+    await e.tour("non, gardez-la")
+    await e.tour("combien ça fait ?")
+    r = await e.tour("bon finalement annulez", annuler_la_commande=True, confirme=True)
+    assert _refus(r) and len(e.p["lignes"]) == 2 and not e.p.get("annulee"), (e.p, r)
+
+
+async def test_d4_retirer_le_coca_puis_ajouter_une_regina_pose_une_nouvelle_question(essai_de):
+    """Même nombre de lignes avant et après (2), mais le panier a changé : la confirmation d'avant ne vaut plus."""
+    e = await _pizza_et_coca(essai_de)
+    await e.tour("annulez ma commande", annuler_la_commande=True)
+    await e.tour("non, sans le coca", retirer_article=[e.p["lignes"][-1]["n"]])
+    await e.tour("et une regina", ajouter=[{"article": "regina", "quantite": 1, "variante": "Normale"}])
+    await refuser_la_proposition(e)
+    assert len(e.p["lignes"]) == 2, e.p["lignes"]
+    r = await e.tour("oui, annulez", annuler_la_commande=True, confirme=True)
+    assert _refus(r) and len(e.p["lignes"]) == 2 and not e.p.get("annulee"), (e.p, r)
+
+
+async def test_d4_vider_le_panier_passe_par_la_meme_confirmation(essai_de):
+    """Client « Videz tout. » / Agent « Je retire la pizza et le Coca ? » : la même case ``confirme``, le même fait ``confirmation_necessaire``."""
+    e = await _pizza_et_coca(essai_de)
+    r = await e.tour("videz tout", vider_le_panier=True)
+    assert _refus(r) and _refus(r)[-1].get("lignes") == 2 and len(e.p["lignes"]) == 2, (e.p, r)
+    r = await e.tour("oui, videz", vider_le_panier=True, confirme=True)
+    assert not _refus(r) and not e.p.get("lignes"), (e.p, r)
+
+
+async def test_d4_vider_avec_confirme_des_le_premier_appel_est_refuse(essai_de):
+    e = await _pizza_et_coca(essai_de)
+    r = await e.tour("videz tout", vider_le_panier=True, confirme=True)
+    assert _refus(r) and len(e.p["lignes"]) == 2, (e.p, r)
