@@ -1071,6 +1071,14 @@ def _fin_qui_change(p: dict[str, Any], case: str, valeur: Any) -> bool:
             return avant is None or float(valeur) != float(avant)
         except (TypeError, ValueError):
             return True
+    if case == "part":
+        avant = P.reglement_dit(p)["part"]
+        try:
+            return avant is None or float(valeur) != float(avant)
+        except (TypeError, ValueError):
+            return True
+    if case == "moyen_reste":
+        return MOYEN_DE_BASE_SELON_LA_FICHE.get(valeur, valeur) != P.reglement_dit(p)["moyen_reste"]
     if case in ("telephone", "second_numero"):
         retenu = numero_retenu(str(valeur))
         return retenu is not None and retenu != P.numeros_dits(p)[case]

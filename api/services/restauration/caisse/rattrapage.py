@@ -105,27 +105,26 @@ async def rattrapage_des_envois(
     fiches_aux_notes: FichesAuxNotes = fiches_aux_notes_en_base,
 ) -> dict[str, Any]:
     async def travail(connexion, organization_id: int, nom_base: str) -> int:
-        envoyees = 0
+        envoyees = [0]  # audit final (F8) : compté au fil des envois, un établissement qui lève plus loin ne les efface pas
         await _poser_les_annulations_restees(connexion, organization_id, nom_base, annulations_a_poser, secours or secours_par_defaut)
         await _alerter_les_allergies_restees(connexion, organization_id, fiches_aux_notes, secours or secours_par_defaut)
+
         async def repris(etablissement_id: int) -> None:
-            nonlocal envoyees
-            envoyees += await _un_etablissement(connexion, organization_id, nom_base, etablissement_id)
+            await _un_etablissement(connexion, organization_id, nom_base, etablissement_id, envoyees)
 
         for etablissement_id in await liaison_db.ids_des_sites(connexion):
             # D1-19 : un établissement mal relié (prise sans accès, caisse en panne) n'arrête pas les suivants de la base ; il est repris au passage suivant
             await sans_lever(repris(etablissement_id), f"Restaurant catch-up for establishment {etablissement_id} of organization {organization_id}")
-        return envoyees
+        return envoyees[0]
 
-    async def _un_etablissement(connexion, organization_id: int, nom_base: str, etablissement_id: int) -> int:
-        envoyees = await _partir_les_retenues_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
+    async def _un_etablissement(connexion, organization_id: int, nom_base: str, etablissement_id: int, envoyees: list[int]) -> None:
+        envoyees[0] += await _partir_les_retenues_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
         await _regler_les_annulations_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
         for numero in await liaison_db.commandes_a_reprendre(connexion, etablissement_id):
             await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, transport=transport, secours=secours, connexion=connexion)
-            envoyees += 1
+            envoyees[0] += 1
         await _retirer_les_anciennes(connexion, organization_id, nom_base, etablissement_id, transport, secours or secours_par_defaut)
         await _reprendre_les_annulations(connexion, organization_id, nom_base, etablissement_id, transport, secours)
-        return envoyees
 
     return await par_base(bases, travail)
 
@@ -238,7 +237,7 @@ async def _une_retenue(
         return 0
     await marquer_puis_alerter(
         connexion, lambda: liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero),
-        lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_DU_FILET), quoi=f"Order {numero}: retained, its call never ended")
+        lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_DU_FILET), defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(connexion, etablissement_id, numero), quoi=f"Order {numero}: retained, its call never ended")
     return 0
 
 
@@ -292,7 +291,7 @@ async def alerte_des_commandes_sans_reponse(_ctx=None, bases: list[tuple[int, st
                 parti = await marquer_puis_alerter(
                     connexion, lambda: liaison_db.marquer_l_alerte_nouvelle(connexion, etab, c["numero"]),
                     lambda: alerter(connexion, organization_id, etab, c["numero"], secours, f"restée nouvelle depuis {c['minutes']} minutes", nouvelle_depuis_min=c["minutes"], delai_min=minutes),
-                    quoi=f"Order {c['numero']}: arrived at the till and never accepted")
+                    defaire=lambda: liaison_db.defaire_l_alerte_nouvelle(connexion, etab, c["numero"]), quoi=f"Order {c['numero']}: arrived at the till and never accepted")
                 alertes += parti == PARTI
         return alertes
 

@@ -31,9 +31,23 @@ from api.services.commande.moteur.prealables import (
 from api.services.commande.moteur.socle import Reglages, avec_le_panier, _r
 
 
-def reprendre_le_mode_voulu(p: dict[str, Any], mode: str) -> None:
-    """Reprise 5 : le mode gardé en attente (refusé faute d'adresse) est posé quand l'adresse arrive. Le choix du mode reste ici : ``changement`` ne l'écrit jamais lui-même."""
-    p["mode"] = mode
+CLE_MODE_EN_ATTENTE = "mode_en_attente"  # le mode voulu d'un changement refusé faute d'adresse, pour la fiche suivante seulement (reprise 5)
+
+
+def garder_le_mode_voulu(p: dict[str, Any], *, voulu: str | None, mode_d_avant: str | None, numero: Any) -> None:
+    """Reprise 5 / audit final (F2) : un mode voulu refusé faute d'adresse garde le mode voulu pour la fiche suivante. ``changement`` donne les faits (le mode voulu, celui
+    d'avant, le numéro de la commande) ; la décision de garder est prise ici."""
+    if voulu and voulu != mode_d_avant:
+        p[CLE_MODE_EN_ATTENTE] = {"mode": voulu, "numero": numero}
+
+
+def reprendre_le_mode_en_attente(p: dict[str, Any], *, mode_d_avant: str | None, adresse_d_avant: Any, numero: Any) -> None:
+    """Reprise 5 / audit final (F2) : la fiche SUIVANTE qui donne une adresse nouvelle sans redire le mode reprend le mode gardé, pour la même commande. Une fiche qui dit un mode, ou qui ne
+    donne pas d'adresse nouvelle, l'efface : il ne sert qu'une fois. Le choix du mode se prend ici, à partir des faits que passe ``changement``."""
+    en_attente = p.pop(CLE_MODE_EN_ATTENTE, None)
+    adresse_donnee = bool(p.get("adresse")) and p.get("adresse") != adresse_d_avant
+    if en_attente and en_attente.get("numero") == numero and p.get("mode") == mode_d_avant and adresse_donnee:
+        p["mode"] = en_attente["mode"]
 
 
 async def choisir_mode(source: Source, p: dict[str, Any], regles: Reglages, mode: str | None, heure_voulue: str | None = None) -> Resultat:

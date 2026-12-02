@@ -409,8 +409,25 @@ async def annulations_a_reprendre(connexion: asyncpg.Connection, etablissement_i
     return [str(r["numero"]) for r in lignes]
 
 
+_MAJ_LE_AVANT_LA_MARQUE: dict[tuple[int, str], datetime | None] = {}  # (site, numéro) -> ``maj_le`` d'avant la marque d'alerte ; vit le temps d'une alerte, retiré par ``defaire`` ou par la marque suivante
+
+
+async def _noter_maj_le_avant_la_marque(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> None:
+    """Audit final (F4) : la marque d'une alerte fait avancer ``maj_le`` (déclencheur ``resto_maj_le``) ; ``maj_le`` est aussi l'ÂGE de la commande que le filet lit. Défaire une marque
+    sans rendre l'âge d'avant ferait attendre le passage suivant, qui devait alerter : l'âge d'avant est gardé ici, rendu par ``defaire_*``."""
+    _MAJ_LE_AVANT_LA_MARQUE[(etablissement_id, str(numero))] = await connexion.fetchval(
+        "SELECT maj_le FROM mark.resto_commande WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
+
+
+async def _rendre_l_age_d_avant_la_marque(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> None:
+    avant = _MAJ_LE_AVANT_LA_MARQUE.pop((etablissement_id, str(numero)), None)
+    if avant is not None:
+        await connexion.execute("UPDATE mark.resto_commande SET maj_le = $3 WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)), avant)
+
+
 async def marquer_l_alerte_d_annulation(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> bool:
     """Pose l'heure de l'alerte « annulation jamais arrivée en caisse » : ``True`` pour le SEUL appel qui la pose (une alerte par commande)."""
+    await _noter_maj_le_avant_la_marque(connexion, etablissement_id, numero)
     return bool(
         await connexion.fetchval(
             "UPDATE mark.resto_commande SET annulation_alertee_le = $3 WHERE numero = $1 AND site_id = $2 AND annulation_a_dire_le IS NOT NULL AND annulation_alertee_le IS NULL RETURNING 1",
@@ -437,6 +454,7 @@ async def commandes_retenues_a_reprendre(
 
 async def marquer_l_alerte_du_filet(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
     """Lot 8b-1b (T24 (1)) : pose l'heure de l'alerte du filet sur une commande encore ``retenue`` ; ``True`` pour le SEUL appel qui la pose (une alerte par commande)."""
+    await _noter_maj_le_avant_la_marque(connexion, etablissement_id, numero)
     pose = await connexion.fetchval(
         "UPDATE mark.resto_commande SET filet_alerte_le = $3 WHERE site_id = $1 AND numero = $2 AND statut = 'retenue' AND filet_alerte_le IS NULL RETURNING 1",
         etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion),
@@ -473,6 +491,7 @@ async def marquer_l_alerte_d_une_commande_partie(connexion: asyncpg.Connection, 
     """10B-c (audit de Pierre, points 2 et 5) : pose l'heure de l'alerte sur une commande partie que le code ne peut plus retirer (ancienne déjà remise, annulation restée à
     poser sur une commande déjà remise) ; ``True`` pour le SEUL appel qui la pose (une alerte par commande). Jamais sur une ``retenue`` : elle a sa propre marque du filet
     (``marquer_l_alerte_du_filet``)."""
+    await _noter_maj_le_avant_la_marque(connexion, etablissement_id, numero)
     pose = await connexion.fetchval(
         "UPDATE mark.resto_commande SET filet_alerte_le = $3 WHERE site_id = $1 AND numero = $2 AND statut <> 'retenue' AND filet_alerte_le IS NULL RETURNING 1",
         etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion),
@@ -500,6 +519,7 @@ async def marquer_l_allergie_alertee(connexion: asyncpg.Connection, etablissemen
     requête qui l'y ajoute (une alerte par appel et par commande, que la fin de l'appel ou le filet la joue). Sans identifiant d'appel : ``False``, rien n'est noté."""
     if not appel_id:
         return False
+    await _noter_maj_le_avant_la_marque(connexion, etablissement_id, numero)
     pose = await connexion.fetchval(
         "UPDATE mark.resto_commande SET allergies_alertees_par = array_append(allergies_alertees_par, $3) WHERE site_id = $1 AND numero = $2 AND NOT ($3 = ANY(allergies_alertees_par)) RETURNING 1",
         etablissement_id, uuid.UUID(str(numero)), appel_id,
@@ -611,6 +631,19 @@ async def accord_retire(connexion: asyncpg.Connection, etablissement_id: int, nu
     )
 
 
+async def remplacee_par_une_ligne_partie_de_l_appel(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
+    """Audit final (F1) : la ligne ``retenue`` ``numero`` est-elle une VERSION D'AVANT, restée ``retenue`` alors qu'une autre ligne du MÊME appel est partie (``nouvelle`` ou au-delà) ?
+    Sans la marque « accord retiré » : cette marque (``accord_retire_le``) dit seule que le client a retiré son accord, une version remplacée n'en porte jamais."""
+    return bool(
+        await connexion.fetchval(
+            "SELECT 1 FROM mark.resto_commande v WHERE v.site_id = $1 AND v.numero = $2 AND v.statut = 'retenue' AND v.accord_retire_le IS NULL AND v.appel_id IS NOT NULL "
+            "AND EXISTS (SELECT 1 FROM mark.resto_commande p WHERE p.site_id = v.site_id AND p.appel_id = v.appel_id AND p.numero <> v.numero "
+            "AND p.statut NOT IN ('retenue', 'annulee', 'refusee', 'echec'))",
+            etablissement_id, uuid.UUID(str(numero)),
+        )
+    )
+
+
 async def commandes_sans_reponse(connexion: asyncpg.Connection, etablissement_id: int, *, depuis_minutes: int) -> list[dict]:
     """Les commandes que la caisse a REÇUES (elle leur a donné un identifiant) mais qu'elle n'a pas encore prises en charge, à la plus courte de deux échéances : ``depuis_minutes``
     après l'envoi, ou (commande PRÉVUE pour plus tard, ``heure_voulue``) l'heure promise à la personne moins ``MARGE_AVANT_L_HEURE`` : une alerte, jamais un renvoi aveugle. (Un envoi qui n'a pas abouti n'a pas d'identifiant : il est à reprendre,
@@ -628,6 +661,7 @@ async def commandes_sans_reponse(connexion: asyncpg.Connection, etablissement_id
 async def marquer_l_alerte_nouvelle(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
     """Pose l'heure de l'alerte « restée nouvelle » (de la source d'heure, D6) : ``True`` pour le SEUL appel qui la pose (une alerte par commande, rejouable sans effet double),
     ``False`` si elle l'a déjà été ou si la commande n'est plus ``envoyee``."""
+    await _noter_maj_le_avant_la_marque(connexion, etablissement_id, numero)
     pose = await connexion.fetchval(
         "UPDATE mark.resto_commande SET alerte_nouvelle_le = $3 WHERE site_id = $1 AND numero = $2 AND statut = 'envoyee' AND alerte_nouvelle_le IS NULL RETURNING 1",
         etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion),
@@ -769,6 +803,36 @@ async def marquer_l_alerte_du_ticket(connexion: asyncpg.Connection, etablissemen
     return bool(await connexion.fetchval(
         "UPDATE mark.resto_ticket SET alerte_le = $3 WHERE site_id = $1 AND numero = $2 AND statut <> 'imprime' AND alerte_le IS NULL RETURNING 1",
         etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion)))
+
+
+async def defaire_l_alerte_d_annulation(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> None:
+    """Audit final (F4) : défait ``marquer_l_alerte_d_annulation`` quand l'alerte posée avant d'être dite n'est partie par aucun canal."""
+    await connexion.execute("UPDATE mark.resto_commande SET annulation_alertee_le = NULL WHERE numero = $1 AND site_id = $2", uuid.UUID(str(numero)), etablissement_id)
+    await _rendre_l_age_d_avant_la_marque(connexion, etablissement_id, numero)
+
+
+async def defaire_l_alerte_de_la_commande(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> None:
+    """Audit final (F4) : défait ``marquer_l_alerte_du_filet`` et ``marquer_l_alerte_d_une_commande_partie`` (la même heure, ``filet_alerte_le``)."""
+    await connexion.execute("UPDATE mark.resto_commande SET filet_alerte_le = NULL WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
+    await _rendre_l_age_d_avant_la_marque(connexion, etablissement_id, numero)
+
+
+async def defaire_l_allergie_alertee(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str) -> None:
+    """Audit final (F4) : défait ``marquer_l_allergie_alertee``."""
+    await connexion.execute("UPDATE mark.resto_commande SET allergies_alertees_par = array_remove(allergies_alertees_par, $3) WHERE site_id = $1 AND numero = $2",
+                            etablissement_id, uuid.UUID(str(numero)), appel_id)
+    await _rendre_l_age_d_avant_la_marque(connexion, etablissement_id, numero)
+
+
+async def defaire_l_alerte_nouvelle(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> None:
+    """Audit final (F4) : défait ``marquer_l_alerte_nouvelle``."""
+    await connexion.execute("UPDATE mark.resto_commande SET alerte_nouvelle_le = NULL WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
+    await _rendre_l_age_d_avant_la_marque(connexion, etablissement_id, numero)
+
+
+async def defaire_l_alerte_du_ticket(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> None:
+    """Audit final (F4) : défait ``marquer_l_alerte_du_ticket``."""
+    await connexion.execute("UPDATE mark.resto_ticket SET alerte_le = NULL WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
 
 
 async def etat_de_la_commande(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> dict | None:

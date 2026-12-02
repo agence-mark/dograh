@@ -110,7 +110,7 @@ CLE_DU_PRENOM = "prenom"
 # D1-12 (audit complet de Pierre, point 12) : le moyen, le billet et les numéros dits se gardent dans la copie comme le prénom : dits autrement après l'enregistrement, ils changent la commande
 CLE_DU_REGLEMENT_DIT = "reglement_dit"
 CLE_DES_NUMEROS_DITS = "numeros_dits"
-CLES_DU_REGLEMENT_DIT = ("moyen_de_paiement", "rendu_sur")
+CLES_DU_REGLEMENT_DIT = ("moyen_de_paiement", "rendu_sur", "part", "moyen_reste")
 
 
 def prenom_de(p: dict[str, Any]) -> str | None:
