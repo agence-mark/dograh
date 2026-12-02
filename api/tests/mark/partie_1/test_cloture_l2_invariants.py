@@ -240,7 +240,6 @@ async def test_inv12_toute_alerte_d_une_commande_a_allergie_porte_l_allergie(ess
 
 # ------------------------------------------------------------------------------------------------------------------- C. qui reçoit quoi (suite)
 
-@pytest.mark.xfail(strict=True, reason="A-3 (99-a-valider) : ``notifier`` part par défaut vers l'organisation ET .mark (``portee='tous'``) ; .mark reçoit les alertes du restaurant (lot 3)")
 async def test_inv24_mark_ne_recoit_que_ses_pannes(essai_de, monkeypatch):
     """Client « Oui, c'est bon. » / « Ah, allergique aux noix. » / l'appel coupe : l'alerte « accord retiré » est une affaire du restaurant, jamais envoyée à .mark."""
     from api.services.apres_appel import notification
@@ -438,3 +437,23 @@ async def test_inv25_une_heure_manquante_ne_fait_pas_taire_l_alerte(essai_de, mo
     e.fiche_de_l_appel[CLE_TRANSFERTS] = [transfert]
     await e.finir_l_appel()
     assert len(courriels) == 1, courriels
+
+
+async def test_inv24_temoin_une_panne_de_caisse_va_aussi_a_mark(monkeypatch):
+    """Témoin de INV-24 (A-3) : Agent « envoi en caisse » / la caisse ne répond pas (5 essais) : c'est une panne de .mark, l'alerte va au restaurant ET à .mark.
+    Une alerte du restaurant (« accord retiré ») ne va qu'au restaurant."""
+    from api.services.apres_appel import notification
+    from api.services.restauration.caisse import envoi_caisse as EC
+    from api.tests.mark.partie_1.test_p1f_lot10b_d_alerte import _Connexion, _commande, _echelle
+
+    portees: list[str] = []
+
+    async def notifier(_organisation, _sujet, _texte, *, portee: str = "tous"):
+        portees.append(portee)
+        return ["quelqu-un@essai.test"]
+
+    monkeypatch.setattr(notification, "notifier", notifier)
+    _echelle(monkeypatch, _commande())
+    await EC.alerter(_Connexion(), 7, 3, _commande()["numero"], EC.secours_par_defaut, "la caisse ne répond pas")
+    assert portees, "témoin : une alerte est partie"
+    assert "tous" in portees or "mark" in portees, portees  # .mark la reçoit (avec le restaurant ou en plus)
