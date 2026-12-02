@@ -474,7 +474,9 @@ class Partie:
         # « appliquée » : le juge attend qu'un article de la case ``ajouter`` soit PRIS (T45 : le drapeau du code, ``porte._ranger_la_fiche_ajoutee``, jamais l'écart net du panier) ;
         # une fiche identique, refusée en entier ou à l'effet inconnu ne prend rien ; un retrait seul, ou un article inconnu, n'en fait pas une
         pris = attendu is not None and not identique and not isinstance(attendu, FicheRefuseeEntiere) and _un_article_pris(fiche, avant)
+        avant_le_rangement = list(self.ajoutees)
         self._ranger_la_fiche_ajoutee(fiche, avant, pris, vue=identique and _info_neuve(fiche))
+        rangees_ici = [x for x in self.ajoutees if not any(x is y for y in avant_le_rangement)]
         if fiche is not None:
             arguments = {"a_dire": ANNONCE, **fiche}
             debut = time.perf_counter()
@@ -482,6 +484,8 @@ class Partie:
             retour = await e.fiche(**fiche) if fiche else await e.fiche()
             if (fiche.get("annuler_la_commande") or fiche.get("vider_le_panier")) and "confirmation_necessaire" in {x.get("raison") for x in (retour or {}).get("refus") or []}:
                 e.dit("oui, celle-là")
+                tour_apres = self.fiche_de_l_appel_tour()  # le « oui » a ouvert un tour : la fiche confirmée est appliquée à CE tour, d'où se lit « le tour d'avant » (T45)
+                self.ajoutees = [(tour_apres, x[1], x[2]) if any(x is r for r in rangees_ici) else x for x in self.ajoutees]
                 retour = await e.fiche(**fiche, confirme=True)  # T80 : « annulez » ou « videz » devant un panier qui a des lignes : le client confirme, la même fiche est redite avec ``confirme`` (comme ``annuler_en_confirmant``)
             nombre_de_fins = len(appels_de_la_fin)
             duree = (time.perf_counter() - debut) * 1000
