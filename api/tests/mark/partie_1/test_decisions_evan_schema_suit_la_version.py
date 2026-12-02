@@ -128,7 +128,7 @@ async def test_diffusion_fait_suivre_la_marque(monkeypatch):
     """Le geste entier (``_diffuser_une_application``) : l'agent intact sur « a » et changé sur « b » part en branche, tout en 7 ; l'agent en
     conflit n'est pas écrit et garde 6 avec ses textes 6."""
     g = G.charger()
-    assert g.version == 7
+    assert g.version >= 7  # D2-P1 : le gabarit chargé est maintenant la 8 ; ce test pose ses propres définitions « nouvelles » (marquées 7), la marque écrite est celle du gabarit
     v6 = {"commande": _definition(6, {"a": "A", "b": "B"}), "reservation": _definition(6, {"c": "C", "d": "D"})}
     v7 = {"commande": _definition(7, {"a": "A", "b": "B v7"}), "reservation": _definition(7, {"c": "C", "d": "D v7"})}
     actuels = {"commande": _retouche(v6["commande"], "a", "A retouché"), "reservation": _retouche(v6["reservation"], "d", "D retouché")}
