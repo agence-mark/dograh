@@ -466,7 +466,7 @@ def _numero_de_rappel(ctx: Any) -> str | None:
     if ligne:
         return ligne
     etat = getattr(ctx, "etat", None) or {}
-    dit = etat.get("numero_de_rappel") or (etat.get("brouillon") or {}).get("telephone_dit")
+    dit = (etat.get("brouillon") or {}).get("telephone_dit") or etat.get("numero_de_rappel")  # R8 : le numéro dicté pour CETTE réservation d'abord
     return moteur._vers_e164(dit) if dit else None
 
 
