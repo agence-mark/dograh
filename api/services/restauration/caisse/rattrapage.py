@@ -46,6 +46,7 @@ from api.services.restauration.appel_et_memoire.memoire_de_l_appel import (
 from api.services.restauration.caisse.envoi_a_la_fin import (
     allergie_non_transmise,
     alerter_l_accord_retire,
+    annulation_confirmee,
     ne_pas_envoyer_une_retenue_sans_accord,
     alerter_l_allergie_de_l_appel,
     envoyer_la_commande_retenue,
@@ -229,7 +230,9 @@ async def _une_retenue(
         else:
             sans_accord = await liaison_db.accord_retire(connexion, etablissement_id, numero)
         if sans_accord:
-            return await ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id, etablissement_id, numero, secours)
+            return await ne_pas_envoyer_une_retenue_sans_accord(
+                connexion, organization_id, etablissement_id, numero, secours, annulation_confirmee=annulation_confirmee({P.CLE: etat.commande} if etat.commande is not None else None, numero)
+            )
         logger.warning(f"[.mark] Order {numero}: its call ended without its end hook, the catch-up sends it")
         await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero, secours=secours, fiche=_fiche_de_l_etat(etat))
         return 1

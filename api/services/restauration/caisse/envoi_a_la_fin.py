@@ -30,7 +30,7 @@ from api.services.actions_communes.euros import en_euros
 from api.services.base_client import rattachement
 from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
-from api.services.commande.moteur.changement import CLE_ANNULATION_DEMANDEE_A_REFAIRE
+from api.services.commande.moteur.changement import CLE_ANNULATION_A_REFAIRE, CLE_ANNULATION_DEMANDEE_A_REFAIRE
 from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, allergie_de_la_commande
 from api.services.commande.note import deja_dit, note_avec_l_allergie, reunir_les_allergies, separer_l_allergie
 from api.services.restauration.appel_et_memoire import flux
@@ -177,7 +177,7 @@ async def envoyer_les_commandes_retenues(c: Any, organization_id: int | None, no
         if ligne["numero"] == accorde:
             await envoyer_la_commande_retenue(c, organization_id, nom_base, ligne["site_id"], ligne["numero"], fiche=fiche)
         else:
-            await ne_pas_envoyer_une_retenue_sans_accord(c, organization_id, ligne["site_id"], ligne["numero"], secours_par_defaut)  # C1-b (point 14) : le client croit sa commande prise, le restaurant est alerté une fois
+            await ne_pas_envoyer_une_retenue_sans_accord(c, organization_id, ligne["site_id"], ligne["numero"], secours_par_defaut, annulation_confirmee=annulation_confirmee(fiche, ligne["numero"]))  # C1-b (point 14) : le client croit sa commande prise, le restaurant est alerté une fois
     await alerter_l_accord_retire(c, organization_id, fiche)
     if (dite := allergie_non_transmise(fiche)) is not None:
         await alerter_l_allergie_de_l_appel(c, organization_id, appel_id, dite[0], dite[1])
@@ -206,13 +206,22 @@ async def poser_l_annulation_restee(c: Any, organization_id: int | None, appel_i
     return None
 
 
-async def ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id: int, etablissement_id: int, numero: str, secours: Secours) -> int:
+def annulation_confirmee(fiche: dict | None, numero: str) -> bool:
+    """F-a : le client a annulé cette ligne en confirmant (« Oui ») et la base n'a pas pu le poser : le numéro est gardé dans la fiche (``CLE_ANNULATION_A_REFAIRE``, écrit par
+    ``tenter_l_annulation``). Ce n'est pas la marque « accord retiré » (``accord_retire_le``), qui dit seulement que l'accord est retiré."""
+    return isinstance(fiche, dict) and isinstance(fiche.get(P.CLE), dict) and str(P.du_dossier(fiche).get(CLE_ANNULATION_A_REFAIRE) or "") == str(numero)
+
+
+async def ne_pas_envoyer_une_retenue_sans_accord(
+    connexion, organization_id: int, etablissement_id: int, numero: str, secours: Secours, *, annulation_confirmee: bool = False
+) -> int:
     """Lot 8b-3 (T35) : l'accord de cette ligne a été retiré (allergie ou annulation dite après le « oui », lue dans la fiche finale ou dans la marque) et son annulation n'a pas abouti : le filet ne l'envoie jamais sans nouveau « oui ». Il
     alerte le restaurant UNE fois (la marque et l'alerte vont dans UNE transaction, comme la limite du filet), puis passe la ligne à « annulée » ; une annulation qui échoue encore
     est journalisée ; la ligne reste ``retenue`` et marquée, alertée, hors de la lecture du filet : elle ne part jamais, le restaurant la voit. Le client n'entend rien de
     neuf. Rend 0 : rien ne part.
+    Audit final (F-a) : une ligne dont le client a CONFIRMÉ l'annulation (``annulation_confirmee``, lue dans la fiche) est annulée SANS alerte : le restaurant ne l'a jamais reçue.
     Audit final (F1) : une VERSION D'AVANT (autre ligne du même appel déjà partie, aucune marque « accord retiré ») est annulée SANS alerte : le client a été servi, rien n'est retiré."""
-    if await liaison_db.remplacee_par_une_ligne_partie_de_l_appel(connexion, etablissement_id, numero):
+    if annulation_confirmee or await liaison_db.remplacee_par_une_ligne_partie_de_l_appel(connexion, etablissement_id, numero):
         try:
             await _annuler(connexion, etablissement_id, numero)
         except PANNES_DE_BASE:  # R1 : jamais envoyée ; rejouée à la fin suivante ou par le filet
