@@ -207,6 +207,21 @@ async def l_heure_promise_est_proche(connexion, commande: dict | None) -> bool:
     return promise is not None and promise - await maintenant(connexion) <= liaison_db.MARGE_AVANT_L_HEURE
 
 
+async def _la_caisse_l_a_deja(connexion, etablissement_id: int, prise: Prise, numero: str) -> bool:
+    """D1-21 : avant de dire « à saisir à la main », une recherche en caisse par NOTRE numéro : trouvée = reçue (un POST expiré peut avoir abouti ; la ressaisir fait deux préparations). Son identifiant
+    est gardé ; la veille « restée nouvelle » reprend. Une recherche qui ne répond pas, ou une caisse qui ne sait pas chercher : ``False`` (la commande reste à saisir à la main, comme avant)."""
+    try:
+        connue = await prise.chercher_commande(numero)
+    except Exception as erreur:  # noqa: BLE001 -- la recherche ratée ne change rien : l'échec dit et l'alerte partent
+        logger.error(f"[.mark] Order {numero}: the last look-up before declaring the failure did not answer: {type(erreur).__name__}")
+        return False
+    if connue is None:
+        return False
+    await liaison_db.poser_ref_fournisseur(connexion, etablissement_id, numero, connue.get("ref_fournisseur"))
+    logger.info(f"[.mark] Order {numero}: found in the {prise.nom} socket before the failure was declared, it is received")
+    return True
+
+
 async def envoyer_la_commande(
     organization_id: int | None, nom_base: str, etablissement_id: int, numero: str | uuid.UUID, *, transport: Any = None, secours: Secours | None = None,
     connexion: Connexion | None = None,
@@ -258,7 +273,7 @@ async def envoyer_la_commande(
             essais = await liaison_db.compter_un_essai_rate(c, etablissement_id, numero_s, ajouter=avant["statut"] == "envoyee")
             # Une commande qui a déjà sa référence chez la caisse y EST : jamais « echec » ni « saisissez-la » (deux préparations) ; l'alerte « restée nouvelle » veille sur elle.
             deja_en_caisse = bool(apres and apres["ref_fournisseur"])
-            if not deja_en_caisse and (essais >= TENTATIVES_MAX or await l_heure_promise_est_proche(c, apres)):
+            if not deja_en_caisse and (essais >= TENTATIVES_MAX or await l_heure_promise_est_proche(c, apres)) and not await _la_caisse_l_a_deja(c, etablissement_id, prise, numero_s):
                 pas = await restauration.changer_statut(c, etablissement_id, numero_s, "envoyee", "echec", "mark")
                 if pas.statut == "OK":  # reprise 5 : annonce et alerte seulement si le statut est VRAIMENT passé à « echec »
                     await liaison_db.marquer_la_cause_de_l_echec(c, etablissement_id, numero_s, "caisse")
