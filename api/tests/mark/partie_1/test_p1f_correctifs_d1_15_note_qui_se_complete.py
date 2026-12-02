@@ -28,3 +28,16 @@ async def test_temoin_la_meme_note_redite_n_est_ecrite_qu_une_fois(essai_de):
     await e.tour("sonnez à l'interphone", note_generale="Sonnez à l'interphone")
     await e.tour("oui sonnez à l'interphone", note_generale="Sonnez à l'interphone")
     assert (e.p.get("note") or "").lower().count("interphone") == 1, e.p.get("note")
+
+
+async def test_une_note_coupee_a_200_caracteres_le_dit_au_modele(essai_de):
+    """Reprise de l'audit : une note qui dépasse 200 caractères est coupée ; le fait ``note_coupee`` le rend au modèle (il le dit, le code ne parle pas)."""
+    e = await _prete(essai_de)
+    retour = await e.tour("une longue consigne", note_generale="Sonnez deux fois à l'interphone du fond " * 8)
+    assert len(e.p["note"]) == 200 and "note_coupee" in str(retour), (len(e.p["note"]), retour)
+
+
+async def test_temoin_une_note_courte_n_est_pas_coupee(essai_de):
+    e = await _prete(essai_de)
+    retour = await e.tour("sonnez", note_generale="Sonnez à l'interphone")
+    assert "note_coupee" not in str(retour), retour
