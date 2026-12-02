@@ -37,8 +37,8 @@ def texte_de_l_annulation_perdue(commande: dict, essais: int) -> tuple[str, str]
     """Le sujet et le texte : la commande est annulée chez nous mais la caisse ne l'a pas su ; une personne doit l'annuler en caisse (ou vérifier qu'elle n'y est pas)."""
     court, telephone = identite_de_la_commande(commande)
     corps = (
-        f"La commande {court} a été annulée mais la caisse ne l'a pas su après {essais} essais. Annulez-la dans la caisse si elle y apparaît, sinon elle sera préparée.\n"
-        f"Order {court} was cancelled but the till did not get the news after {essais} tries. Cancel it in the till if it shows there, or it will be prepared.\n\n"
+        f"La commande {court} a été annulée mais la caisse ne l'a pas su après {essais} essai{'s' if essais > 1 else ''}. Annulez-la dans la caisse si elle y apparaît, sinon elle sera préparée.\n"
+        f"Order {court} was cancelled but the till did not get the news after {essais} {'tries' if essais > 1 else 'try'}. Cancel it in the till if it shows there, or it will be prepared.\n\n"
         f"Téléphone : {(commande.get('client') or {}).get('telephone') or NUMERO_MASQUE}\n"
     )
     return f"Commande {court} annulée mais pas en caisse / cancelled but still in the till", corps

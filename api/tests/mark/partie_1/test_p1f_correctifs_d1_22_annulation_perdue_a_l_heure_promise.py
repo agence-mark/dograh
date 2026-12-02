@@ -62,6 +62,6 @@ def test_le_texte_de_l_alerte_s_accorde_au_singulier_apres_un_seul_essai():
 
     commande = {"numero": "11111111-2222-3333-4444-555555555555", "numero_court": "L12", "client": {"telephone": "+33611111111"}}
     _sujet, un = texte_de_l_annulation_perdue(commande, 1)
-    assert "après 1 essai." not in un and "après 1 essai " in un and "after 1 try " in un and "1 essais" not in un and "1 tries" not in un, un
+    assert "après 1 essai." in un and "after 1 try." in un and "1 essais" not in un and "1 tries" not in un, un
     _sujet, cinq = texte_de_l_annulation_perdue(commande, 5)
     assert "après 5 essais" in cinq and "after 5 tries" in cinq
