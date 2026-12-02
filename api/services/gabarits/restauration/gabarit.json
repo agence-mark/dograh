@@ -267,6 +267,15 @@
     "accueil_ligne_place": {
       "calcul": "accueil_ligne_place"
     },
+    "ce_que_prend_le_restaurant": {
+      "calcul": "ce_que_prend_le_restaurant"
+    },
+    "accueil_minimum": {
+      "calcul": "accueil_minimum"
+    },
+    "accueil_ligne_paiement": {
+      "calcul": "accueil_ligne_paiement"
+    },
     "accueil_ligne_passage_en_panne": {
       "calcul": "accueil_ligne_passage_en_panne"
     },

@@ -150,6 +150,25 @@ def accueil_ligne_parler(formulaire: Mapping[str, Any]) -> str:
     return f"{ligne} Une personne extérieure qui veut joindre le restaurant : c'est un message." if "service" in _etapes_installees(formulaire) else ligne
 
 
+def ce_que_prend_le_restaurant(formulaire: Mapping[str, Any]) -> str:
+    """D2-P3 : le verbe de la ligne « jamais ce qu'a … quelqu'un d'autre » : ce que ce restaurant prend (``commandé``, ``réservé``, les deux) ; ni l'un ni l'autre : ``demandé``."""
+    e = _etapes_installees(formulaire)
+    if {"commande", "reservation"} <= e:
+        return "commandé ou réservé"
+    return "commandé" if "commande" in e else "réservé" if "reservation" in e else "demandé"
+
+
+def accueil_minimum(formulaire: Mapping[str, Any]) -> str:
+    """D2-P3 : le minimum de commande se dit seulement si la commande est installée (une réservation seule n'en a pas)."""
+    return " Minimum de commande : {{commande_minimum}}." if "commande" in _etapes_installees(formulaire) else ""
+
+
+def accueil_ligne_paiement(formulaire: Mapping[str, Any]) -> str:
+    if "commande" not in _etapes_installees(formulaire):
+        return ""
+    return "- On règle {{commande_paiements_acceptes}}, au retrait ou à la livraison ; aucun paiement ne se prend au téléphone."
+
+
 def accueil_ligne_place(formulaire: Mapping[str, Any]) -> str:
     if "reservation" not in _etapes_installees(formulaire):
         return ""
@@ -187,10 +206,11 @@ def reprise_ligne_service(formulaire: Mapping[str, Any]) -> str:
 
 def reprise_ligne_commencee(formulaire: Mapping[str, Any]) -> str:
     e = _etapes_installees(formulaire)
-    commencees = [x for x, etape in (("Une commande", "commande"), ("une réservation", "reservation")) if etape in e]
+    commencees = [x for x, etape in (("une commande", "commande"), ("une réservation", "reservation")) if etape in e]
     if not commencees:
         return ""
-    return (f"- {' ou '.join(commencees)} de cet appel commencée sans être finie (l'état le dit) : quand la demande en cours est traitée, tu proposes de la finir ; "
+    debut = " ou ".join(commencees)
+    return (f"- {debut[0].upper()}{debut[1:]} de cet appel commencée sans être finie (l'état le dit) : quand la demande en cours est traitée, tu proposes de la finir ; "
             "à son accord, l'outil de passage de ce collègue.")
 
 
@@ -200,7 +220,7 @@ def reprise_ligne_finie(formulaire: Mapping[str, Any]) -> str:
 
 CALCULS = {
     "phrase_du_lieu": phrase_du_lieu, "places_du_lieu": places_du_lieu, "une_table_du_lieu": une_table_du_lieu,
-    **{f.__name__: f for f in (accueil_ligne_passage, accueil_ligne_plusieurs, accueil_ligne_motif, accueil_ligne_parler, accueil_ligne_place, accueil_ligne_passage_en_panne,
+    **{f.__name__: f for f in (accueil_ligne_passage, accueil_ligne_plusieurs, accueil_ligne_motif, accueil_ligne_parler, accueil_ligne_place, ce_que_prend_le_restaurant, accueil_minimum, accueil_ligne_paiement, accueil_ligne_passage_en_panne,
                                accueil_ligne_commande_question, reprise_ligne_demande, reprise_ligne_service, reprise_ligne_commencee, reprise_ligne_finie)},
 }
 
