@@ -278,7 +278,7 @@ def numero_de_transfert(brut: Any) -> str | None:
     return _numero(texte)
 
 
-def _transfert_normalise(sortie: dict[str, Any]) -> None:
+def normaliser_le_transfert(sortie: dict[str, Any]) -> None:
     transfert = sortie.get("transfert")
     if not isinstance(transfert, Mapping) or not _texte(transfert.get("numero")):
         return
@@ -291,7 +291,7 @@ def _transfert_normalise(sortie: dict[str, Any]) -> None:
 def completer(formulaire: Mapping[str, Any]) -> dict[str, Any]:
     """Le formulaire avec les valeurs par défaut du niveau C (rien d'écrit par-dessus ce qui est dit) ; le numéro de transfert, normalisé (D2-28)."""
     sortie = {**PAR_DEFAUT, **{k: v for k, v in dict(formulaire).items() if v is not None}}
-    _transfert_normalise(sortie)
+    normaliser_le_transfert(sortie)
     return sortie
 
 

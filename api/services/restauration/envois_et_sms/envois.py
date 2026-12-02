@@ -16,6 +16,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import asyncpg
 from loguru import logger
 
 from api.db.bases_clients import restauration_liaison as liaison_db
@@ -59,7 +60,7 @@ async def _envoyer_en_tache(organisation_id: int, telephone: str, texte: str, fi
         await asyncio.wait_for(sms_resto.envoyer_un_sms(organisation_id, telephone, texte, fiche, cle), DELAI_D_ENVOI_S)
     except asyncio.TimeoutError:
         logger.warning(f"[.mark] Message '{declencheur}' not sent: timeout after {DELAI_D_ENVOI_S:g}s (key released, no retry)")
-    except Exception as erreur:  # noqa: BLE001
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, asyncpg.PostgresError) as erreur:
         logger.error(f"[.mark] Message '{declencheur}' not sent: {type(erreur).__name__}")
 
 

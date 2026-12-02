@@ -19,9 +19,12 @@ import copy
 from api.db import db_client
 from api.db.bases_clients import connexion as schema
 from api.services.gabarits import actualisation as A
-from api.tests.mark.equipe_commun import sans_preparation_des_organisations  # noqa: F401
 from api.tests.mark.partie_1.test_p1f_lot10b_f2_valeurs_vivantes import NON_RENSEIGNE, _brouillon_dit, _installer_au_nom_seul, _refus
-from api.tests.mark.test_base_client import base_essai  # noqa: F401
+from api.tests.mark import equipe_commun as _equipe_commun
+from api.tests.mark import test_base_client as _test_base_client
+
+sans_preparation_des_organisations = _equipe_commun.sans_preparation_des_organisations
+base_essai = _test_base_client.base_essai
 
 RETOUCHE = "On sert surtout le soir, voir avec le restaurant."
 

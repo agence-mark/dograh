@@ -23,6 +23,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import asyncpg
 from loguru import logger
 
 from api.db.gabarits_client import etapes_de
@@ -327,7 +328,7 @@ async def jouer_les_tests_du_code(org: int, application: Mapping[str, Any]) -> d
     verts, rouges = 0, []
     try:
         await regenerer_si_les_objets_ont_change(org, application, connexion)  # D2-32 : un test dont l'objet a disparu n'est jamais rejoué rouge
-    except Exception as erreur:  # noqa: BLE001 -- le rejeu se fait de toute façon sur les tests rangés
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, asyncpg.PostgresError) as erreur:  # le rejeu se fait de toute façon sur les tests rangés
         logger.warning(f"[.mark] Generated tests not refreshed before replay ({type(erreur).__name__}).")
     jouees = await serie_jouee_pour_le_gabarit(org, application)
     try:
