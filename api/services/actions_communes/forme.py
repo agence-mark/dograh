@@ -86,9 +86,11 @@ def _nombres(mots: list[str]) -> list[str]:
     return out
 
 
-def _mots_avec_les_petits_mots(texte: object) -> list[str]:
-    """Les mots sous la même forme, petits mots (« pour », « à », « et ») gardés : ils séparent l'heure du nombre qui suit (``heures``)."""
-    t = norm(texte)
+def _mots_avec_les_petits_mots(texte: object, ponctuation: bool = False) -> list[str]:
+    """Les mots sous la même forme, petits mots (« pour », « à », « et ») gardés : ils séparent l'heure du nombre qui suit (``heures``).
+    ``ponctuation`` garde la virgule, le point-virgule et la fin de phrase comme le mot ``SEPARATEUR`` : « vingt heures, trente personnes » n'est pas 20 h 30."""
+    t = re.sub(r"[,;.!?]", f" {SEPARATEUR} ", str(texte or "")) if ponctuation else texte
+    t = norm(t)
     t = re.sub(r"(\d{1,2})\s*[:h]\s*(\d{2})", r"\1 h \2", t)
     t = re.sub(r"(\d{1,2})\s*h\b", r"\1 h", t)
     mots = [ABREV.get(m, m) for m in t.split()]
@@ -100,13 +102,50 @@ def forme(texte: object) -> list[str]:
     return [m for m in _mots_avec_les_petits_mots(texte) if m not in VIDES]
 
 
-def heures(mots: list[str]) -> set[tuple[int, int]]:
+# Ce qu'un nombre dit juste après une heure compte quand il est suivi de l'un d'eux : « vingt heures trente personnes » n'est pas 20 h 30
+_QUI_COMPTE_DES_GENS = {"personne", "personnes", "pers", "couvert", "couverts", "convive", "convives", "adulte", "adultes", "enfant", "enfants", "gens", "bebe", "bebes"}
+
+
+def _minutes_apres_l_heure(mots: list[str], i: int) -> int:
+    """Les minutes que les mots disent juste après l'heure, à partir de ``i`` : « trente », « et demie », « et quart », « et cinq » ; négatives pour « moins le quart », « moins vingt » ; 0 sinon.
+    Un nombre suivi d'un mot de personnes (« trente personnes ») ou séparé par la ponctuation n'est jamais des minutes."""
+    def minutes_en_chiffres(j: int) -> int:
+        if j < len(mots) and mots[j].isdigit() and int(mots[j]) < 60 and not (j + 1 < len(mots) and mots[j + 1] in _QUI_COMPTE_DES_GENS):
+            return int(mots[j])
+        return 0
+
+    suite = mots[i + 1:i + 3]
+    if i >= len(mots):
+        return 0
+    if mots[i] == "et":
+        if suite[:1] in (["demi"], ["demie"]):
+            return 30
+        if suite[:1] == ["quart"] or suite[:2] in (["un", "quart"], ["1", "quart"]):
+            return 15
+        return minutes_en_chiffres(i + 1)
+    if mots[i] == "moins":
+        j = i + 2 if suite[:1] in (["le"], ["un"], ["1"], ["la"]) else i + 1
+        return -15 if mots[j:j + 1] == ["quart"] else -minutes_en_chiffres(j)
+    return minutes_en_chiffres(i)
+
+
+def heures(mots: list[str], large: bool = True) -> set[tuple[int, int]]:
+    """Les heures que ces mots disent (avec ``_mots_avec_les_petits_mots(texte, ponctuation=True)``) : « 20 h », « 20 h 30 », « vingt heures et demie », « et quart », « moins le quart »,
+    « moins vingt », « midi », « midi et demi », « minuit ». Une heure dite en chiffres sans matin ni soir vaut aussi son autre moitié de journée (« sept heures » couvre 19 h) si ``large`` ;
+    « midi » et « minuit » sont exacts. Le nombre qui suit n'est des minutes que collé à l'heure (« vingt heures trente »), jamais après un petit mot ou une ponctuation
+    (« vingt heures pour deux » : 20 h, pas 20 h 02) ni devant un mot de personnes (« vingt heures, trente personnes »)."""
     out: set[tuple[int, int]] = set()
     for i, m in enumerate(mots):
-        if m.isdigit() and i + 1 < len(mots) and mots[i + 1] == "h":
-            h = int(m)
-            mn = int(mots[i + 2]) if i + 2 < len(mots) and mots[i + 2].isdigit() else 0
-            out |= {(h, mn), ((h + 12) % 24, mn), ((h - 12) % 24, mn)}
+        if m.isdigit() and i + 1 < len(mots) and mots[i + 1] == "h" and int(m) <= 24:
+            h, suite, exact = int(m) % 24, i + 2, False
+        elif m in ("midi", "minuit"):
+            h, suite, exact = (12 if m == "midi" else 0), i + 1, True
+        else:
+            continue
+        mn = _minutes_apres_l_heure(mots, suite)
+        if mn < 0:
+            h, mn = (h - 1) % 24, 60 + mn
+        out |= {(h, mn)} if exact or not large else {(h, mn), ((h + 12) % 24, mn), ((h - 12) % 24, mn)}
     return out
 
 
@@ -241,9 +280,10 @@ def _texte_dit(valeur: str, textes: list[str]) -> bool:
     dit = forme(" ".join(textes))
     v = forme(valeur)
     # INV-31b (Pierre 02/12 21 h 31) : l'heure se lit avant le retrait des petits mots, parole par parole : « vingt heures pour deux » est 20 h, jamais 20 h 02
-    hv = heures(_mots_avec_les_petits_mots(valeur))
+    # D'autres façons de dire l'heure (« et demie », « et quart », « moins le quart », « midi », « minuit ») : la valeur se lit exacte, ce qu'elle a dit s'élargit à l'autre moitié de la journée
+    hv = heures(_mots_avec_les_petits_mots(valeur, ponctuation=True), large=False)
     if hv:
-        if not any(hv & heures(_mots_avec_les_petits_mots(t)) for t in textes):
+        if not any(hv & heures(_mots_avec_les_petits_mots(t, ponctuation=True)) for t in textes):
             return False
         v = [m for m in v if not (m.isdigit() or m == "h")]
     ensemble = set(dit)
