@@ -8,8 +8,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from api.db.bases_clients.restauration_reservation import creer_reservation
 from api.services.actions_communes import parole as PAROLE
 from api.services.actions_communes.barriere_des_chiffres import chiffre_dans_la_phrase
@@ -55,29 +53,86 @@ async def test_67_une_seule_reservation_vivante_par_appel_sans_annulation_la_sec
     assert not (essai.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}).get("avant"), essai.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE)  # le code ne dit rien
 
 
-@pytest.mark.xfail(strict=True, reason="Décision de Pierre 02/12 21 h 45 : la porte envoie « et aussi dimanche… » vers modifier et écrase Alice ; "
-                   "correction en attente (R-G) : aucune case de la fiche ne distingue une seconde réservation d'un déplacement (case 13)")
-async def test_67c_et_aussi_dimanche_ne_remplace_jamais_la_premiere_la_demande_est_transmise(salle, monkeypatch):
-    """Décision de Pierre du 02/12 21 h 45 (seconde réservation sans annulation) : Client « Une table samedi à vingt heures pour quatre, au nom d'Alice. » … « Oui. » …
-    « Et aussi dimanche à vingt heures pour deux, au nom de Bob. » : la réservation d'Alice reste intacte ; le refus est un fait rendu au modèle (le code ne dit rien) ;
-    la demande est écrite pour l'équipe dans les rappels de l'appel avec tout ce qui a été dit (jour, heure, personnes, nom, numéro)."""
-    from api.services.apres_appel import rappels
-
-    essai = EssaiReservation(salle, monkeypatch)
+async def _alice_samedi(salle, monkeypatch, **options):
+    essai = EssaiReservation(salle, monkeypatch, **options)
     r = await essai.tour(MOTS, personnes=4, jour="samedi", heure="vingt heures", nom="Alice")
     r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
     assert r["statut"] == "ENREGISTREE", r
-    avant = [dict(x) for x in await salle.c.fetch("SELECT numero, debut, couverts, prenom, statut FROM mark.resto_reservation")]
-    r = await essai.tour("Et aussi dimanche à vingt heures pour deux, au nom de Bob.", personnes=2, jour="dimanche", heure="vingt heures", nom="Bob")
+    return essai
+
+
+async def _et_aussi_dimanche(essai, parole="Et aussi dimanche à vingt heures pour deux, au nom de Bob."):
+    """Le modèle remplit la case ``seconde_reservation`` : « et aussi … », une réservation DE PLUS (décision de Pierre 02/12 21 h 45)."""
+    r = await essai.tour(parole, personnes=2, jour="dimanche", heure="vingt heures", nom="Bob", seconde_reservation=True)
     if (r.get("question") or {}).get("id"):
         r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
-    assert [dict(x) for x in await salle.c.fetch("SELECT numero, debut, couverts, prenom, statut FROM mark.resto_reservation")] == avant, r  # Alice intacte, aucune seconde
+    return r
+
+
+async def _les_reservations(salle):
+    return [dict(x) for x in await salle.c.fetch("SELECT numero, debut, couverts, prenom, statut FROM mark.resto_reservation")]
+
+
+def _demandes_pour_l_equipe(essai):
+    from api.services.apres_appel import rappels
+
+    return [x for x in essai.fiche_de_l_appel.get(rappels.CLE_RAPPEL) or [] if rappels.origine(x) == rappels.ORIGINE_RESERVATION]
+
+
+async def test_67c_et_aussi_dimanche_ne_remplace_jamais_la_premiere_la_demande_est_transmise(salle, monkeypatch):
+    """Décision de Pierre du 02/12 21 h 45 (seconde réservation sans annulation) : Client « Une table samedi à vingt heures pour quatre, au nom d'Alice. » … « Oui. » …
+    « Et aussi dimanche à vingt heures pour deux, au nom de Bob. » : la réservation d'Alice reste intacte ; le refus est un fait rendu au modèle (le code ne dit rien) ;
+    la demande est écrite pour l'équipe dans les rappels de l'appel avec tout ce qui a été dit (jour, heure, personnes, nom, numéro). Le modèle remplit ``seconde_reservation``."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    avant = await _les_reservations(salle)
+    r = await _et_aussi_dimanche(essai)
+    assert await _les_reservations(salle) == avant, r  # Alice intacte, aucune seconde
     assert r["faits"].get("transmise_a_l_equipe") is True, r  # un fait rendu au modèle : il dit le refus et la transmission
+    assert "une réservation par appel" in str(r.get("a_faire")), r
     assert not (essai.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}).get("avant")  # le code ne dit rien
-    demandes = [x for x in essai.fiche_de_l_appel.get(rappels.CLE_RAPPEL) or [] if rappels.origine(x) == rappels.ORIGINE_RESERVATION]
-    assert len(demandes) == 1 and demandes[0]["numero"], demandes
-    objet = str(demandes[0]["objet"])
+    assert len(_demandes_pour_l_equipe(essai)) == 1
+
+
+async def test_67d_la_demande_transmise_porte_tous_les_details_dits(salle, monkeypatch):
+    """Le jour, l'heure, le nombre de personnes, le nom ET le numéro sont écrits : l'équipe n'a rien à redemander (décision de Pierre 02/12 21 h 45)."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    await _et_aussi_dimanche(essai)
+    (demande,) = _demandes_pour_l_equipe(essai)
+    objet = str(demande["objet"])
     assert all(m in objet for m in ("dimanche", "Bob", "2 personnes")) and ("20" in objet or "vingt" in objet), objet
+    assert demande["numero"] == "+33612345678", demande
+
+
+async def test_67e_sans_numero_la_demande_est_ecrite_mais_l_equipe_ne_rappelle_pas(salle, monkeypatch):
+    """RI7 / INV-41 : « l'équipe vous rappelle » n'est dit que si un numéro accompagne la demande ; sans numéro, la demande reste écrite pour l'équipe, aucun fait de rappel."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    monkeypatch.setattr(PORTE, "_numero_de_rappel", lambda ctx: None)
+    r = await _et_aussi_dimanche(essai)
+    assert len(_demandes_pour_l_equipe(essai)) == 1 and _demandes_pour_l_equipe(essai)[0]["numero"] is None
+    assert "transmise_a_l_equipe" not in r["faits"], r["faits"]
+    consigne = str(r.get("a_faire")).lower()
+    assert "une réservation par appel" in consigne and "rappelle" not in consigne, consigne
+
+
+async def test_67f_le_client_insiste_meme_refus_la_demande_n_est_transmise_qu_une_fois(salle, monkeypatch):
+    essai = await _alice_samedi(salle, monkeypatch)
+    avant = await _les_reservations(salle)
+    premier = await _et_aussi_dimanche(essai)
+    second = await _et_aussi_dimanche(essai, "Si, je veux aussi dimanche à vingt heures pour deux, au nom de Bob.")
+    assert await _les_reservations(salle) == avant, second
+    assert len(_demandes_pour_l_equipe(essai)) == 1, _demandes_pour_l_equipe(essai)
+    assert second["faits"].get("transmise_a_l_equipe") is True and second["statut"] == premier["statut"], (premier, second)
+    assert "une réservation par appel" in str(second.get("a_faire")), second
+
+
+async def test_67g_temoin_plutot_dimanche_sans_la_case_reste_un_deplacement(salle, monkeypatch):
+    """Case 13 de 02-reservation, comportement gardé : sans ``seconde_reservation``, « plutôt dimanche » déplace la réservation ; rien n'est transmis."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    r = await essai.tour("plutôt dimanche à vingt heures pour deux", personnes=2, jour="dimanche", heure="vingt heures")
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    lignes = await _les_reservations(salle)
+    assert len(lignes) == 1 and lignes[0]["couverts"] == 2 and lignes[0]["prenom"] == "Alice", lignes
+    assert "transmise_a_l_equipe" not in r["faits"] and not _demandes_pour_l_equipe(essai), r["faits"]
 
 
 async def test_67b_apres_une_annulation_dans_l_appel_la_nouvelle_reservation_se_prend(salle, monkeypatch):
