@@ -1,0 +1,78 @@
+"""[.mark] Clôture, lot 3 : « et aussi… » (case ``en_plus_de_la_premiere``, décision de Pierre 02/12 21 h 45) sur une réservation RETROUVÉE (prise dans un autre appel),
+avec un numéro dicté, après une annulation (R-2), et sans aucune valeur."""
+
+from __future__ import annotations
+
+from api.db.bases_clients.restauration_reservation import creer_reservation
+from api.tests.mark.partie_1.porte_essai_reservation import EssaiReservation
+from api.tests.mark.partie_1.test_l07_reservation import MOTS
+from api.tests.mark import test_base_client as _BASE
+from api.tests.mark import test_restauration_reservation as _RESA
+from api.tests.mark.test_restauration_reservation import demande
+
+base_essai, base_prete, salle = _BASE.base_essai, _BASE.base_prete, _RESA.salle  # les fixtures du classeur, reprises sans import inutile
+
+
+async def _les_reservations(salle):
+    return [dict(x) for x in await salle.c.fetch("SELECT numero, debut, couverts, prenom, statut FROM mark.resto_reservation")]
+
+
+def _demandes_pour_l_equipe(essai):
+    from api.services.apres_appel import rappels
+
+    return [x for x in essai.fiche_de_l_appel.get(rappels.CLE_RAPPEL) or [] if rappels.origine(x) == rappels.ORIGINE_RESERVATION]
+
+
+async def _alice_samedi(salle, monkeypatch):
+    essai = EssaiReservation(salle, monkeypatch)
+    r = await essai.tour(MOTS, personnes=4, jour="samedi", heure="vingt heures", nom="Alice")
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ENREGISTREE", r
+    return essai
+
+
+async def test_l3_et_aussi_sur_une_reservation_retrouvee_la_premiere_est_gardee_la_seconde_transmise(salle, monkeypatch):
+    """Client « J'ai réservé samedi au nom de Durand. » (prise dans un autre appel, retrouvée) … « Et aussi dimanche à vingt heures pour deux, au nom de Bob. » (case vraie) :
+    samedi gardé, dimanche refusé et transmis à l'équipe (02-reservation, seconde réservation sans annulation)."""
+    ancienne = (await creer_reservation(salle.c, salle.a, demande(prenom="Durand", appel_id="hier"))).faits["numero"]
+    essai = EssaiReservation(salle, monkeypatch)
+    await essai.tour("J'ai réservé samedi au nom de Durand.", retrouver_une_reservation_enregistree={"nom": "Durand", "jour": "samedi"})
+    assert essai.etat.get("cible") == ancienne
+    avant = await _les_reservations(salle)
+    r = await essai.tour("Et aussi dimanche à vingt heures pour deux, au nom de Bob.", personnes=2, jour="dimanche", heure="vingt heures", nom="Bob", en_plus_de_la_premiere=True)
+    if (r.get("question") or {}).get("id"):
+        r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert await _les_reservations(salle) == avant, r  # Durand intacte, aucune seconde
+    assert r["faits"].get("transmise_a_l_equipe") is True, r
+    assert len(_demandes_pour_l_equipe(essai)) == 1
+
+
+async def test_l3_et_aussi_avec_un_numero_dicte_le_numero_passe_dans_la_transmission(salle, monkeypatch):
+    """Client « Et aussi dimanche à vingt heures pour deux, au nom de Bob, mon numéro est le 06 98 76 54 32. » : le numéro dicté avec la demande est écrit pour l'équipe."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    await essai.tour("Et aussi dimanche à vingt heures pour deux, au nom de Bob, mon numéro est le 06 98 76 54 32.",
+                     personnes=2, jour="dimanche", heure="vingt heures", nom="Bob", telephone="06 98 76 54 32", en_plus_de_la_premiere=True)
+    (transmise,) = _demandes_pour_l_equipe(essai)
+    assert transmise["numero"] == "+33698765432", transmise
+
+
+async def test_l3_et_aussi_apres_l_annulation_de_la_premiere_la_nouvelle_se_prend(salle, monkeypatch):
+    """R-2 + « et aussi » : la réservation d'Alice est annulée dans l'appel, puis « Et aussi dimanche… » (case vraie) : plus aucune vivante, la nouvelle se prend, rien n'est transmis."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    r = await essai.tour("j'annule", annuler_une_reservation_enregistree=True)
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ANNULEE", r
+    r = await essai.tour("Et aussi dimanche à vingt heures pour deux, au nom de Bob.", personnes=2, jour="dimanche", heure="vingt heures", nom="Bob", en_plus_de_la_premiere=True)
+    assert r["question"]["type"] == "recapitulatif", r
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ENREGISTREE" and await essai.nombre_de_reservations() == 2, r
+    assert "transmise_a_l_equipe" not in r["faits"] and not _demandes_pour_l_equipe(essai), r["faits"]
+
+
+async def test_l3_et_aussi_sans_aucune_valeur_un_fait_dit_ce_qui_manque_jamais_le_silence(salle, monkeypatch):
+    """Client « Et aussi une autre table. » (case vraie, ni jour ni heure ni personnes) : la première est gardée et le modèle reçoit un fait (ce qui manque), jamais un retour vide."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    avant = await _les_reservations(salle)
+    r = await essai.tour("Et aussi une autre table.", en_plus_de_la_premiere=True)
+    assert await _les_reservations(salle) == avant, r
+    assert r["faits"].get("en_plus_de_la_premiere") is True and r.get("manque"), r  # le fait : ce qui manque (jour, heure, personnes)
