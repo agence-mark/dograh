@@ -66,13 +66,16 @@ def reservation_de_l_appel(etat: dict[str, Any]) -> str | None:
     return etat.get("derniere") or None
 
 
-def _une_seule_par_appel_annulee(numero: str, **demande: Any) -> Resultat:
-    """Pierre F (E30, la décision reste : une seule réservation par appel) : « j'annule samedi et je réserve dimanche » n'est plus une impasse muette ; ``demande`` : ce que la personne
-    demande de nouveau (jour, heure, personnes, prénom), donné au modèle et écrit pour l'équipe par la porte (lot 7b, reprise 2 : la promesse est tenue)."""
-    faits = {"reservation": numero, "raison": "deja_une_reservation_dans_cet_appel", "deja_annulee": True}
-    if any(v not in (None, "") for v in demande.values()):
-        faits["demande"] = {k: v for k, v in demande.items() if v not in (None, "")}
-    return _r("DEJA_FAIT", faits)  # la porte range le refus en fait (``transmise_a_l_equipe``) ; le modèle le dit
+def annulee_dans_l_appel(etat: dict[str, Any]) -> bool:
+    """R-2 (02/12, case 17) : la réservation prise dans CET appel a été annulée dans cet appel : il n'y en a plus de vivante, une nouvelle se prend (RI2 : une seule VIVANTE par appel)."""
+    derniere = reservation_de_l_appel(etat)
+    return bool(derniere and derniere in (etat.get("annulees") or []))
+
+
+def _repartir_apres_l_annulation(etat: dict[str, Any]) -> None:
+    """R-2 : la nouvelle réservation repart d'une page propre ; ``annulees`` garde l'ancienne morte pour toujours (une annulée ne revit jamais, RI5)."""
+    for cle in ("derniere", "cible", "modification", "lecture_modification", "annulation", "recherche"):
+        etat.pop(cle, None)
 
 
 def _r(statut: str, faits: dict | None = None, manque: str | None = None) -> Resultat:
@@ -211,10 +214,10 @@ async def reserver(source: Source, etat: dict[str, Any], appelant: Appelant, **g
     du modèle, la question réglée du numéro gardé, seule question, à la fin ; un numéro dicté est relu par la question réglée du numéro dicté (DC10). Reprise R4 de C6 (comme la
     commande, n° 10) : le numéro dicté est aussi porté jusqu'à l'enregistrement ; DC10 éteint, la porte dit le motif ``numero_retenu`` après le fait accompli du modèle."""
     deja = reservation_de_l_appel(etat)
-    if deja:
+    if deja and annulee_dans_l_appel(etat):
+        _repartir_apres_l_annulation(etat)  # R-2 (case 17) : annulée dans l'appel, la nouvelle se prend, relecture et « oui » comme toute réservation
+    elif deja:
         # R01 : « on sera cinq » après l'enregistrement ne crée jamais une seconde table : un changement passe par modifier
-        if deja in (etat.get("annulees") or []):
-            return _une_seule_par_appel_annulee(deja, jour=gestes.get("jour"), heure=gestes.get("heure"), personnes=gestes.get("personnes"), prenom=gestes.get("prenom"))
         return _r("DEJA_FAIT", {"reservation": deja, "raison": "deja_une_reservation_dans_cet_appel"}, manque="modification")
     # le même brouillon que celui de ``_reserver``, gardé ici : l'enregistrement le retire de l'état, ce dernier ne dit donc plus quel numéro a été dicté ; seul celui-ci le dit
     brouillon = etat.setdefault("brouillon", {})
@@ -451,8 +454,6 @@ async def modifier(
     changement rend ``ce_qui_change`` en faits (quand, heure, personnes, prénom, note) ; le modèle le dit."""
     numero = etat.get("cible")
     if numero and numero in (etat.get("annulees") or []):
-        if numero == reservation_de_l_appel(etat):  # ce qu'elle dit après avoir annulé la réservation de CET appel est une nouvelle demande, pas un changement (E30)
-            return _une_seule_par_appel_annulee(numero, jour=jour, heure=heure, personnes=personnes, prenom=prenom)
         return _r("DEJA_FAIT", {"deja_annulee": True})
     r, refus = await _la_reservation(source, etat)
     if refus is not None:

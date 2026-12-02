@@ -24,10 +24,8 @@ from typing import Any
 from loguru import logger
 
 from api.services.actions_communes import journal_du_dit as J
-from api.db.bases_clients.horloge import horloge
 from api.schemas.apres_appel import numero_e164
 from api.services.actions_communes import issues as ISSUES
-from api.services.apres_appel.rappels import CLE_RAPPEL, ORIGINE_RESERVATION
 from api.services.actions_communes import barrieres as B
 from api.services.actions_communes import porte_commune as PC
 from api.services.actions_communes.consignes import en_une_phrase
@@ -420,7 +418,7 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
         valeurs = {}
     if valeurs:
         personnes = lire_un_entier(valeurs.get("personnes")) if "personnes" in valeurs else None
-        if e.get("cible"):  # R01 : après l'enregistrement (ou une réservation retrouvée), ce qu'elle dit change CETTE réservation
+        if e.get("cible") and not moteur.annulee_dans_l_appel(e):  # R01 : après l'enregistrement (ou une réservation retrouvée), ce qu'elle dit change CETTE réservation ; R-2 : annulée dans l'appel, c'est une nouvelle demande
             noter("modifier", await moteur.modifier(
                 ctx.source, e, ctx.appelant, jour=valeurs.get("jour"), heure=valeurs.get("heure"), personnes=personnes, prenom=valeurs.get("nom"),
                 note=valeurs.get("precision")))
@@ -470,43 +468,16 @@ def _numero_de_rappel(ctx: Any) -> str | None:
     return moteur._vers_e164(dit) if dit else None
 
 
-def _transmettre_la_demande_a_l_equipe(ctx: Any, demande: Any) -> bool:
-    """Lot 7b-B (reprise 2, ligne 67) : la nouvelle réservation demandée après l'annulation de celle de l'appel est écrite pour l'équipe dans la liste des rappels de l'appel (la même que la
-    commande en panne), une seule entrée par appel, remplacée si la demande change. ``True`` si elle est écrite ET qu'un numéro l'accompagne (D2-36 : sans numéro, la demande reste
-    écrite pour l'équipe mais « l'équipe le rappelle » n'est pas un fait : le code ne le rend pas, le modèle ne le promet pas)."""
-    if not isinstance(ctx.fiche, dict):
-        return False
-    d = demande if isinstance(demande, dict) else {}
-    objet = ", ".join(str(x) for x in (f"{d['personnes']} personnes" if d.get("personnes") else None, d.get("jour"), d.get("heure"), d.get("prenom")) if x) or None
-    entree = {"origine": ORIGINE_RESERVATION, "mode": "rappel", "numero": _numero_de_rappel(ctx), "objet": objet, "souhait": None,
-              "le": horloge(getattr(ctx, "organization_id", None)).maintenant().isoformat()}
-    liste = ctx.fiche.get(CLE_RAPPEL)
-    if not isinstance(liste, list):
-        liste = ctx.fiche[CLE_RAPPEL] = []
-    for i, ancienne in enumerate(liste):
-        if isinstance(ancienne, dict) and ancienne.get("origine") == ORIGINE_RESERVATION:
-            liste[i] = entree
-            return bool(entree["numero"])
-    liste.append(entree)
-    return bool(entree["numero"])
-
-
 METIER_DU_FAIT_BLOQUANT = "reservation"  # la case du fait bloquant de la fiche est partagée avec la commande : chaque porte n'écrit et ne retire que la sienne
 OPERATIONS_QUI_ECRIVENT = ("reserver", "modifier", "annuler")  # les gestes de la fiche qui créent, changent ou annulent une réservation (``noter``, ``executer_la_fiche_de_reservation``)
 
 
-def _refus_du_metier(ctx: Any, dernier: Resultat | None) -> tuple[list[dict], bool]:
-    """Les refus du métier que le modèle dit (une réservation par appel, la capacité non réglée, un refus du module), et si la demande a été transmise à l'équipe."""
+def _refus_du_metier(dernier: Resultat | None) -> list[dict]:
+    """Les refus du métier que le modèle dit (une réservation vivante par appel, la capacité non réglée, un refus du module). R-2 (02/12) : après une annulation dans l'appel, une nouvelle
+    réservation se prend ; plus rien n'est « transmis à l'équipe » pour cela."""
     metier: list[dict] = []
-    transmise = False
     if dernier is not None and dernier.statut == "DEJA_FAIT" and (dernier.faits or {}).get("raison") == "deja_une_reservation_dans_cet_appel":
-        if (dernier.faits or {}).get("deja_annulee"):  # Pierre F : la réservation de l'appel est annulée ; une nouvelle ne se prend pas ici, l'équipe la prend
-            transmise = _transmettre_la_demande_a_l_equipe(ctx, dernier.faits.get("demande"))
-            une_par_appel = "dis-lui que tu ne prends qu'une réservation par appel"
-            metier.append({"raison": "deja_une_reservation_dans_cet_appel", "cases": [],
-                           "a_faire": f"{une_par_appel}, que sa demande est transmise et que l'équipe le rappelle" if transmise else une_par_appel})  # la transmission n'est dite que si elle est faite
-        else:
-            metier.append({"raison": "deja_une_reservation_dans_cet_appel", "cases": [], "a_faire": "un changement passe par les cases personnes, jour, heure"})
+        metier.append({"raison": "deja_une_reservation_dans_cet_appel", "cases": [], "a_faire": "un changement passe par les cases personnes, jour, heure"})
     if dernier is not None and dernier.statut == "INCOMPLETE" and dernier.manque == "capacite":
         # Lot 7 (E2) : ni table ni capacité dite au formulaire : ce n'est pas « complet » et le modèle n'a aucune case pour y répondre.
         metier.append({"raison": "capacite_non_reglee", "cases": [], "a_faire": "dis-lui que tu ne peux pas confirmer une place pour l'instant et propose de laisser un message à l'équipe"})
@@ -515,7 +486,7 @@ def _refus_du_metier(ctx: Any, dernier: Resultat | None) -> tuple[list[dict], bo
         # B4 (M9) : « propose les horaires libres » seulement quand il y en a (avant : la consigne de tout refus, même d'un choix non compris)
         defaut = "dis-lui la raison et propose les horaires libres" if (dernier.faits or {}).get("propositions") else "dis-lui la raison"
         metier.append({"raison": raison, "cases": [], "a_faire": str((dernier.faits or {}).get("a_faire") or a_faire_du_refus(dernier.faits) or defaut)})
-    return metier, transmise
+    return metier
 
 
 def _enveloppe(ctx: Any, resultats: list[dict], executees: list[str], refus: list[dict], ecartees: set[str], dernier: Resultat | None, operation: str | None,
@@ -534,13 +505,11 @@ def _enveloppe(ctx: Any, resultats: list[dict], executees: list[str], refus: lis
             etat_pour_le_modele.retenir_la_reservation_visee(e, faits.get("reservation") if isinstance(faits.get("reservation"), dict) else faits)
         elif op == "reponse" and "reservation_choisie" in faits:
             etat_pour_le_modele.retenir_la_reservation_visee(e, faits["reservation_choisie"])
-    metier, transmise = _refus_du_metier(ctx, dernier)
+    metier = _refus_du_metier(dernier)
     statut = _statut(e, dernier, operation, [*refus, *metier])
     faits: dict[str, Any] = {}
     if dernier is not None:
         faits = en_json({k: v for k, v in (dernier.faits or {}).items() if k not in ("candidats", "reservations", "tables", "debut", "fin", "numero", "a_faire", "detail")})
-        if transmise:
-            faits["transmise_a_l_equipe"] = True  # la promesse est tenue : le modèle peut dire que la demande est transmise
         faits = {k: v for k, v in faits.items() if k != "raison"}
         if dernier.statut == "AMBIGU" and isinstance(posee_choix := CONV.question_de(e), dict) and posee_choix.get("type") == "choix":
             faits["candidats_dits"] = list(posee_choix.get("candidats_dits") or [])  # 7b-C4 : les réservations de la personne, que le modèle dit avec ses mots
@@ -595,13 +564,10 @@ def _enveloppe(ctx: Any, resultats: list[dict], executees: list[str], refus: lis
 
 
 def refuse_a_dire(dernier: Any) -> bool:
-    """Le dernier retour du module est un refus que le modèle doit dire : un refus ou un introuvable, la règle « une seule réservation par appel » (la réservation de l'appel est annulée),
-    la capacité non réglée. Rien pour le reste."""
+    """Le dernier retour du module est un refus que le modèle doit dire : un refus ou un introuvable, la capacité non réglée. Rien pour le reste."""
     if dernier is None:
         return False
-    faits = dernier.faits or {}
     return (dernier.statut in ("REFUSEE", "INTROUVABLE")
-            or (dernier.statut == "DEJA_FAIT" and faits.get("raison") == "deja_une_reservation_dans_cet_appel" and bool(faits.get("deja_annulee")))
             or (dernier.statut == "INCOMPLETE" and dernier.manque == "capacite"))
 
 

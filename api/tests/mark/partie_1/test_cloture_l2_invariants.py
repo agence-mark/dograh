@@ -37,7 +37,7 @@ PREUVES: dict[str, tuple[str, str]] = {
     "INV-21": ("partie_1/test_p1f_lot10b_c_changer.py", "test_marque_reglable_et_difference"),
     "INV-32": ("partie_1/test_cloture_b7_simultanes.py", "test_deux_reservations_pour_la_derniere_place_vu_rouge_sans_le_verrou_du_jour"),
     "INV-40": ("partie_1/test_p1f_correctifs_c1_inconnu.py", "test_temoin_le_titulaire_connait_l_allergie_de_sa_commande"),
-    "INV-41": ("partie_1/test_p1f_correctifs_d2_36_rappel_seulement_avec_un_numero.py", "test_ni_ligne_ni_numero_dicte_aucun_fait_de_rappel"),
+    "INV-41": ("partie_1/test_p1f_correctifs_d2_36_rappel_seulement_avec_un_numero.py", "test_commande_en_panne_sans_aucun_numero_aucun_fait_de_rappel"),  # R-2 : la réservation ne promet plus de rappel, la preuve reste celle de la commande en panne
     "INV-42": ("test_sms.py", "test_eteint_par_defaut_aucun_sms"),
     "INV-43": ("partie_1/test_p1f_lot7c5_relance_du_modele.py", "test_c3_une_seule_relance_du_fait_par_tour_de_la_personne"),
     "INV-50": ("partie_1/test_p1f_lot7c6_phrases_du_code.py", "test_la_liste_fermee_des_phrases_du_code_est_celle_de_la_decision_du_25_11"),
