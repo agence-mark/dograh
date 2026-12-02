@@ -28,8 +28,9 @@ def _resume(commande: dict[str, Any]) -> str:
     return ", ".join(f"{l['quantite']} {l['nom']}" for l in commande.get("lignes") or [])
 
 
-MODELE_SMS_ENVOI_RATE = "Commande {{numero_court}} NON transmise a la caisse ({{raison}}) : {{resume}}. Client {{telephone}}"
-MODELE_SMS_RESTEE_NOUVELLE = "Commande {{numero_court}} sans reponse de la caisse ({{raison}}) : {{resume}}. Client {{telephone}}"
+# D1-24 : le client ouvre le texte (un SMS est coupé à 160 signes : le numéro en fin de texte se perdait sur une commande de quatre lignes)
+MODELE_SMS_ENVOI_RATE = "Client {{telephone}} : commande {{numero_court}} NON transmise a la caisse ({{raison}}) : {{resume}}."
+MODELE_SMS_RESTEE_NOUVELLE = "Client {{telephone}} : commande {{numero_court}} sans reponse de la caisse ({{raison}}) : {{resume}}."
 RAISON_ALLERGIE_NON_TRANSMISE = "allergie_non_transmise"  # son texte porte déjà l'allergie : pas de ligne en plus
 NUMERO_MASQUE = "numéro masqué"  # 10B-d (A3) : ce que le restaurant lit quand l'appel n'avait pas de numéro (jamais « Client - » ni un blanc)
 LIGNE_ALLERGIE_DU_SMS = "ALLERGIE {{allergie_dite}}, prévenez la cuisine."  # 10B-d (A1) : en tête de tout SMS d'alerte d'une commande où une allergie a été dite
