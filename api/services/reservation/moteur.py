@@ -398,6 +398,7 @@ async def retrouver_une_reservation(source: Source, etat: dict[str, Any], appela
 
 
 _RANGS = (("premiere", "premier", "1"), ("deuxieme", "seconde", "second", "2"), ("troisieme", "3"))
+_MOTS_DU_RANG = {"la", "le", "celle", "celui", "numero", "reservation", "de", "du"}  # D2-35 : un chiffre n'est un rang que seul ou avec ces mots, sinon c'est une valeur
 _MOTS_VIDES = {"la", "le", "de", "du", "celle", "celui", "a", "pour", "personnes", "heures", "heure", "reservation", "novembre"}
 
 
@@ -407,7 +408,9 @@ def choisir_le_candidat(candidats: list[dict[str, Any]], valeurs: list[str] | No
     plusieurs est un doute que le code redemande (``choix_non_compris``). Recopie de ``banc-b13/reservation_b13.py`` ``_repondre`` (type ``choix``)."""
     from api.services.actions_communes.forme import norm
 
-    mots = set(norm(" ".join(str(v) for v in (valeurs or []))).split()) - _MOTS_VIDES
+    bruts = set(norm(" ".join(str(v) for v in (valeurs or []))).split())
+    mots = bruts - _MOTS_VIDES
+    chiffre_seul = bruts <= (_MOTS_DU_RANG | {m for m in mots if m.isdigit()}) and len([m for m in mots if m.isdigit()]) == 1
     scores = []
     for c in candidats:
         debut = c.get("debut")
@@ -421,6 +424,7 @@ def choisir_le_candidat(candidats: list[dict[str, Any]], valeurs: list[str] | No
             jetons |= {str(debut.day), f"{debut.hour}h"}
         scores.append([len(mots & jetons), c])
     for rang, mots_du_rang in enumerate(_RANGS):
+        mots_du_rang = [m for m in mots_du_rang if chiffre_seul or not m.isdigit()]  # « celle de 3 personnes » : 3 est un nombre de personnes, pas le rang
         if mots & set(mots_du_rang) and rang < len(scores):
             scores[rang][0] += 5
     if mots & {"derniere"} and scores:
