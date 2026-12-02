@@ -3878,7 +3878,14 @@
              "type": "object"
             },
             "delai_zone": {
-             "type": "integer"
+             "anyOf": [
+              {
+               "type": "integer"
+              },
+              {
+               "type": "null"
+              }
+             ]
             },
             "nom": {
              "type": "string"
@@ -3889,7 +3896,6 @@
            },
            "required": [
             "annonce",
-            "delai_zone",
             "nom",
             "zone_id"
            ],
@@ -10492,7 +10498,14 @@
              "type": "object"
             },
             "delai_zone": {
-             "type": "integer"
+             "anyOf": [
+              {
+               "type": "integer"
+              },
+              {
+               "type": "null"
+              }
+             ]
             },
             "nom": {
              "type": "string"
@@ -10503,7 +10516,6 @@
            },
            "required": [
             "annonce",
-            "delai_zone",
             "nom",
             "zone_id"
            ],
