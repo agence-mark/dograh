@@ -41,7 +41,7 @@ async def test_26_complet_le_modele_dit_le_refus_et_propose_les_horaires_libres(
 
 async def test_67_une_seule_reservation_vivante_par_appel_sans_annulation_la_seconde_est_refusee(salle, monkeypatch):
     """R-2 (02/12, 02-reservation case 17 et RI2) : l'attendu a changé (avant : même après une annulation, refus et transmission à l'équipe ; voir le test suivant). Ce qui reste vrai :
-    SANS annulation, « et aussi dimanche » ne crée jamais une seconde réservation vivante, c'est un changement de la première."""
+    SANS annulation, « et aussi dimanche » ne crée jamais une seconde réservation vivante ; sans la case ``en_plus_de_la_premiere`` c'est un déplacement de la première (avec la case : refus et transmission, voir 67c)."""
     essai = EssaiReservation(salle, monkeypatch)
     r = await essai.tour(MOTS, personnes=4, jour="samedi", heure="vingt heures", nom="Alice")
     r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
