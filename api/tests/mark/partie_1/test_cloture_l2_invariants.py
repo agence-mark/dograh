@@ -340,6 +340,38 @@ async def test_inv31b_une_reservation_d_un_autre_appel_annulee_ici_une_nouvelle_
     assert len(vivantes) == 1, r
 
 
+@pytest.mark.parametrize("paroles, heure, dite", [
+    (["et plutôt dimanche à vingt heures pour deux au nom de Bob"], "vingt heures", True),
+    (["Une table dimanche à vingt heures pour deux, au nom de Bob."], "vingt heures", True),  # premier tour de l'appel
+    (["à 20 h pour deux"], "20:00", True),
+    (["vers vingt heures pour deux personnes"], "vingt heures", True),
+    (["samedi à vingt heures", "deux personnes"], "20:00", True),  # deux paroles : « deux » de la suivante n'est pas des minutes
+    (["à vingt heures trente pour deux"], "20:30", True),
+    # témoins : une heure jamais dite reste refusée
+    (["dimanche pour deux au nom de Bob"], "vingt heures", False),
+    (["à vingt heures trente pour deux"], "20:00", False),
+    (["à vingt heures pour deux"], "20:02", False),
+])
+def test_inv31c_l_heure_dite_avant_le_nombre_de_personnes_est_dite(paroles, heure, dite):
+    """Décision de Pierre du 02/12 21 h 31 (INV-31b) : Client « Et plutôt dimanche à vingt heures pour deux au nom de Bob. » : l'heure est dite (vingt heures,
+    jamais 20 h 02 lu à travers « pour ») ; une heure qu'il n'a pas dite reste refusée (barrière des valeurs dites, D57)."""
+    from api.services.actions_communes.forme import valeur_dite_par_elle
+
+    assert valeur_dite_par_elle(heure, "heure", paroles) is dite
+
+
+async def test_inv31d_premier_tour_une_table_dimanche_a_vingt_heures_pour_deux(salle, monkeypatch):  # noqa: F811
+    """Client « Une table dimanche à vingt heures pour deux, au nom de Bob. » / « Oui. », premier tour de l'appel (aucun « vingt heures » dit avant) :
+    la réservation est prise (décision de Pierre du 02/12 21 h 31, barrière des valeurs dites)."""
+    from api.tests.mark.partie_1.porte_essai_reservation import EssaiReservation
+
+    essai = EssaiReservation(salle, monkeypatch)
+    r = await essai.tour("Une table dimanche à vingt heures pour deux, au nom de Bob.", personnes=2, jour="dimanche", heure="vingt heures", nom="Bob")
+    assert (r.get("question") or {}).get("id"), r
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert len(await salle.c.fetch("SELECT numero FROM mark.resto_reservation WHERE statut = 'confirmee' AND prenom = 'Bob'")) == 1, r
+
+
 async def test_inv33_une_reservation_annulee_ne_revit_jamais_une_passee_est_figee(salle):  # noqa: F811
     """Le portail annule la réservation d'Alice, puis l'équipe la pointe « arrivée » : refusé, elle reste annulée. Une réservation passée ne s'annule plus."""
     from api.db.bases_clients import horloge
