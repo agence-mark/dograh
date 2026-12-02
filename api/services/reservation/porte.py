@@ -462,7 +462,8 @@ def _accord_avec_une_valeur_nouvelle(e: dict[str, Any], question: dict | None, r
 
 def _transmettre_la_demande_a_l_equipe(ctx: Any, demande: Any) -> bool:
     """Lot 7b-B (reprise 2, ligne 67) : la nouvelle réservation demandée après l'annulation de celle de l'appel est écrite pour l'équipe dans la liste des rappels de l'appel (la même que la
-    commande en panne), une seule entrée par appel, remplacée si la demande change. ``True`` si elle est écrite."""
+    commande en panne), une seule entrée par appel, remplacée si la demande change. ``True`` si elle est écrite ET qu'un numéro l'accompagne (D2-36 : sans numéro, la demande reste
+    écrite pour l'équipe mais « l'équipe le rappelle » n'est pas un fait : le code ne le rend pas, le modèle ne le promet pas)."""
     if not isinstance(ctx.fiche, dict):
         return False
     d = demande if isinstance(demande, dict) else {}
@@ -475,9 +476,9 @@ def _transmettre_la_demande_a_l_equipe(ctx: Any, demande: Any) -> bool:
     for i, ancienne in enumerate(liste):
         if isinstance(ancienne, dict) and ancienne.get("origine") == ORIGINE_RESERVATION:
             liste[i] = entree
-            return True
+            return bool(entree["numero"])
     liste.append(entree)
-    return True
+    return bool(entree["numero"])
 
 
 METIER_DU_FAIT_BLOQUANT = "reservation"  # la case du fait bloquant de la fiche est partagée avec la commande : chaque porte n'écrit et ne retire que la sienne
