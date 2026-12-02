@@ -12,6 +12,7 @@ Ex. Client « Ajoutez un tiramisu à ma commande. » (L12 prête, le transfert n
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Any
 
 from loguru import logger
@@ -42,9 +43,27 @@ def _vers_le_restaurant(cible: Any) -> bool:
     return str(cible or "numero:***").startswith("numero:")
 
 
-def _un_transfert_a_decroche(fiche: dict) -> bool:
-    """Un renvoi vers le RESTAURANT a décroché : le restaurant a eu la demande en direct, aucune alerte. Décroché vers une autre cible : l'alerte part (audit, D5)."""
-    return any(isinstance(e, dict) and e.get("issue") == "decroche" and _vers_le_restaurant(e.get("cible")) for e in fiche.get(CLE_TRANSFERTS) or [])
+def _l_heure(valeur: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(valeur) if isinstance(valeur, str) else None
+    except ValueError:
+        return None
+
+
+def _un_transfert_a_decroche(fiche: dict, apres: Any = None) -> bool:
+    """Un renvoi vers le RESTAURANT a décroché APRÈS la demande : le restaurant l'a eue en direct, aucune alerte. Décroché vers une autre cible : l'alerte part (audit, D5) ; décroché AVANT
+    la demande : l'alerte part (DS-5, 20-decisions-sensibles H, INV-25). Une heure absente ou illisible, d'un côté ou de l'autre, compte comme « après » (comportement d'avant)."""
+    depuis = _l_heure(apres)
+    for e in fiche.get(CLE_TRANSFERTS) or []:
+        if not (isinstance(e, dict) and e.get("issue") == "decroche" and _vers_le_restaurant(e.get("cible"))):
+            continue
+        le = _l_heure(e.get("le"))
+        try:
+            if depuis is None or le is None or le >= depuis:
+                return True
+        except TypeError:  # une heure avec fuseau contre une sans : illisible
+            return True
+    return False
 
 
 def _lignes_apres_la_demande(avant: list[dict], demande: dict) -> list[dict]:
@@ -128,9 +147,9 @@ async def _alerter_sur_la_base(c: Any, organization_id: int, run_id: Any, demand
 
 
 def _la_demande(fiche: dict | None) -> dict | None:
-    """La demande non réglée à alerter : notée dans la fiche, d'une raison connue, et qu'aucun transfert vers le restaurant n'a décrochée. ``None`` sinon."""
+    """La demande non réglée à alerter : notée dans la fiche, d'une raison connue, et qu'aucun transfert vers le restaurant n'a décrochée après elle. ``None`` sinon."""
     demande = fiche.get(contrat.CLE_DEMANDE_NON_REGLEE) if isinstance(fiche, dict) else None
-    if not isinstance(demande, dict) or demande.get("raison") not in RAISONS_DE_LA_DEMANDE or _un_transfert_a_decroche(fiche):
+    if not isinstance(demande, dict) or demande.get("raison") not in RAISONS_DE_LA_DEMANDE or _un_transfert_a_decroche(fiche, demande.get("le")):
         return None
     return demande
 
