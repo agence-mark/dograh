@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from api.db.bases_clients.restauration_reservation import creer_reservation
 from api.services.actions_communes import parole as PAROLE
 from api.services.actions_communes.barriere_des_chiffres import chiffre_dans_la_phrase
@@ -51,6 +53,31 @@ async def test_67_une_seule_reservation_vivante_par_appel_sans_annulation_la_sec
         r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
     assert await essai.nombre_de_reservations() == 1  # jamais deux vivantes : la seconde demande n'a fait que changer la première
     assert not (essai.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}).get("avant"), essai.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE)  # le code ne dit rien
+
+
+@pytest.mark.xfail(strict=True, reason="Décision de Pierre 02/12 21 h 45 : la porte envoie « et aussi dimanche… » vers modifier et écrase Alice ; "
+                   "correction en attente (R-G) : aucune case de la fiche ne distingue une seconde réservation d'un déplacement (case 13)")
+async def test_67c_et_aussi_dimanche_ne_remplace_jamais_la_premiere_la_demande_est_transmise(salle, monkeypatch):
+    """Décision de Pierre du 02/12 21 h 45 (seconde réservation sans annulation) : Client « Une table samedi à vingt heures pour quatre, au nom d'Alice. » … « Oui. » …
+    « Et aussi dimanche à vingt heures pour deux, au nom de Bob. » : la réservation d'Alice reste intacte ; le refus est un fait rendu au modèle (le code ne dit rien) ;
+    la demande est écrite pour l'équipe dans les rappels de l'appel avec tout ce qui a été dit (jour, heure, personnes, nom, numéro)."""
+    from api.services.apres_appel import rappels
+
+    essai = EssaiReservation(salle, monkeypatch)
+    r = await essai.tour(MOTS, personnes=4, jour="samedi", heure="vingt heures", nom="Alice")
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ENREGISTREE", r
+    avant = [dict(x) for x in await salle.c.fetch("SELECT numero, debut, couverts, prenom, statut FROM mark.resto_reservation")]
+    r = await essai.tour("Et aussi dimanche à vingt heures pour deux, au nom de Bob.", personnes=2, jour="dimanche", heure="vingt heures", nom="Bob")
+    if (r.get("question") or {}).get("id"):
+        r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert [dict(x) for x in await salle.c.fetch("SELECT numero, debut, couverts, prenom, statut FROM mark.resto_reservation")] == avant, r  # Alice intacte, aucune seconde
+    assert r["faits"].get("transmise_a_l_equipe") is True, r  # un fait rendu au modèle : il dit le refus et la transmission
+    assert not (essai.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}).get("avant")  # le code ne dit rien
+    demandes = [x for x in essai.fiche_de_l_appel.get(rappels.CLE_RAPPEL) or [] if rappels.origine(x) == rappels.ORIGINE_RESERVATION]
+    assert len(demandes) == 1 and demandes[0]["numero"], demandes
+    objet = str(demandes[0]["objet"])
+    assert all(m in objet for m in ("dimanche", "Bob", "2 personnes")) and ("20" in objet or "vingt" in objet), objet
 
 
 async def test_67b_apres_une_annulation_dans_l_appel_la_nouvelle_reservation_se_prend(salle, monkeypatch):
