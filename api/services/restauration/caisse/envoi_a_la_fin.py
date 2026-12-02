@@ -245,7 +245,7 @@ async def envoyer_la_commande_retenue(
     if accord.faits.get("raison") == "deja_remplacee":
         # G2 : un autre appel a déjà remplacé cette commande : cette neuve n'est ni envoyée ni gardée, le restaurant est alerté
         if (await restauration.changer_statut(c, etablissement_id, numero, "retenue", "annulee", "agent")).statut == "OK":
-            await alerter(c, organization_id, etablissement_id, numero, secours or secours_par_defaut, RAISON_CHANGEE_PAR_UN_AUTRE)
+            await alerter(c, organization_id, etablissement_id, numero, secours or secours_par_defaut, RAISON_CHANGEE_PAR_UN_AUTRE, allergie=await _allergie_de_la_note(c, etablissement_id, numero))
         return
     if accord.statut != "OK":
         return  # une autre fin l'a déjà fait passer : un seul geste (l'ancienne n'est pas touchée)
@@ -255,6 +255,12 @@ async def envoyer_la_commande_retenue(
         await _dire_au_portail_la_commande_creee(organization_id, etablissement_id, commande)
         await _dire_la_commande_creee(c, organization_id, etablissement_id, commande)
     await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, secours=secours, connexion=c)
+
+
+async def _allergie_de_la_note(c: Any, etablissement_id: int, numero: str) -> str:
+    """D1-20 : l'allergie écrite en tête de la note de la commande qui n'est pas partie (« devenue prête », « changée par un autre appel ») : l'alerte la dit, la cuisine doit la savoir."""
+    commande = await commande_complete(c, etablissement_id, numero)
+    return (separer_l_allergie(commande.get("note"))[0] or "") if commande else ""
 
 
 async def _prise(c: Any, organization_id: int | None, nom_base: str, etablissement_id: int) -> Prise:
@@ -275,7 +281,7 @@ async def _remplacement_permis(
         await alerter(c, organization_id, etablissement_id, numero, secours, RAISON_ANNULEE_ET_CHANGEE)  # m2 : la neuve part, la demande d'annulation ne disparaît pas sans trace
     if await ou_en_est_chez_la_caisse(await _prise(c, organization_id, nom_base, etablissement_id), ancienne) in ("prete", "finie"):
         if (await restauration.changer_statut(c, etablissement_id, numero, "retenue", "annulee", "agent")).statut == "OK":
-            await alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_CHANGEE)
+            await alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_CHANGEE, allergie=await _allergie_de_la_note(c, etablissement_id, numero))
         return False, None
     return True, ((str(remplace), ancienne["statut"]) if jamais_envoyee(ancienne) else None)
 
