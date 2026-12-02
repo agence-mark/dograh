@@ -217,6 +217,20 @@
     "description": "Vrai seulement quand elle vient de confirmer qu'elle veut annuler ou vider la commande en cours que le code t'a rendue en fait : jamais avant d'avoir posé la question."
    },
    "ou": "case confirme de la fiche de la commande, avec vider_le_panier seul (annuler_la_commande absente : la commande est enregistrée) (tranche correctifs B, T80 : le panier a des lignes, le client confirme avant de le vider ; version 7 seulement)"
+  },
+  {
+   "n": "CL-L3-seconde_reservation",
+   "apres": "annuler_une_reservation_enregistree",
+   "quand": [
+    "annuler_une_reservation_enregistree",
+    "jour"
+   ],
+   "case": "seconde_reservation",
+   "schema": {
+    "type": "boolean",
+    "description": "Vrai si elle veut une réservation DE PLUS en gardant celle que montre l'état (« et aussi dimanche… »). Absente pour un déplacement (« plutôt dimanche »)."
+   },
+   "ou": "case seconde_reservation de la fiche de la réservation (clôture lot 3, décision de Pierre du 02/12 : une seconde réservation sans annulation est refusée et transmise à l'équipe ; version 7 seulement)"
   }
  ],
  "cases_decrites": [

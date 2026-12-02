@@ -66,6 +66,15 @@ def reservation_de_l_appel(etat: dict[str, Any]) -> str | None:
     return etat.get("derniere") or None
 
 
+def _seconde_reservation_refusee(numero: str, **demande: Any) -> Resultat:
+    """Décision de Pierre 02/12 21 h 45 (02-reservation, seconde réservation sans annulation) : « et aussi dimanche » (case ``seconde_reservation``) est une réservation DE PLUS ; une seule
+    vivante par appel (RI2), la première reste intacte. ``demande`` : ce que la personne demande en plus (jour, heure, personnes, prénom, précision), donné au modèle et écrit pour l'équipe par la porte."""
+    faits: dict[str, Any] = {"reservation": numero, "raison": "deja_une_reservation_dans_cet_appel", "seconde_reservation": True}
+    if any(v not in (None, "") for v in demande.values()):
+        faits["demande"] = {k: v for k, v in demande.items() if v not in (None, "")}
+    return _r("DEJA_FAIT", faits)  # la porte range le refus en fait (``transmise_a_l_equipe``) ; le modèle le dit
+
+
 def annulee_dans_l_appel(etat: dict[str, Any]) -> bool:
     """R-2 (02/12, case 17, étendu le 02/12 21 h 15) : plus aucune réservation VIVANTE dans cet appel et celle qu'il visait (la sienne, ou une d'un autre appel retrouvée) a été annulée ici :
     une nouvelle se prend (RI2 : une seule VIVANTE par appel)."""

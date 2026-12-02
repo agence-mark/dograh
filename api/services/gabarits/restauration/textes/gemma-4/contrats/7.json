@@ -685,6 +685,10 @@
         "annuler_une_reservation_enregistree": {
          "type": "boolean",
          "description": "Vrai si elle veut annuler la réservation enregistrée que montre l'état ; le code lui demande de confirmer."
+        },
+        "seconde_reservation": {
+         "type": "boolean",
+         "description": "Vrai si elle veut une réservation DE PLUS en gardant celle que montre l'état (« et aussi dimanche… »). Absente pour un déplacement (« plutôt dimanche »)."
         }
        },
        "required": [
