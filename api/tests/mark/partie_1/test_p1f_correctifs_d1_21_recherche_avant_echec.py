@@ -7,6 +7,7 @@ Témoin : la caisse n'a rien reçu (vraie panne) : l'échec et l'alerte partent 
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 from api.db.bases_clients import connexion as schema
@@ -46,3 +47,47 @@ async def test_temoin_rien_recu_l_echec_et_l_alerte_partent(db_session, seconde_
     numero = await _commande_pour_dans_cinq_minutes(cas, etab)
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=CaisseQuiRegistre(mode="panne").transport, secours=(secours := Secours()))
     assert (await _etat(cas.base_a, numero))["statut"] == "echec" and len(secours.messages) == 1
+
+
+class PriseQuiPendALaRecherche:
+    """La vraie prise, sauf la recherche par notre numéro : elle ne répond jamais."""
+
+    def __init__(self, vraie):
+        self._vraie = vraie
+
+    def __getattr__(self, nom):
+        return getattr(self._vraie, nom)
+
+    async def chercher_commande(self, *_a, **_k):
+        await asyncio.sleep(2)
+
+
+async def _recherche_qui_expire(db_session, seconde_base, monkeypatch, *, dans: str):
+    cas, etab = await _etablissement_branche(db_session, seconde_base)
+    numero = await commande_en_base(cas.base_a, etab, tentatives=ec.TENTATIVES_MAX)
+    c = await schema.connecter(cas.base_a)
+    try:
+        await c.execute(f"UPDATE mark.resto_commande SET heure_annoncee = now() + interval '{dans}' WHERE numero = $1", uuid.UUID(numero))
+    finally:
+        await c.close()
+    vraie = ec.prise_de_l_etablissement
+
+    async def prise_qui_pend(contexte):
+        return PriseQuiPendALaRecherche(await vraie(contexte))
+
+    monkeypatch.setattr(ec, "prise_de_l_etablissement", prise_qui_pend)
+    monkeypatch.setattr(ec, "DELAI_DE_LA_RECHERCHE", 0.05, raising=False)
+    secours = Secours()
+    await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=CaisseQuiRegistre(mode="panne").transport, secours=secours)
+    return (await _etat(cas.base_a, numero))["statut"], secours.messages
+
+
+async def test_recherche_qui_expire_loin_de_l_heure_ni_echec_ni_alerte(db_session, seconde_base, sans_preparation_des_organisations, application_configuree, monkeypatch):
+    """Reprise de l'audit : une recherche qui expire n'est ni « reçue » ni « échec » : à 3 h de l'heure promise, la commande reste à vérifier, aucune alerte."""
+    statut, messages = await _recherche_qui_expire(db_session, seconde_base, monkeypatch, dans="3 hours")
+    assert statut != "echec" and messages == [], (statut, messages)
+
+
+async def test_recherche_qui_expire_pres_de_l_heure_l_alerte_part(db_session, seconde_base, sans_preparation_des_organisations, application_configuree, monkeypatch):
+    statut, messages = await _recherche_qui_expire(db_session, seconde_base, monkeypatch, dans="5 minutes")
+    assert statut == "echec" and len(messages) == 1, (statut, messages)
