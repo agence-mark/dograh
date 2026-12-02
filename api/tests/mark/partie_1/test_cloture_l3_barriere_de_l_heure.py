@@ -80,3 +80,76 @@ def test_l3_l_heure_et_le_nombre_dits_sont_dits(phrase, heure, personnes):
 @pytest.mark.parametrize("phrase, valeur, case", JAMAIS_DITES, ids=[f"{p} -> {v}" for p, v, _ in JAMAIS_DITES])
 def test_l3_une_heure_ou_un_nombre_jamais_dit_reste_refuse(phrase, valeur, case):
     assert not valeur_dite_par_elle(valeur, case, [phrase]), f"{valeur} ({case}) ne vaut pas « {phrase} »"
+
+
+# Sens des heures dites (decisions-du-coordinateur.md, 02/12 23 h 38) : « matin » fixe une heure avant midi ; « soir », « après-midi » une heure du soir ;
+# de 13 à 23 (ou 0, minuit) l'heure reste exacte ; de 1 à 12 sans précision elle vaut les deux moitiés ; « dans une heure » ne donne aucune heure.
+# (phrase, heure dite "HH:MM")
+SENS_DITES = [
+    ("huit heures du matin", "08:00"),
+    ("pour huit heures du matin", "08:00"),
+    ("neuf heures du soir", "21:00"),
+    ("vers huit heures et demie ce soir", "20:30"),
+    ("à dix-neuf heures", "19:00"),
+    ("13 h", "13:00"),
+    ("deux heures de l'après-midi", "14:00"),
+    ("huit heures", "08:00"),
+    ("huit heures", "20:00"),
+    ("à une heure", "13:00"),
+    ("à une heure", "01:00"),
+]
+
+# (phrase, heure jamais dite "HH:MM")
+SENS_JAMAIS_DITES = [
+    ("huit heures du matin", "20:00"),
+    ("pour huit heures du matin", "20:00"),
+    ("neuf heures du soir", "09:00"),
+    ("vers huit heures et demie ce soir", "08:30"),
+    ("à dix-neuf heures", "07:00"),
+    ("13 h", "01:00"),
+    ("deux heures de l'après-midi", "02:00"),
+    ("deux heures de l'après-midi", "12:00"),
+    ("dans une heure", "13:00"),
+    ("dans une heure", "01:00"),
+    ("dans deux heures", "14:00"),
+    ("dans deux heures", "02:00"),
+]
+
+
+@pytest.mark.parametrize("phrase, heure", SENS_DITES, ids=[f"{p} -> {h}" for p, h in SENS_DITES])
+def test_l3_le_sens_du_matin_et_du_soir_garde_l_heure_dite(phrase, heure):
+    assert valeur_dite_par_elle(heure, "heure", [phrase]), f"{heure} dite par « {phrase} »"
+
+
+@pytest.mark.parametrize("phrase, heure", SENS_JAMAIS_DITES, ids=[f"{p} -> {h}" for p, h in SENS_JAMAIS_DITES])
+def test_l3_le_sens_du_matin_et_du_soir_refuse_l_autre_moitie_du_jour(phrase, heure):
+    assert not valeur_dite_par_elle(heure, "heure", [phrase]), f"{heure} ne vaut pas « {phrase} »"
+
+
+# La lecture des heures ne s'applique qu'à la case de l'heure (même décision) : une adresse ou une consigne qui contient « midi » vérifie tous ses chiffres.
+# Côté commande : la barrière de la commande (``valeur_pas_dans_ses_mots``, ses cases libres par défaut), heure de retrait comprise.
+# (case, valeur écrite par l'agent, paroles, acceptée)
+COMMANDE = [
+    ("adresse", "14 rue du Midi", "Livrez au douze rue du Midi.", False),
+    ("adresse", "12 rue du Midi", "Livrez au douze rue du Midi.", True),
+    ("consigne_livreur", "code 4521 avant midi", "code 1234, sonnez avant midi", False),
+    ("consigne_livreur", "code 1234 sonnez avant midi", "code 1234, sonnez avant midi", True),
+    ("heure", "20:00", "Pour huit heures du matin.", False),
+    ("heure", "08:00", "Pour huit heures du matin.", True),
+]
+
+
+@pytest.mark.parametrize("case, valeur, parole, acceptee", COMMANDE, ids=[f"{c}: {v}" for c, v, _, _ in COMMANDE])
+def test_l3_commande_la_lecture_des_heures_ne_vaut_que_pour_la_case_de_l_heure(case, valeur, parole, acceptee):
+    from api.services.actions_communes.barrieres import valeur_pas_dans_ses_mots
+
+    refus = valeur_pas_dans_ses_mots({case: valeur}, [parole])
+    assert (refus is None) is acceptee, f"{case} « {valeur} » pour « {parole} » : refus {refus}"
+
+
+def test_l3_reservation_huit_heures_du_matin_refuse_vingt_heures():
+    from api.services.actions_communes.barrieres import valeur_pas_dans_ses_mots
+    from api.services.reservation.porte import CASES_LIBRES
+
+    assert valeur_pas_dans_ses_mots({"heure": "20:00"}, ["Pour huit heures du matin."], cases=CASES_LIBRES) is not None
+    assert valeur_pas_dans_ses_mots({"heure": "08:00"}, ["Pour huit heures du matin."], cases=CASES_LIBRES) is None
