@@ -35,7 +35,7 @@ CLE_MODE_EN_ATTENTE = "mode_en_attente"  # le mode voulu d'un changement refusé
 
 
 def garder_le_mode_voulu(p: dict[str, Any], *, voulu: str | None, mode_d_avant: str | None, numero: Any) -> None:
-    """Reprise 5 / audit final (F2) : « finalement en livraison » refusé faute d'adresse garde le mode voulu pour la fiche suivante. ``changement`` donne les faits (le mode voulu, celui
+    """Reprise 5 / audit final (F2) : un mode voulu refusé faute d'adresse garde le mode voulu pour la fiche suivante. ``changement`` donne les faits (le mode voulu, celui
     d'avant, le numéro de la commande) ; la décision de garder est prise ici."""
     if voulu and voulu != mode_d_avant:
         p[CLE_MODE_EN_ATTENTE] = {"mode": voulu, "numero": numero}
