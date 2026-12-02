@@ -120,7 +120,9 @@ async def test_t35_r_a_le_client_annule_la_base_tombe_l_appel_plante_l_alerte_ne
     alertes: list = []
     await _le_filet(e, alertes)
     assert e.source.prise.recues == [] and await _lignes(e) == [(numero, "annulee")], (e.source.prise.recues, await _lignes(e))
-    assert len(alertes) == 1 and "annulation" in alertes[0][1] + alertes[0][0], alertes
+    # Clôture lot 1, décision CMD-4 (Evan et Pierre, 02/12 ; Pierre a autorisé ce changement d'attendu le 02/12) : une annulation confirmée par le client n'alerte personne,
+    # le restaurant n'a jamais reçu la commande (P3). Avant : une alerte « accord retiré ».
+    assert alertes == [], alertes
 
 
 async def test_t35_retente_la_base_tombe_au_tour_de_l_allergie_revient_au_suivant_la_ligne_est_marquee_et_annulee(essai_de, monkeypatch):

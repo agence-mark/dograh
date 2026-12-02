@@ -124,7 +124,8 @@ async def test_f2_panne_sur_le_statut_quand_le_client_annule(essai_de, monkeypat
     alertes: list = []
     await _le_filet(e, alertes)
     assert e.source.prise.recues == [] and await _lignes(e) == [(numero, "annulee")], (e.source.prise.recues, await _lignes(e))
-    assert len(alertes) == 1, alertes
+    # Clôture lot 1, décision CMD-4 (Evan et Pierre, 02/12 ; changement d'attendu autorisé par Pierre le 02/12) : une annulation confirmée n'alerte personne (P3). Avant : une alerte.
+    assert alertes == [], alertes
 
 
 async def test_f3_fiche_accordee_le_filet_l_envoie(essai_de, monkeypatch):
