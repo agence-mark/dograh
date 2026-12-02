@@ -27,7 +27,7 @@ from loguru import logger
 from api.db.bases_clients import connexion as base_client
 from api.db.bases_clients import restauration
 from api.db.bases_clients import restauration_liaison as liaison_db
-from api.db.bases_clients.restauration_commande import OU_EN_EST, commande_complete
+from api.db.bases_clients.restauration_commande import OU_EN_EST, commande_complete, remplacee_est_annulee
 from api.db.bases_clients.restauration_commun import Connexion, fuseau_de, maintenant
 from api.services.actions_communes.euros import en_euros
 from api.services.base_client.rattachement import organisations_rattachees
@@ -383,6 +383,8 @@ async def retirer_l_ancienne(connexion, organization_id: int | None, etablisseme
     """10B-c (audit de Pierre, point 2) : retire l'ancienne version d'une commande dont la neuve est partie, à la fin de l'appel comme au filet (une seule règle). Le retour
     d'``annuler_en_caisse`` est lu : refusée parce qu'un autre geste l'a déjà retirée (annulée, refusée, en échec), rien ; refusée parce qu'elle n'est plus annulable
     (déjà remise), la cuisine a deux versions : le restaurant est alerté UNE fois (la marque et l'alerte dans UNE transaction ; une alerte qui lève défait la marque)."""
+    if remplacee_est_annulee(await liaison_db.etat_de_la_commande(connexion, etablissement_id, numero)):
+        return  # INV-4 : une annulée ne se retire pas une seconde fois (jamais annulee → annulee)
     if await annuler_en_caisse(connexion, organization_id, etablissement_id, prise, numero, secours, remplacee=True):
         return
     etat = await liaison_db.etat_de_la_commande(connexion, etablissement_id, numero)

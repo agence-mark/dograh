@@ -153,7 +153,7 @@ def _allergie(p: dict[str, Any], d: dict[str, Any]) -> None:
 def _annulee_apres_enregistrement(p: dict[str, Any], d: dict[str, Any]) -> None:
     p["enregistree"], p["annulee"] = None, True
     p["numero_de_la_commande_annulee"] = d.get("numero_court")
-    p[CLE_DE_LA_LIGNE_ANNULEE] = d.get("numero")  # la ligne de la base, rouverte si le client recommande dans cet appel (8b-2) ; la copie de ce que la base avait reçu n'a plus d'objet
+    p[CLE_DE_LA_LIGNE_ANNULEE] = d.get("numero")  # la ligne annulée de la base (jamais rouverte, INV-4 : si le client recommande dans cet appel, la nouvelle ligne la ``remplace``, CMD-17) ; la copie de ce que la base avait reçu n'a plus d'objet
     p["empreinte_enregistree"] = p["commande_enregistree"] = None
     p.pop(CLE_ALLERGIE_DE_LA_REPRISE, None)  # une commande dite ensuite est une commande neuve : l'allergie de l'autre ne la suit pas (« gardez-la » la recharge)
     p.pop(CLE_DE_LA_REPRISE, None)  # second audit de Pierre (point 11) : ni son lien : la neuve ne part jamais « remplace L12 » (allergie, puis annulation)
@@ -170,7 +170,7 @@ def _annulee_en_cours(p: dict[str, Any], d: dict[str, Any]) -> None:
 def _enregistree_en_base(p: dict[str, Any], d: dict[str, Any]) -> None:
     p["enregistree"] = d["faits"]
     p["empreinte_enregistree"] = d["empreinte"]  # le panier tel que la base l'a reçu : un changement se compare à lui, jamais au panier du début du tour
-    p.pop(CLE_DE_LA_LIGNE_ANNULEE, None)  # elle a été rouverte, ou la nouvelle est écrite : plus de ligne annulée à reprendre
+    p.pop(CLE_DE_LA_LIGNE_ANNULEE, None)  # la nouvelle est écrite (elle remplace l'annulée) : plus de ligne annulée à reprendre
     p.pop(CLE_DE_LA_REPRISE, None)  # la commande changée est écrite : son lien est dans ses faits (``remplace``)
     p["commande_enregistree"] = d.get("commande")  # 7c R1, T13 : sa copie (``panier.commande_recue``) ; ce que l'empreinte ne lit pas se compare à elle
 
