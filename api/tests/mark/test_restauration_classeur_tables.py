@@ -34,6 +34,7 @@ TABLES = {
     34: ["resto_remise_offre"],  # offres de remise dites et acceptées (M38)
     36: [],  # numéro de carte : une colonne, aucune table (SA-48)
     35: ["resto_module"],  # état « module allumé » au niveau de la base (M50)
+    62: ["resto_envoi_echec"],  # D2-I5 : le journal des envois (SMS) non partis, lu par le portail ; 038 à 061 : des colonnes ou des contraintes seulement
     37: ["resto_signalement_carte"],  # lot 1 (partie 1) : les signalements de la carte ; 038 à 041 : des colonnes seulement, aucune table
 }
 TOUTES = [t for v in sorted(TABLES) for t in TABLES[v]]

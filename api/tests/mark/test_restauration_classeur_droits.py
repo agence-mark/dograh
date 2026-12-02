@@ -33,7 +33,7 @@ PORTAIL_ECRIT = ENSEIGNE + ["resto_reglage_type", "resto_zone", "resto_client", 
                             "resto_salle", "resto_table", "resto_service", "resto_duree_groupe", "resto_regle_reservation", "resto_temps_recurrent", "resto_plan_soir"]
 PORTAIL_LIT = ["resto_rupture", "resto_etat_caisse", "resto_commande", "resto_commande_ligne", "resto_liaison", "resto_reservation",
                "resto_journal", "resto_recap_jour", "resto_recap_jour_taux", "resto_remise_offre", "resto_version_carte", "resto_ticket",
-               "resto_signalement_carte"]  # 037 (E29) : lecture seule pour le portail
+               "resto_signalement_carte", "resto_envoi_echec"]  # 037 (E29) : lecture seule pour le portail ; 062 : les envois non partis
 PORTAIL_RIEN = ["resto_message_recu", "resto_compteur_jour", "resto_liaison_acces", "resto_imprimante", "resto_module"]
 assert sorted(PORTAIL_ECRIT + PORTAIL_LIT + PORTAIL_RIEN) == sorted(TOUTES)
 
@@ -73,6 +73,7 @@ SEMER = {
     "resto_plan_soir": "INSERT INTO mark.resto_plan_soir (site_id, jour) VALUES ($1, current_date + $4::text::int)",
     "resto_recap_jour_taux": "INSERT INTO mark.resto_recap_jour_taux (site_id, jour, mode, taux) VALUES ($1, current_date + $4::text::int, 'emporter', 10000)",
     "resto_recap_jour": "INSERT INTO mark.resto_recap_jour (site_id, jour, mode) VALUES ($1, current_date, 'emporter')",
+    "resto_envoi_echec": "INSERT INTO mark.resto_envoi_echec (site_id, declencheur, cause, cle) VALUES ($1, 'reservation_enregistree', 'delai', 'k' || $4)",
     "resto_signalement_carte": "INSERT INTO mark.resto_signalement_carte (site_id, produit_ref, texte, cree_le) VALUES ($1, 'p' || $4, 't' || $4, now())",
 }
 UNE_PAR_ETABLISSEMENT = {"resto_reglage_type", "resto_reglage", "resto_regle_reservation"}
