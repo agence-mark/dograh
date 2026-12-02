@@ -37,3 +37,12 @@ async def test_temoin_une_raison_de_la_table_garde_son_texte(monkeypatch):
     vu = _echelle(monkeypatch, _commande(lignes=QUATRE_LIGNES))
     await _alerter(vu, "accord_retire")
     assert vu["sms"][0][0] == EC.TEXTES_D_ALERTE["accord_retire"].sms
+
+
+async def test_avec_une_allergie_longue_le_numero_reste_dans_les_160_premiers_signes(monkeypatch):
+    """Reprise de l'audit : la ligne « ALLERGIE … » ouvre le SMS ; une allergie dite très longue ne repousse pas le numéro du client après le 160e signe."""
+    vu = _echelle(monkeypatch, _commande(lignes=QUATRE_LIGNES))
+    await _alerter(vu, "accord_retire", allergie="arachides, noix, noisettes, fruits à coque, gluten, lactose, œufs, crustacés, " * 3)
+    modele, fiche, _cle = vu["sms"][0]
+    texte = _texte(modele, fiche)
+    assert "+33611111111" in texte[:160], texte
