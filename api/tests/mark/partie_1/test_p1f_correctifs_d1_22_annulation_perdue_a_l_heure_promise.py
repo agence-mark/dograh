@@ -11,16 +11,20 @@ from types import SimpleNamespace
 
 from api.db.bases_clients import connexion as schema
 from api.services.restauration.caisse import annulation_caisse as AN
-from api.tests.mark.equipe_commun import sans_preparation_des_organisations  # noqa: F401
+from api.tests.mark import equipe_commun as _EQUIPE_COMMUN
+sans_preparation_des_organisations = _EQUIPE_COMMUN.sans_preparation_des_organisations
 from api.tests.mark.partie_1.test_p1f_correctifs_d1_18_porte_de_l_alerte import SecoursEnPanne, _refusee
-from api.tests.mark.test_base_client import base_essai  # noqa: F401
-from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
-from api.tests.mark.test_restauration_caisse_routes import application_configuree  # noqa: F401
+from api.tests.mark import test_base_client as _TEST_BASE_CLIENT
+base_essai = _TEST_BASE_CLIENT.base_essai
+from api.tests.mark import test_contacts_portail as _TEST_CONTACTS_PORTAIL
+seconde_base = _TEST_CONTACTS_PORTAIL.seconde_base
+from api.tests.mark import test_restauration_caisse_routes as _TEST_RESTAURATION_CAISSE_ROUTES
+application_configuree = _TEST_RESTAURATION_CAISSE_ROUTES.application_configuree
 from api.tests.mark.test_restauration_envoi_caisse import commande_en_base
 from api.tests.mark.test_restauration_rattrapage import branche_de_la_caisse
 
 
-async def _annulation_a_dire(db_session, seconde_base, minutes_avant_l_heure: int):  # noqa: F811
+async def _annulation_a_dire(db_session, seconde_base, minutes_avant_l_heure: int):
     cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
     numero = await commande_en_base(cas.base_a, etab, statut="annulee", tentatives=1)
     c = await schema.connecter(cas.base_a)
@@ -36,7 +40,7 @@ async def _un_essai(cas, etab, numero, c) -> list:
     return secours.messages
 
 
-async def test_heure_promise_dans_huit_minutes_alerte_des_le_premier_essai(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
+async def test_heure_promise_dans_huit_minutes_alerte_des_le_premier_essai(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab, numero, c = await _annulation_a_dire(db_session, seconde_base, 8)
     try:
         assert len(await _un_essai(cas, etab, numero, c)) == 1
@@ -44,7 +48,7 @@ async def test_heure_promise_dans_huit_minutes_alerte_des_le_premier_essai(db_se
         await c.close()
 
 
-async def test_temoin_heure_promise_lointaine_n_alerte_pas_avant_le_dernier_essai(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
+async def test_temoin_heure_promise_lointaine_n_alerte_pas_avant_le_dernier_essai(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab, numero, c = await _annulation_a_dire(db_session, seconde_base, 180)
     try:
         assert await _un_essai(cas, etab, numero, c) == []

@@ -90,7 +90,7 @@ async def par_base(bases: list[tuple[int, str]] | None, travail: Callable[[Any, 
             continue
         try:
             sortie[str(organization_id)] = await travail(connexion, organization_id, nom_base)
-        except Exception as erreur:  # noqa: BLE001 -- rejouée au prochain passage, sans effet double
+        except Exception as erreur:  # D1 : l'échec est dit au journal, rien ne s'arrête
             logger.error(f"[.mark] Restaurant catch-up failed for organization {organization_id}: {type(erreur).__name__}")
             sortie[str(organization_id)] = {"erreur": type(erreur).__name__}
         finally:
@@ -110,7 +110,7 @@ async def rattrapage_des_envois(
         for etablissement_id in await liaison_db.ids_des_sites(connexion):
             try:  # D1-19 : un établissement mal relié (prise sans accès, caisse en panne) n'arrête pas les suivants de la base ; il est repris au passage suivant
                 envoyees += await _un_etablissement(connexion, organization_id, nom_base, etablissement_id)
-            except Exception as erreur:  # noqa: BLE001 -- rejoué au passage suivant, sans effet double
+            except Exception as erreur:  # D1 : l'échec est dit au journal, rien ne s'arrête
                 logger.error(f"[.mark] Restaurant catch-up failed for establishment {etablissement_id} of organization {organization_id}: {type(erreur).__name__}")
         return envoyees
 

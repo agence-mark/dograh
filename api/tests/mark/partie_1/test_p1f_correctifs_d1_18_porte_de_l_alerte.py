@@ -23,10 +23,14 @@ from api.services.restauration.caisse import envoi_a_la_fin as FIN
 from api.services.restauration.caisse import envoi_caisse as EC
 from api.services.restauration.caisse import rattrapage as rat
 from api.services.restauration.caisse import tickets as tk
-from api.tests.mark.equipe_commun import sans_preparation_des_organisations  # noqa: F401
-from api.tests.mark.test_base_client import base_essai  # noqa: F401
-from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
-from api.tests.mark.test_restauration_caisse_routes import application_configuree  # noqa: F401
+from api.tests.mark import equipe_commun as _EQUIPE_COMMUN
+sans_preparation_des_organisations = _EQUIPE_COMMUN.sans_preparation_des_organisations
+from api.tests.mark import test_base_client as _TEST_BASE_CLIENT
+base_essai = _TEST_BASE_CLIENT.base_essai
+from api.tests.mark import test_contacts_portail as _TEST_CONTACTS_PORTAIL
+seconde_base = _TEST_CONTACTS_PORTAIL.seconde_base
+from api.tests.mark import test_restauration_caisse_routes as _TEST_RESTAURATION_CAISSE_ROUTES
+application_configuree = _TEST_RESTAURATION_CAISSE_ROUTES.application_configuree
 from api.tests.mark.test_restauration_envoi_caisse import commande_en_base
 from api.tests.mark.test_restauration_imprimante import _avec_imprimante
 from api.tests.mark.test_restauration_rattrapage import branche_de_la_caisse
@@ -75,7 +79,7 @@ async def _valeur(base: str, requete: str, *args):
         await c.close()
 
 
-async def test_restee_nouvelle_rien_ne_part_au_premier_passage_l_alerte_part_au_second(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
+async def test_restee_nouvelle_rien_ne_part_au_premier_passage_l_alerte_part_au_second(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
     numero = await _envoyee_sans_reponse(cas.base_a, etab)
     secours = SecoursEnPanne(1)
@@ -92,7 +96,7 @@ async def test_restee_nouvelle_rien_ne_part_au_premier_passage_l_alerte_part_au_
     assert len(secours.messages) == 1, "témoin : une fois partie, jamais deux fois"
 
 
-async def test_ticket_non_imprime_rien_ne_part_au_premier_passage_l_alerte_part_au_second(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+async def test_ticket_non_imprime_rien_ne_part_au_premier_passage_l_alerte_part_au_second(db_session, seconde_base, sans_preparation_des_organisations):
     cas, etab, _ = await _avec_imprimante(db_session, seconde_base)
     numero = await _ticket(cas.base_a, cas.a, etab)
     await _vieillir_le_ticket(cas.base_a, numero, 10)
@@ -105,7 +109,7 @@ async def test_ticket_non_imprime_rien_ne_part_au_premier_passage_l_alerte_part_
     assert len(secours.messages) == 1
 
 
-async def test_filet_d_une_retenue_sans_accord_rien_ne_part_la_ligne_reste_retenue_puis_alerte(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
+async def test_filet_d_une_retenue_sans_accord_rien_ne_part_la_ligne_reste_retenue_puis_alerte(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
     numero = await commande_en_base(cas.base_a, etab, statut="retenue")
     c = await schema.connecter(cas.base_a)
@@ -121,7 +125,7 @@ async def test_filet_d_une_retenue_sans_accord_rien_ne_part_la_ligne_reste_reten
         await c.close()
 
 
-async def test_annulation_perdue_rien_ne_part_au_dernier_essai_l_alerte_part_au_suivant(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
+async def test_annulation_perdue_rien_ne_part_au_dernier_essai_l_alerte_part_au_suivant(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
     numero = await commande_en_base(cas.base_a, etab, statut="annulee", tentatives=1)
     prise = SimpleNamespace(capacites=SimpleNamespace(annulation=True), annuler_commande=_refusee)

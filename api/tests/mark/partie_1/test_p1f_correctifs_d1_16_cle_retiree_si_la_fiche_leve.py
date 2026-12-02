@@ -9,7 +9,8 @@ from __future__ import annotations
 from api.services.commande import porte as PORTE_COMMANDE
 from api.services.reservation import porte as PORTE_RESERVATION
 from api.tests.mark.partie_1.porte_essai_reservation import EssaiReservation
-from api.tests.mark.test_restauration_reservation import salle  # noqa: F401
+from api.tests.mark import test_restauration_reservation as _TEST_RESTAURATION_RESERVATION
+salle = _TEST_RESTAURATION_RESERVATION.salle
 
 
 def _deja_fait(retour: dict) -> bool:
@@ -48,7 +49,7 @@ async def test_commande_temoin_une_fiche_qui_reussit_rejouee_reste_deja_faite(es
     assert _deja_fait(await e.fiche(mode_de_retrait="emporter"))
 
 
-async def test_reservation_une_fiche_qui_leve_est_rejouee_dans_le_meme_tour(salle, monkeypatch):  # noqa: F811
+async def test_reservation_une_fiche_qui_leve_est_rejouee_dans_le_meme_tour(salle, monkeypatch):
     e = EssaiReservation(salle, monkeypatch)
     e.dit("une table pour deux, samedi vingt heures, Alice")
     vrai = PORTE_RESERVATION._reserver

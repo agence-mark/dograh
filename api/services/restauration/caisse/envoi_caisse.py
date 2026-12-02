@@ -224,7 +224,7 @@ async def _la_caisse_l_a_deja(connexion, etablissement_id: int, prise: Prise, nu
     est gardé ; la veille « restée nouvelle » reprend. Une recherche qui ne répond pas, ou une caisse qui ne sait pas chercher : ``False`` (la commande reste à saisir à la main, comme avant)."""
     try:
         connue = await prise.chercher_commande(numero)
-    except Exception as erreur:  # noqa: BLE001 -- la recherche ratée ne change rien : l'échec dit et l'alerte partent
+    except Exception as erreur:  # D1 : l'échec est dit au journal, rien ne s'arrête
         logger.error(f"[.mark] Order {numero}: the last look-up before declaring the failure did not answer: {type(erreur).__name__}")
         return False
     if connue is None:
@@ -293,7 +293,7 @@ async def envoyer_la_commande(
                         await flux.emettre(organization_id, etablissement_id, "commande.statut", {"numero": numero_s, "de": "envoyee", "vers": "echec", "source": "agent"})
                     await alerter(c, organization_id, etablissement_id, numero_s, secours, "la caisse ne répond pas")
         return issue
-    except Exception as erreur:  # noqa: BLE001 -- R1 : une commande jamais perdue : elle reste à reprendre, l'échec est au journal
+    except Exception as erreur:  # D1 : l'échec est dit au journal, rien ne s'arrête
         logger.error(f"[.mark] Order {numero}: the send failed: {type(erreur).__name__}")
         return None
     finally:
@@ -428,7 +428,7 @@ async def _prevenir_d_un_ecart_de_total(connexion, organization_id: int | None, 
             return
         sujet, texte = texte_de_l_ecart_de_total(commande, notre_total, total_caisse)
         await secours(organization_id, sujet, texte)
-    except Exception as erreur:  # noqa: BLE001 -- dire un écart ne doit pas en faire une panne
+    except Exception as erreur:  # D1 : l'échec est dit au journal, rien ne s'arrête
         logger.error(f"[.mark] Order {numero}: the total difference message failed: {type(erreur).__name__}")
 
 
@@ -471,7 +471,7 @@ async def sans_lever(appel: Awaitable[Any], quoi: str) -> bool:
     destinataires vide : le ``notifier`` réel avale sa panne et rend ``[]``) ; un envoi qui ne rend rien est réputé parti."""
     try:
         rendu = await appel
-    except Exception as erreur:  # noqa: BLE001 -- dire une panne ne doit pas en faire une seconde
+    except Exception as erreur:  # D1 : l'échec est dit au journal, rien ne s'arrête
         logger.error(f"[.mark] {quoi} failed: {type(erreur).__name__}")
         return False
     return rendu is None or bool(rendu)

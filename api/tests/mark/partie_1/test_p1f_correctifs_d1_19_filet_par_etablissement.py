@@ -13,10 +13,15 @@ from types import SimpleNamespace
 from api.db.bases_clients import connexion as schema
 from api.services.restauration.caisse import rattrapage as rat
 from api.services.restauration.caisse.prises.prise import PrisePasBranchee
-from api.tests.mark.equipe_commun import sans_preparation_des_organisations  # noqa: F401
-from api.tests.mark.test_base_client import base_essai  # noqa: F401
-from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
-from api.tests.mark.test_restauration_caisse_routes import _etablissements_propres, application_configuree  # noqa: F401
+from api.tests.mark import equipe_commun as _EQUIPE_COMMUN
+sans_preparation_des_organisations = _EQUIPE_COMMUN.sans_preparation_des_organisations
+from api.tests.mark import test_base_client as _TEST_BASE_CLIENT
+base_essai = _TEST_BASE_CLIENT.base_essai
+from api.tests.mark import test_contacts_portail as _TEST_CONTACTS_PORTAIL
+seconde_base = _TEST_CONTACTS_PORTAIL.seconde_base
+from api.tests.mark import test_restauration_caisse_routes as _TEST_RESTAURATION_CAISSE_ROUTES
+_etablissements_propres = _TEST_RESTAURATION_CAISSE_ROUTES._etablissements_propres
+application_configuree = _TEST_RESTAURATION_CAISSE_ROUTES.application_configuree
 from api.tests.mark.test_restauration_envoi_caisse import Secours, commande_en_base
 
 
@@ -52,7 +57,7 @@ async def _deux_sites_avec_une_annulation_a_dire(cas):
     return un, deux, numeros
 
 
-async def test_un_site_mal_relie_ne_bloque_pas_le_suivant(db_session, seconde_base, sans_preparation_des_organisations, application_configuree, monkeypatch):  # noqa: F811
+async def test_un_site_mal_relie_ne_bloque_pas_le_suivant(db_session, seconde_base, sans_preparation_des_organisations, application_configuree, monkeypatch):
     cas = await _etablissements_propres(db_session, seconde_base)
     un, deux, numeros = await _deux_sites_avec_une_annulation_a_dire(cas)
     prise = PriseQuiAnnule()
@@ -68,7 +73,7 @@ async def test_un_site_mal_relie_ne_bloque_pas_le_suivant(db_session, seconde_ba
     assert not await _a_dire(cas.base_a, numeros[deux]) and await _a_dire(cas.base_a, numeros[un]), "le site 1 reste à reprendre, vu au journal"
 
 
-async def test_temoin_deux_sites_bien_relies_sont_repris(db_session, seconde_base, sans_preparation_des_organisations, application_configuree, monkeypatch):  # noqa: F811
+async def test_temoin_deux_sites_bien_relies_sont_repris(db_session, seconde_base, sans_preparation_des_organisations, application_configuree, monkeypatch):
     cas = await _etablissements_propres(db_session, seconde_base)
     un, deux, numeros = await _deux_sites_avec_une_annulation_a_dire(cas)
     prise = PriseQuiAnnule()
