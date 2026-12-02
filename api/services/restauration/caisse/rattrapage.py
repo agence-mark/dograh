@@ -139,8 +139,12 @@ async def _poser_les_annulations_restees(connexion, organization_id: int, nom_ba
     for a in restees or []:
         if not appel_fini(a.etat, a.cree_le or moment, moment):
             continue
-        if (etablissement_id := await poser_l_annulation_restee(connexion, organization_id, a.appel_id, a.numero, secours)) is not None:
-            await regler_les_annulations_demandees(connexion, organization_id, nom_base, etablissement_id, [a.appel_id], secours=secours)
+        await sans_lever(_poser_une_annulation_restee(connexion, organization_id, nom_base, a, secours), f"Order {a.numero}: its left-over cancellation")  # une qui lève ne bloque pas les suivantes
+
+
+async def _poser_une_annulation_restee(connexion, organization_id: int, nom_base: str, a: Any, secours: Secours) -> None:
+    if (etablissement_id := await poser_l_annulation_restee(connexion, organization_id, a.appel_id, a.numero, secours)) is not None:
+        await regler_les_annulations_demandees(connexion, organization_id, nom_base, etablissement_id, [a.appel_id], secours=secours)
 
 
 async def _alerter_les_allergies_restees(connexion, organization_id: int, fiches_aux_notes: FichesAuxNotes, secours: Secours) -> None:
@@ -151,9 +155,12 @@ async def _alerter_les_allergies_restees(connexion, organization_id: int, fiches
     for fiche in await fiches_aux_notes(organization_id, moment - FENETRE_DES_ANNULATIONS_RESTEES) or []:
         if not appel_fini(fiche.etat, fiche.cree_le or moment, moment):
             continue
-        await alerter_l_accord_retire(connexion, organization_id, {P.CLE: fiche.etat.commande}, secours)
-        if (dite := allergie_non_transmise({P.CLE: fiche.etat.commande})) is None:
-            continue
+        await sans_lever(_alerter_une_allergie_restee(connexion, organization_id, fiche, secours), f"Call {fiche.appel_id}: its left-over allergy")  # une qui lève ne bloque pas les suivantes
+
+
+async def _alerter_une_allergie_restee(connexion, organization_id: int, fiche: Any, secours: Secours) -> None:
+    await alerter_l_accord_retire(connexion, organization_id, {P.CLE: fiche.etat.commande}, secours)
+    if (dite := allergie_non_transmise({P.CLE: fiche.etat.commande})) is not None:
         await alerter_l_allergie_de_l_appel(connexion, organization_id, fiche.appel_id, dite[0], dite[1], secours)
 
 

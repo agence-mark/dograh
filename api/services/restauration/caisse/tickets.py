@@ -15,6 +15,7 @@ Rejouable sans effet double : chaque geste est gardé par l'état du ticket. Une
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from typing import Any
 
@@ -22,7 +23,7 @@ from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import commande_complete
 from api.db.bases_clients.restauration_commun import maintenant
 from api.services.restauration.appel_et_memoire import flux
-from api.services.restauration.caisse.envoi_caisse import PARTI, RAISON_TICKET_NON_IMPRIME, Secours, marquer_puis_alerter, sans_lever, secours_par_defaut, texte_du_secours
+from api.services.restauration.caisse.envoi_caisse import DELAI_DU_SECOURS, PARTI, RAISON_TICKET_NON_IMPRIME, Secours, marquer_puis_alerter, sans_lever, secours_par_defaut, texte_du_secours
 from api.services.restauration.caisse.rattrapage import liaisons_de_la_base, par_base
 from api.services.restauration.caisse.synchro_caisse import dire_la_liaison
 
@@ -37,7 +38,7 @@ async def _dire_le_ticket_non_imprime(connexion, organization_id: int, etablisse
     if commande is None:
         return True
     sujet, texte = texte_du_secours(commande, RAISON_TICKET_NON_IMPRIME)  # D1-23 : son texte à lui (il sortira), jamais celui d'un envoi raté
-    return await sans_lever(secours(organization_id, sujet, texte), f"Ticket of order {numero}: the rescue message")
+    return await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Ticket of order {numero}: the rescue message")
 
 
 async def surveiller_les_tickets(_ctx=None, bases: list[tuple[int, str]] | None = None, *, secours: Secours | None = None) -> dict[str, Any]:

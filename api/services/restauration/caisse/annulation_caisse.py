@@ -9,6 +9,7 @@ vide) n'a pas encore reçu l'envoi : on réessaie.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -16,6 +17,7 @@ from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import commande_complete
 from api.db.bases_clients.restauration_commun import Connexion
 from api.services.restauration.caisse.envoi_caisse import (
+    DELAI_DU_SECOURS,
     TENTATIVES_MAX,
     TEXTES_D_ALERTE,
     Secours,
@@ -92,5 +94,5 @@ async def _alerter(connexion: Connexion, organization_id: int | None, etablissem
         connexion, organization_id, etablissement_id, commande, RAISON_ANNULATION_PERDUE, modele_sms=TEXTES_D_ALERTE[RAISON_ANNULATION_PERDUE].sms, ticket=False,
         cle=f"alerte:{etablissement_id}:{numero}:{RAISON_ANNULATION_PERDUE}")
     logger.info(f"[.mark] Order {numero}: cancellation rescue ladder {bilan}")
-    courriel_parti = await sans_lever(secours(organization_id, sujet, texte), f"Order {numero}: the cancellation rescue message")
+    courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the cancellation rescue message")
     return courriel_parti or bilan["sms"] > 0

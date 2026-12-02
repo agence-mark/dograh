@@ -44,6 +44,7 @@ from api.services.restauration.envois_et_sms.secours import LIGNE_REMPLACE, NUME
 
 TENTATIVES_MAX = 5
 DELAI_DU_SECOURS = 10.0  # D1-18 : secondes laissées au courriel de secours ; coupé, il compte pour « rien parti » (la marque est défaite), il ne garde plus le verrou de la commande
+RECHERCHES_EXPIREES_MAX = 3  # D1-21 : au-delà de TENTATIVES_MAX, autant de passages dont la recherche expire (les essais continuent de compter) et la commande est déclarée en échec : jamais « à vérifier » pour toujours
 DELAI_DE_LA_RECHERCHE = 8.0  # D1-21 : secondes laissées à la recherche en caisse avant l'échec ; au-delà, la commande reste à vérifier (ni reçue ni échec)
 # 10B-c : la raison de l'alerte quand l'ancienne version d'une commande remplacée ne peut pas être retirée par la caisse (elle ne sait pas annuler : l'imprimante)
 RAISON_RETIRER_L_ANCIEN_TICKET = "retirer_l_ancien_ticket"
@@ -232,10 +233,13 @@ async def _la_caisse_l_a_deja(connexion, etablissement_id: int, prise: Prise, nu
     trouvees: list[Any] = []
 
     async def chercher() -> None:
-        try:
-            trouvees.append(await asyncio.wait_for(prise.chercher_commande(numero), DELAI_DE_LA_RECHERCHE))
-        except asyncio.TimeoutError:
+        recherche = asyncio.ensure_future(prise.chercher_commande(numero))
+        fini, _ = await asyncio.wait({recherche}, timeout=DELAI_DE_LA_RECHERCHE)  # seul NOTRE délai fait « à vérifier » : un délai du réseau lui-même lève et reste un échec de recherche
+        if not fini:
+            recherche.cancel()
             trouvees.append(A_VERIFIER)
+            return
+        trouvees.append(recherche.result())
 
     if not await sans_lever(chercher(), f"Order {numero}: the last look-up before declaring the failure"):
         return ABSENTE
@@ -316,7 +320,8 @@ async def _a_reprendre(c, organization_id: int | None, etablissement_id: int, pr
     proche = await l_heure_promise_est_proche(c, apres)
     ou_en_est = await _la_caisse_l_a_deja(c, etablissement_id, prise, numero_s) if not deja_en_caisse and (essais >= TENTATIVES_MAX or proche) else RECUE
     # une recherche expirée loin de l'heure promise : ni reçue ni échec, le filet repasse ; près de l'heure, le restaurant doit la saisir à la main
-    if ou_en_est == ABSENTE or (ou_en_est == A_VERIFIER and proche):
+    sans_heure_ou_trop_souvent = apres is None or apres["heure_annoncee"] is None or essais >= TENTATIVES_MAX + RECHERCHES_EXPIREES_MAX
+    if ou_en_est == ABSENTE or (ou_en_est == A_VERIFIER and (proche or sans_heure_ou_trop_souvent)):
         pas = await restauration.changer_statut(c, etablissement_id, numero_s, "envoyee", "echec", "mark")
         if pas.statut == "OK":  # reprise 5 : annonce et alerte seulement si le statut est VRAIMENT passé à « echec »
             await liaison_db.marquer_la_cause_de_l_echec(c, etablissement_id, numero_s, "caisse")
@@ -465,7 +470,7 @@ async def alerter_l_allergie_non_transmise(connexion, organization_id: int | Non
 async def alerter_l_allergie_sans_base(organization_id: int | None, secours: Secours, *, court: str, allergie: str, telephone: str) -> bool:
     """10B-d (A1) : l'allergie dite sur une commande prête quand la base ne répond pas : le courriel part seul (sans SMS ni commande jointe), jamais perdu. Ne lève jamais."""
     sujet, texte = texte_du_secours(None, RAISON_ALLERGIE_NON_TRANSMISE, detail=allergie, telephone=telephone, court=court)
-    return await sans_lever(secours(organization_id, sujet, texte), f"The allergy message of order {court}")
+    return await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"The allergy message of order {court}")
 
 
 async def alerter_sans_commande(
