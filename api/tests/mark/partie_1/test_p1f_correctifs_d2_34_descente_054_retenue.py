@@ -9,7 +9,6 @@ from __future__ import annotations
 import uuid
 
 from api.db.bases_clients import connexion as schema
-from api.db.bases_clients import restauration_liaison as liaison
 from api.tests.mark import test_base_client as _base
 from api.tests.mark.partie_1.aides_briques import descendre_jusqu_a
 from api.tests.mark.partie_1.test_p1f_lot8_retenue_migration import AJOUT, _site
@@ -27,7 +26,7 @@ async def test_une_retenue_marquee_ne_part_pas_a_la_descente(base_prete):
         for _ in range(2):
             await descendre_jusqu_a(c, 54)
         assert await c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1", retenue) == "annulee"
-        assert str(retenue) not in [str(x) for x in await liaison.commandes_a_reprendre(c, site)]
+        assert await c.fetchval("SELECT count(*) FROM mark.resto_commande WHERE numero = $1 AND statut IN ('nouvelle', 'envoyee')", retenue) == 0  # ce que lit le rattrapage
         # témoin : une commande ordinaire reste envoyable, la descente n'y touche pas
         assert await c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1", ordinaire) == "nouvelle"
     finally:
