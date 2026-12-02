@@ -31,6 +31,11 @@ from api.services.commande.moteur.prealables import (
 from api.services.commande.moteur.socle import Reglages, avec_le_panier, _r
 
 
+def reprendre_le_mode_voulu(p: dict[str, Any], mode: str) -> None:
+    """Reprise 5 : le mode gardé en attente (refusé faute d'adresse) est posé quand l'adresse arrive. Le choix du mode reste ici : ``changement`` ne l'écrit jamais lui-même."""
+    p["mode"] = mode
+
+
 async def choisir_mode(source: Source, p: dict[str, Any], regles: Reglages, mode: str | None, heure_voulue: str | None = None) -> Resultat:
     """Pose le mode de la commande (les modes sont ceux de la source). Les articles déjà pris sont GARDÉS : on les rechiffre pour
     le nouveau mode, et on dit ceux qui n'y tiennent plus. Un mode fermé n'est jamais posé : la raison fermée est rendue, SAUF quand le réglage
