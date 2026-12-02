@@ -300,7 +300,6 @@ async def test_inv26_un_ticket_remis_en_file_sort_marque_double_possible(db_sess
 
 # ------------------------------------------------------------------------------------------------------------------- D. la réservation
 
-@pytest.mark.xfail(strict=True, reason="R-2 (99-a-valider) : après une annulation dans l'appel, la nouvelle réservation est refusée (lot 3, attendu de test_67 à changer avec la décision)")
 async def test_inv31_une_reservation_vivante_par_appel_une_nouvelle_apres_annulation(salle, monkeypatch):  # noqa: F811
     """Client réserve samedi pour quatre / « J'annule. » / « Oui. » / « Plutôt dimanche pour deux, au nom de Bob. » / « Oui. » : une seconde réservation est prise,
     une seule vivante."""
