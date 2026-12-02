@@ -329,6 +329,7 @@ GLOSSAIRE: dict[str, tuple[frozenset[str], str]] = {
     'numero_incomplet': (frozenset(['raison']), 'Raison (métier) : un numéro de téléphone incomplet.'),
     'complet_a_cette_heure': (frozenset(['raison']), 'Raison (métier) : plus de place à cette heure.'),
     'code_inconnu': (frozenset(['raison']), "Raison (métier) : un code de remise que l'établissement n'a pas."),
+    'hors_creneau': (frozenset(['raison']), "Raison (métier) : un code de remise connu, mais pas valable à l'heure voulue de la commande (I1, audit C2)."),
     'hors_zone': (frozenset(['raison']), "Raison (métier) : l'adresse est hors des zones de livraison."),
     'minimum_non_atteint': (frozenset(['raison']), "Raison (métier) : le minimum de commande n'est pas atteint."),
     'choix_non_compris': (frozenset(['raison']), 'Raison (métier) : son choix ne se retrouve pas dans les choix possibles.'),

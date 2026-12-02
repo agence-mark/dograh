@@ -80,10 +80,10 @@ class Source(Protocol):
         """Les noms des formules à la carte maintenant (lot 11) ; la lecture des offres les rend avec les remises."""
         ...
 
-    async def remises_en_cours(self) -> list[dict[str, Any]]:
+    async def remises_en_cours(self, servi_le: datetime | None = None) -> list[dict[str, Any]]:
         """Les remises valables maintenant, sans regarder le panier : ``{ref, nom, mecanisme, phrase, minimum}`` (lot 7)."""
 
-    async def codes_de_remise(self) -> list[dict[str, Any]]:
+    async def codes_de_remise(self, servi_le: datetime | None = None) -> list[dict[str, Any]]:
         """Lot 14 (OFF3) : les remises À CODE valables maintenant, ``{code, ref, nom, phrase}``, pour vérifier un code dit ; jamais pour l'annoncer."""
 
     async def noter_une_offre_dite(self, ref: str, appel_id: str | None) -> None:

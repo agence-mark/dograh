@@ -28,6 +28,7 @@ from api.db.bases_clients.recherche_liste_moteur import Reglages as ReglagesDeRe
 from api.db.bases_clients.restauration_commande import (
     OU_EN_EST,
     RAISON_FINIE,
+    moment_de_la_commande,
     produits_des_codes,
     commandes_du_jour_de_service,
     quand_dit,
@@ -542,9 +543,10 @@ class SourceClasseur:
             client=regles.get("client"), servi_le=regles.get("servi_le"), codes=regles.get("codes") or (), remplace=regles.get("remplace"),
         )
 
-    async def codes_de_remise(self) -> list[dict[str, Any]]:
-        """Lot 14 (OFF3) : les remises à code valables maintenant, ``{code, ref, nom, phrase}`` : de quoi vérifier un code dit (jamais pour l'annoncer)."""
-        return await remises_a_code(self.c, self.lieu.etablissement_id, await maintenant(self.c))
+    async def codes_de_remise(self, servi_le: datetime | None = None) -> list[dict[str, Any]]:
+        """Lot 14 (OFF3) : les remises à code actives, ``{code, ref, nom, phrase, hors_creneau}`` : de quoi vérifier un code dit (jamais pour l'annoncer). I1 (audit C2) : jugées à
+        ``moment_de_la_commande`` (l'heure voulue si elle est planifiée), le même moment que le chiffrage."""
+        return await remises_a_code(self.c, self.lieu.etablissement_id, moment_de_la_commande(servi_le, await maintenant(self.c)))
 
     async def retrouver(self, numero: str | None = None, telephone: str | None = None) -> Resultat:
         r = await restauration.statut_commande(self.c, self.lieu.etablissement_id, numero=numero, telephone=telephone)
@@ -661,8 +663,8 @@ class SourceClasseur:
     async def formules_de_la_carte(self) -> list[str]:
         return await formules_de_la_carte(self.c, self.lieu.etablissement_id)
 
-    async def remises_en_cours(self) -> list[dict[str, Any]]:
-        return await remises_en_cours(self.c, self.lieu.etablissement_id, await maintenant(self.c))
+    async def remises_en_cours(self, servi_le: datetime | None = None) -> list[dict[str, Any]]:
+        return await remises_en_cours(self.c, self.lieu.etablissement_id, moment_de_la_commande(servi_le, await maintenant(self.c)))  # I1 (audit C2) : à l'heure voulue
 
     async def noter_une_offre_dite(self, ref: str, appel_id: str | None) -> None:
         """M38 : l'agent vient de dire cette offre (colonne « Dite » de l'écran Remises). Une fois par appel."""
@@ -792,7 +794,7 @@ class SourceClasseur:
         except LookupError:
             return None  # une zone qui n'est pas de cet établissement : jamais son délai
         fuseau = ZoneInfo(await fuseau_de(self.c, self.lieu.etablissement_id))
-        return {"prete": a["annonce"].prete, "texte": dite(a["annonce"], fuseau), "minutes": a["annonce"].minutes}
+        return {"prete": a["annonce"].prete, "texte": dite(a["annonce"], fuseau), "minutes": a["annonce"].minutes, "delai_zone_inconnu": a["delai_zone_inconnu"]}
 
     async def verifier_adresse(self, texte: str) -> Resultat:
         return await verifier_l_adresse(self.c, self.lieu.etablissement_id, texte)

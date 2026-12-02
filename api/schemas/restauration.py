@@ -49,7 +49,7 @@ class AnnonceRendue(BaseModel):
 class ZoneRendue(BaseModel):
     zone_id: int
     nom: str
-    delai_zone: int = Field(description="Le délai de la zone, EN ENTIER, en minutes.")
+    delai_zone: int | None = Field(default=None, description="Le délai de la zone, EN ENTIER, en minutes ; ``None`` : non renseigné (jamais 0).")
     annonce: AnnonceRendue
 
 

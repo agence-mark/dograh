@@ -16,7 +16,7 @@ from api.services.actions_communes import journal_du_dit as J
 from api.services.actions_communes import phrases_d_information as INFO
 from api.services.commande.moteur.socle import Reglages, avec_le_panier, _r, cle_de_la_remise, remise_dite
 from api.services.mots_dits import montant_en_lettres
-from api.services.commande.moteur.prealables import chiffrer_le_panier
+from api.services.commande.moteur.prealables import _servi_le, chiffrer_le_panier
 from api.services.commande.moteur.articles import _minimum_non_atteint
 from api.services.commande.moteur.socle import CLE_STATUT_LU, Appelant, etat_dit, rubriques_retenues
 
@@ -96,7 +96,8 @@ async def remises_disponibles(
     p.setdefault("mentions_de_remise", 0)
     if refus:
         p["remise_refusee"] = True
-    en_cours = await source.remises_en_cours()
+    servi_le = _servi_le(p)  # I1 (audit C2) : les offres dites sont celles de l'heure voulue
+    en_cours = await (source.remises_en_cours(servi_le=servi_le) if servi_le else source.remises_en_cours())
     chiffre = await chiffrer_le_panier(source, p, regles) if p["lignes"] and p["mode"] and not P.a_completer(p) else None
     appliquees = (chiffre.faits.get("remises") or []) if chiffre is not None and chiffre.statut == "OK" else []
     if demande:

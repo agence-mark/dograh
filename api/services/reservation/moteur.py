@@ -350,7 +350,7 @@ RECHERCHE_SANS_RESULTAT = "recherche_sans_resultat"  # B6 : la clé du journal p
 
 
 async def retrouver_une_reservation(source: Source, etat: dict[str, Any], appelant: Appelant, *, nom: str | None = None, jour: str | None = None) -> Resultat:
-    """R05 : retrouver une réservation d'un appel précédent par le nom et le jour dits, sinon par le numéro qui s'affiche (le jour dit la filtre quand
+    """R05 : retrouver une réservation d'un appel précédent par le nom et le jour dits (toujours parmi celles du numéro qui s'affiche : d'un autre numéro, ``INTROUVABLE``, C2-a), sinon par le numéro qui s'affiche (le jour dit la filtre quand
     elle existe ce jour-là). Une seule : elle devient la réservation visée. Plusieurs : ``AMBIGU`` avec les candidats, que la porte numérote et que
     ses mots désignent (``choisir_le_candidat``). Le nom dit ici sert à retrouver, jamais à changer le nom de la réservation."""
     etat["recherche"] = True
@@ -370,12 +370,14 @@ async def retrouver_une_reservation(source: Source, etat: dict[str, Any], appela
                     return _r("INCOMPLETE", faits, "jour")
                 return _le_doute(resolu)
     par_le_nom = bool(nom and (le_jour or jours_a_chercher))
-    if not par_le_nom and not appelant.telephone_affiche:
-        return _r("INCOMPLETE", {"raison": "numero_masque"}, manque="nom_et_jour_de_la_reservation")
+    if not appelant.telephone_affiche:   # C2-a (point 8, G2 de l'audit) : sans numéro qui s'affiche (le jour ambigu, lui, se redemande avant), ni le nom ni le jour ne prouvent qu'elle est la sienne : fait de sortie, rien à redemander
+        etat["recherche"] = False
+        J.noter(etat, RECHERCHE_SANS_RESULTAT)
+        return _r("INTROUVABLE", {"raison": "numero_masque"})
     liste: list[dict[str, Any]] = []
     for un_jour in (jours_a_chercher or [le_jour]):
         if par_le_nom:
-            trouve = await source.retrouver(prenom=nom, jour=un_jour)
+            trouve = await source.retrouver(prenom=nom, jour=un_jour, telephone=appelant.telephone_affiche)  # C2-a : le nom et le jour cherchent parmi SES réservations, jamais celles d'un autre numéro
         else:
             trouve = await source.retrouver(telephone=appelant.telephone_affiche, **({"jour": un_jour} if un_jour else {}))
             if trouve.statut != "OK" and un_jour:
