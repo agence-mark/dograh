@@ -11,6 +11,7 @@ Le fait ``transfert`` suit EXACTEMENT ce que l'outil montre (la porte ``CustomTo
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 import uuid
 from typing import Any
 
@@ -103,7 +104,7 @@ async def test_transfert_impossible_apres_un_renvoi_deja_rate(essai_de):
 # --------------------------------------------------------------------------- X10 : la commande prête
 
 
-@pytest.mark.parametrize("entrees,alertes", [([{"issue": "sans_reponse"}], 1), ([{"issue": "decroche"}], 0), ([], 1)])
+@pytest.mark.parametrize("entrees,alertes", [([{"issue": "sans_reponse"}], 1), ([{"le": (datetime.now(UTC) + timedelta(hours=1)).isoformat(), "issue": "decroche"}], 0), ([], 1)])
 async def test_prete_transfert_puis_alerte(essai_de, monkeypatch, entrees, alertes):
     """Retrouvée ``prete`` : rien en caisse, refus, faits ``ou_en_est`` et ``transfert``, la demande est notée. À la fin : alerte au restaurant, sauf si un transfert a décroché ;
     elle dit ce que le client voulait (l'article demandé)."""

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from datetime import UTC, datetime
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field, is_dataclass, replace
@@ -1452,6 +1453,7 @@ def _noter_la_demande_non_reglee(f: LaFiche, raison: str, cases: Iterable[str] =
     demande = {**(avant.get("demande") or {} if avant.get("raison") == raison else {}), **{c: copy.deepcopy(f.fiche[c]) for c in cases if c in contrat.CASES_QUI_CHANGENT_LA_COMMANDE and c in f.fiche}}
     f.ctx.fiche[contrat.CLE_DEMANDE_NON_REGLEE] = {
         "raison": raison,
+        "le": datetime.now(UTC).isoformat(),  # DS-5 : l'heure de la DERNIÈRE fois notée ; seul un transfert décroché après elle fait taire l'alerte
         **({"etablissement_id": lieu.etablissement_id} if lieu is not None else {}),
         **({"telephone": telephone} if (telephone := contexte_appelant_affiche(f.ctx)) else {}),  # le téléphone du client : l'alerte d'une commande introuvable ne connaît que lui
         **({"numero": visee["numero"]} if isinstance(visee, dict) and raison in RAISONS_D_UNE_COMMANDE_PRETE else {}),
