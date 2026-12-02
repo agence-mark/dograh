@@ -27,9 +27,15 @@ PAS = ("ajouter", "enregistrer", "allergie", "annuler", "annuler_en_panne", "rac
 ECARTS_CONNUS = ("INV-4", "INV-22b")  # INV-4 : CMD-2 (allergie) et CMD-17 (annuler puis recommander, trouvé ici) ; INV-22b : CMD-5
 
 
-def _suites() -> list[list[str]]:
-    hasard = random.Random(GRAINE)
-    return [[hasard.choice(PAS) for _ in range(PAS_PAR_SUITE)] for _ in range(SUITES)]
+# Version longue (Pierre, 02/12, rattrapage du lot 2 au début du lot 3) : plusieurs centaines de suites, graines variées, suites plus longues ; hors de la liste rapide
+GRAINES_LONGUES = (1, 7, 42, 20261202, 987654)
+SUITES_LONGUES = 80
+PAS_PAR_SUITE_LONGUE = 9
+
+
+def _suites(graine: int = GRAINE, nombre: int = SUITES, longueur: int = PAS_PAR_SUITE) -> list[list[str]]:
+    hasard = random.Random(graine)
+    return [[hasard.choice(PAS) for _ in range(longueur)] for _ in range(nombre)]
 
 
 async def _ajouter(e, _monkeypatch) -> None:
@@ -40,6 +46,12 @@ async def _ajouter(e, _monkeypatch) -> None:
 async def _enregistrer(e, _monkeypatch) -> None:
     if not (e.p.get("lignes") or []):
         await _ajouter(e, _monkeypatch)
+    if e.p.get("enregistree"):
+        # Client « C'est tout. » sur une commande déjà enregistrée et inchangée : le moteur répond « déjà fait », sans relecture ; le pas s'arrête là
+        # (version longue du 02/12 : 58 suites tombaient sur ce cas, la préparation s'adapte, règle 1)
+        r = await e.tour("non merci, c'est tout", c_est_tout=True)
+        if r.get("raison") == "deja_fait":
+            return
     await AC.jusqu_a_l_enregistrement(e, prenom="Léa", telephone="0612345678")
 
 
@@ -84,9 +96,7 @@ GESTES = {"ajouter": _ajouter, "enregistrer": _enregistrer, "allergie": _allergi
           "raccrocher_et_rejouer": _raccrocher_et_rejouer}
 
 
-@pytest.mark.parametrize("rang", range(SUITES))
-async def test_enchainements_au_hasard_tous_les_invariants_tiennent_apres_chaque_pas(essai_de, monkeypatch, rang):
-    suite = _suites()[rang]
+async def _jouer(essai_de, monkeypatch, suite: list[str], etiquette: str) -> None:
     _alertes_recues(monkeypatch)
     e = await brique(essai_de, "INF6")
     finis: list[str] = []
@@ -99,12 +109,25 @@ async def test_enchainements_au_hasard_tous_les_invariants_tiennent_apres_chaque
         if pas == "raccrocher_et_rejouer":
             finis.append(str(e.ctx.run_id))
         ecarts = await INV.tous_les_controles(e.monde.c, appels_finis=finis, recues=e.source.prise.recues, sauf=ECARTS_CONNUS)
-        assert ecarts == [], f"graine {GRAINE}, suite {rang} : {joues} -> {ecarts}"
+        assert ecarts == [], f"{etiquette} : {joues} -> {ecarts}"
     if not finis:
         await e.finir_l_appel()
         joues.append("fin")
         ecarts = await INV.tous_les_controles(e.monde.c, appels_finis=[str(e.ctx.run_id)], recues=e.source.prise.recues, sauf=ECARTS_CONNUS)
-        assert ecarts == [], f"graine {GRAINE}, suite {rang} : {joues} -> {ecarts}"
+        assert ecarts == [], f"{etiquette} : {joues} -> {ecarts}"
+
+
+@pytest.mark.parametrize("rang", range(SUITES))
+async def test_enchainements_au_hasard_tous_les_invariants_tiennent_apres_chaque_pas(essai_de, monkeypatch, rang):
+    await _jouer(essai_de, monkeypatch, _suites()[rang], f"graine {GRAINE}, suite {rang}")
+
+
+@pytest.mark.combinaisons_longues
+@pytest.mark.parametrize("graine", GRAINES_LONGUES)
+@pytest.mark.parametrize("rang", range(SUITES_LONGUES))
+async def test_enchainements_au_hasard_version_longue(essai_de, monkeypatch, graine, rang):
+    """400 suites de 9 pas (5 graines x 80) : mêmes contrôles après chaque pas. Lancée à part (``-m combinaisons_longues``), jamais dans la liste rapide."""
+    await _jouer(essai_de, monkeypatch, _suites(graine, SUITES_LONGUES, PAS_PAR_SUITE_LONGUE)[rang], f"graine {graine}, suite longue {rang}")
 
 
 def test_temoin_les_suites_couvrent_chaque_pas():
