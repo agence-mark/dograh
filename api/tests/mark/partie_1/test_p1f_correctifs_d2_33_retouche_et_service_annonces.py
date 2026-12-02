@@ -104,3 +104,37 @@ async def test_temoin_sans_retouche_le_service_ouvert_est_ecrit_et_la_porte_ne_r
     assert not any("retouchée à la main" in m for m in await _messages(cas, wid))
     avant = (await db_client.application_de(cas.org, wid))["trous"]["phrase_du_lieu"]
     assert "On mange en salle" in avant  # sans conflit, les trous avancent comme avant
+
+
+async def _conflit_ouvert(db_session, base_essai):
+    cas, wid = await _installer_au_nom_seul(db_session, base_essai)
+    await _retoucher_sans_le_marqueur(cas, wid)
+    await _base(base_essai, "UPDATE mark.resto_reglage_type SET ouvert = true WHERE type = 'sur_place'")
+    await A.actualiser_les_textes(cas.org)
+    assert any("retouchée à la main" in m for m in await _messages(cas, wid))
+    return cas, wid
+
+
+async def test_garder_ma_retouche_leve_le_conflit_de_l_etape_et_s_enregistre(db_session, base_essai):
+    """I4 (audit D2) : le geste « garder ma retouche » (serveur) lève le conflit de CETTE étape, avec qui et quand ; un autre changement sans rapport ne le fait pas revenir."""
+    cas, wid = await _conflit_ouvert(db_session, base_essai)
+    assert await A.garder_la_retouche(cas.org, wid, "accueil", cas.user.id) is True
+    assert not any("retouchée à la main" in m for m in await _messages(cas, wid))
+    gardee = ((await db_client.application_de(cas.org, wid))["retouches"].get("gardees") or {})["accueil"]
+    assert gardee["par"] == cas.user.id and gardee["le"]
+    await A.actualiser_les_textes(cas.org)  # rien n'a changé dans la fiche : le geste tient
+    assert not any("retouchée à la main" in m for m in await _messages(cas, wid))
+    assert RETOUCHE in await _brouillon_dit(wid)  # la retouche n'a jamais été écrasée
+
+
+async def test_fiche_changee_apres_le_geste_le_conflit_revient(db_session, base_essai):
+    cas, wid = await _conflit_ouvert(db_session, base_essai)
+    await A.garder_la_retouche(cas.org, wid, "accueil", cas.user.id)
+    await _base(base_essai, "UPDATE mark.resto_reglage_type SET ouvert = true WHERE type = 'emporter'")
+    await A.actualiser_les_textes(cas.org)
+    assert any("retouchée à la main" in m for m in await _messages(cas, wid)), await _messages(cas, wid)
+
+
+async def test_garder_sans_conflit_ne_fait_rien(db_session, base_essai):
+    cas, wid = await _installer_au_nom_seul(db_session, base_essai)
+    assert await A.garder_la_retouche(cas.org, wid, "accueil", cas.user.id) is False
