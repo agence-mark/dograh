@@ -162,7 +162,7 @@ async def test_un_echec_du_fournisseur_est_ecrit_au_journal_du_portail(decor, mo
     site = await _site_de_la_base(base_prete)
 
     async def refuse(*_a):
-        raise sms_resto.sms.EchecTwilio("refus")
+        raise sms_resto.sms.EchecTwilio("refus", False)
 
     monkeypatch.setattr(sms_resto.sms, "envoyer", refuse)
     await SourceReservation(None, Lieu(base_prete, site, 1)).apres_le_geste("reserver", CREEE, CTX)
@@ -195,3 +195,17 @@ async def test_a_l_arret_du_serveur_un_envoi_en_cours_est_attendu(decor, monkeyp
     await envois.attendre_les_envois_a_l_arret()
     assert "attendre_les_envois_a_l_arret" in (Path(__file__).resolve().parents[3] / "app.py").read_text(encoding="utf-8")  # branché sur l'arrêt propre du serveur
     assert fini == [1]
+
+
+async def test_le_journal_des_envois_est_sous_rls_le_portail_lit_sans_ecrire(base_prete):
+    """062 : la table lue par le portail a sa sécurité par ligne, une politique de lecture pour le portail, et le portail n'a aucun droit d'écriture."""
+    c = await schema.connecter_proprietaire(base_prete)
+    try:
+        assert await c.fetchval("SELECT relrowsecurity FROM pg_class WHERE oid = 'mark.resto_envoi_echec'::regclass") is True
+        politiques = {r["policyname"] for r in await c.fetch("SELECT policyname FROM pg_policies WHERE schemaname = 'mark' AND tablename = 'resto_envoi_echec'")}
+        assert politiques == {"resto_envoi_echec_autres", "resto_envoi_echec_portail"}
+        portail = f"{base_prete}_portail"
+        assert await c.fetchval("SELECT has_table_privilege($1, 'mark.resto_envoi_echec', 'SELECT')", portail) is True
+        assert await c.fetchval("SELECT has_table_privilege($1, 'mark.resto_envoi_echec', 'INSERT')", portail) is False
+    finally:
+        await c.close()

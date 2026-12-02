@@ -88,6 +88,6 @@ async def test_migration_061_reversible_une_seule_tete(base_prete):
         assert 61 in await schema.appliquer_migrations(c)
         assert await c.fetchval("SELECT delai FROM mark.resto_zone WHERE nom = 'Inconnue'") is None  # remontée : le 0 d'avant redevient inconnu
         assert await c.fetchval("SELECT count(*) FROM mark.schema_version WHERE version = 61") == 1
-        assert [m.version for m in schema.migrations()].count(61) == 1 and max(m.version for m in schema.migrations()) == 61
+        assert [m.version for m in schema.migrations()].count(61) == 1 and max(m.version for m in schema.migrations()) >= 61  # D2-I5 : la 062 est venue après ; la tête reste unique (comptée au-dessus), elle n'est plus la 061
     finally:
         await c.close()
