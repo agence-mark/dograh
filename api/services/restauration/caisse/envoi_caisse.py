@@ -222,11 +222,14 @@ async def l_heure_promise_est_proche(connexion, commande: dict | None) -> bool:
 async def _la_caisse_l_a_deja(connexion, etablissement_id: int, prise: Prise, numero: str) -> bool:
     """D1-21 : avant de dire « à saisir à la main », une recherche en caisse par NOTRE numéro : trouvée = reçue (un POST expiré peut avoir abouti ; la ressaisir fait deux préparations). Son identifiant
     est gardé ; la veille « restée nouvelle » reprend. Une recherche qui ne répond pas, ou une caisse qui ne sait pas chercher : ``False`` (la commande reste à saisir à la main, comme avant)."""
-    try:
-        connue = await prise.chercher_commande(numero)
-    except Exception as erreur:  # D1 : l'échec est dit au journal, rien ne s'arrête
-        logger.error(f"[.mark] Order {numero}: the last look-up before declaring the failure did not answer: {type(erreur).__name__}")
+    trouvees: list[Any] = []
+
+    async def chercher() -> None:
+        trouvees.append(await prise.chercher_commande(numero))
+
+    if not await sans_lever(chercher(), f"Order {numero}: the last look-up before declaring the failure"):
         return False
+    connue = trouvees[0]
     if connue is None:
         return False
     await liaison_db.poser_ref_fournisseur(connexion, etablissement_id, numero, connue.get("ref_fournisseur"))
@@ -293,7 +296,7 @@ async def envoyer_la_commande(
                         await flux.emettre(organization_id, etablissement_id, "commande.statut", {"numero": numero_s, "de": "envoyee", "vers": "echec", "source": "agent"})
                     await alerter(c, organization_id, etablissement_id, numero_s, secours, "la caisse ne répond pas")
         return issue
-    except Exception as erreur:  # D1 : l'échec est dit au journal, rien ne s'arrête
+    except Exception as erreur:  # noqa: BLE001 -- R1 : une commande jamais perdue : elle reste à reprendre, l'échec est au journal
         logger.error(f"[.mark] Order {numero}: the send failed: {type(erreur).__name__}")
         return None
     finally:
@@ -428,7 +431,7 @@ async def _prevenir_d_un_ecart_de_total(connexion, organization_id: int | None, 
             return
         sujet, texte = texte_de_l_ecart_de_total(commande, notre_total, total_caisse)
         await secours(organization_id, sujet, texte)
-    except Exception as erreur:  # D1 : l'échec est dit au journal, rien ne s'arrête
+    except Exception as erreur:  # noqa: BLE001 -- dire un écart ne doit pas en faire une panne
         logger.error(f"[.mark] Order {numero}: the total difference message failed: {type(erreur).__name__}")
 
 
@@ -471,7 +474,7 @@ async def sans_lever(appel: Awaitable[Any], quoi: str) -> bool:
     destinataires vide : le ``notifier`` réel avale sa panne et rend ``[]``) ; un envoi qui ne rend rien est réputé parti."""
     try:
         rendu = await appel
-    except Exception as erreur:  # D1 : l'échec est dit au journal, rien ne s'arrête
+    except Exception as erreur:  # noqa: BLE001 -- dire une panne ne doit pas en faire une seconde
         logger.error(f"[.mark] {quoi} failed: {type(erreur).__name__}")
         return False
     return rendu is None or bool(rendu)

@@ -54,6 +54,7 @@ from api.services.restauration.caisse.envoi_a_la_fin import (
     regler_les_annulations_demandees,
 )
 from api.services.restauration.caisse.envoi_caisse import (
+    sans_lever,
     PARTI,
     Secours,
     alerter,
@@ -90,7 +91,7 @@ async def par_base(bases: list[tuple[int, str]] | None, travail: Callable[[Any, 
             continue
         try:
             sortie[str(organization_id)] = await travail(connexion, organization_id, nom_base)
-        except Exception as erreur:  # D1 : l'échec est dit au journal, rien ne s'arrête
+        except Exception as erreur:  # noqa: BLE001 -- rejouée au prochain passage, sans effet double
             logger.error(f"[.mark] Restaurant catch-up failed for organization {organization_id}: {type(erreur).__name__}")
             sortie[str(organization_id)] = {"erreur": type(erreur).__name__}
         finally:
@@ -107,11 +108,13 @@ async def rattrapage_des_envois(
         envoyees = 0
         await _poser_les_annulations_restees(connexion, organization_id, nom_base, annulations_a_poser, secours or secours_par_defaut)
         await _alerter_les_allergies_restees(connexion, organization_id, fiches_aux_notes, secours or secours_par_defaut)
+        async def repris(etablissement_id: int) -> None:
+            nonlocal envoyees
+            envoyees += await _un_etablissement(connexion, organization_id, nom_base, etablissement_id)
+
         for etablissement_id in await liaison_db.ids_des_sites(connexion):
-            try:  # D1-19 : un établissement mal relié (prise sans accès, caisse en panne) n'arrête pas les suivants de la base ; il est repris au passage suivant
-                envoyees += await _un_etablissement(connexion, organization_id, nom_base, etablissement_id)
-            except Exception as erreur:  # D1 : l'échec est dit au journal, rien ne s'arrête
-                logger.error(f"[.mark] Restaurant catch-up failed for establishment {etablissement_id} of organization {organization_id}: {type(erreur).__name__}")
+            # D1-19 : un établissement mal relié (prise sans accès, caisse en panne) n'arrête pas les suivants de la base ; il est repris au passage suivant
+            await sans_lever(repris(etablissement_id), f"Restaurant catch-up for establishment {etablissement_id} of organization {organization_id}")
         return envoyees
 
     async def _un_etablissement(connexion, organization_id: int, nom_base: str, etablissement_id: int) -> int:
