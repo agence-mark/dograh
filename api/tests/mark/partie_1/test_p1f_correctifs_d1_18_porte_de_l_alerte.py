@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import ast
 import uuid
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 from api.db.bases_clients import connexion as schema
+from api.db.bases_clients import horloge
 from api.services.restauration.caisse import annulation_caisse as AN
 from api.services.restauration.caisse import envoi_a_la_fin as FIN
 from api.services.restauration.caisse import envoi_caisse as EC
@@ -26,7 +29,7 @@ from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
 from api.tests.mark.test_restauration_caisse_routes import application_configuree  # noqa: F401
 from api.tests.mark.test_restauration_envoi_caisse import commande_en_base
 from api.tests.mark.test_restauration_imprimante import _avec_imprimante
-from api.tests.mark.test_restauration_rattrapage import _vieillir, branche_de_la_caisse
+from api.tests.mark.test_restauration_rattrapage import branche_de_la_caisse
 from api.tests.mark.test_restauration_tickets import _ticket, _vieillir_le_ticket
 
 SERVICES = Path(__file__).resolve().parents[3] / "services"
@@ -48,6 +51,22 @@ class SecoursEnPanne:
         self.messages.append((organisation, sujet, texte))
 
 
+JEUDI_MIDI = datetime(2026, 11, 12, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
+
+
+async def _envoyee_sans_reponse(base: str, etab: int) -> str:
+    """Une commande reçue par la caisse (``ref_fournisseur``), envoyée jeudi à midi, dans les heures d'ouverture : personne ne la prend."""
+    numero = await commande_en_base(base, etab, statut="envoyee")
+    c = await schema.connecter(base)
+    try:
+        for jour in range(1, 8):
+            await c.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) VALUES ($1, $2, '11:00'::text::time, '14:00'::text::time)", etab, jour)
+        await c.execute("UPDATE mark.resto_commande SET ref_fournisseur = 'r-1', envoyee_le = $2 WHERE numero = $1", uuid.UUID(numero), JEUDI_MIDI)
+    finally:
+        await c.close()
+    return numero
+
+
 async def _valeur(base: str, requete: str, *args):
     c = await schema.connecter(base)
     try:
@@ -58,19 +77,18 @@ async def _valeur(base: str, requete: str, *args):
 
 async def test_restee_nouvelle_rien_ne_part_au_premier_passage_l_alerte_part_au_second(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
     cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
-    numero = await commande_en_base(cas.base_a, etab, statut="envoyee")
-    c = await schema.connecter(cas.base_a)
-    try:
-        await c.execute("UPDATE mark.resto_commande SET ref_fournisseur = 'r-1' WHERE numero = $1", uuid.UUID(numero))
-    finally:
-        await c.close()
-    await _vieillir(cas.base_a, numero, 10)
+    numero = await _envoyee_sans_reponse(cas.base_a, etab)
     secours = SecoursEnPanne(1)
-    await rat.alerte_des_commandes_sans_reponse(None, bases=[(cas.a, cas.base_a)], secours=secours)
+
+    async def passer(minutes: int) -> None:
+        with horloge.remplacer(cas.base_a, JEUDI_MIDI + timedelta(minutes=minutes)):  # temps simulé, ouvert (11 h à 14 h)
+            await rat.alerte_des_commandes_sans_reponse(None, bases=[(cas.a, cas.base_a)], secours=secours)
+
+    await passer(6)
     assert secours.messages == [] and await _valeur(cas.base_a, "SELECT alerte_nouvelle_le FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) is None
-    await rat.alerte_des_commandes_sans_reponse(None, bases=[(cas.a, cas.base_a)], secours=secours)
+    await passer(7)
     assert len(secours.messages) == 1, "le second passage alerte"
-    await rat.alerte_des_commandes_sans_reponse(None, bases=[(cas.a, cas.base_a)], secours=secours)
+    await passer(8)
     assert len(secours.messages) == 1, "témoin : une fois partie, jamais deux fois"
 
 
@@ -105,7 +123,7 @@ async def test_filet_d_une_retenue_sans_accord_rien_ne_part_la_ligne_reste_reten
 
 async def test_annulation_perdue_rien_ne_part_au_dernier_essai_l_alerte_part_au_suivant(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
     cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
-    numero = await commande_en_base(cas.base_a, etab, statut="envoyee")
+    numero = await commande_en_base(cas.base_a, etab, statut="annulee", tentatives=1)
     prise = SimpleNamespace(capacites=SimpleNamespace(annulation=True), annuler_commande=_refusee)
     c = await schema.connecter(cas.base_a)
     try:
