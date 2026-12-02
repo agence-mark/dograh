@@ -339,7 +339,6 @@ async def test_inv33_une_reservation_annulee_ne_revit_jamais_une_passee_est_fige
     assert figee.statut == "REFUSEE" and figee.faits.get("detail") == "passee", figee
 
 
-@pytest.mark.xfail(strict=True, reason="Case 23 (98, P8) : une réservation de samedi se pointe « arrivée » dès jeudi (lot 3)")
 async def test_inv34_pointer_seulement_a_partir_du_jour_de_la_reservation(salle):  # noqa: F811
     """Jeudi midi, l'équipe pointe « arrivée » la réservation de samedi soir : refusé ; samedi, accepté."""
     from api.db.bases_clients import horloge
