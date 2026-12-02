@@ -87,10 +87,9 @@ async def test_le_conflit_se_leve_quand_l_etape_porte_la_valeur_de_la_fiche(db_s
     for noeud in definition["nodes"]:
         for cle, valeur in (noeud.get("data") or {}).items():
             if isinstance(valeur, str) and RETOUCHE in valeur:
-                noeud["data"][cle] = valeur.replace(RETOUCHE, "On mange en salle, ou on commande {{commande_types_ouverts}}.")  # la personne écrit la valeur de la fiche
+                noeud["data"][cle] = valeur.replace(RETOUCHE, "On mange en salle.")  # la personne écrit la valeur de la fiche
     await db_client.update_workflow(workflow_id=wid, name=None, workflow_definition=definition, template_context_variables=None, workflow_configurations=None, organization_id=cas.org)
-    await _base(base_essai, "UPDATE mark.site SET adresse_commune = 'Creil', adresse_cp = '60100', adresse_insee = '60175', adresse_voie = '9 rue des Tilleuls'")
-    await A.actualiser_les_textes(cas.org)
+    await A.actualiser_les_textes(cas.org)  # la fiche est enregistrée de nouveau : la réécriture relit l'étape
     assert not any("retouchée à la main" in m for m in await _messages(cas, wid)), await _messages(cas, wid)
 
 

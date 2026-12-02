@@ -66,6 +66,25 @@ async def _ecrire(org: int, wid: int, user_id: int, definition: dict) -> None:
         await D._ecrire_sur_une_branche(org, wid, user_id, NOM_DE_LA_BRANCHE, definition)
 
 
+def _valeur_portee(neuve: str, ancienne: str | None, definition: dict) -> bool:
+    """D2-33 : l'étape porte déjà la valeur neuve du trou (une personne l'a écrite) ; une valeur neuve vide est portée quand l'ancienne n'y est plus."""
+    texte = "\n".join(_feuilles_du_texte(definition))
+    return (neuve in texte) if neuve else not (ancienne and ancienne in texte)
+
+
+def _feuilles_du_texte(o, sortie: list[str] | None = None) -> list[str]:
+    sortie = [] if sortie is None else sortie
+    if isinstance(o, dict):
+        for v in o.values():
+            _feuilles_du_texte(v, sortie)
+    elif isinstance(o, list):
+        for v in o:
+            _feuilles_du_texte(v, sortie)
+    elif isinstance(o, str):
+        sortie.append(o)
+    return sortie
+
+
 async def _actualiser_une_application(a: dict, connexion) -> bool:
     """Réécrit les textes d'une application d'après la base ; rend vrai si quelque chose a changé."""
     g = G.charger(a["gabarit_nom"])
@@ -83,6 +102,7 @@ async def _actualiser_une_application(a: dict, connexion) -> bool:
     base_par_etape = dict((a.get("retouches") or {}).get("base") or {})
     changes = sorted(k for k in valeurs if valeurs[k] != a["trous"].get(k))  # les trous qui changent : ce qu'une étape retouchée ne reçoit pas
     conflits_par_etape: dict[str, list[str]] = {}
+    non_recus: set[str] = set()  # D2-33 : les trous qu'une étape retouchée n'a pas reçus : ils n'avancent pas (rien n'a été écrit)
     for etape, wid in etapes.items():
         actuel = await D._etat_actuel(wid)
         actuelle_def = getattr(actuel, "workflow_json", None) or {}
@@ -93,12 +113,17 @@ async def _actualiser_une_application(a: dict, connexion) -> bool:
         forme_actuelle = I.forme_de_l_agent(actuelle_def)
         prendre, conflits = D.fusion_a_trois(base, forme_actuelle, nouvelle_forme)
         if conflits:
-            conflits_par_etape[etape] = changes  # gardé et annoncé par la porte de mise en ligne : une retouche à la main n'est jamais remplacée en silence
+            # D2-33 : gardé et annoncé par la porte de mise en ligne (une retouche à la main n'est jamais remplacée en silence) ; seuls restent en conflit les trous
+            # que l'étape ne porte pas encore (la personne a pu écrire la valeur de la fiche elle-même).
+            restants = [k for k in changes if not _valeur_portee(valeurs[k], a["trous"].get(k), actuelle_def)]
+            if restants:
+                conflits_par_etape[etape] = restants
+                non_recus.update(restants)
         if prendre:
             await _ecrire(org, wid, agent.user_id, D.appliquer_la_fusion(actuelle_def, nouvelle_def, prendre))
         base_par_etape[etape] = _base_apres(base, nouvelle_forme, prendre, forme_actuelle)
     await db_client.ecrire_l_application(
-        org, a["workflow_id"], trous=dict(valeurs), formulaire=formulaire,
+        org, a["workflow_id"], trous={k: v for k, v in {**valeurs, **{k: a["trous"].get(k) for k in non_recus}}.items() if v is not None}, formulaire=formulaire,
         retouches={**{k: v for k, v in (a.get("retouches") or {}).items() if k != CLE_CONFLITS}, "base": base_par_etape, **({CLE_CONFLITS: conflits_par_etape} if conflits_par_etape else {})},
         empreinte_retouches=I.empreinte(base_par_etape),
     )
