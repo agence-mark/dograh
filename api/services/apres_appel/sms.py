@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 
 import httpx
 from loguru import logger
@@ -37,6 +38,22 @@ _GSM7 = set(
     "¿abcdefghijklmnopqrstuvwxyzäöñüà"
 )
 _GSM7_ETENDU = set("^{}\\[~]|€")
+# R7 (réaudit) : les lettres françaises hors GSM-7 (« œ », « ê »…) feraient passer le SMS en UCS-2 (70 signes) ; table fermée, puis lettre de base par NFKD, puis « ? »
+_TABLE_GSM7 = {"œ": "oe", "Œ": "OE", "æ": "ae", "Æ": "AE", "ê": "e", "Ê": "E", "â": "a", "Â": "A", "î": "i", "Î": "I", "ô": "o", "Ô": "O", "û": "u", "Û": "U", "ë": "e", "Ë": "E", "ï": "i", "Ï": "I", "ÿ": "y", "’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-", "…": "..."}
+
+
+def vers_gsm7(texte: str) -> str:
+    """Le texte écrit avec les seules lettres du GSM-7 (``parties`` le rend alors en SMS de 160 signes, 153 par partie au-delà)."""
+    sortie: list[str] = []
+    for c in texte:
+        if c in _TABLE_GSM7:  # la table d'abord : « æ » est en GSM-7 mais s'écrit « ae » (l'opérateur et le restaurant lisent du français)
+            sortie.append(_TABLE_GSM7[c])
+        elif c in _GSM7 or c in _GSM7_ETENDU:
+            sortie.append(c)
+        else:
+            base = "".join(x for x in unicodedata.normalize("NFKD", c) if not unicodedata.combining(x))
+            sortie.append(base if base and all(x in _GSM7 or x in _GSM7_ETENDU for x in base) else "?")
+    return "".join(sortie)
 
 
 def api_twilio() -> str:

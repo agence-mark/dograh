@@ -14,7 +14,7 @@ async def test_allergie_francaise_reelle_reste_en_gsm7(monkeypatch, dite):
     modele, fiche, _ = vu["sms"][0]
     texte = _texte(modele, fiche)
     n, enc = SMS.parties(texte)
-    assert enc == "gsm7" and n == 1, (enc, n, texte)
+    assert enc == "gsm7" and n == (1 if len(texte) <= 160 else -(-len(texte) // 153)), (enc, n, texte)  # en GSM-7 : 160 signes, 153 par partie au-delà (jamais 70 en UCS-2)
 
 
 def test_coupe_proprietes():
@@ -27,7 +27,7 @@ def test_coupe_proprietes():
         t = " ".join(random.choice(mots) for _ in range(random.randint(1, 14)))
         r = allergie_du_sms(t)
         assert len(r) <= 40, (t, r)
-        if len(t) > 40:
+        if len(vers_gsm7(t)) > 40:  # R7 : la longueur se juge après la translittération (« œ » devient « oe »)
             assert r.endswith(", voir ticket"), (t, r)
             assert r != ", voir ticket", (t, r)  # une coupe vide perd toute l'allergie
         else:
