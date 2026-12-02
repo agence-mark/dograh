@@ -10,15 +10,18 @@ import asyncpg
 
 from api.db.bases_clients import connexion as schema
 from api.services.restauration.caisse import envoi_a_la_fin as FIN
+from api.tests.mark.partie_1 import test_p1f_correctifs_d1_18_porte_de_l_alerte as _M
 from api.tests.mark.partie_1.test_p1f_correctifs_d1_18_porte_de_l_alerte import (
     SecoursEnPanne,
     _valeur,
-    application_configuree,  # noqa: F401
     branche_de_la_caisse,
     commande_en_base,
-    sans_preparation_des_organisations,  # noqa: F401
-    seconde_base,  # noqa: F401
 )
+
+application_configuree = _M.application_configuree
+sans_preparation_des_organisations = _M.sans_preparation_des_organisations
+seconde_base = _M.seconde_base
+
 
 
 class SecoursLent:

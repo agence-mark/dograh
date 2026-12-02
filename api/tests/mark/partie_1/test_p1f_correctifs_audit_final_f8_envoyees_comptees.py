@@ -9,12 +9,15 @@ from api.db.bases_clients import connexion as schema
 from api.db.bases_clients.horloge import horloge
 from api.services.restauration.caisse import rattrapage as rat
 from api.tests.mark.test_restauration_envoi_caisse import CaisseQuiRegistre, Secours, commande_en_base
+from api.tests.mark import test_restauration_rattrapage as _M
 from api.tests.mark.test_restauration_rattrapage import (
-    application_configuree,  # noqa: F401
     branche_de_la_caisse,
-    sans_preparation_des_organisations,  # noqa: F401
-    seconde_base,  # noqa: F401
 )
+
+application_configuree = _M.application_configuree
+sans_preparation_des_organisations = _M.sans_preparation_des_organisations
+seconde_base = _M.seconde_base
+
 
 
 async def test_une_commande_reprise_est_comptee_meme_si_l_etablissement_leve_ensuite(db_session, seconde_base, sans_preparation_des_organisations, application_configuree, monkeypatch):
