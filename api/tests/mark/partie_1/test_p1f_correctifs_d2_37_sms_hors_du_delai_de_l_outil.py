@@ -10,10 +10,15 @@ Lecteurs (``git grep envoyer_un_sms``) : ``envois.envoyer_et_dire_pourquoi`` (r�
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from loguru import logger
+
+from api.db.bases_clients import connexion as schema
+from api.db.bases_clients import restauration_ecran
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.appel_et_memoire.appel import Lieu
 from api.services.restauration.envois_et_sms import envois
@@ -21,6 +26,10 @@ from api.services.restauration.envois_et_sms import sms_restauration as sms_rest
 from api.services.restauration.envois_et_sms.sms_restauration import Envoi
 from api.services.restauration.source_reservation import SourceReservation
 
+from api.tests.mark import test_base_client as _base
+from api.tests.mark.partie_1.test_p1f_lot8_retenue_migration import _site
+
+base_prete = _base.base_prete
 MOBILE = "+33612345678"
 CTX = SimpleNamespace(organization_id=7)
 CREEE = SimpleNamespace(faits={"numero": "00000000-0000-0000-0000-000000000001", "prenom": "Karim", "quand_dit": "demain 20 h", "personnes": 4, "debut": "2026-12-02T20:00", "statut": "confirmee"})
@@ -108,3 +117,81 @@ async def test_temoin_un_envoi_rapide_part_une_seule_fois(decor, monkeypatch):
 
 def test_le_delai_de_l_envoi_en_tache_est_dit():
     assert hasattr(envois, "DELAI_D_ENVOI_S") and envois.DELAI_D_ENVOI_S > 5
+
+
+async def _site_de_la_base(base):
+    c = await schema.connecter_proprietaire(base)
+    try:
+        return await _site(c)
+    finally:
+        await c.close()
+
+
+async def _echecs(base, site):
+    c = await schema.connecter(base)
+    try:
+        return await restauration_ecran.envois_en_echec(c, site, 10)
+    finally:
+        await c.close()
+
+
+async def test_un_envoi_coupe_a_son_delai_est_dit_rendu_non_relance_et_ecrit_au_journal_du_portail(decor, monkeypatch, base_prete):
+    """I5 et P5 (audit D2) : le délai de l'envoi est réellement joué (réduit ici) : avertissement, clé rendue, aucune relance, ligne lisible par la lecture du portail."""
+    site = await _site_de_la_base(base_prete)
+    monkeypatch.setattr(envois, "DELAI_D_ENVOI_S", 0.1)
+    appels = []
+
+    async def bloque(*_a):
+        appels.append(1)
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(sms_resto.sms, "envoyer", bloque)
+    messages = []
+    id_log = logger.add(lambda m: messages.append(str(m)), level="WARNING")
+    try:
+        await SourceReservation(None, Lieu(base_prete, site, 1)).apres_le_geste("reserver", CREEE, CTX)
+        await envois.attendre_les_envois()
+    finally:
+        logger.remove(id_log)
+    assert any("timeout" in m for m in messages), messages
+    assert decor.cles == set() and appels == [1]  # clé rendue, un seul essai
+    assert [(e["declencheur"], e["cause"]) for e in await _echecs(base_prete, site)] == [("reservation_enregistree", "delai")]
+
+
+async def test_un_echec_du_fournisseur_est_ecrit_au_journal_du_portail(decor, monkeypatch, base_prete):
+    site = await _site_de_la_base(base_prete)
+
+    async def refuse(*_a):
+        raise sms_resto.sms.EchecTwilio("refus")
+
+    monkeypatch.setattr(sms_resto.sms, "envoyer", refuse)
+    await SourceReservation(None, Lieu(base_prete, site, 1)).apres_le_geste("reserver", CREEE, CTX)
+    await envois.attendre_les_envois()
+    assert [(e["declencheur"], e["cause"]) for e in await _echecs(base_prete, site)] == [("reservation_enregistree", "fournisseur")]
+
+
+async def test_temoin_un_envoi_reussi_n_ecrit_aucun_echec(decor, monkeypatch, base_prete):
+    site = await _site_de_la_base(base_prete)
+
+    async def vite(*_a):
+        return None
+
+    monkeypatch.setattr(sms_resto.sms, "envoyer", vite)
+    await SourceReservation(None, Lieu(base_prete, site, 1)).apres_le_geste("reserver", CREEE, CTX)
+    await envois.attendre_les_envois()
+    assert await _echecs(base_prete, site) == []
+
+
+async def test_a_l_arret_du_serveur_un_envoi_en_cours_est_attendu(decor, monkeypatch):
+    """P5 : l'arrêt propre (``api.app``, les autres tâches d'arrêt) attend les envois en cours."""
+    fini = []
+
+    async def lent(*_a):
+        await asyncio.sleep(0.2)
+        fini.append(1)
+
+    monkeypatch.setattr(sms_resto.sms, "envoyer", lent)
+    await SourceReservation(None, Lieu("base", 1, 1)).apres_le_geste("reserver", CREEE, CTX)
+    await envois.attendre_les_envois_a_l_arret()
+    assert "attendre_les_envois_a_l_arret" in (Path(__file__).resolve().parents[3] / "app.py").read_text(encoding="utf-8")  # branché sur l'arrêt propre du serveur
+    assert fini == [1]
