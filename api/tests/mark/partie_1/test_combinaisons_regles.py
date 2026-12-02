@@ -248,7 +248,13 @@ async def _une_version_d_avant_restee_retenue(partie: C.Partie) -> str:
 
 async def test_apres_la_fin_aucune_ligne_de_l_appel_ne_reste_retenue_et_l_ancienne_version_est_annulee(faire_monde, monkeypatch):
     """Audit 8b-1a, R3 : le juge de fin lit TOUTES les lignes de l'appel : aucune « retenue », toute autre que celle qui est partie « annulee »."""
+    from api.services.apres_appel import notification
     from api.services.restauration.caisse import envoi_a_la_fin
+
+    async def notifier(_organisation, _sujet, _texte):
+        return ["restaurant@essai.test"]  # l'essai n'a pas d'adresse de notification : sans elle l'alerte « accord retiré » ne part à personne et la ligne reste « retenue » (D1-18)
+
+    monkeypatch.setattr(notification, "notifier", notifier)
 
     juste = C.Partie(await faire_monde("casa-italia"), monkeypatch)
     assert await juste.recette("E16")

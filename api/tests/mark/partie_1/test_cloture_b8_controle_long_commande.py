@@ -75,7 +75,7 @@ async def test_le_juge_ne_voit_plus_la_faute(faire_monde, monkeypatch, nom):
 M108 = MOTIFS[APRES_ENREGISTREMENT].variantes_defaut[0]
 CAS_APRES_LA_RELANCE = {
     "rc4_fiche_rejouee_deux_fois_e16": ("E16", ("G31", "G31"), M108),
-    "rc4_mode_puis_fiche_rejouee_e18": ("E18", ("G15", "G31"), None),
+    "rc4_mode_puis_fiche_rejouee_e18": ("E18", ("G15", "G31", "G31"), None),  # la livraison sans adresse rend d'abord le fait bloquant (un tour de relance du code, non compté) ; la relance du tour est la première fiche rejouée
 }
 
 
@@ -92,7 +92,7 @@ async def test_la_fiche_rejouee_apres_la_relance_est_une_relance_ratee(faire_mon
         o = await partie.geste(pas)
         assert o is not None, f"{pas} sans objet dans {etat}"
         vues.append(o)
-    premiere, seconde = vues
+    premiere, seconde = vues[-2:]  # E18 : un premier geste (le mode, qui rend le manque d'adresse) précède la fiche rejouée
     assert C.lignes_de(premiere.avant) == C.lignes_de(seconde.apres), "la fiche a changé le panier"
     assert (premiere.decision.mode, premiere.decision.motif) == (PAROLE.SECOND_PASSAGE, RIEN_CHANGE), premiere.decision  # la relance du tour
     assert seconde.decision.mode == PAROLE.A_DIRE_SEUL, seconde.decision  # jamais une seconde relance

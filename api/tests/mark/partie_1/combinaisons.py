@@ -245,11 +245,11 @@ _CASES_DE_FIN = ("moyen_de_paiement", "rendu_sur", "part", "moyen_reste", "telep
 
 
 def _annulation_ambigue(fiche: dict[str, Any] | None, p: dict[str, Any]) -> bool:
-    """T32 (Evan, 29/11 20 h 53) : la fiche annule ET dit un article, une valeur, une ligne changée ou un règlement : le code n'exécute rien (``annulation_ou_suite``), avant tout le reste.
+    """T32 (Evan, 29/11 20 h 53 ; 10B-c C4 : l'annulation d'une commande enregistrée aussi) : la fiche annule ET dit un article, une valeur, une ligne changée ou un règlement : le code n'exécute rien (``annulation_ou_suite``), avant tout le reste.
     Les cases de la fin (règlement, numéro, prénom) n'ont d'objet qu'à partir de la relecture : avant, le code les écarte seules (B4) et elles ne rendent pas l'annulation ambiguë."""
     f = fiche or {}
     fin_ouverte = bool(p.get("relecture")) or p.get("etape") in ("accordee", "enregistree")
-    return f.get("annuler_la_commande") is True and any(f.get(c) not in (None, "", [], False) for c in _CASES_QUI_SUIVENT_UNE_ANNULATION if fin_ouverte or c not in _CASES_DE_FIN)
+    return (f.get("annuler_la_commande") is True or f.get("annuler_une_commande_enregistree") is True) and any(f.get(c) not in (None, "", [], False) for c in _CASES_QUI_SUIVENT_UNE_ANNULATION if fin_ouverte or c not in _CASES_DE_FIN)
 
 
 def _reponse_vivante(fiche: dict[str, Any], avant: dict[str, Any]) -> bool:
