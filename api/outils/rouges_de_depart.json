@@ -1,21 +1,5 @@
 {
  "commit_de_depart": "7bdfd515",
- "note": "vus rouges à la base 7bdfd515 dans une copie propre, avant toute modification du lot 1 ; à corriger par le lot qui tient leur fichier (lots 2 et 3 : étape et exécution) ; 01/12 (C1) : les deux tests T45 sont rouges aussi à la tête de -menage 4732abbc8 (vus rouges avec api/services et api/db remis à ce commit), hors de C1 : à corriger par le coordinateur ; 01/12 (C1) : les quatre tests de test_p1f_lot9_alerte_commande_restee_nouvelle.py sont aussi rouges sur sa13 avec api/services et api/db remis à 4732abbc8 (hors C1) ; 01/12 (C1) : test_seuls_le_choix_du_mode... rouge aussi à 4732abbc8 (moteur/changement.py:308 écrit le mode, avant C1) ; 01/12 (C1) : test_une_commande_sans_reponse_previent... rouge aussi à 4732abbc8 (même cause que les quatre du lot9 : heure du jour); 01/12 (C2) : vus rouges à la base f09f56f11 dans une copie propre : les trois tests de test_restauration_tva_figee.py (la fenêtre de dates des tests s'arrête au 14/11, la date réelle l'a dépassée), test_la_pause_ferme_le_type... (horaires_non_renseignes passe avant pause_type, heure du jour) et test_chaque_migration_monte_se_descend_et_remonte (la descente 053 rejouée sur une base déjà descendue échoue : ALTER TABLE sans IF EXISTS), hors de C2; 01/12 (C2) : test_noms_du_fork rouge aussi à f09f56f11 (la case garder_la_commande manque au glossaire, plusieurs sous-cases à deux sens), hors de C2; 02/12 (C2) : test_schema_fiche_identique_au_banc[300] et [300b] rouges aussi à f09f56f11 (le champ confirme du schéma de la fiche n'est pas au banc), hors de C2",
- "tests": [
-  "tests/mark/partie_1/test_p1f_lot8_t45_juge_apres_le_vidage.py::test_garde_le_code_qui_ajoute_apres_le_vidage_sans_question_est_une_faute",
-  "tests/mark/partie_1/test_p1f_lot8_t45_juge_apres_le_vidage.py::test_la_fiche_redite_apres_le_vidage_est_la_meme_que_celle_du_vidage",
-  "tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_l_heure_promise_proche_previent_avant_le_delai_regle_et_une_seule_fois",
-  "tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_sans_heure_promise_le_delai_regle_decide_seul",
-  "tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_une_commande_des_que_possible_ne_suit_que_le_delai_regle",
-  "tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py::test_une_heure_promise_lointaine_garde_le_delai_regle",
-  "tests/mark/partie_1/test_p1f_lot2_etape.py::test_seuls_le_choix_du_mode_et_le_panier_neuf_ecrivent_le_mode",
-  "tests/mark/test_restauration_rattrapage.py::test_une_commande_sans_reponse_previent_une_fois_et_seulement_quand_il_le_faut",
-  "tests/mark/test_restauration_tva_figee.py::test_ht_plus_tva_font_le_ttc_au_centime_par_taux",
-  "tests/mark/test_restauration_tva_figee.py::test_la_ventilation_survit_a_la_purge_sans_doubler",
-  "tests/mark/test_restauration_tva_figee.py::test_une_commande_sans_taux_est_dans_le_taux_inconnu",
-  "tests/mark/test_restauration_temps_route.py::test_la_pause_ferme_le_type_seulement_est_gardee_quand_elle_est_absente_et_levee_par_null",
-  "tests/mark/partie_1/test_l00_glossaire.py::test_noms_du_fork",
-  "tests/mark/partie_1/test_l02_contrat.py::test_schema_fiche_identique_au_banc[300]",
-  "tests/mark/partie_1/test_l02_contrat.py::test_schema_fiche_identique_au_banc[300b]"
- ]
+ "note": "liste vide (02/12) : tous les rouges de départ sont corrigés à la cause",
+ "tests": []
 }

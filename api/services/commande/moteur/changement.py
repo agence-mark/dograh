@@ -19,6 +19,7 @@ from api.services.commande import panier as P
 from api.services.commande.note import separer_l_allergie
 from api.services.commande.moteur.articles import etat_apres_ajout, vider_commande
 from api.services.commande.moteur.enregistrement import enregistrer, reecrire
+from api.services.commande.moteur.mode_et_adresse import reprendre_le_mode_voulu
 from api.services.commande.moteur.prealables import chiffrer_le_panier
 from api.services.commande.moteur.reglement import regler
 from api.services.commande.moteur.socle import (
@@ -311,7 +312,7 @@ def _reprendre_le_mode_en_attente(p: dict[str, Any], avant: dict[str, Any], comm
     en_attente = p.pop(CLE_MODE_EN_ATTENTE, None)
     adresse_donnee = bool(p.get("adresse")) and p.get("adresse") != avant.get("adresse")
     if en_attente and en_attente.get("numero") == commande.get("numero") and p.get("mode") == avant.get("mode") and adresse_donnee:
-        p["mode"] = en_attente["mode"]
+        reprendre_le_mode_voulu(p, en_attente["mode"])
 
 
 def _revenu_a_l_origine(p: dict[str, Any], commande: dict[str, Any]) -> bool:

@@ -32,6 +32,7 @@ from api.tests.mark.equipe_commun import client_http, sans_preparation_des_organ
 from api.tests.mark.test_base_client import base_essai  # noqa: F401
 from api.tests.mark.test_contacts_portail import _cle, seconde_base  # noqa: F401
 from api.tests.mark.test_restauration_flux import _deux_organisations_avec_des_etablissements
+from api.tests.mark.test_restauration_rattrapage import _ouvert_tous_les_jours
 
 RACINE = "/api/v1/restauration/etablissements"
 
@@ -148,6 +149,7 @@ async def test_une_heure_passee_ou_hors_bornes_est_refusee_sans_rien_ecrire(db_s
 async def test_la_pause_ferme_le_type_seulement_est_gardee_quand_elle_est_absente_et_levee_par_null(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
     cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
     etab = cas.sites_a[0]
+    await _ouvert_tous_les_jours(cas.base_a, etab)  # sans horaire écrit rien n'est « ouvert » (10B-f2, D2) : la raison « horaires_non_renseignes » passe avant la pause
     async with client_http() as c:
         r = await c.put(_url(etab), json={"type": "livraison", "minutes_ajoutees": 0, "pause": {"minutes": 30}}, headers=_cle(cas.cle_a))
         assert r.status_code == 200, r.text

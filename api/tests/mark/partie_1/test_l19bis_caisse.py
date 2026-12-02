@@ -557,7 +557,7 @@ async def test_reinstallation_garde_les_reglages_du_portail(base_prete):  # noqa
         await c.execute("DELETE FROM mark.horaire WHERE site_id = $1", site)
         await c.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) VALUES ($1, 6, '18:00', '23:00')", site)
         await c.execute("UPDATE mark.resto_zone SET minimum = 2000, gratuite_des = 4000 WHERE site_id = $1 AND nom = 'Centre'", site)
-        await c.execute("INSERT INTO mark.resto_zone (site_id, nom, forme, communes, minimum, frais, delai) VALUES ($1, 'Portail', 'communes', '{Auneuil}', 0, 0, 0)", site)
+        await c.execute("INSERT INTO mark.resto_zone (site_id, nom, forme, communes, minimum, frais, delai) VALUES ($1, 'Portail', 'communes', '{Auneuil}', 0, 0, NULL)", site)  # délai inconnu = NULL, jamais 0 (061 : CHECK delai IS NULL OR delai > 0)
         # l'installation est rejouée avec le même formulaire (une zone de plus)
         rejoue = {**premier, "zones": [*premier["zones"], {"nom": "Nord", "minimum": 1000, "frais": 300, "delai": 40, "gratuite_des": 3000, "communes": ["Creil"]}]}
         assert (await ecrire_le_formulaire(c, "k-reinst", rejoue, "installation:1"))["etablissement_id"] == site
