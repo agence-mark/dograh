@@ -26,7 +26,7 @@ from api.schemas.workflow_configurations import DEFAULT_COMMANDE_FOIS_AVANT_LA_S
 from api.services.actions_communes import issues as ISSUES
 from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes.moyens_de_paiement import MOYEN_DE_BASE_SELON_LA_FICHE
-from api.services.commande.moteur.reglement import _numero_dit as numero_retenu
+from api.services.commande.moteur.reglement import numero_retenu
 from api.services.actions_communes import barrieres as B
 from api.services.actions_communes import consignes as C
 from api.services.actions_communes import du as DU

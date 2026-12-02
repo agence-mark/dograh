@@ -26,6 +26,11 @@ def _numero_dit(texte: str | None) -> str | None:
     return numero_e164(texte) or numero_e164(lecture.en_chiffres(texte or "").replace(",", " "))
 
 
+def numero_retenu(texte: str | None) -> str | None:
+    """D1-12 : le numéro dit en E.164 (``_numero_dit``), lu hors du module pour comparer un numéro redit à celui de la commande."""
+    return _numero_dit(texte)
+
+
 def _centimes(euros: Any) -> int | None:
     """Des euros dits (``20``, ``4.5``) en centimes entiers ; ``None`` si ce n'est pas un montant."""
     try:

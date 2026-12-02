@@ -14,6 +14,7 @@ question réglée du numéro après une relecture (``textes_du_code``). L'issue 
 from __future__ import annotations
 
 from api.services.actions_communes import conversation as CONV
+import functools
 import time
 import uuid
 from types import SimpleNamespace
@@ -298,18 +299,22 @@ def _refus_partiels(e: dict[str, Any], fiche: dict[str, Any], fiche_de_l_appel: 
     return refus, fiche
 
 
+def _oublie_sa_cle_si_elle_leve(executer):
+    """D1-16 : une fiche qui lève n'a rien fait, sa clé « déjà exécutée » est retirée (la même fiche rejouée dans le même tour s'exécute)."""
+    @functools.wraps(executer)
+    async def enveloppe(fiche_du_modele: dict[str, Any], contexte: Any) -> dict[str, Any]:
+        try:
+            return await executer(fiche_du_modele, contexte)
+        except Exception:
+            fiche = {k: v for k, v in fiche_du_modele.items() if v is not None}
+            oublier_la_cle(contexte.etat, cle_d_idempotence((contexte.fiche if isinstance(contexte.fiche, dict) else {}).get(CLE_DU_TOUR, 0), "fiche", fiche))
+            raise
+    return enveloppe
+
+
+@_oublie_sa_cle_si_elle_leve
 async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], contexte: Any) -> dict[str, Any]:
-    """La fiche du modèle exécutée par le code, dans son ordre ; rend l'enveloppe (statut, résultats, question numérotée, refus et ``a_faire``).
-    D1-16 : une fiche qui lève n'a rien fait, sa clé « déjà exécutée » est retirée (la même fiche rejouée dans le même tour s'exécute)."""
-    try:
-        return await _executer_la_fiche_de_reservation(fiche_du_modele, contexte)
-    except Exception:
-        fiche = {k: v for k, v in fiche_du_modele.items() if v is not None}
-        oublier_la_cle(contexte.etat, cle_d_idempotence((contexte.fiche if isinstance(contexte.fiche, dict) else {}).get(CLE_DU_TOUR, 0), "fiche", fiche))
-        raise
-
-
-async def _executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], contexte: Any) -> dict[str, Any]:
+    """La fiche du modèle exécutée par le code, dans son ordre ; rend l'enveloppe (statut, résultats, question numérotée, refus et ``a_faire``)."""
     ctx = contexte
     e, fiche = ctx.etat, fiche_du_modele
     fiche_de_l_appel = ctx.fiche if isinstance(ctx.fiche, dict) else {}
