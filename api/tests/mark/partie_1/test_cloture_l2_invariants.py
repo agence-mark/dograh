@@ -83,7 +83,6 @@ async def test_inv2_une_commande_part_une_seule_fois(essai_de):
     assert len(e.source.prise.recues) == 1 and INV.inv2_une_seule_fois_en_caisse(e.source.prise.recues) == [], e.source.prise.recues
 
 
-@pytest.mark.xfail(strict=True, reason="CMD-2 (99-a-valider) : un nouveau « oui » après une allergie rouvre une ligne « annulee » (lot 3 : suspendre, ne plus annuler)")
 async def test_inv4_une_annulee_ne_revit_jamais(essai_de):
     """Client « Oui, c'est bon. » / « Ah, mon fils est allergique aux noix. » / Agent relit / Client « Oui. » : aujourd'hui la ligne passe annulee → retenue (journal)."""
     e, numero = await _enregistree(essai_de)
@@ -94,8 +93,6 @@ async def test_inv4_une_annulee_ne_revit_jamais(essai_de):
     assert await INV.inv4_une_annulee_ne_revit_jamais(e.monde.c) == []
 
 
-@pytest.mark.xfail(strict=True, reason="CMD-17 (99-a-valider, à trancher par Pierre ; trouvée par le test au hasard) : annuler puis recommander dans l'appel rouvre la ligne "
-                                       "« annulee » (cause client) au lieu d'écrire une ligne neuve (lot 3)")
 async def test_inv4b_annuler_puis_recommander_ne_rouvre_pas_l_annulee(essai_de):
     """Client « Oui, c'est bon. » / « Annulez. » / « Oui. » / « Finalement, un gâteau aux noix. » / « Oui. » : la ligne annulée reste annulée, la nouvelle commande
     est une ligne neuve (graine 20261202, suite 7 de ``test_cloture_l2_enchainements.py``)."""
