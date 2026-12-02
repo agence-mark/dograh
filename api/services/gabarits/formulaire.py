@@ -267,15 +267,22 @@ class Controle:
 
 def numero_de_transfert(brut: Any) -> str | None:
     """D2-28 : le numéro de transfert normalisé (espaces, points, tirets retirés ; ``0033`` et le ``0`` national ramenés à ``+33``) puis validé par le MÊME schéma que
-    l'établissement (``schemas.etablissements._numero``). Rend ``None`` si rien n'est écrit ; lève ``ValueError`` si le numéro est invalide après normalisation."""
-    from api.schemas.etablissements import _numero
+    l'établissement (le champ ``numero_transfert`` de ``schemas.etablissements.Etablissement``). Rend ``None`` si rien n'est écrit ; lève ``ValueError`` si le numéro est invalide après normalisation."""
+    from pydantic import ValidationError
+
+    from api.schemas.etablissements import Etablissement
 
     texte = re.sub(r"[\s.\-()]", "", str(brut or ""))
     if re.fullmatch(r"00[1-9]\d+", texte):
         texte = "+" + texte[2:]
     elif re.fullmatch(r"0[1-9]\d{8}", texte):
         texte = "+33" + texte[1:]
-    return _numero(texte)
+    if not texte:
+        return None
+    try:
+        return Etablissement(id="formulaire", nom="formulaire", numero_transfert=texte).numero_transfert
+    except ValidationError as erreur:
+        raise ValueError(f"numero_invalide: {texte}") from erreur
 
 
 def normaliser_le_transfert(sortie: dict[str, Any]) -> None:
