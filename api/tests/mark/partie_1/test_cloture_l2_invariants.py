@@ -404,6 +404,25 @@ async def test_inv34_pointer_seulement_a_partir_du_jour_de_la_reservation(salle)
         assert await poser_le_statut(salle.c, salle.a, numero, "honoree", "equipe") is True
 
 
+async def test_inv34b_pointer_le_jour_de_la_reservation_se_compte_a_l_heure_du_restaurant(salle):  # noqa: F811
+    """02-reservation case 23 (passage de minuit) : samedi 0 h 30 à Paris (vendredi 23 h 30 en UTC), l'équipe pointe « absente » la réservation de samedi soir :
+    accepté, c'est déjà le jour de la réservation au restaurant ; vendredi 23 h 30 à Paris : refusé."""
+    from datetime import timedelta
+
+    from api.db.bases_clients import horloge
+    from api.db.bases_clients.restauration_reservation import creer_reservation
+    from api.db.bases_clients.restauration_salle_ecran import poser_le_statut
+    from api.tests.mark.test_restauration_reservation import SAMEDI_20H, demande
+
+    numero = (await creer_reservation(salle.c, salle.a, demande())).faits["numero"]
+    samedi_minuit_et_demie = SAMEDI_20H.replace(hour=0, minute=30)
+    assert samedi_minuit_et_demie.utcoffset() and (samedi_minuit_et_demie - samedi_minuit_et_demie.utcoffset()).day == 13  # vendredi en UTC
+    with horloge.remplacer(salle.base, samedi_minuit_et_demie - timedelta(hours=1)):
+        assert await poser_le_statut(salle.c, salle.a, numero, "absente", "equipe") is False
+    with horloge.remplacer(salle.base, samedi_minuit_et_demie):
+        assert await poser_le_statut(salle.c, salle.a, numero, "absente", "equipe") is True
+
+
 # ------------------------------------------------------------------------------------------------------------------- E. réglages, sens, portail, vente
 
 @pytest.mark.xfail(strict=True, reason="DC-1 / RE-1 : frais, minimum et délai d'une zone vides valent 0 en base (NOT NULL DEFAULT 0) au lieu d'« inconnu » (lot 3)")
