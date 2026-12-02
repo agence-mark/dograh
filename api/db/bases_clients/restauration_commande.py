@@ -970,8 +970,10 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
             if visee is None:
                 return Resultat("INTROUVABLE", {"numero": str(remplace)}), numero, ""
             numero_court = _numero_court_du_remplacement(a, visee, prefixe)
+            entre_au_compte = visee["statut"] in SORTIES_DU_COMPTE  # CMD-17 : la remplacée annulée est déjà sortie du compte du client : la neuve en est une de plus
             remplace = await _racine_du_remplacement(connexion, etablissement_id, remplace, visee, cree_par if cree_par in SOURCES else "agent")
         else:
+            entre_au_compte = True
             compteur = await prendre_le_numero_du_jour(connexion, etablissement_id, a.maintenant)
             numero_court = f"{prefixe}{compteur}"
         await connexion.execute(
@@ -997,7 +999,7 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
             "VALUES ($1, $2, $3, $4, $5, $6, $5, $5) ON CONFLICT (site_id, telephone) DO UPDATE SET "
             "prenom = coalesce(EXCLUDED.prenom, mark.resto_client.prenom), derniere_commande_id = EXCLUDED.derniere_commande_id, "
             "derniere_commande_le = EXCLUDED.derniere_commande_le, nb_commandes = mark.resto_client.nb_commandes + $6, maj_le = EXCLUDED.maj_le",
-            etablissement_id, client["telephone"], client.get("prenom"), numero, maintenant_, 0 if remplace is not None else 1,
+            etablissement_id, client["telephone"], client.get("prenom"), numero, maintenant_, 1 if entre_au_compte else 0,
         )
         # Lot 5 : la fiche du client et son nombre de commandes viennent de changer : relues à leur prochaine lecture dans cet appel
         oublier(connexion, cle_du_client(etablissement_id, client["telephone"]))
@@ -1081,26 +1083,24 @@ async def enregistrer_commande(
 
 
 async def reecrire_la_commande(
-    connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, brouillon: dict, jeton_relecture: str | None, *, rouvrir: bool = False
+    connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, brouillon: dict, jeton_relecture: str | None
 ) -> Resultat:
     """Lot 8b-1b (E4 ; § 17 l.404) : la commande ``retenue`` de l'appel, changée après le « oui », est RÉÉCRITE à sa place : même numéro, même numéro court, même clé
     anti-doublon ; ses lignes, ses totaux, ses remises, sa note, son adresse, le prénom et le règlement deviennent ceux du brouillon, contrôlé et chiffré comme à l'enregistrement
     (tout ou rien : un refus ne touche à rien). Rien ne part en caisse : la fin de l'appel enverra cette version. ``ENREGISTREE`` (les mêmes faits que l'enregistrement), le
     refus de l'enregistrement, ``INTERDIT`` (``statut_actuel`` : la ligne n'est plus ``retenue``) ou ``INTROUVABLE``.
 
-    Lot 8b-2 (§ 17 l.407 : annuler = vider, on peut recommander dans le même appel) : ``rouvrir`` accepte aussi la ligne que CET appel a annulée sans qu'elle soit jamais partie
-    (``annulee``, ``envoyee_le`` vide, même ``appel_id``) : elle redevient ``retenue`` avec la nouvelle version, même numéro et même numéro court ; le compte de commandes du client,
-    diminué à l'annulation, remonte d'une."""
+    Clôture lot 3 (INV-4, CMD-2, CMD-17) : une ligne ``annulee`` ne revit JAMAIS (``rouvrir`` est supprimé) : elle rend ``INTERDIT`` (``statut_actuel`` ``annulee``) et l'appelant écrit une
+    ligne neuve qui la ``remplace`` ; une allergie dite après le « oui » ne l'annule plus, elle pose la marque ``accord_retire_le`` : la ligne reste ``retenue`` et c'est ici que le nouveau « oui » la réécrit."""
     # C2 (points 9 et 13) : la commande réécrite est déjà dans le compte du client et dans son quart d'heure (comptée à son écriture) : elle se lit comme une commande remplacée, sans elle
     # dans le rang de fidélité ni dans la capacité (``reecrite`` : son numéro ; la remplacée d'un autre appel, elle, reste ``remplace``)
-    # G1 (audit C2) : seulement si la ligne est ``retenue`` (comptée) ; une ligne ``annulee`` rouverte a déjà été retirée du compte : son rang est « 1 + compte », comme une neuve
     if await connexion.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1 AND site_id = $2", uuid.UUID(str(numero)), etablissement_id) == "retenue":
         brouillon = {**brouillon, "reecrite": str(numero)}
     refus, a, annonce = await _controler_la_commande(connexion, etablissement_id, brouillon, jeton_relecture, "retenue")
     if refus is not None or a is None:
         return refus or _refus("ARGUMENT_INVALIDE")
     numero = uuid.UUID(str(numero))
-    numero_court = await _reecrire_la_ligne(connexion, a, numero, rouvrir)
+    numero_court = await _reecrire_la_ligne(connexion, a, numero)
     if numero_court is None:
         actuel = await connexion.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1 AND site_id = $2", numero, etablissement_id)
         return Resultat("INTROUVABLE", {"numero": str(numero)}) if actuel is None else Resultat("INTERDIT", {"numero": str(numero), "statut_actuel": actuel})
@@ -1136,14 +1136,11 @@ def _numero_court_reecrit(a: _ACommande, ancienne: asyncpg.Record) -> str:
     return prefixe(a.mode, a.moyens, a.reste) + ancien_numero[len(ancien):]
 
 
-# Les lignes qu'une réécriture peut prendre : la ``retenue`` de l'appel ; avec ``rouvrir``, aussi celle que cet appel a annulée sans qu'elle soit jamais partie (§ 17 l.407)
-_LIRE_LA_LIGNE_A_REECRIRE = (
-    "SELECT numero_court, mode, paiement, statut, remplace FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 AND "
-    "(statut = 'retenue' OR ($3::boolean AND statut = 'annulee' AND envoyee_le IS NULL AND appel_id IS NOT DISTINCT FROM $4)) FOR UPDATE"
-)
+# La seule ligne qu'une réécriture prend : la ``retenue`` (INV-4 : une ``annulee`` ne revit jamais, CMD-17)
+_LIRE_LA_LIGNE_A_REECRIRE = "SELECT numero_court, mode, paiement, statut, remplace FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 AND statut = 'retenue' FOR UPDATE"
 
 
-async def _reecrire_la_ligne(connexion: asyncpg.Connection, a: _ACommande, numero: uuid.UUID, rouvrir: bool = False) -> str | None:
+async def _reecrire_la_ligne(connexion: asyncpg.Connection, a: _ACommande, numero: uuid.UUID) -> str | None:
     """La réécriture en UNE transaction ; la requête vérifie elle-même que la ligne est encore ``retenue`` (une fin d'appel qui l'envoie en même temps attend ce verrou et part
     avec la nouvelle version). Le compte de commandes du client ne bouge pas : c'est la même commande. Le numéro court garde son compteur et prend le préfixe de la nouvelle
     version (``_numero_court_reecrit``). Rend le numéro court, ``None`` si rien n'est réécrit."""
@@ -1151,23 +1148,21 @@ async def _reecrire_la_ligne(connexion: asyncpg.Connection, a: _ACommande, numer
     taux_du_panier = taux_majoritaire(a.calculees)
     async with connexion.transaction():
         await poser_session(connexion, "agent", "commande:reecriture")
-        appel = a.brouillon.get("appel_id")
-        ancienne = await connexion.fetchrow(_LIRE_LA_LIGNE_A_REECRIRE, numero, a.etablissement_id, rouvrir, appel)
+        ancienne = await connexion.fetchrow(_LIRE_LA_LIGNE_A_REECRIRE, numero, a.etablissement_id)
         if ancienne is None:
             return None
-        # Le nouveau « oui » efface les marques « accord retiré » (T35, 056) et « annulée par le client » (063), la cause d'annulation, et les alertes du filet de cette ligne
-        # (``resto_alerte``, 063) : une ligne alertée par le filet puis rouverte redevient lue par le filet (sans cela, un appel planté après le nouveau « oui » ne serait plus
+        # Le nouveau « oui » efface les marques « accord retiré » (T35, 056, CMD-2) et « annulée par le client » (063), et les alertes du filet de cette ligne
+        # (``resto_alerte``, 063) : une ligne alertée par le filet puis réaccordée redevient lue par le filet (sans cela, un appel planté après le nouveau « oui » ne serait plus
         # jamais envoyé par le filet). L'âge de l'accord repart du nouveau « oui » (``accord_donne_le``, 063).
         numero_court = await connexion.fetchval(
             "UPDATE mark.resto_commande SET mode = $3, heure_voulue = $4, heure_annoncee = $5, telephone = $6, prenom = $7, second_numero = $8::jsonb, adresse = $9::jsonb, "
             "zone_id = $10, remises = $11::jsonb, sous_total = $12, frais = $13, total = $14, paiement = $15::jsonb, note = $16, maj_le = $17, accord_donne_le = $17, taux_tva_frais = $18, "
-            "consigne_livreur = $19, numero_court = $20, statut = 'retenue', accord_retire_le = NULL, annulee_par_le_client_le = NULL, cause_annulation = NULL WHERE numero = $1 AND site_id = $2 AND (statut = 'retenue' OR ($21::boolean AND statut = 'annulee' "
-            "AND envoyee_le IS NULL AND appel_id IS NOT DISTINCT FROM $22)) RETURNING numero_court",
+            "consigne_livreur = $19, numero_court = $20, accord_retire_le = NULL, annulee_par_le_client_le = NULL WHERE numero = $1 AND site_id = $2 AND statut = 'retenue' RETURNING numero_court",
             numero, a.etablissement_id, a.mode, a.heure_voulue, a.heure_annoncee, client["telephone"], client.get("prenom"),
             json.dumps(client["second_numero"]) if client.get("second_numero") else None, json.dumps(brouillon["adresse"]) if brouillon.get("adresse") else None,
             a.zone["id"] if a.zone else None, _remises_en_json(a.retenues, taux_du_panier), a.sous_total, a.frais, a.total,
             json.dumps({"moyens": a.moyens, "rendu_sur": a.paiement.get("rendu_sur"), "reste_par_moyen": a.reste}), brouillon.get("note"), a.maintenant,
-            taux_du_panier if a.frais else None, brouillon.get("consigne_livreur") or None, _numero_court_reecrit(a, ancienne), rouvrir, appel,
+            taux_du_panier if a.frais else None, brouillon.get("consigne_livreur") or None, _numero_court_reecrit(a, ancienne),
         )
         if numero_court is None:
             return None
@@ -1175,9 +1170,8 @@ async def _reecrire_la_ligne(connexion: asyncpg.Connection, a: _ACommande, numer
         await connexion.execute("DELETE FROM mark.resto_commande_ligne WHERE numero = $1 AND site_id = $2", numero, a.etablissement_id)
         await _ecrire_les_lignes(connexion, numero, a.etablissement_id, a.calculees)
         await connexion.execute(
-            "UPDATE mark.resto_client SET prenom = coalesce($3, prenom), nb_commandes = nb_commandes + $5, maj_le = $4 WHERE site_id = $1 AND telephone = $2",
-            # rouverte : l'annulation l'avait retirée du compte ; une neuve qui en remplace une (10B-c) n'y est jamais entrée
-            a.etablissement_id, client["telephone"], client.get("prenom"), a.maintenant, 1 if ancienne["statut"] == "annulee" and ancienne["remplace"] is None else 0,
+            "UPDATE mark.resto_client SET prenom = coalesce($3, prenom), maj_le = $4 WHERE site_id = $1 AND telephone = $2",  # le compte ne bouge pas : c'est la même commande
+            a.etablissement_id, client["telephone"], client.get("prenom"), a.maintenant,
         )
         oublier(connexion, ("nb_commandes_du_client", a.etablissement_id, client["telephone"]))
         oublier(connexion, cle_du_client(a.etablissement_id, client["telephone"]))

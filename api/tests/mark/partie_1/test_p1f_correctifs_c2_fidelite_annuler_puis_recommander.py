@@ -1,7 +1,7 @@
 """[.mark] Correctifs C2, reprise d'audit G1 (point 9) : annuler puis recommander dans le même appel garde la fidélité du total dit.
 
-Remise « tous les 10 » à moitié prix. Client à 9 commandes : « oui » (la dixième, son compteur passe à 10), « annulez » (le compteur redescend à 9, la ligne est ``annulee``), « finalement je recommande » :
-le total dit est celui d'une dixième commande, l'écriture doit le suivre (avant : rang 9 lu sur la ligne rouverte, ``remise_inconnue``). Témoin : 8 commandes, pas de remise ni au chiffrage ni à l'écriture.
+Remise « tous les 10 » à moitié prix. Client à 9 commandes : « oui » (la dixième, son compteur passe à 10), « annulez » (le compteur redescend à 9, la ligne est ``annulee``), « finalement je recommande » (CMD-17 : une ligne neuve qui remplace l'annulée) :
+le total dit est celui d'une dixième commande, l'écriture doit le suivre (avant : rang 9 lu sur la ligne rouverte, ``remise_inconnue`` ; la neuve en est une de plus, rang 10). Témoin : 8 commandes, pas de remise ni au chiffrage ni à l'écriture.
 """
 
 from __future__ import annotations
@@ -36,5 +36,13 @@ async def test_annuler_puis_recommander_garde_le_rang_du_total_dit(commerce, dej
     assert annulee.statut == "OK", annulee
     dit2 = await RC.chiffrer_panier(c, a, "emporter", LIGNES, None, client=client)
     assert (len(dit2.faits["remises"]) == 1) is remise, dit2.faits  # le compteur est redescendu : le rang est celui d'avant le « oui »
-    r = await RC.reecrire_la_commande(c, a, numero, await _brouillon(commerce, dit2), "relu-2", rouvrir=True)
+    # Attendu changé par CMD-17 (Pierre, 02/12 ; 99-a-valider, INV-4) : la ligne annulée ne revit jamais (avant : ``reecrire_la_commande(..., rouvrir=True)``, même numéro) ;
+    # la nouvelle commande est une ligne NEUVE qui la remplace. Le total dit reste le total écrit, et la vérification de remplacement est ajoutée ci-dessous.
+    refus = await RC.reecrire_la_commande(c, a, numero, await _brouillon(commerce, dit2), "relu-2")
+    assert refus.statut == "INTERDIT" and refus.faits["statut_actuel"] == "annulee", refus
+    r = await RC.enregistrer_commande(c, a, {**await _brouillon(commerce, dit2), "remplace": numero}, "relu-2")
     assert r.statut == "ENREGISTREE" and r.faits["total"] == dit2.faits["total"], r  # le total dit est le total écrit
+    assert r.faits["numero"] != numero
+    assert await c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1::uuid", numero) == "annulee"  # l'annulée reste annulée
+    assert await c.fetchval("SELECT remplace::text FROM mark.resto_commande WHERE numero = $1::uuid", r.faits["numero"]) == numero  # la neuve la remplace (lien)
+    assert await c.fetchval("SELECT nb_commandes FROM mark.resto_client WHERE site_id = $1 AND telephone = $2", a, CLASSEUR.TEL) == deja + 1  # la neuve est une commande de plus

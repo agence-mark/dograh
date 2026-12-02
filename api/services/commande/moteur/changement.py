@@ -82,6 +82,21 @@ async def tenter_l_annulation(source: Source, p: dict[str, Any], numero: str, **
     return r
 
 
+async def tenter_de_retirer_l_accord(source: Source, p: dict[str, Any], numero: str) -> Resultat | None:
+    """Clôture lot 3 (CMD-2, INV-4) : une allergie dite après le « oui » pose la marque d'accord retiré sur la ligne ``numero`` (``Source.retirer_l_accord``) ; la ligne reste ``retenue``, elle
+    n'est PAS annulée. Rend la réponse de la base, ``None`` sur une panne (journalisée, le numéro est gardé avec la cause ``allergie`` : la retente de chaque tour repose la marque)."""
+    try:
+        r = await source.retirer_l_accord(numero)
+    except PANNES_DE_BASE:
+        logger.exception("[.mark] la base est en panne à la marque d'accord retiré : l'accord est retiré quand même, la marque est reposée aux tours suivants")
+        p[CLE_ANNULATION_A_REFAIRE] = numero
+        p[CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE] = "allergie"
+        return None
+    p.pop(CLE_ANNULATION_A_REFAIRE, None)
+    p.pop(CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE, None)
+    return r
+
+
 async def refaire_l_annulation(source: Source, p: dict[str, Any], appel_id: str | None = None) -> None:
     """T38 : retente l'annulation d'une ligne que la panne a laissée ``retenue``, tant que l'accord reste retiré (la commande n'est pas de nouveau enregistrée). Elle ne vise qu'une
     ligne encore ``retenue`` (``seulement_si_retenue`` : jamais la caisse) ; réussie, refusée, ou l'accord redonné (la ligne est rouverte, il ne faut plus l'annuler), elle n'est
@@ -99,6 +114,11 @@ async def refaire_l_annulation(source: Source, p: dict[str, Any], appel_id: str 
         p.pop(CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE, None)
         return
     cause = p.get(CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE)
+    if cause == "allergie":  # CMD-2 : l'allergie ne annule plus, elle repose la marque
+        r = await tenter_de_retirer_l_accord(source, p, str(numero))
+        if r is not None and r.statut != "OK":
+            logger.warning(f"[.mark] la marque d'accord retiré n'est plus posable ({r.statut}) : elle n'est plus retentée")
+        return
     r = await tenter_l_annulation(source, p, str(numero), seulement_si_retenue=True, **({"cause": cause} if cause else {}))
     if r is not None and r.statut not in ("OK", "DEJA_FAIT"):
         logger.warning(f"[.mark] la ligne à annuler n'est plus annulable ({r.statut}) : elle n'est plus retentée")

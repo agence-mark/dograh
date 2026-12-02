@@ -693,11 +693,11 @@ class SourceClasseur:
             r.faits["envoi"] = ENVOI_A_LA_FIN_DE_L_APPEL
         return r
 
-    async def reecrire_la_commande(self, numero: str, brouillon: dict[str, Any], jeton: str, *, rouvrir: bool = False) -> Resultat:
+    async def reecrire_la_commande(self, numero: str, brouillon: dict[str, Any], jeton: str) -> Resultat:
         """Lot 8b-1b (E4) : la commande ``retenue`` de l'appel est réécrite à sa place (même numéro, même numéro court), contrôlée comme à l'enregistrement ; rien ne part en
         caisse (§ 17 l.404). Le fait ``envoi`` est celui de l'enregistrement."""
         brouillon = {**brouillon, "lignes": _vers_le_classeur(brouillon["lignes"])}
-        r = await reecrire_la_commande(self.c, self.lieu.etablissement_id, numero, brouillon, jeton, rouvrir=rouvrir)
+        r = await reecrire_la_commande(self.c, self.lieu.etablissement_id, numero, brouillon, jeton)
         if r.statut == "ENREGISTREE":
             r.faits["envoi"] = ENVOI_A_LA_FIN_DE_L_APPEL
         return r
@@ -735,6 +735,18 @@ class SourceClasseur:
         if ctx.run_id and p["version"] != avant:
             await flux.poser_le_panier(organisation, etablissement, ctx.run_id, await self._panier_chiffre(p, ctx))
             await flux.emettre(organisation, etablissement, "commande.panier", {"appel_id": str(ctx.run_id), "version": p["version"]})
+
+    async def retirer_l_accord(self, numero: str) -> Resultat:
+        """Clôture lot 3 (CMD-2, INV-4) : une allergie dite après le « oui » SUSPEND l'accord : la marque ``accord_retire_le`` est posée sur la ligne ``retenue`` de CET établissement, la ligne
+        reste ``retenue`` (jamais annulée, jamais rouverte) ; le nouveau « oui » la réécrit et efface la marque. La marque, seule, garde la ligne hors de l'envoi (le filet et la fin de l'appel
+        la lisent). ``OK`` ; ``INTERDIT`` (``statut_actuel`` : la ligne n'est plus ``retenue``, rien n'est posé) ; ``INTROUVABLE``. Une panne de base lève."""
+        commande = await commande_complete(self.c, self.lieu.etablissement_id, numero)
+        if commande is None:
+            return Resultat("INTROUVABLE", {"numero": numero})
+        if commande["statut"] != "retenue":
+            return Resultat("INTERDIT", {"numero": numero, "statut_actuel": commande["statut"]})
+        await liaison_db.marquer_l_accord_retire(self.c, self.lieu.etablissement_id, numero)
+        return Resultat("OK", {"numero": numero})
 
     async def annuler_une_commande(self, numero: str, *, seulement_si_retenue: bool = False, cause: str = "client") -> Resultat:
         """Lot 4 (E10) : la commande ``numero`` de CET établissement passe à ``annulee`` (chemin fermé du classeur, source ``agent``), puis la caisse est

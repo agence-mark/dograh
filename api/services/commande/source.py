@@ -129,10 +129,14 @@ class Source(Protocol):
     async def enregistrer(self, brouillon: dict[str, Any], jeton: str) -> Resultat:
         """L'enregistrement DÉFINITIF (recalcule tout, refuse l'incomplet, anti-doublon) ; rien ne part pendant l'appel : l'envoi part à sa fin (§ 17)."""
 
-    async def reecrire_la_commande(self, numero: str, brouillon: dict[str, Any], jeton: str, *, rouvrir: bool = False) -> Resultat:
+    async def reecrire_la_commande(self, numero: str, brouillon: dict[str, Any], jeton: str) -> Resultat:
         """Lot 8b-1b (E4) : la commande ``numero`` de l'appel, changée après le « oui », est réécrite à sa place (même numéro), contrôlée comme ``enregistrer`` (tout ou rien) ;
-        rien ne part pendant l'appel (§ 17 l.404). ``ENREGISTREE`` ou le refus. Lot 8b-2 (§ 17 l.407) : ``rouvrir`` reprend aussi la ligne que cet appel a annulée (annuler = vider,
-        on recommande dans le même appel) ; sans elle (introuvable, ou plus rouvrable), ``INTROUVABLE`` ou ``INTERDIT``."""
+        rien ne part pendant l'appel (§ 17 l.404). ``ENREGISTREE`` ou le refus. Clôture lot 3 (INV-4, CMD-17) : une ligne qui n'est plus ``retenue`` (une annulée ne revit jamais) rend
+        ``INTERDIT`` (``statut_actuel``) ou ``INTROUVABLE`` : l'appelant écrit alors une ligne neuve qui la ``remplace``."""
+
+    async def retirer_l_accord(self, numero: str) -> Resultat:
+        """Clôture lot 3 (CMD-2, INV-4) : une allergie dite après le « oui » retire seulement l'accord : la marque est posée, la ligne reste ``retenue`` (jamais annulée) ; le nouveau « oui »
+        la réécrit. ``OK``, ``INTERDIT`` (la ligne n'est plus ``retenue`` : rien n'est posé) ou ``INTROUVABLE``. Une panne de base lève."""
 
     async def annuler_une_commande(self, numero: str, *, seulement_si_retenue: bool = False, cause: str = "client") -> Resultat:
         """La commande ``numero`` de CET appel passe à « annulée » ; une commande que la caisse n'a pas reçue (« retenue », § 17) s'annule sans elle.
