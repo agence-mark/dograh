@@ -460,6 +460,16 @@ def _accord_avec_une_valeur_nouvelle(e: dict[str, Any], question: dict | None, r
     return False
 
 
+def _numero_de_rappel(ctx: Any) -> str | None:
+    """D2-36 (I1) : le numéro où l'équipe peut rappeler : la ligne d'où elle appelle, sinon le numéro DICTÉ et validé de la réservation en cours (même normalisation que le brouillon)."""
+    ligne = numero_e164((ctx.appel or {}).get("caller_number"))
+    if ligne:
+        return ligne
+    etat = getattr(ctx, "etat", None) or {}
+    dit = etat.get("numero_de_rappel") or (etat.get("brouillon") or {}).get("telephone_dit")
+    return moteur._vers_e164(dit) if dit else None
+
+
 def _transmettre_la_demande_a_l_equipe(ctx: Any, demande: Any) -> bool:
     """Lot 7b-B (reprise 2, ligne 67) : la nouvelle réservation demandée après l'annulation de celle de l'appel est écrite pour l'équipe dans la liste des rappels de l'appel (la même que la
     commande en panne), une seule entrée par appel, remplacée si la demande change. ``True`` si elle est écrite ET qu'un numéro l'accompagne (D2-36 : sans numéro, la demande reste
@@ -468,7 +478,7 @@ def _transmettre_la_demande_a_l_equipe(ctx: Any, demande: Any) -> bool:
         return False
     d = demande if isinstance(demande, dict) else {}
     objet = ", ".join(str(x) for x in (f"{d['personnes']} personnes" if d.get("personnes") else None, d.get("jour"), d.get("heure"), d.get("prenom")) if x) or None
-    entree = {"origine": ORIGINE_RESERVATION, "mode": "rappel", "numero": numero_e164((ctx.appel or {}).get("caller_number")) or None, "objet": objet, "souhait": None,
+    entree = {"origine": ORIGINE_RESERVATION, "mode": "rappel", "numero": _numero_de_rappel(ctx), "objet": objet, "souhait": None,
               "le": horloge(getattr(ctx, "organization_id", None)).maintenant().isoformat()}
     liste = ctx.fiche.get(CLE_RAPPEL)
     if not isinstance(liste, list):
