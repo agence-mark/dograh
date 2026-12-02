@@ -977,8 +977,8 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
         await connexion.execute(
             "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, heure_voulue, heure_annoncee, telephone, prenom, "
             "second_numero, adresse, zone_id, remises, sous_total, frais, total, paiement, note, statut, cree_par, appel_id, "
-            "cle_doublon, cree_le, maj_le, taux_tva_frais, consigne_livreur, remplace) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, $15, "
-            "$16::jsonb, $17, $24, $18, $19, $20, $21, $21, $22, $23, $25)",
+            "cle_doublon, cree_le, maj_le, taux_tva_frais, consigne_livreur, remplace, accord_donne_le) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, $15, "
+            "$16::jsonb, $17, $24, $18, $19, $20, $21, $21, $22, $23, $25, CASE WHEN $24::text = 'retenue' THEN $21::timestamptz END)",  # 063 : le « oui » donne l'âge de l'accord
             numero, numero_court, etablissement_id, mode, heure_voulue, heure_annoncee, client["telephone"], client.get("prenom"),
             json.dumps(client["second_numero"]) if client.get("second_numero") else None,
             json.dumps(brouillon["adresse"]) if brouillon.get("adresse") else None,
@@ -1159,7 +1159,7 @@ async def _reecrire_la_ligne(connexion: asyncpg.Connection, a: _ACommande, numer
         # (sans cela, un appel planté après le nouveau « oui » ne serait plus jamais envoyé par le filet).
         numero_court = await connexion.fetchval(
             "UPDATE mark.resto_commande SET mode = $3, heure_voulue = $4, heure_annoncee = $5, telephone = $6, prenom = $7, second_numero = $8::jsonb, adresse = $9::jsonb, "
-            "zone_id = $10, remises = $11::jsonb, sous_total = $12, frais = $13, total = $14, paiement = $15::jsonb, note = $16, maj_le = $17, taux_tva_frais = $18, "
+            "zone_id = $10, remises = $11::jsonb, sous_total = $12, frais = $13, total = $14, paiement = $15::jsonb, note = $16, maj_le = $17, accord_donne_le = $17, taux_tva_frais = $18, "
             "consigne_livreur = $19, numero_court = $20, statut = 'retenue', accord_retire_le = NULL, filet_alerte_le = NULL WHERE numero = $1 AND site_id = $2 AND (statut = 'retenue' OR ($21::boolean AND statut = 'annulee' "
             "AND envoyee_le IS NULL AND appel_id IS NOT DISTINCT FROM $22)) RETURNING numero_court",
             numero, a.etablissement_id, a.mode, a.heure_voulue, a.heure_annoncee, client["telephone"], client.get("prenom"),
