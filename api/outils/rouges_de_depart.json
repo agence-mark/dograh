@@ -1,8 +1,5 @@
 {
  "commit_de_depart": "7bdfd515",
- "note": "vus rouges à la base 7bdfd515 dans une copie propre, avant toute modification du lot 1 ; à corriger par le lot qui tient leur fichier (lots 2 et 3 : étape et exécution) ; 01/12 (C1) : les deux tests T45 sont rouges aussi à la tête de -menage 4732abbc8 (vus rouges avec api/services et api/db remis à ce commit), hors de C1 : à corriger par le coordinateur ; 01/12 (C1) : les quatre tests de test_p1f_lot9_alerte_commande_restee_nouvelle.py sont aussi rouges sur sa13 avec api/services et api/db remis à 4732abbc8 (hors C1) ; 01/12 (C1) : test_seuls_le_choix_du_mode... rouge aussi à 4732abbc8 (moteur/changement.py:308 écrit le mode, avant C1) ; 01/12 (C1) : test_une_commande_sans_reponse_previent... rouge aussi à 4732abbc8 (même cause que les quatre du lot9 : heure du jour); 01/12 (C2) : vus rouges à la base f09f56f11 dans une copie propre : les trois tests de test_restauration_tva_figee.py (la fenêtre de dates des tests s'arrête au 14/11, la date réelle l'a dépassée), test_la_pause_ferme_le_type... (horaires_non_renseignes passe avant pause_type, heure du jour) et test_chaque_migration_monte_se_descend_et_remonte (la descente 053 rejouée sur une base déjà descendue échoue : ALTER TABLE sans IF EXISTS), hors de C2; 01/12 (C2) : test_noms_du_fork rouge aussi à f09f56f11 (la case garder_la_commande manque au glossaire, plusieurs sous-cases à deux sens), hors de C2; 02/12 (C2) : test_schema_fiche_identique_au_banc[300] et [300b] rouges aussi à f09f56f11 (le champ confirme du schéma de la fiche n'est pas au banc), hors de C2",
- "tests": [
-  "tests/mark/partie_1/test_l02_contrat.py::test_schema_fiche_identique_au_banc[300]",
-  "tests/mark/partie_1/test_l02_contrat.py::test_schema_fiche_identique_au_banc[300b]"
- ]
+ "note": "liste vide (02/12) : tous les rouges de départ sont corrigés à la cause",
+ "tests": []
 }
