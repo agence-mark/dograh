@@ -127,6 +127,7 @@ async def test_cmd9_une_marque_par_cause_et_une_seule_sans_appel(essai_de):
     numero = await _une_retenue(c, site)
     assert await liaison_db.marquer_l_alerte(c, site, numero, "retirer_l_ancien_ticket") is True
     assert await liaison_db.marquer_l_alerte(c, site, numero, "prete_annulee") is True
+    await liaison_db.confirmer_l_alerte(c, site, numero, "prete_annulee")  # décor (clôture lot 3, R2) : l'alerte est partie, la porte confirme sa marque
     assert await liaison_db.marquer_l_alerte(c, site, numero, "prete_annulee") is False
     assert await c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE numero = $1", numero) == 2
 

@@ -76,7 +76,7 @@ async def dire_l_annulation(
         if essais >= TENTATIVES_MAX or await l_heure_promise_est_proche(connexion, await commande_complete(connexion, etablissement_id, numero_s)):
             await marquer_puis_alerter(  # D1-18 : la marque se pose après le départ d'un canal
                 connexion, lambda: liaison_db.marquer_l_alerte_d_annulation(connexion, etablissement_id, numero_s),
-                lambda: _alerter(connexion, organization_id, etablissement_id, numero_s, essais, secours or secours_par_defaut), defaire=lambda: liaison_db.defaire_l_alerte_d_annulation(connexion, etablissement_id, numero_s), quoi=f"Order {numero_s}: its cancellation never reached the till")
+                lambda: _alerter(connexion, organization_id, etablissement_id, numero_s, essais, secours or secours_par_defaut), defaire=lambda: liaison_db.defaire_l_alerte_d_annulation(connexion, etablissement_id, numero_s), confirmer=lambda: liaison_db.confirmer_l_alerte_d_annulation(connexion, etablissement_id, numero_s), quoi=f"Order {numero_s}: its cancellation never reached the till")
         return False
     except Exception as erreur:  # noqa: BLE001
         logger.error(f"[.mark] Order {numero_s}: keeping the cancellation to tell the till failed: {type(erreur).__name__}")

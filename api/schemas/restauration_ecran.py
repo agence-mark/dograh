@@ -262,6 +262,9 @@ class ReglageDuModule(BaseModel):
         default=2,
         description="Minutes après le dernier « oui » avant que le filet reprenne une commande dont la fin d'appel n'a pas été jouée. Elle ne part qu'une fois l'appel fini "
                     "(noté terminé ou, à la voix, plus long que la durée maximale d'un appel) ; une commande qui ne peut pas partir alerte le restaurant une fois.")
+    reprise_de_l_alerte_min: int = Field(
+        default=5,
+        description="Minutes après lesquelles une alerte au restaurant, marquée mais jamais confirmée partie (le serveur s'est arrêté pendant l'envoi), est reprise et dite une fois.")
 
 
 class ReglageChange(BaseModel):
@@ -280,6 +283,7 @@ class ReglageChange(BaseModel):
     plafond_titre_restaurant: int | None = Field(default=None, ge=0, le=1_000_000)
     conservation_client_mois: int | None = Field(default=None, ge=1, le=36)
     filet_retenue_min: int | None = Field(default=None, ge=1, le=120)  # les bornes de la migration 054
+    reprise_de_l_alerte_min: int | None = Field(default=None, ge=1, le=120)  # les bornes de la migration 063 (clôture lot 3, R2)
 
 
 class TempsRecurrent(BaseModel):

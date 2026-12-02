@@ -51,6 +51,9 @@ BEGIN
     ALTER TABLE resto_commande DROP COLUMN IF EXISTS accord_donne_le;
 END $$;
 
+ALTER TABLE IF EXISTS resto_ticket DROP COLUMN IF EXISTS alerte_reprendre_le;
+ALTER TABLE IF EXISTS resto_reglage DROP COLUMN IF EXISTS reprise_de_l_alerte_min;
+
 DROP TABLE IF EXISTS resto_alerte;
 
 DELETE FROM schema_version WHERE version = 63;

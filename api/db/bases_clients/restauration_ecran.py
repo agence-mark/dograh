@@ -329,7 +329,8 @@ async def reglages_pour_l_ecran(connexion: asyncpg.Connection, etablissement_id:
         "numero_mode": r["numero_mode"] if r else "aucun", "prefixe_mixte": r["prefixe_mixte"] if r else "MIX", "notes_libres": r["notes_libres"] if r else True,
         "titre_alcool_exclu": r["titre_alcool_exclu"] if r else True, "titre_sans_rendu": r["titre_sans_rendu"] if r else True,
         "pause_caisse_pause_telephone": r["pause_caisse_pause_telephone"] if r else True,
-        "filet_retenue_min": r["filet_retenue_min"] if r else PAR_DEFAUT_DU_MODULE["filet_retenue_min"],  # lot 8b-1b : un chiffre du métier est un réglage visible (refus 18)
+        "filet_retenue_min": r["filet_retenue_min"] if r else PAR_DEFAUT_DU_MODULE["filet_retenue_min"],
+        "reprise_de_l_alerte_min": r["reprise_de_l_alerte_min"] if r else PAR_DEFAUT_DU_MODULE["reprise_de_l_alerte_min"],  # clôture lot 3 (R2)  # lot 8b-1b : un chiffre du métier est un réglage visible (refus 18)
     }
     recurrents = [
         {"id": x["id"], "type": x["type"], "jours": sorted(x["jours"]), "debut": x["debut"].strftime("%H:%M"), "fin": x["fin"].strftime("%H:%M"), "minutes_ajoutees": x["minutes_ajoutees"]}

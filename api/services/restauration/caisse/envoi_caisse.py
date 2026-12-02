@@ -391,7 +391,7 @@ async def retirer_l_ancienne(connexion, organization_id: int | None, etablisseme
     await marquer_puis_alerter(
         connexion, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(connexion, etablissement_id, numero, RAISON_RETIRER_L_ANCIEN_TICKET),
         lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET),
-        defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(connexion, etablissement_id, numero, RAISON_RETIRER_L_ANCIEN_TICKET), quoi=f"Order {numero}: replaced by a sent order, the till cannot withdraw it any more")
+        defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(connexion, etablissement_id, numero, RAISON_RETIRER_L_ANCIEN_TICKET), confirmer=lambda: liaison_db.confirmer_l_alerte_de_la_commande(connexion, etablissement_id, numero, RAISON_RETIRER_L_ANCIEN_TICKET), quoi=f"Order {numero}: replaced by a sent order, the till cannot withdraw it any more")
 
 
 def texte_de_la_commande_restee_nouvelle(commande: dict, minutes: int, delai_min: int | None = None) -> tuple[str, str]:
@@ -506,16 +506,24 @@ PARTI, DEJA, PERDU = "parti", "deja", "perdu"  # ce que rend ``marquer_puis_aler
 
 
 async def marquer_puis_alerter(
-    connexion: Any, marque: Callable[[], Awaitable[bool]], alerte: Callable[[], Awaitable[bool]], *, quoi: str, defaire: Callable[[], Awaitable[Any]]
+    connexion: Any, marque: Callable[[], Awaitable[bool]], alerte: Callable[[], Awaitable[bool]], *, quoi: str, defaire: Callable[[], Awaitable[Any]],
+    confirmer: Callable[[], Awaitable[Any]],
 ) -> str:
     """D1-18 (point 18 de Pierre, piège 36) : LA porte de toute marque « alerté ». ``marque`` pose la marque (``True`` pour la seule requête qui la pose) et ``alerte`` dit si au moins un
     canal est parti (``alerter`` : ``False`` = rien n'est parti). Audit final (F4) : la marque est posée et VALIDÉE d'abord (sa transaction est courte), puis l'alerte part HORS transaction
     (jusqu'à 10 s de réseau : elle ne tient plus le verrou de la commande) ; rien de parti, ou une alerte qui lève, ``defaire`` retire la marque et le passage suivant alerte.
-    Rend ``PARTI``, ``DEJA`` (marque déjà posée : rien à dire) ou ``PERDU`` (rien n'est parti : l'appelant ne défait pas ce qui dépend de l'alerte, ex. ``retenue`` → ``annulee``).
+    R2 (clôture lot 3) : l'alerte partie, ``confirmer`` vide l'heure de reprise de la marque ; un processus arrêté entre la marque et l'envoi laisse une marque que le passage
+    suivant reprend après le délai réglé (``reprise_de_l_alerte_min``).
+    Rend ``PARTI``, ``DEJA`` (marque déjà posée et confirmée : rien à dire) ou ``PERDU`` (rien n'est parti, ou une alerte en cours ailleurs pas encore confirmée : ``marque`` rend
+    ``None`` ; l'appelant ne défait pas ce qui dépend de l'alerte, ex. ``retenue`` → ``annulee``).
     Un test d'inventaire échoue si une marque d'alerte est posée hors d'ici."""
     async with connexion.transaction():
-        if not await marque():
-            return DEJA
+        pose = await marque()
+    if pose is None:  # R2 (clôture lot 3) : une marque jamais confirmée, pas encore à reprendre : rien de ce qui dépend de l'alerte ne se fait, le passage suivant reprend
+        logger.warning(f"[.mark] {quoi}: an alert for it is in progress elsewhere, not yet confirmed; it is resumed after the delay if it never left")
+        return PERDU
+    if not pose:
+        return DEJA
     logger.error(f"[.mark] {quoi}: the restaurant is alerted")
     parti = False
     try:
@@ -526,6 +534,10 @@ async def marquer_puis_alerter(
     if not parti:
         logger.error(f"[.mark] {quoi}: the alert reached no one, its mark is undone for the next replay")
         return PERDU
+    try:  # R2 (clôture lot 3) : l'alerte est partie, sa marque n'est plus reprise ; une confirmation qui échoue laisse la marque à reprendre (au pire, une alerte de plus)
+        await confirmer()
+    except Exception:  # noqa: BLE001
+        logger.exception(f"[.mark] {quoi}: the alert left but its mark could not be confirmed; it may be said again after the resume delay")
     return PARTI
 
 

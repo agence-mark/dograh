@@ -87,6 +87,13 @@ ALTER TABLE resto_commande DROP COLUMN IF EXISTS annulation_alertee_le;
 ALTER TABLE resto_commande DROP COLUMN IF EXISTS alerte_nouvelle_le;
 ALTER TABLE resto_commande DROP COLUMN IF EXISTS allergies_alertees_par;
 
+-- Clôture lot 3, R2 du réaudit : une marque d'alerte attend sa confirmation. ``reprendre_le`` : l'heure à partir de laquelle un autre passage reprend une alerte
+-- marquée mais jamais confirmée (le processus s'est arrêté entre la marque et l'envoi) ; vide : l'alerte est partie (les marques recopiées ci-dessus sont parties).
+-- Le délai est un réglage du restaurant (Pierre, 02/12 : 5 minutes par défaut).
+ALTER TABLE resto_alerte ADD COLUMN IF NOT EXISTS reprendre_le timestamptz;
+ALTER TABLE resto_ticket ADD COLUMN IF NOT EXISTS alerte_reprendre_le timestamptz;
+ALTER TABLE resto_reglage ADD COLUMN IF NOT EXISTS reprise_de_l_alerte_min integer NOT NULL DEFAULT 5 CHECK (reprise_de_l_alerte_min BETWEEN 1 AND 120);
+
 INSERT INTO schema_version (version, description) VALUES
     (63, 'Module Restauration : une colonne par sens (âge de l''accord, essais, demande d''annulation, annulation par le client, cause), une ligne par alerte (resto_alerte)')
 ON CONFLICT (version) DO NOTHING;

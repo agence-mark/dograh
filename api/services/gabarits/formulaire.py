@@ -114,7 +114,7 @@ INVENTAIRE: dict[str, dict[str, tuple[str, str]]] = {
         "halal_restaurant": (C, "consigne_allergie"), "conservation_client_mois": (C, "reglages_du_module"), "prefixe_numero_court": (C, "reglages_du_module"),
         "numero_mode": (C, "reglages_du_module"), "prefixe_mixte": (C, "reglages_du_module"), "notes_libres": (C, "reglages_du_module"),
         "pause_caisse_pause_telephone": (C, "reglages_du_module"), "sources": (C, "reglages_du_module"), "moities_prix": (C, "reglages_du_module"),
-        "filet_retenue_min": (C, "reglages_du_module"),
+        "filet_retenue_min": (C, "reglages_du_module"), "reprise_de_l_alerte_min": (C, "reglages_du_module"),
         # Tranche 10B-c (migration 058) : les textes du ticket d'une commande modifiée, le changement d'un appel à l'autre
         "marque_modification": (C, "reglages_du_module"), "aucun_article_change": (C, "reglages_du_module"), "mot_du_retrait": (C, "reglages_du_module"),
         "changer_d_un_appel_a_l_autre": (C, "reglages_du_module"), "mot_du_remplacement": (C, "reglages_du_module"),
