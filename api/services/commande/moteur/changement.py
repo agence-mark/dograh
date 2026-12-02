@@ -34,6 +34,9 @@ from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
 
 CLE_ANNULATION_A_REFAIRE = "annulation_a_refaire"  # le numéro de la ligne dont la marque « accord retiré » ou l'annulation n'a pas abouti (une donnée, jamais un drapeau)
+# Clôture lot 1 (R-B) : la cause de cette annulation (``client``, ``allergie``, ``changement_non_fait``), à côté du numéro : avant, la clé disait « le client a confirmé »
+# même pour une allergie, et la fin d'appel annulait sans alerte. Absente (fiche d'avant) : ``client``.
+CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE = "cause_de_l_annulation_a_refaire"
 # 10B-c (C3) : le numéro long de la commande d'un AUTRE appel dont l'annulation, demandée au « oui », n'a pas pu être marquée en base (une donnée, jamais un drapeau)
 CLE_ANNULATION_DEMANDEE_A_REFAIRE = "annulation_demandee_a_refaire"
 
@@ -72,8 +75,10 @@ async def tenter_l_annulation(source: Source, p: dict[str, Any], numero: str, **
     except PANNES_DE_BASE:  # une panne ne garde jamais l'accord : il est retiré quand même (la fin de l'appel n'envoie rien), la trace est journalisée
         logger.exception("[.mark] la base est en panne à l'annulation d'une ligne : l'accord est retiré quand même, l'annulation est retentée aux tours suivants")
         p[CLE_ANNULATION_A_REFAIRE] = numero
+        p[CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE] = options.get("cause", "client")
         return None
     p.pop(CLE_ANNULATION_A_REFAIRE, None)
+    p.pop(CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE, None)
     return r
 
 
@@ -91,8 +96,10 @@ async def refaire_l_annulation(source: Source, p: dict[str, Any], appel_id: str 
         return
     if ETAPE.enregistree(p):
         p.pop(CLE_ANNULATION_A_REFAIRE, None)
+        p.pop(CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE, None)
         return
-    r = await tenter_l_annulation(source, p, str(numero), seulement_si_retenue=True)
+    cause = p.get(CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE)
+    r = await tenter_l_annulation(source, p, str(numero), seulement_si_retenue=True, **({"cause": cause} if cause else {}))
     if r is not None and r.statut not in ("OK", "DEJA_FAIT"):
         logger.warning(f"[.mark] la ligne à annuler n'est plus annulable ({r.statut}) : elle n'est plus retentée")
 
@@ -316,7 +323,7 @@ async def _revenir_a_la_commande_d_origine(source: Source, p: dict[str, Any], co
     """La neuve écrite pour rien est annulée comme une ligne de l'appel (T38 : une panne est retentée) ; la commande de l'autre appel redevient la commande de cet appel, telle
     qu'elle a été reprise (son total, son heure, ses remises : rien n'est rechiffré), et rien ne part ni ne s'annule en caisse. Le fait rendu est ``changement_annule``."""
     origine = p[ETAPE.CLE_ORIGINE_DE_LA_REPRISE]
-    await tenter_l_annulation(source, p, str(commande["numero"]))
+    await tenter_l_annulation(source, p, str(commande["numero"]), cause="changement_non_fait")  # CMD-16
     ETAPE.transition(p, ETAPE.ENREGISTREE_EN_BASE, faits=copy.deepcopy(origine["enregistree"]), empreinte=origine["empreinte"], commande=copy.deepcopy(origine["commande"]))
     return avec_le_panier(_r("OK", {"changement_annule": True, "numero_court": commande.get("numero_court")}, ""), p)
 

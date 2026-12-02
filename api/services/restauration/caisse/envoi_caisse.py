@@ -40,6 +40,7 @@ from api.services.restauration.caisse.prises.prise import (
     prise_de_l_etablissement,
 )
 from api.services.restauration.caisse.prises.modification import difference_des_lignes
+from api.services.restauration.caisse.qui_prevenir import le_restaurant_l_a_recue
 from api.services.restauration.envois_et_sms.secours import LIGNE_REMPLACE, NUMERO_MASQUE, RAISON_ALLERGIE_NON_TRANSMISE, secours_de_la_commande
 
 TENTATIVES_MAX = 5
@@ -343,11 +344,6 @@ async def _suites_de_l_envoi(connexion, organization_id: int | None, etablisseme
         await _prevenir_d_un_total_non_relu(connexion, organization_id, etablissement_id, numero, secours)
 
 
-def jamais_envoyee(etat: dict) -> bool:
-    """10B-c : la caisse n'a jamais pu recevoir cette commande (pas encore partie, aucune tentative, aucune référence de la caisse) : l'annuler ne dit rien à personne."""
-    return etat["statut"] in ("retenue", "nouvelle") and not etat["tentatives"] and not etat["ref_fournisseur"]
-
-
 async def ou_en_est_chez_la_caisse(prise: Prise | None, etat: dict) -> str:
     """10B-c (E6) : où en est la commande, relue chez la caisse quand sa fiche le permet (10B-a), sinon d'après son statut en base ; une lecture impossible vaut le statut
     en base (jamais un mot deviné)."""
@@ -368,12 +364,12 @@ async def annuler_en_caisse(connexion, organization_id: int | None, etablissemen
     if etat is None:
         return False
     async with connexion.transaction():  # second audit de Pierre (point 13) : « annulée chez nous » et « à dire à la caisse » tiennent ou tombent ensemble (jamais annulée sans être à dire)
-        if (await restauration.changer_statut(connexion, etablissement_id, numero, etat["statut"], "annulee", "agent")).statut != "OK":
+        if (await restauration.changer_statut(connexion, etablissement_id, numero, etat["statut"], "annulee", "agent", cause="remplacee" if remplacee else "client")).statut != "OK":
             return False
         await liaison_db.garder_l_annulation_a_dire(connexion, etablissement_id, numero)  # rejouable : ``dire_l_annulation`` la reprend telle qu'elle est
     if etat["statut"] != "retenue":  # audit de Pierre (point 4) : une retenue n'a jamais été dite au portail (``commande.creee`` part avec l'envoi) : aucun événement
         await _dire(connexion, organization_id, etablissement_id, numero, etat["statut"], "annulee")
-    if jamais_envoyee(etat):
+    if not le_restaurant_l_a_recue(etat):  # clôture lot 1 : la règle P3 est ``qui_prevenir``
         return True
     if prise is not None and prise.capacites.annulation:
         await dire_l_annulation(connexion, organization_id, etablissement_id, prise, numero, secours=secours)
@@ -393,9 +389,9 @@ async def retirer_l_ancienne(connexion, organization_id: int | None, etablisseme
     if etat is None or etat["statut"] in ("annulee", "refusee", "echec"):
         return
     await marquer_puis_alerter(
-        connexion, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(connexion, etablissement_id, numero),
+        connexion, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(connexion, etablissement_id, numero, RAISON_RETIRER_L_ANCIEN_TICKET),
         lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET),
-        defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(connexion, etablissement_id, numero), quoi=f"Order {numero}: replaced by a sent order, the till cannot withdraw it any more")
+        defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(connexion, etablissement_id, numero, RAISON_RETIRER_L_ANCIEN_TICKET), quoi=f"Order {numero}: replaced by a sent order, the till cannot withdraw it any more")
 
 
 def texte_de_la_commande_restee_nouvelle(commande: dict, minutes: int, delai_min: int | None = None) -> tuple[str, str]:

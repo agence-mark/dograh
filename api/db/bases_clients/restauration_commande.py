@@ -977,8 +977,8 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
         await connexion.execute(
             "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, heure_voulue, heure_annoncee, telephone, prenom, "
             "second_numero, adresse, zone_id, remises, sous_total, frais, total, paiement, note, statut, cree_par, appel_id, "
-            "cle_doublon, cree_le, maj_le, taux_tva_frais, consigne_livreur, remplace) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, $15, "
-            "$16::jsonb, $17, $24, $18, $19, $20, $21, $21, $22, $23, $25)",
+            "cle_doublon, cree_le, maj_le, taux_tva_frais, consigne_livreur, remplace, accord_donne_le) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, $15, "
+            "$16::jsonb, $17, $24, $18, $19, $20, $21, $21, $22, $23, $25, CASE WHEN $24 = 'retenue' THEN $21::timestamptz END)",
             numero, numero_court, etablissement_id, mode, heure_voulue, heure_annoncee, client["telephone"], client.get("prenom"),
             json.dumps(client["second_numero"]) if client.get("second_numero") else None,
             json.dumps(brouillon["adresse"]) if brouillon.get("adresse") else None,
@@ -1012,7 +1012,7 @@ async def _racine_du_remplacement(connexion: asyncpg.Connection, etablissement_i
     sinon L12 resterait en cuisine. Un refus (l'envoi vient de la prendre, sous le verrou c'est impossible) garde la visée : elle est partie, la neuve la remplace."""
     if visee["remplace"] is None or visee["statut"] not in ("retenue", "nouvelle") or visee["tentatives"] or visee["ref_fournisseur"] is not None:
         return remplace
-    if (await changer_statut(connexion, etablissement_id, remplace, visee["statut"], "annulee", source)).statut != "OK":
+    if (await changer_statut(connexion, etablissement_id, remplace, visee["statut"], "annulee", source, cause="remplacee")).statut != "OK":
         return remplace
     return visee["remplace"]
 
@@ -1155,12 +1155,13 @@ async def _reecrire_la_ligne(connexion: asyncpg.Connection, a: _ACommande, numer
         ancienne = await connexion.fetchrow(_LIRE_LA_LIGNE_A_REECRIRE, numero, a.etablissement_id, rouvrir, appel)
         if ancienne is None:
             return None
-        # Le nouveau « oui » efface la marque « accord retiré » (T35, 056) ET remet ``filet_alerte_le`` à zéro (055) : une ligne alertée par le filet puis rouverte redevient lue par le filet
-        # (sans cela, un appel planté après le nouveau « oui » ne serait plus jamais envoyé par le filet).
+        # Le nouveau « oui » efface les marques « accord retiré » (T35, 056) et « annulée par le client » (063), la cause d'annulation, et les alertes du filet de cette ligne
+        # (``resto_alerte``, 063) : une ligne alertée par le filet puis rouverte redevient lue par le filet (sans cela, un appel planté après le nouveau « oui » ne serait plus
+        # jamais envoyé par le filet). L'âge de l'accord repart du nouveau « oui » (``accord_donne_le``, 063).
         numero_court = await connexion.fetchval(
             "UPDATE mark.resto_commande SET mode = $3, heure_voulue = $4, heure_annoncee = $5, telephone = $6, prenom = $7, second_numero = $8::jsonb, adresse = $9::jsonb, "
-            "zone_id = $10, remises = $11::jsonb, sous_total = $12, frais = $13, total = $14, paiement = $15::jsonb, note = $16, maj_le = $17, taux_tva_frais = $18, "
-            "consigne_livreur = $19, numero_court = $20, statut = 'retenue', accord_retire_le = NULL, filet_alerte_le = NULL WHERE numero = $1 AND site_id = $2 AND (statut = 'retenue' OR ($21::boolean AND statut = 'annulee' "
+            "zone_id = $10, remises = $11::jsonb, sous_total = $12, frais = $13, total = $14, paiement = $15::jsonb, note = $16, maj_le = $17, accord_donne_le = $17, taux_tva_frais = $18, "
+            "consigne_livreur = $19, numero_court = $20, statut = 'retenue', accord_retire_le = NULL, annulee_par_le_client_le = NULL, cause_annulation = NULL WHERE numero = $1 AND site_id = $2 AND (statut = 'retenue' OR ($21::boolean AND statut = 'annulee' "
             "AND envoyee_le IS NULL AND appel_id IS NOT DISTINCT FROM $22)) RETURNING numero_court",
             numero, a.etablissement_id, a.mode, a.heure_voulue, a.heure_annoncee, client["telephone"], client.get("prenom"),
             json.dumps(client["second_numero"]) if client.get("second_numero") else None, json.dumps(brouillon["adresse"]) if brouillon.get("adresse") else None,
@@ -1170,6 +1171,7 @@ async def _reecrire_la_ligne(connexion: asyncpg.Connection, a: _ACommande, numer
         )
         if numero_court is None:
             return None
+        await connexion.execute("DELETE FROM mark.resto_alerte WHERE site_id = $1 AND numero = $2 AND raison = ANY($3::text[])", a.etablissement_id, numero, list(ALERTES_D_UNE_RETENUE))
         await connexion.execute("DELETE FROM mark.resto_commande_ligne WHERE numero = $1 AND site_id = $2", numero, a.etablissement_id)
         await _ecrire_les_lignes(connexion, numero, a.etablissement_id, a.calculees)
         await connexion.execute(
@@ -1255,14 +1257,26 @@ _HORS_DU_COMPTE = (
 )
 
 
+
+# Clôture lot 1 (063, CMD-10, CMD-16 ; glossaire § C) : pourquoi une commande est ``annulee``, liste fermée (la base la tient aussi)
+CAUSES_D_ANNULATION = frozenset({"client", "remplacee", "allergie", "caisse", "portail", "changement_non_fait"})
+CAUSE_PAR_SOURCE = {"caisse": "caisse", "portail": "portail"}
+# Les alertes d'une ligne ``retenue`` (``resto_alerte.raison``) : celle du filet (appel jamais fini) et celle de l'accord retiré ; un nouveau « oui » les efface
+ALERTES_D_UNE_RETENUE = ("filet", "accord_retire")
+
 async def changer_statut(
-    connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, de: str, vers: str, source: str
+    connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, de: str, vers: str, source: str, *, cause: str | None = None
 ) -> Resultat:
-    """Un pas du chemin fermé. ``OK`` ; ``DEJA_FAIT`` quand la commande est déjà à ``vers`` (le second geste identique,
+    """Un pas du chemin fermé. Clôture lot 1 (063, CMD-10) : vers ``annulee``, ``cause`` dit pourquoi (``CAUSES_D_ANNULATION``) ; sans cause, la source la donne quand elle
+    suffit (``caisse``, ``portail``), sinon la cause reste inconnue (vide, P8). Vers ``nouvelle`` ou ``envoyee``, l'horloge des essais (``dernier_essai_le``) repart. ``OK`` ; ``DEJA_FAIT`` quand la commande est déjà à ``vers`` (le second geste identique,
     jamais d'écrasement) ; ``INTERDIT`` quand ``de`` n'est pas le statut actuel ou que le pas n'est pas permis ;
     ``INTROUVABLE`` : pas une commande de CET établissement."""
     if source not in SOURCES or de not in TRANSITIONS or vers not in TRANSITIONS:
         return Resultat("ARGUMENT_INVALIDE", manque="statut")
+    if cause is not None and (vers != "annulee" or cause not in CAUSES_D_ANNULATION):
+        return Resultat("ARGUMENT_INVALIDE", manque="cause")
+    if vers == "annulee" and cause is None:
+        cause = CAUSE_PAR_SOURCE.get(source)
     try:
         numero = uuid.UUID(str(numero))
     except ValueError:
@@ -1278,11 +1292,12 @@ async def changer_statut(
         await poser_session(connexion, source, f"statut:{source}")
         # Le statut de départ est vérifié PAR LA REQUÊTE : deux gestes simultanés, un seul passe.
         passee = await connexion.fetchrow(
-            "UPDATE mark.resto_commande SET statut = $4, maj_le = $5, tentatives = tentatives + CASE WHEN $4 = 'envoyee' THEN 1 ELSE 0 END, "
+            "UPDATE mark.resto_commande SET statut = $4, maj_le = $5, tentatives = tentatives + CASE WHEN $4 = 'envoyee' THEN 1 ELSE 0 END, cause_annulation = $6, "
+            "dernier_essai_le = CASE WHEN $4 IN ('nouvelle', 'envoyee') THEN $5 ELSE dernier_essai_le END, "
             # Lot 16 : l'heure de l'envoi (la montre du suivi « restée nouvelle ») et celle de l'acceptation, posées par la couche d'accès, de l'heure de la source d'heure (D6)
             "envoyee_le = CASE WHEN $4 = 'envoyee' THEN $5 ELSE envoyee_le END, acceptee_le = CASE WHEN $4 = 'acceptee' AND acceptee_le IS NULL THEN $5 ELSE acceptee_le END "
             "WHERE numero = $1 AND site_id = $2 AND statut = $3 RETURNING telephone, " + _HORS_DU_COMPTE,
-            numero, etablissement_id, de, vers, maintenant_,
+            numero, etablissement_id, de, vers, maintenant_, cause,
         )
         if passee is not None and vers in SORTIES_DU_COMPTE and not passee["hors_du_compte"]:
             await _retirer_du_compte_du_client(connexion, etablissement_id, passee["telephone"], maintenant_)
@@ -1310,7 +1325,7 @@ async def accorder_la_retenue(
             await transaction.rollback()
             return Resultat("REFUSEE", {"raison": "deja_remplacee"}, "")
         if ancienne is not None:
-            await changer_statut(connexion, etablissement_id, ancienne[0], ancienne[1], "annulee", source)
+            await changer_statut(connexion, etablissement_id, ancienne[0], ancienne[1], "annulee", source, cause="remplacee")
         resultat = await changer_statut(connexion, etablissement_id, numero, "retenue", "nouvelle", source)
     except BaseException:
         await transaction.rollback()

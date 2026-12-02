@@ -324,21 +324,21 @@ async def commandes_a_reprendre(connexion: asyncpg.Connection, etablissement_id:
     maintenant_ = await maintenant(connexion)
     lignes = await connexion.fetch(
         "SELECT numero FROM mark.resto_commande WHERE site_id = $1 AND statut IN ('nouvelle', 'envoyee') "
-        "AND cree_par <> 'caisse' AND ref_fournisseur IS NULL AND (maj_le <= $2::timestamptz - (LEAST(power(2, tentatives), 15) * interval '1 minute') "
-        "OR (heure_annoncee IS NOT NULL AND heure_annoncee - $4::interval <= $2::timestamptz AND maj_le <= $2::timestamptz - interval '1 minute')) "
-        f"AND NOT EXISTS (SELECT 1 FROM mark.resto_ticket t WHERE t.numero = resto_commande.numero) AND NOT {REMPLACEE_PAR_UNE_NEUVE} ORDER BY maj_le LIMIT $3",
+        "AND cree_par <> 'caisse' AND ref_fournisseur IS NULL AND (coalesce(dernier_essai_le, cree_le) <= $2::timestamptz - (LEAST(power(2, tentatives), 15) * interval '1 minute') "
+        "OR (heure_annoncee IS NOT NULL AND heure_annoncee - $4::interval <= $2::timestamptz AND coalesce(dernier_essai_le, cree_le) <= $2::timestamptz - interval '1 minute')) "
+        f"AND NOT EXISTS (SELECT 1 FROM mark.resto_ticket t WHERE t.numero = resto_commande.numero) AND NOT {REMPLACEE_PAR_UNE_NEUVE} ORDER BY coalesce(dernier_essai_le, cree_le) LIMIT $3",
         etablissement_id, maintenant_, limite, MARGE_AVANT_L_HEURE,
     )
     return [str(r["numero"]) for r in lignes]
 
 
 async def compter_un_essai_rate(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, *, ajouter: bool = True) -> int:
-    """Un essai d'envoi qui n'a pas abouti : ``tentatives`` + 1 (et ``maj_le``, qui espace la reprise). Le PREMIER envoi (``nouvelle`` -> ``envoyee``) compte
+    """Un essai d'envoi qui n'a pas abouti : ``tentatives`` + 1 (et ``dernier_essai_le``, qui espace la reprise ; clôture lot 1). Le PREMIER envoi (``nouvelle`` -> ``envoyee``) compte
     déjà son essai par ``changer_statut`` : ``ajouter=False`` ne fait que relire. Rend le nombre d'essais."""
     maintenant_ = await maintenant(connexion)
     return int(
         await connexion.fetchval(
-            "UPDATE mark.resto_commande SET tentatives = tentatives + CASE WHEN $4 THEN 1 ELSE 0 END, maj_le = $3 WHERE numero = $1 AND site_id = $2 RETURNING tentatives",
+            "UPDATE mark.resto_commande SET tentatives = tentatives + CASE WHEN $4 THEN 1 ELSE 0 END, dernier_essai_le = $3 WHERE numero = $1 AND site_id = $2 RETURNING tentatives",
             uuid.UUID(str(numero)), etablissement_id, maintenant_, ajouter,
         )
         or 0
@@ -402,64 +402,72 @@ async def annulations_a_reprendre(connexion: asyncpg.Connection, etablissement_i
     """Les commandes de CET établissement dont l'annulation reste à dire à la caisse (et qui n'ont pas encore alerté), la reprise espacée comme celle des envois (2, 4, 8 puis
     15 minutes après le dernier essai). Rejouable sans effet double : annuler deux fois ne change rien chez la caisse (prouvé en 04)."""
     lignes = await connexion.fetch(
-        "SELECT numero FROM mark.resto_commande WHERE site_id = $1 AND annulation_a_dire_le IS NOT NULL AND annulation_alertee_le IS NULL "
+        "SELECT numero FROM mark.resto_commande WHERE site_id = $1 AND annulation_a_dire_le IS NOT NULL AND NOT EXISTS (SELECT 1 FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison = 'annulation_perdue') "
         "AND coalesce(annulation_essai_le, annulation_a_dire_le) <= $2::timestamptz - (LEAST(power(2, annulation_essais), 15) * interval '1 minute') ORDER BY annulation_a_dire_le LIMIT $3",
         etablissement_id, await maintenant(connexion), limite,
     )
     return [str(r["numero"]) for r in lignes]
 
 
-_MAJ_LE_AVANT_LA_MARQUE: dict[tuple[int, str], datetime | None] = {}  # (site, numéro) -> ``maj_le`` d'avant la marque d'alerte ; vit le temps d'une alerte, retiré par ``defaire`` ou par la marque suivante
+# Clôture lot 1 (063, CMD-9) : une alerte posée = une ligne de ``resto_alerte`` (commande, raison, appel), au plus une par cause. Les raisons des marques :
+ALERTE_DU_FILET = "filet"  # une ``retenue`` dont l'appel n'a jamais fini
+ALERTE_ACCORD_RETIRE = "accord_retire"
+ALERTE_ANNULATION_PERDUE = "annulation_perdue"
+ALERTE_RESTEE_NOUVELLE = "restee_nouvelle"
+ALERTE_ALLERGIE = "allergie_non_transmise"
 
 
-async def _noter_maj_le_avant_la_marque(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> None:
-    """Audit final (F4) : la marque d'une alerte fait avancer ``maj_le`` (déclencheur ``resto_maj_le``) ; ``maj_le`` est aussi l'ÂGE de la commande que le filet lit. Défaire une marque
-    sans rendre l'âge d'avant ferait attendre le passage suivant, qui devait alerter : l'âge d'avant est gardé ici, rendu par ``defaire_*``."""
-    _MAJ_LE_AVANT_LA_MARQUE[(etablissement_id, str(numero))] = await connexion.fetchval(
-        "SELECT maj_le FROM mark.resto_commande WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
+async def _poser_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, condition: str, appel_id: str | None = None) -> bool:
+    """Pose la marque ``raison`` sur la commande de CET établissement qui remplit ``condition`` (SQL sur ``resto_commande``, écrit ici, jamais reçu de dehors) : ``True`` pour la
+    SEULE requête qui la pose (la contrainte ``resto_alerte_une_par_cause`` tranche entre deux processus). La marque ne touche plus la commande : son âge ne bouge pas."""
+    return bool(await connexion.fetchval(
+        "INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, le) SELECT site_id, numero, $3, $4, $5 FROM mark.resto_commande "
+        f"WHERE site_id = $1 AND numero = $2 AND ({condition}) ON CONFLICT DO NOTHING RETURNING 1",
+        etablissement_id, uuid.UUID(str(numero)), raison, appel_id, await maintenant(connexion)))
 
 
-async def _rendre_l_age_d_avant_la_marque(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> None:
-    avant = _MAJ_LE_AVANT_LA_MARQUE.pop((etablissement_id, str(numero)), None)
-    if avant is not None:
-        await connexion.execute("UPDATE mark.resto_commande SET maj_le = $3 WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)), avant)
+async def marquer_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, appel_id: str | None = None) -> bool:
+    """Pose la marque d'une alerte ``raison`` sur la commande (une par cause et par appel ; sans appel, une seule) : ``True`` pour la seule requête qui la pose."""
+    return await _poser_l_alerte(connexion, etablissement_id, numero, raison, "true", appel_id)
+
+
+async def defaire_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, appel_id: str | None = None) -> None:
+    """Audit final (F4) : défait une marque quand l'alerte posée n'est partie par aucun canal ; le passage suivant la repose. L'âge de la commande n'a jamais bougé."""
+    await connexion.execute("DELETE FROM mark.resto_alerte WHERE site_id = $1 AND numero = $2 AND raison = $3 AND appel_id IS NOT DISTINCT FROM $4",
+                            etablissement_id, uuid.UUID(str(numero)), raison, appel_id)
+
+
+def _sans_l_alerte(raisons: tuple[str, ...], table: str = "resto_commande") -> str:
+    """Le filtre SQL « aucune de ces marques sur la commande » (raisons écrites ici, jamais reçues de dehors)."""
+    return f"NOT EXISTS (SELECT 1 FROM mark.resto_alerte al WHERE al.numero = {table}.numero AND al.raison IN ({', '.join(repr(r) for r in raisons)}))"
 
 
 async def marquer_l_alerte_d_annulation(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> bool:
     """Pose l'heure de l'alerte « annulation jamais arrivée en caisse » : ``True`` pour le SEUL appel qui la pose (une alerte par commande)."""
-    await _noter_maj_le_avant_la_marque(connexion, etablissement_id, numero)
-    return bool(
-        await connexion.fetchval(
-            "UPDATE mark.resto_commande SET annulation_alertee_le = $3 WHERE numero = $1 AND site_id = $2 AND annulation_a_dire_le IS NOT NULL AND annulation_alertee_le IS NULL RETURNING 1",
-            uuid.UUID(str(numero)), etablissement_id, await maintenant(connexion),
-        )
-    )
+    return await _poser_l_alerte(connexion, etablissement_id, numero, ALERTE_ANNULATION_PERDUE, "annulation_a_dire_le IS NOT NULL")
 
 
 async def commandes_retenues_a_reprendre(
     connexion: asyncpg.Connection, etablissement_id: int, *, jusqu_a: datetime, apres: tuple[datetime, str] | None = None, limite: int = 50
 ) -> list[tuple[str, str, datetime]]:
-    """Lot 8b-1a (E11) : une page des commandes ``retenue`` de CET établissement, avec un appel, qui n'ont plus bougé depuis ``jusqu_a`` : ``(numero, appel_id, maj_le)``,
-    dans l'ordre ``(maj_le, numero)``, après ``apres`` (la dernière ligne de la page d'avant). Le rattrapage lit toutes les pages et n'envoie que celles dont l'appel est
+    """Lot 8b-1a (E11) : une page des commandes ``retenue`` de CET établissement, avec un appel, accordées avant ``jusqu_a`` : ``(numero, appel_id, âge de l'accord)``
+    (clôture lot 1 : ``accord_donne_le``, sinon la création), dans l'ordre ``(âge, numero)``, après ``apres`` (la dernière ligne de la page d'avant). Le rattrapage lit toutes les pages et n'envoie que celles dont l'appel est
     fini : une page pleine d'appels encore en cours ne cache jamais la suivante (audit 8b-1a, R2). Sans appel : jamais relue (rien ne dit qu'il est fini). Déjà alertée par le
     filet (lot 8b-1b) : plus relue."""
     de_maj, de_numero = apres if apres is not None else (None, None)
     lignes = await connexion.fetch(
-        "SELECT numero, appel_id, maj_le FROM mark.resto_commande WHERE site_id = $1 AND statut = 'retenue' AND appel_id IS NOT NULL AND filet_alerte_le IS NULL AND maj_le <= $2 "
-        "AND ($4::timestamptz IS NULL OR (maj_le, numero) > ($4::timestamptz, $5::uuid)) ORDER BY maj_le, numero LIMIT $3",
+        "SELECT numero, appel_id, coalesce(accord_donne_le, cree_le) AS age FROM mark.resto_commande WHERE site_id = $1 AND statut = 'retenue' AND appel_id IS NOT NULL "
+        f"AND {_sans_l_alerte((ALERTE_DU_FILET, ALERTE_ACCORD_RETIRE))} AND coalesce(accord_donne_le, cree_le) <= $2 "
+        "AND ($4::timestamptz IS NULL OR (coalesce(accord_donne_le, cree_le), numero) > ($4::timestamptz, $5::uuid)) ORDER BY 3, numero LIMIT $3",
         etablissement_id, jusqu_a, limite, de_maj, de_numero,
     )
-    return [(str(r["numero"]), r["appel_id"], r["maj_le"]) for r in lignes]
+    return [(str(r["numero"]), r["appel_id"], r["age"]) for r in lignes]
 
 
-async def marquer_l_alerte_du_filet(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
-    """Lot 8b-1b (T24 (1)) : pose l'heure de l'alerte du filet sur une commande encore ``retenue`` ; ``True`` pour le SEUL appel qui la pose (une alerte par commande)."""
-    await _noter_maj_le_avant_la_marque(connexion, etablissement_id, numero)
-    pose = await connexion.fetchval(
-        "UPDATE mark.resto_commande SET filet_alerte_le = $3 WHERE site_id = $1 AND numero = $2 AND statut = 'retenue' AND filet_alerte_le IS NULL RETURNING 1",
-        etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion),
-    )
-    return bool(pose)
+async def marquer_l_alerte_du_filet(connexion: asyncpg.Connection, etablissement_id: int, numero: str, raison: str = ALERTE_DU_FILET) -> bool:
+    """Lot 8b-1b (T24 (1)) : pose la marque d'une alerte sur une commande encore ``retenue`` (``raison`` : celle du filet, ou ``accord_retire``) ; ``True`` pour le SEUL appel
+    qui la pose (une alerte par cause et par commande, clôture lot 1)."""
+    return await _poser_l_alerte(connexion, etablissement_id, numero, raison, "statut = 'retenue'")
 
 
 # 10B-c (audit de Pierre, point 2) : une neuve PARTIE (chez la caisse : relue, référencée ou imprimée), jamais une neuve tenue seulement en base
@@ -471,7 +479,7 @@ _NEUVE_PARTIE = (
 
 async def anciennes_a_retirer(connexion: asyncpg.Connection, etablissement_id: int, *, limite: int = 50) -> list[str]:
     """10B-c (audit de Pierre, point 2) : les commandes de CET établissement encore vivantes (ni annulées, ni refusées, ni en échec, ni ``retenue``) dont une neuve qui les
-    remplace (directement ou par la chaîne ``remplace``) est déjà partie : la fin de l'appel n'a pas pu les retirer (coupure entre l'envoi de la neuve et le retrait). Pas encore alertées (``filet_alerte_le``) : une
+    remplace (directement ou par la chaîne ``remplace``) est déjà partie : la fin de l'appel n'a pas pu les retirer (coupure entre l'envoi de la neuve et le retrait). Pas encore alertées (marque ``retirer_l_ancien_ticket``) : une
     ancienne que le filet n'a pas pu retirer n'est plus relue. Numéros longs, les plus anciennes d'abord."""
     lignes = await connexion.fetch(
         # lue depuis les neuves (index ``resto_commande_remplace_idx``), jamais en balayant toutes les commandes vivantes du site ; reprise 5 (m1) : toute la chaîne ``remplace``
@@ -480,23 +488,18 @@ async def anciennes_a_retirer(connexion: asyncpg.Connection, etablissement_id: i
         f"SELECT n.numero, n.remplace FROM mark.resto_commande n WHERE n.site_id = $1 AND n.remplace IS NOT NULL AND {_NEUVE_PARTIE} "
         "UNION SELECT p.numero, p.remplace FROM mark.resto_commande p JOIN chaine c ON p.numero = c.remplace AND p.site_id = $1 WHERE p.remplace IS NOT NULL) "
         "SELECT DISTINCT a.numero, a.maj_le FROM chaine ch JOIN mark.resto_commande a ON a.site_id = $1 AND a.numero = ch.remplace "
-        "WHERE a.statut NOT IN ('annulee', 'refusee', 'echec', 'retenue') AND a.filet_alerte_le IS NULL "
+        f"WHERE a.statut NOT IN ('annulee', 'refusee', 'echec', 'retenue') AND {_sans_l_alerte(('retirer_l_ancien_ticket',), 'a')} "
         "ORDER BY a.maj_le, a.numero LIMIT $2",
         etablissement_id, limite,
     )
     return [str(r["numero"]) for r in lignes]
 
 
-async def marquer_l_alerte_d_une_commande_partie(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
-    """10B-c (audit de Pierre, points 2 et 5) : pose l'heure de l'alerte sur une commande partie que le code ne peut plus retirer (ancienne déjà remise, annulation restée à
-    poser sur une commande déjà remise) ; ``True`` pour le SEUL appel qui la pose (une alerte par commande). Jamais sur une ``retenue`` : elle a sa propre marque du filet
-    (``marquer_l_alerte_du_filet``)."""
-    await _noter_maj_le_avant_la_marque(connexion, etablissement_id, numero)
-    pose = await connexion.fetchval(
-        "UPDATE mark.resto_commande SET filet_alerte_le = $3 WHERE site_id = $1 AND numero = $2 AND statut <> 'retenue' AND filet_alerte_le IS NULL RETURNING 1",
-        etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion),
-    )
-    return bool(pose)
+async def marquer_l_alerte_d_une_commande_partie(connexion: asyncpg.Connection, etablissement_id: int, numero: str, raison: str) -> bool:
+    """10B-c (audit de Pierre, points 2 et 5) : pose la marque de l'alerte ``raison`` sur une commande partie que le code ne peut plus retirer (ancienne déjà remise, annulation
+    restée à poser sur une commande déjà remise) ; ``True`` pour le SEUL appel qui la pose (une alerte par cause et par commande, clôture lot 1). Jamais sur une ``retenue`` :
+    elle a ses marques à elle (``marquer_l_alerte_du_filet``)."""
+    return await _poser_l_alerte(connexion, etablissement_id, numero, raison, "statut <> 'retenue'")
 
 
 async def note_de_la_retenue(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> tuple[str | None, str | None] | None:
@@ -516,15 +519,10 @@ async def completer_la_note_de_la_retenue(connexion: asyncpg.Connection, etablis
 
 async def marquer_l_allergie_alertee(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str) -> bool:
     """Second audit de Pierre (point 2, reprise 5) : note que l'appel ``appel_id`` a alerté le restaurant d'une allergie dite au rappel sur cette commande ; ``True`` pour la SEULE
-    requête qui l'y ajoute (une alerte par appel et par commande, que la fin de l'appel ou le filet la joue). Sans identifiant d'appel : ``False``, rien n'est noté."""
+    requête qui la pose (une alerte par appel et par commande, que la fin de l'appel ou le filet la joue). Sans identifiant d'appel : ``False``, rien n'est noté."""
     if not appel_id:
         return False
-    await _noter_maj_le_avant_la_marque(connexion, etablissement_id, numero)
-    pose = await connexion.fetchval(
-        "UPDATE mark.resto_commande SET allergies_alertees_par = array_append(allergies_alertees_par, $3) WHERE site_id = $1 AND numero = $2 AND NOT ($3 = ANY(allergies_alertees_par)) RETURNING 1",
-        etablissement_id, uuid.UUID(str(numero)), appel_id,
-    )
-    return bool(pose)
+    return await marquer_l_alerte(connexion, etablissement_id, numero, ALERTE_ALLERGIE, appel_id)
 
 
 # 10B-c (C3) : les statuts où une annulation demandée n'a plus rien à régler (déjà finie, ou jamais passée)
@@ -534,20 +532,20 @@ _FINAUX_DE_L_ANNULATION = ("annulee", "refusee", "terminee", "echec")
 async def demander_l_annulation(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str) -> bool:
     """10B-c (C3) : au « oui » d'une annulation d'une commande d'un AUTRE appel, la marque « annulation demandée par cet appel » ; rien n'est dit à la caisse pendant l'appel,
     la fin de l'appel (ou le filet) la règle. ``True`` si la commande de CET établissement porte la marque de cet appel (posée ici, ou déjà) ; une marque d'un autre appel est
-    gardée (la première demande règle). ``maj_le`` suit : le filet compte depuis la demande, comme depuis le dernier « oui » d'une retenue.
+    gardée (la première demande règle). ``annulation_demandee_le`` suit (clôture lot 1, 063) : le filet compte depuis la demande, comme depuis le dernier « oui » d'une retenue.
     Audit de Pierre (point 4) : la commande visée est une neuve qui en remplace une autre : la marque se pose AUSSI sur sa racine (jamais sur une commande déjà finale, la requête
     les écarte) ; second audit : même quand la neuve est partie, tant que l'appel qui l'a écrite n'a pas retiré son origine (coupure avant la fin) ; ``True`` dès qu'une des deux porte
     la marque de cet appel. Reprise 5 (relecteur 2, G1) : dans la MÊME requête, la neuve encore ``retenue`` que cet appel a écrite (``remplace`` = la commande visée ou sa racine) perd son accord
-    (``accord_retire_le``) : un serveur mort avant la fiche finale ne la laisse plus partir en cuisine, le filet n'a qu'une porte de décision. Second audit de Pierre : sans identifiant d'appel (``""``), aucune marque n'est posée
+    (``annulee_par_le_client_le`` depuis la 063 : le client a annulé, aucune alerte) : un serveur mort avant la fiche finale ne la laisse plus partir en cuisine, le filet n'a qu'une porte de décision. Second audit de Pierre : sans identifiant d'appel (``""``), aucune marque n'est posée
     (une marque vide ne serait réglée par aucune fin d'appel ni aucun filet) : ``False``."""
     if not appel_id:
         return False
     poses = await connexion.fetch(
         "WITH visee AS (SELECT numero, remplace, statut, tentatives, ref_fournisseur FROM mark.resto_commande WHERE numero = $1 AND site_id = $2), "
         "cibles AS (SELECT numero FROM visee UNION SELECT remplace FROM visee WHERE remplace IS NOT NULL), "
-        "neuves AS (UPDATE mark.resto_commande SET accord_retire_le = coalesce(accord_retire_le, $4) WHERE site_id = $2 AND statut = 'retenue' AND appel_id = $3 "
+        "neuves AS (UPDATE mark.resto_commande SET annulee_par_le_client_le = coalesce(annulee_par_le_client_le, $4) WHERE site_id = $2 AND statut = 'retenue' AND appel_id = $3 "
         "AND remplace IN (SELECT numero FROM cibles) RETURNING numero) "
-        "UPDATE mark.resto_commande SET annulation_demandee_par = coalesce(annulation_demandee_par, $3), maj_le = $4 WHERE site_id = $2 "
+        "UPDATE mark.resto_commande SET annulation_demandee_par = coalesce(annulation_demandee_par, $3), annulation_demandee_le = $4 WHERE site_id = $2 "
         "AND numero IN (SELECT numero FROM cibles) AND statut <> ALL($5::text[]) RETURNING annulation_demandee_par",
         uuid.UUID(str(numero)), etablissement_id, appel_id, await maintenant(connexion), list(_FINAUX_DE_L_ANNULATION),
     )
@@ -559,13 +557,13 @@ async def retirer_la_demande_d_annulation(connexion: asyncpg.Connection, etablis
     et de sa racine (``remplace``, marquée avec elle par ``demander_l_annulation``), en UNE requête ; une marque d'un autre appel n'est jamais touchée. ``True`` si une
     marque est retirée."""
     retirees = await connexion.fetch(
-        "WITH neuves AS (UPDATE mark.resto_commande SET accord_retire_le = NULL WHERE site_id = $2 AND statut = 'retenue' AND appel_id = $3 "
-        "AND accord_retire_le IS NOT NULL AND remplace IN (SELECT numero FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 "
+        "WITH neuves AS (UPDATE mark.resto_commande SET annulee_par_le_client_le = NULL WHERE site_id = $2 AND statut = 'retenue' AND appel_id = $3 "
+        "AND annulee_par_le_client_le IS NOT NULL AND remplace IN (SELECT numero FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 "
         "UNION SELECT remplace FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 AND remplace IS NOT NULL) RETURNING numero) "
-        "UPDATE mark.resto_commande SET annulation_demandee_par = NULL, maj_le = $4 WHERE site_id = $2 AND annulation_demandee_par = $3 "
+        "UPDATE mark.resto_commande SET annulation_demandee_par = NULL, annulation_demandee_le = NULL WHERE site_id = $2 AND annulation_demandee_par = $3 "
         "AND numero IN (SELECT numero FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 "
         "UNION SELECT remplace FROM mark.resto_commande WHERE numero = $1 AND site_id = $2 AND remplace IS NOT NULL) RETURNING numero",
-        uuid.UUID(str(numero)), etablissement_id, appel_id, await maintenant(connexion),
+        uuid.UUID(str(numero)), etablissement_id, appel_id,
     )
     return bool(retirees)
 
@@ -584,7 +582,7 @@ async def annulation_demandee_par_un_autre_appel(connexion: asyncpg.Connection, 
 async def annulations_demandees(connexion: asyncpg.Connection, etablissement_id: int, appels: list[str]) -> list[str]:
     """10B-c (C3) : les commandes de CET établissement dont l'annulation a été demandée par l'un de ces appels et reste à régler (numéros longs, les plus anciennes d'abord)."""
     lignes = await connexion.fetch(
-        "SELECT numero FROM mark.resto_commande WHERE site_id = $1 AND annulation_demandee_par = ANY($2::text[]) AND statut <> ALL($3::text[]) ORDER BY maj_le, numero",
+        "SELECT numero FROM mark.resto_commande WHERE site_id = $1 AND annulation_demandee_par = ANY($2::text[]) AND statut <> ALL($3::text[]) ORDER BY annulation_demandee_le, numero",
         etablissement_id, list(appels), list(_FINAUX_DE_L_ANNULATION),
     )
     return [str(r["numero"]) for r in lignes]
@@ -594,7 +592,7 @@ async def annulations_demandees_sur_une_commande_remise(connexion: asyncpg.Conne
     """Second audit de Pierre (petits lus) : les commandes de CET établissement dont l'annulation a été demandée par l'un de ces appels et qui ont été REMISES (``terminee``) entre-temps :
     il n'y a plus rien à retirer, mais le restaurant doit savoir que le client l'a annulée (numéros longs, les plus anciennes d'abord)."""
     lignes = await connexion.fetch(
-        "SELECT numero FROM mark.resto_commande WHERE site_id = $1 AND annulation_demandee_par = ANY($2::text[]) AND statut = 'terminee' ORDER BY maj_le, numero",
+        "SELECT numero FROM mark.resto_commande WHERE site_id = $1 AND annulation_demandee_par = ANY($2::text[]) AND statut = 'terminee' ORDER BY annulation_demandee_le, numero",
         etablissement_id, list(appels),
     )
     return [str(r["numero"]) for r in lignes]
@@ -603,40 +601,55 @@ async def annulations_demandees_sur_une_commande_remise(connexion: asyncpg.Conne
 async def annulations_demandees_a_reprendre(
     connexion: asyncpg.Connection, etablissement_id: int, *, apres: tuple[datetime, str] | None = None, limite: int = 50
 ) -> list[tuple[str, str, datetime]]:
-    """10B-c (C3) : le filet, une page des annulations demandées encore à régler dans CET établissement : ``(numero, appel qui l'a demandée, maj_le)``, dans l'ordre
-    ``(maj_le, numero)``, après ``apres`` (la dernière ligne de la page d'avant) ; le filet ne règle que celles dont l'appel est fini (même règle que les retenues)."""
+    """10B-c (C3) : le filet, une page des annulations demandées encore à régler dans CET établissement : ``(numero, appel qui l'a demandée, heure de la demande)``, dans l'ordre
+    ``(heure de la demande, numero)``, après ``apres`` (la dernière ligne de la page d'avant) ; le filet ne règle que celles dont l'appel est fini (même règle que les retenues)."""
     de_maj, de_numero = apres if apres is not None else (None, None)
     lignes = await connexion.fetch(
-        "SELECT numero, annulation_demandee_par, maj_le FROM mark.resto_commande WHERE site_id = $1 AND annulation_demandee_par IS NOT NULL AND statut <> ALL($2::text[]) "
-        "AND ($4::timestamptz IS NULL OR (maj_le, numero) > ($4::timestamptz, $5::uuid)) ORDER BY maj_le, numero LIMIT $3",
+        "SELECT numero, annulation_demandee_par, coalesce(annulation_demandee_le, maj_le) AS demandee_le FROM mark.resto_commande WHERE site_id = $1 AND annulation_demandee_par IS NOT NULL "
+        "AND statut <> ALL($2::text[]) AND ($4::timestamptz IS NULL OR (coalesce(annulation_demandee_le, maj_le), numero) > ($4::timestamptz, $5::uuid)) ORDER BY 3, numero LIMIT $3",
         etablissement_id, list(_FINAUX_DE_L_ANNULATION), limite, de_maj, de_numero,
     )
-    return [(str(r["numero"]), r["annulation_demandee_par"], r["maj_le"]) for r in lignes]
+    return [(str(r["numero"]), r["annulation_demandee_par"], r["demandee_le"]) for r in lignes]
 
 
-async def marquer_l_accord_retire(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> None:
-    """Lot 8b-3 (T35) : pose la marque « accord retiré » sur une commande encore ``retenue`` (le client a dit une allergie après son « oui »). Posée AVANT la tentative de l'annuler :
-    si l'annulation échoue puis que l'appel plante, le filet lit la marque et n'envoie pas la ligne. Un nouveau « oui » l'efface (``reecrire_la_commande``)."""
+async def marquer_l_accord_retire(connexion: asyncpg.Connection, etablissement_id: int, numero: str, *, par_le_client: bool = False) -> None:
+    """Lot 8b-3 (T35) : pose la marque qui garde une commande encore ``retenue`` hors de la cuisine. Posée AVANT la tentative de l'annuler : si l'annulation échoue puis que
+    l'appel plante, le filet lit la marque et n'envoie pas la ligne. Un nouveau « oui » l'efface (``reecrire_la_commande``). Clôture lot 1 (CMD-3, 063) : deux marques, un sens
+    chacune : ``accord_retire_le`` = une allergie dite après le « oui » (le restaurant est alerté si l'appel finit ainsi) ; ``annulee_par_le_client_le`` (``par_le_client``) = une
+    annulation confirmée (aucune alerte, P3)."""
+    colonne = "annulee_par_le_client_le" if par_le_client else "accord_retire_le"
     await connexion.execute(
-        "UPDATE mark.resto_commande SET accord_retire_le = $3 WHERE site_id = $1 AND numero = $2 AND statut = 'retenue'", etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion)
+        f"UPDATE mark.resto_commande SET {colonne} = $3 WHERE site_id = $1 AND numero = $2 AND statut = 'retenue'", etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion)
     )
 
 
 async def accord_retire(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
-    """Lot 8b-3 (T35) : la commande ``retenue`` porte-t-elle la marque « accord retiré » ? (le filet ne l'envoie alors pas)"""
+    """Lot 8b-3 (T35) : la commande ``retenue`` porte-t-elle une marque qui la garde hors de la cuisine (allergie, ou annulation par le client) ? (le filet ne l'envoie alors pas)"""
     return bool(
         await connexion.fetchval(
-            "SELECT 1 FROM mark.resto_commande WHERE site_id = $1 AND numero = $2 AND statut = 'retenue' AND accord_retire_le IS NOT NULL", etablissement_id, uuid.UUID(str(numero))
+            "SELECT 1 FROM mark.resto_commande WHERE site_id = $1 AND numero = $2 AND statut = 'retenue' AND (accord_retire_le IS NOT NULL OR annulee_par_le_client_le IS NOT NULL)",
+            etablissement_id, uuid.UUID(str(numero)),
+        )
+    )
+
+
+async def annulee_par_le_client(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
+    """Clôture lot 1 (CMD-4) : la commande ``retenue`` porte-t-elle la marque d'une annulation confirmée par le client (et pas celle d'une allergie) ? Le filet l'annule alors sans alerte."""
+    return bool(
+        await connexion.fetchval(
+            "SELECT 1 FROM mark.resto_commande WHERE site_id = $1 AND numero = $2 AND statut = 'retenue' AND annulee_par_le_client_le IS NOT NULL AND accord_retire_le IS NULL",
+            etablissement_id, uuid.UUID(str(numero)),
         )
     )
 
 
 async def remplacee_par_une_ligne_partie_de_l_appel(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
     """Audit final (F1) : la ligne ``retenue`` ``numero`` est-elle une VERSION D'AVANT, restée ``retenue`` alors qu'une autre ligne du MÊME appel est partie (``nouvelle`` ou au-delà) ?
-    Sans la marque « accord retiré » : cette marque (``accord_retire_le``) dit seule que le client a retiré son accord, une version remplacée n'en porte jamais."""
+    Sans marque d'accord retiré ni d'annulation par le client : ces marques disent seules que le client a retiré son accord, une version remplacée n'en porte jamais."""
     return bool(
         await connexion.fetchval(
-            "SELECT 1 FROM mark.resto_commande v WHERE v.site_id = $1 AND v.numero = $2 AND v.statut = 'retenue' AND v.accord_retire_le IS NULL AND v.appel_id IS NOT NULL "
+            "SELECT 1 FROM mark.resto_commande v WHERE v.site_id = $1 AND v.numero = $2 AND v.statut = 'retenue' AND v.accord_retire_le IS NULL AND v.annulee_par_le_client_le IS NULL "
+            "AND v.appel_id IS NOT NULL "
             "AND EXISTS (SELECT 1 FROM mark.resto_commande p WHERE p.site_id = v.site_id AND p.appel_id = v.appel_id AND p.numero <> v.numero "
             "AND p.statut NOT IN ('retenue', 'annulee', 'refusee', 'echec'))",
             etablissement_id, uuid.UUID(str(numero)),
@@ -649,24 +662,19 @@ async def commandes_sans_reponse(connexion: asyncpg.Connection, etablissement_id
     après l'envoi, ou (commande PRÉVUE pour plus tard, ``heure_voulue``) l'heure promise à la personne moins ``MARGE_AVANT_L_HEURE`` : une alerte, jamais un renvoi aveugle. (Un envoi qui n'a pas abouti n'a pas d'identifiant : il est à reprendre,
     pas « sans réponse ».) ``minutes`` : le temps réellement écoulé depuis l'envoi."""
     maintenant_ = await maintenant(connexion)
-    # Lot 16 (note de Pierre du 19/11) : la montre part de l'ENVOI (``envoyee_le``, sinon la dernière touche), et une commande déjà alertée (``alerte_nouvelle_le``) n'est plus rendue.
+    # Lot 16 (note de Pierre du 19/11) : la montre part de l'ENVOI (``envoyee_le``, sinon la dernière touche), et une commande déjà alertée (marque ``restee_nouvelle``) n'est plus rendue.
     lignes = await connexion.fetch(
         "SELECT numero, numero_court, coalesce(envoyee_le, maj_le) AS depuis FROM mark.resto_commande WHERE site_id = $1 AND statut = 'envoyee' AND ref_fournisseur IS NOT NULL "
-        "AND alerte_nouvelle_le IS NULL AND (coalesce(envoyee_le, maj_le) <= $2 OR (heure_voulue IS NOT NULL AND heure_annoncee IS NOT NULL AND heure_annoncee - $3::interval <= $4::timestamptz)) ORDER BY 3",
+        f"AND {_sans_l_alerte((ALERTE_RESTEE_NOUVELLE,))} AND (coalesce(envoyee_le, maj_le) <= $2 OR (heure_voulue IS NOT NULL AND heure_annoncee IS NOT NULL AND heure_annoncee - $3::interval <= $4::timestamptz)) ORDER BY 3",
         etablissement_id, maintenant_ - timedelta(minutes=depuis_minutes), MARGE_AVANT_L_HEURE, maintenant_,
     )
     return [{"numero": str(r["numero"]), "numero_court": r["numero_court"], "depuis": r["depuis"], "minutes": max(0, int((maintenant_ - r["depuis"]).total_seconds() // 60))} for r in lignes]
 
 
 async def marquer_l_alerte_nouvelle(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
-    """Pose l'heure de l'alerte « restée nouvelle » (de la source d'heure, D6) : ``True`` pour le SEUL appel qui la pose (une alerte par commande, rejouable sans effet double),
-    ``False`` si elle l'a déjà été ou si la commande n'est plus ``envoyee``."""
-    await _noter_maj_le_avant_la_marque(connexion, etablissement_id, numero)
-    pose = await connexion.fetchval(
-        "UPDATE mark.resto_commande SET alerte_nouvelle_le = $3 WHERE site_id = $1 AND numero = $2 AND statut = 'envoyee' AND alerte_nouvelle_le IS NULL RETURNING 1",
-        etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion),
-    )
-    return bool(pose)
+    """Pose la marque de l'alerte « restée nouvelle » : ``True`` pour le SEUL appel qui la pose (une alerte par commande, rejouable sans effet double), ``False`` si elle l'a déjà
+    été ou si la commande n'est plus ``envoyee``."""
+    return await _poser_l_alerte(connexion, etablissement_id, numero, ALERTE_RESTEE_NOUVELLE, "statut = 'envoyee'")
 
 
 async def marquer_la_cause_de_l_echec(connexion: asyncpg.Connection, etablissement_id: int, numero: str, cause: str) -> None:
@@ -807,27 +815,22 @@ async def marquer_l_alerte_du_ticket(connexion: asyncpg.Connection, etablissemen
 
 async def defaire_l_alerte_d_annulation(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> None:
     """Audit final (F4) : défait ``marquer_l_alerte_d_annulation`` quand l'alerte posée avant d'être dite n'est partie par aucun canal."""
-    await connexion.execute("UPDATE mark.resto_commande SET annulation_alertee_le = NULL WHERE numero = $1 AND site_id = $2", uuid.UUID(str(numero)), etablissement_id)
-    await _rendre_l_age_d_avant_la_marque(connexion, etablissement_id, numero)
+    await defaire_l_alerte(connexion, etablissement_id, numero, ALERTE_ANNULATION_PERDUE)
 
 
-async def defaire_l_alerte_de_la_commande(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> None:
-    """Audit final (F4) : défait ``marquer_l_alerte_du_filet`` et ``marquer_l_alerte_d_une_commande_partie`` (la même heure, ``filet_alerte_le``)."""
-    await connexion.execute("UPDATE mark.resto_commande SET filet_alerte_le = NULL WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
-    await _rendre_l_age_d_avant_la_marque(connexion, etablissement_id, numero)
+async def defaire_l_alerte_de_la_commande(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str = ALERTE_DU_FILET) -> None:
+    """Audit final (F4) : défait ``marquer_l_alerte_du_filet`` et ``marquer_l_alerte_d_une_commande_partie`` pour la même ``raison``."""
+    await defaire_l_alerte(connexion, etablissement_id, numero, raison)
 
 
 async def defaire_l_allergie_alertee(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str) -> None:
     """Audit final (F4) : défait ``marquer_l_allergie_alertee``."""
-    await connexion.execute("UPDATE mark.resto_commande SET allergies_alertees_par = array_remove(allergies_alertees_par, $3) WHERE site_id = $1 AND numero = $2",
-                            etablissement_id, uuid.UUID(str(numero)), appel_id)
-    await _rendre_l_age_d_avant_la_marque(connexion, etablissement_id, numero)
+    await defaire_l_alerte(connexion, etablissement_id, numero, ALERTE_ALLERGIE, appel_id)
 
 
 async def defaire_l_alerte_nouvelle(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> None:
     """Audit final (F4) : défait ``marquer_l_alerte_nouvelle``."""
-    await connexion.execute("UPDATE mark.resto_commande SET alerte_nouvelle_le = NULL WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
-    await _rendre_l_age_d_avant_la_marque(connexion, etablissement_id, numero)
+    await defaire_l_alerte(connexion, etablissement_id, numero, ALERTE_RESTEE_NOUVELLE)
 
 
 async def defaire_l_alerte_du_ticket(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> None:
@@ -838,18 +841,19 @@ async def defaire_l_alerte_du_ticket(connexion: asyncpg.Connection, etablissemen
 async def etat_de_la_commande(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> dict | None:
     """``{numero, statut, heure_annoncee, ref_fournisseur, tentatives, remplace, annulation_demandee_par, remplacee}`` de la commande de CET établissement ; ``None`` si ce
     n'en est pas une (ou numéro mal formé). 10B-c : ``remplace`` (la commande que celle-ci remplace), ``annulation_demandee_par`` (l'appel qui a demandé son annulation) et
-    ``remplacee`` (une neuve qui tient la remplace : ``REMPLACEE_PAR_UNE_NEUVE``)."""
+    ``remplacee`` (une neuve qui tient la remplace : ``REMPLACEE_PAR_UNE_NEUVE``). Clôture lot 1 : ``cause_annulation`` (063, vide = inconnue)."""
     try:
         n = uuid.UUID(str(numero))
     except ValueError:
         return None
     r = await connexion.fetchrow(
-        f"SELECT numero, statut, heure_annoncee, ref_fournisseur, tentatives, remplace, annulation_demandee_par, {REMPLACEE_PAR_UNE_NEUVE} AS remplacee "
+        f"SELECT numero, statut, heure_annoncee, ref_fournisseur, tentatives, remplace, annulation_demandee_par, cause_annulation, {REMPLACEE_PAR_UNE_NEUVE} AS remplacee "
         "FROM mark.resto_commande WHERE numero = $1 AND site_id = $2",
         n, etablissement_id)
     return None if r is None else {
         "numero": str(r["numero"]), "statut": r["statut"], "heure_annoncee": r["heure_annoncee"], "ref_fournisseur": r["ref_fournisseur"], "tentatives": r["tentatives"],
-        "remplace": str(r["remplace"]) if r["remplace"] else None, "annulation_demandee_par": r["annulation_demandee_par"], "remplacee": r["remplacee"]}
+        "remplace": str(r["remplace"]) if r["remplace"] else None, "annulation_demandee_par": r["annulation_demandee_par"], "remplacee": r["remplacee"],
+        "cause_annulation": r["cause_annulation"]}
 
 
 async def ref_de_la_commande_de_la_caisse(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> str | None:

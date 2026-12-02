@@ -199,7 +199,7 @@ async def _annuler_la_ligne_retenue(source: Source, p: dict[str, Any]) -> None:
     numero = enregistree.get("numero")
     if numero is None or numero == enregistree.get("remplace"):
         return
-    r = await tenter_l_annulation(source, p, str(numero), seulement_si_retenue=True)
+    r = await tenter_l_annulation(source, p, str(numero), seulement_si_retenue=True, cause="allergie")
     if r is not None and r.statut not in ("OK", "DEJA_FAIT"):
         logger.error(f"[.mark] commande {numero} : l'annulation après l'allergie est refusée par la base ({r.statut})")
 

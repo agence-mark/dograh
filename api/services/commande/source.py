@@ -134,8 +134,9 @@ class Source(Protocol):
         rien ne part pendant l'appel (§ 17 l.404). ``ENREGISTREE`` ou le refus. Lot 8b-2 (§ 17 l.407) : ``rouvrir`` reprend aussi la ligne que cet appel a annulée (annuler = vider,
         on recommande dans le même appel) ; sans elle (introuvable, ou plus rouvrable), ``INTROUVABLE`` ou ``INTERDIT``."""
 
-    async def annuler_une_commande(self, numero: str, *, seulement_si_retenue: bool = False) -> Resultat:
+    async def annuler_une_commande(self, numero: str, *, seulement_si_retenue: bool = False, cause: str = "client") -> Resultat:
         """La commande ``numero`` de CET appel passe à « annulée » ; une commande que la caisse n'a pas reçue (« retenue », § 17) s'annule sans elle.
+        ``cause`` (clôture lot 1, CMD-10) : pourquoi (``client`` par défaut : l'agent annule à la demande du client ; ``allergie`` ; ``changement_non_fait``).
         ``seulement_si_retenue`` (T38, la retente) : une commande qui n'est plus « retenue » est refusée (``INTERDIT``) sans rien changer, la caisse n'est jamais touchée.
         ``OK``, ``DEJA_FAIT``, ``INTERDIT`` ou ``INTROUVABLE``."""
 

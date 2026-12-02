@@ -736,20 +736,21 @@ class SourceClasseur:
             await flux.poser_le_panier(organisation, etablissement, ctx.run_id, await self._panier_chiffre(p, ctx))
             await flux.emettre(organisation, etablissement, "commande.panier", {"appel_id": str(ctx.run_id), "version": p["version"]})
 
-    async def annuler_une_commande(self, numero: str, *, seulement_si_retenue: bool = False) -> Resultat:
+    async def annuler_une_commande(self, numero: str, *, seulement_si_retenue: bool = False, cause: str = "client") -> Resultat:
         """Lot 4 (E10) : la commande ``numero`` de CET établissement passe à ``annulee`` (chemin fermé du classeur, source ``agent``), puis la caisse est
         informée par sa prise. ``OK`` ; ``DEJA_FAIT`` ; ``INTERDIT`` (déjà préparée et remise, ou statut final) ; ``INTROUVABLE``. Une caisse en panne ne
         défait pas l'annulation (R1 : au journal, le rattrapage la rejoint). Lot 8b-1b (T24 (2), § 17) : une commande ``retenue`` n'a jamais été reçue par la caisse ni dite
         au portail : elle s'annule en base seulement, rien n'est dit ni gardé « à dire ». T38 : ``seulement_si_retenue`` (la retente) refuse (``INTERDIT``) une commande
         qui n'est plus ``retenue``, avant tout changement de statut : jamais la caisse."""
-        # T35 : la marque « accord retiré » d'abord, seule : si l'annulation qui suit échoue et que l'appel plante, le filet du rattrapage ne l'envoie pas (elle ne vise qu'une ligne ``retenue``)
-        await liaison_db.marquer_l_accord_retire(self.c, self.lieu.etablissement_id, numero)
+        # T35 : la marque d'abord, seule : si l'annulation qui suit échoue et que l'appel plante, le filet du rattrapage ne l'envoie pas (elle ne vise qu'une ligne ``retenue``).
+        # Clôture lot 1 (CMD-3) : une allergie pose « accord retiré » (alerte si l'appel finit ainsi) ; toute autre cause, « annulée par le client » (aucune alerte, P3).
+        await liaison_db.marquer_l_accord_retire(self.c, self.lieu.etablissement_id, numero, par_le_client=cause != "allergie")
         commande = await commande_complete(self.c, self.lieu.etablissement_id, numero)
         if commande is None:
             return Resultat("INTROUVABLE", {"numero": numero})
         if seulement_si_retenue and commande["statut"] != "retenue":
             return Resultat("INTERDIT", {"numero": numero})
-        r = await restauration.changer_statut(self.c, self.lieu.etablissement_id, numero, commande["statut"], "annulee", "agent")
+        r = await restauration.changer_statut(self.c, self.lieu.etablissement_id, numero, commande["statut"], "annulee", "agent", cause=cause)
         if r.statut != "OK" or commande["statut"] == "retenue":
             return r
         try:

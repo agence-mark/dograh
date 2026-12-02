@@ -21,9 +21,18 @@ from api.db.bases_clients import restauration
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commun import maintenant
 from api.tests.mark.partie_1 import combinaisons as C
-from api.tests.mark.partie_1.test_p1f_correctifs_audit_final_f1_version_remplacee import _alertes_recues
-from api.tests.mark.partie_1.test_p1f_lot8_annuler_puis_recommander import REGINA_DITE, _annuler
-from api.tests.mark.partie_1.test_p1f_t37_annulation_base_en_panne import _enregistree, _lignes, _oui_pendant_la_panne
+from api.tests.mark.partie_1.test_p1f_correctifs_audit_final_f1_version_remplacee import (
+    _alertes_recues,
+)
+from api.tests.mark.partie_1.test_p1f_lot8_annuler_puis_recommander import (
+    REGINA_DITE,
+    _annuler,
+)
+from api.tests.mark.partie_1.test_p1f_t37_annulation_base_en_panne import (
+    _enregistree,
+    _lignes,
+    _oui_pendant_la_panne,
+)
 
 
 async def _vieillir(c, appel_id: str, minutes: int) -> None:
@@ -36,7 +45,9 @@ async def _vieillir(c, appel_id: str, minutes: int) -> None:
 
 async def _le_filet_sans_fiche(e, alertes: list) -> None:
     """Le filet sur l'appel de la partie, noté terminé mais SANS fiche lisible (CMD-4 : la fin d'appel n'a pas tourné, la fiche finale est perdue)."""
-    from api.services.restauration.appel_et_memoire.memoire_de_l_appel import EtatDeLAppel
+    from api.services.restauration.appel_et_memoire.memoire_de_l_appel import (
+        EtatDeLAppel,
+    )
     from api.services.restauration.caisse import rattrapage
     from api.services.restauration.caisse.prises.prise import poser_prise_de_test
 
@@ -121,7 +132,9 @@ async def test_cmd9_une_marque_par_cause_et_une_seule_sans_appel(essai_de):
 
 async def test_cmd10_la_cause_d_annulation_est_une_liste_fermee_ecrite_par_changer_statut(essai_de, monkeypatch):
     """Client « Annulez ma commande. » / « Oui. » : la ligne est ``annulee``, cause ``client`` ; une cause hors liste est refusée par la base."""
-    from api.tests.mark.partie_1.test_p1f_t37_annulation_base_en_panne import _demander_l_annulation
+    from api.tests.mark.partie_1.test_p1f_t37_annulation_base_en_panne import (
+        _demander_l_annulation,
+    )
 
     e, numero = await _enregistree(essai_de)
     q = await _demander_l_annulation(e)
@@ -134,3 +147,19 @@ async def test_cmd10_la_cause_d_annulation_est_une_liste_fermee_ecrite_par_chang
         assert "cause_annulation" in str(erreur), erreur
     else:
         raise AssertionError("une cause hors liste a été acceptée")
+
+
+async def test_cle_a_refaire_l_allergie_base_en_panne_puis_fin_d_appel_alerte_accord_retire(essai_de, monkeypatch):
+    """Inventaire du lot 1 (R-B) : la clé ``CLE_ANNULATION_A_REFAIRE`` de la fiche avait deux sens (annulation par le client, annulation pour allergie). Client « Oui, c'est bon. »
+    / « Ah, et mon fils est allergique aux noix. » / la base tombe pendant la mise de côté / l'appel finit sans nouveau « oui » : rien ne part et le restaurant est alerté
+    « accord retiré » (CMD-1 : cette alerte est celle de l'allergie), jamais une annulation muette comme pour un client qui a annulé."""
+    from api.tests.mark.partie_1.test_p1f_lot8_t35_filet_relit_l_accord import (
+        _allergie_avec_une_base_qui_leve,
+    )
+
+    alertes = _alertes_recues(monkeypatch)
+    e, _ = await _enregistree(essai_de)
+    await _allergie_avec_une_base_qui_leve(e, monkeypatch)
+    await e.finir_l_appel()
+    assert e.source.prise.recues == [], e.source.prise.recues
+    assert len(alertes) == 1 and "accord" in alertes[0][0].lower(), alertes

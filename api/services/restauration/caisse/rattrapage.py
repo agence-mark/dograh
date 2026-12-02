@@ -53,6 +53,7 @@ from api.services.restauration.caisse.envoi_a_la_fin import (
     poser_l_annulation_restee,
     regler_les_annulations_demandees,
 )
+from api.services.restauration.caisse.qui_prevenir import RetenueLue, la_retenue_part
 from api.services.restauration.caisse.envoi_caisse import (
     sans_lever,
     PARTI,
@@ -224,11 +225,11 @@ async def _une_retenue(
     laisse (ni annulée ni envoyée à l'aveugle ; la fin de l'appel, si elle arrive, l'envoie encore). La marque (un seul passage alerte) et l'alerte vont dans UNE transaction :
     une alerte qui lève défait la marque, le passage suivant la redit. Rend 1 si elle part."""
     if appel_fini(etat, maj_le, moment):
-        if etat.commande is not None:
-            sans_accord = numero_accorde({P.CLE: etat.commande}) != numero
-        else:
-            sans_accord = await liaison_db.accord_retire(connexion, etablissement_id, numero)
-        if sans_accord:
+        # clôture lot 1 (R-E) : la règle du tri est ``qui_prevenir``, la même que la fin d'appel ; sans fiche, les marques de la ligne décident (CMD-4)
+        fiche_lue = etat.commande is not None
+        marquee = not fiche_lue and await liaison_db.accord_retire(connexion, etablissement_id, numero)
+        accordee = numero_accorde({P.CLE: etat.commande}) if fiche_lue else None
+        if not la_retenue_part(RetenueLue(numero, accord_retire=marquee), accordee, fiche_lue=fiche_lue):
             return await ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id, etablissement_id, numero, secours)
         logger.warning(f"[.mark] Order {numero}: its call ended without its end hook, the catch-up sends it")
         await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero, secours=secours, fiche=_fiche_de_l_etat(etat))
