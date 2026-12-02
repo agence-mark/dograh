@@ -9,6 +9,7 @@ vide) n'a pas encore reçu l'envoi : on réessaie.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -16,10 +17,14 @@ from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import commande_complete
 from api.db.bases_clients.restauration_commun import Connexion
 from api.services.restauration.caisse.envoi_caisse import (
+    DELAI_DU_SECOURS,
     TENTATIVES_MAX,
     TEXTES_D_ALERTE,
     Secours,
     identite_de_la_commande,
+    l_heure_promise_est_proche,
+    marquer_puis_alerter,
+    sans_lever,
     secours_par_defaut,
 )
 from api.services.restauration.caisse.prises.prise import GesteNonPermis, Prise
@@ -34,8 +39,8 @@ def texte_de_l_annulation_perdue(commande: dict, essais: int) -> tuple[str, str]
     """Le sujet et le texte : la commande est annulée chez nous mais la caisse ne l'a pas su ; une personne doit l'annuler en caisse (ou vérifier qu'elle n'y est pas)."""
     court, telephone = identite_de_la_commande(commande)
     corps = (
-        f"La commande {court} a été annulée mais la caisse ne l'a pas su après {essais} essais. Annulez-la dans la caisse si elle y apparaît, sinon elle sera préparée.\n"
-        f"Order {court} was cancelled but the till did not get the news after {essais} tries. Cancel it in the till if it shows there, or it will be prepared.\n\n"
+        f"La commande {court} a été annulée mais la caisse ne l'a pas su après {essais} essai{'s' if essais > 1 else ''}. Annulez-la dans la caisse si elle y apparaît, sinon elle sera préparée.\n"
+        f"Order {court} was cancelled but the till did not get the news after {essais} {'tries' if essais > 1 else 'try'}. Cancel it in the till if it shows there, or it will be prepared.\n\n"
         f"Téléphone : {(commande.get('client') or {}).get('telephone') or NUMERO_MASQUE}\n"
     )
     return f"Commande {court} annulée mais pas en caisse / cancelled but still in the till", corps
@@ -67,25 +72,27 @@ async def dire_l_annulation(
         if not gardee:
             return False
         essais = await liaison_db.compter_un_essai_d_annulation(connexion, etablissement_id, numero_s)
-        if essais >= TENTATIVES_MAX and await liaison_db.marquer_l_alerte_d_annulation(connexion, etablissement_id, numero_s):
-            await _alerter(connexion, organization_id, etablissement_id, numero_s, essais, secours or secours_par_defaut)
+        # D1-22 : l'heure promise approche (même marge que l'envoi) : le restaurant ne peut plus attendre le dernier essai
+        if essais >= TENTATIVES_MAX or await l_heure_promise_est_proche(connexion, await commande_complete(connexion, etablissement_id, numero_s)):
+            await marquer_puis_alerter(  # D1-18 : la marque se pose après le départ d'un canal
+                connexion, lambda: liaison_db.marquer_l_alerte_d_annulation(connexion, etablissement_id, numero_s),
+                lambda: _alerter(connexion, organization_id, etablissement_id, numero_s, essais, secours or secours_par_defaut), quoi=f"Order {numero_s}: its cancellation never reached the till")
         return False
     except Exception as erreur:  # noqa: BLE001
         logger.error(f"[.mark] Order {numero_s}: keeping the cancellation to tell the till failed: {type(erreur).__name__}")
         return False
 
 
-async def _alerter(connexion: Connexion, organization_id: int | None, etablissement_id: int, numero: str, essais: int, secours: Secours) -> None:
+async def _alerter(connexion: Connexion, organization_id: int | None, etablissement_id: int, numero: str, essais: int, secours: Secours) -> bool:
+    """``False`` : aucun canal n'est parti (R2) ; ``True`` : au moins un, ou rien à dire (commande absente)."""
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None:
-        return
+        return True
     sujet, texte = texte_de_l_annulation_perdue(commande, essais)
     # 10B-d : le SMS dit « annulez-la en caisse » (la commande, elle, EST en caisse), jamais « NON transmise » ; pas de ticket (il la ferait préparer)
     bilan: Any = await secours_de_la_commande(
         connexion, organization_id, etablissement_id, commande, RAISON_ANNULATION_PERDUE, modele_sms=TEXTES_D_ALERTE[RAISON_ANNULATION_PERDUE].sms, ticket=False,
         cle=f"alerte:{etablissement_id}:{numero}:{RAISON_ANNULATION_PERDUE}")
     logger.info(f"[.mark] Order {numero}: cancellation rescue ladder {bilan}")
-    try:
-        await secours(organization_id, sujet, texte)
-    except Exception as erreur:  # noqa: BLE001 -- dire une panne ne doit pas en faire une seconde
-        logger.error(f"[.mark] Order {numero}: the cancellation rescue message failed: {type(erreur).__name__}")
+    courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the cancellation rescue message")
+    return courriel_parti or bilan["sms"] > 0

@@ -14,6 +14,8 @@ question réglée du numéro après une relecture (``textes_du_code``). L'issue 
 from __future__ import annotations
 
 from api.services.actions_communes import conversation as CONV
+import asyncio
+import functools
 import time
 import uuid
 from types import SimpleNamespace
@@ -34,7 +36,7 @@ from api.services.actions_communes.seuil_de_sortie import CLE_RESERVATION, CLE_R
 from api.services.actions_communes import registre_des_questions as RC
 from api.services.actions_communes.arguments import en_json, lire_un_entier, lire_un_texte
 from api.services.actions_communes.enveloppe import Enveloppe, Question
-from api.services.actions_communes.idempotence import cle_d_idempotence, deja_executee
+from api.services.actions_communes.idempotence import cle_d_idempotence, deja_executee, oublier_la_cle
 from api.services.actions_communes import parole as PAROLE
 from api.services.actions_communes.parole import CLE_TEXTES_DU_CODE
 from api.services.actions_communes.repli import poser_le_fait_bloquant
@@ -298,6 +300,32 @@ def _refus_partiels(e: dict[str, Any], fiche: dict[str, Any], fiche_de_l_appel: 
     return refus, fiche
 
 
+CLE_EN_COURS = "cle_de_la_fiche_en_cours"  # D1-16 (G2) : la clé posée par la porte, lue par le décorateur qui la retire si la fiche lève
+
+
+def _poser_la_cle_en_cours(e: dict[str, Any], tour: Any, fiche: dict[str, Any]) -> str:
+    """D1-16 (G2) : la clé de la fiche réduite (après les cases écartées), gardée pour que le décorateur retire celle-là si la fiche lève."""
+    cle = e[CLE_EN_COURS] = cle_d_idempotence(tour, "fiche", fiche)
+    return cle
+
+
+def _oublie_sa_cle_si_elle_leve(executer):
+    """D1-16 : une fiche qui lève n'a rien fait, sa clé « déjà exécutée » est retirée (la même fiche rejouée dans le même tour s'exécute)."""
+    @functools.wraps(executer)
+    async def enveloppe(fiche_du_modele: dict[str, Any], contexte: Any) -> dict[str, Any]:
+        try:
+            retour = await executer(fiche_du_modele, contexte)
+        except (Exception, asyncio.CancelledError):  # le délai de l'outil lève une annulation : même règle, relevée sans jamais être avalée
+            cle = contexte.etat.pop(CLE_EN_COURS, None)  # la clé réellement posée (fiche APRÈS les cases écartées), jamais recalculée d'après la fiche brute
+            if cle:
+                oublier_la_cle(contexte.etat, cle)
+            raise
+        contexte.etat.pop(CLE_EN_COURS, None)
+        return retour
+    return enveloppe
+
+
+@_oublie_sa_cle_si_elle_leve
 async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], contexte: Any) -> dict[str, Any]:
     """La fiche du modèle exécutée par le code, dans son ordre ; rend l'enveloppe (statut, résultats, question numérotée, refus et ``a_faire``)."""
     ctx = contexte
@@ -323,7 +351,7 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
         return Enveloppe("REJETEE", raison=entier["raison"], a_faire=entier["a_faire"], plus={"refus": [entier], "cases_refusees": entier["cases"],
                                                                                               "fiche_appliquee": False}).vers_json()
     # 2. Rejouée à l'identique dans ce tour : rien ne change (E11).
-    if deja_executee(e, cle_d_idempotence(tour, "fiche", fiche)):
+    if deja_executee(e, _poser_la_cle_en_cours(e, tour, fiche)):
         return Enveloppe("FAIT", faits={"deja_fait": True}, plus={"fiche_appliquee": False, "rien_ajoute": True}).vers_json()
     # 3. Les valeurs libres qu'elle n'a pas dites : refusées, les autres cases passent (une case refusée n'écarte qu'elle-même).
     refus: list[dict] = [case_ecartee] if case_ecartee is not None else []

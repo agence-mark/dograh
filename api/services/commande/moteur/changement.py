@@ -20,7 +20,7 @@ from api.services.commande.note import separer_l_allergie
 from api.services.commande.moteur.articles import etat_apres_ajout, vider_commande
 from api.services.commande.moteur.enregistrement import enregistrer, reecrire
 from api.services.commande.moteur.prealables import chiffrer_le_panier
-from api.services.commande.moteur.reglement import _le_reglement
+from api.services.commande.moteur.reglement import regler
 from api.services.commande.moteur.socle import (
     Appelant,
     Reglages,
@@ -290,7 +290,9 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
     chiffre = await chiffrer_le_panier(source, p, regles)
     if chiffre.statut != "OK":
         return remettre(chiffre)
-    paiement, refus = await _le_reglement(source, p, chiffre.faits["total"], p.get("paiement") or {})
+    voulu = p.get("reglement_voulu") or {}  # D1-12 : le moyen ou le billet redit après le « oui » entre dans le règlement de la nouvelle version
+    paiement, refus = await regler(source, p, chiffre.faits["total"], moyen=voulu.get("moyen_de_paiement"), rendu_sur=voulu.get("rendu_sur"),
+                                   part=voulu.get("part"), moyen_reste=voulu.get("moyen_reste"))
     if refus is not None:
         return remettre(refus)
     visee = {k: commande[k] for k in ("remplace", "ou_en_est") if commande.get(k)}  # 10B-c : la commande d'un autre appel que celle-ci remplace

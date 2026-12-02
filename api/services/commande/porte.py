@@ -26,6 +26,7 @@ from api.schemas.workflow_configurations import DEFAULT_COMMANDE_FOIS_AVANT_LA_S
 from api.services.actions_communes import issues as ISSUES
 from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes.moyens_de_paiement import MOYEN_DE_BASE_SELON_LA_FICHE
+from api.services.commande.moteur.reglement import numero_retenu
 from api.services.actions_communes import barrieres as B
 from api.services.actions_communes import consignes as C
 from api.services.actions_communes import du as DU
@@ -36,7 +37,7 @@ from api.services.actions_communes.cases_liees import cases_ecartees
 from api.services.actions_communes.enveloppe import QUESTIONS_DITES_PAR_LE_CODE, Enveloppe
 from api.services.actions_communes import parole as PAROLE
 from api.services.actions_communes.parole import CLE_TEXTES_DU_CODE  # lot 7 : la même clé pour la commande et la réservation
-from api.services.actions_communes.idempotence import case_deja_faite, cle_d_idempotence, cle_de_la_case, deja_executee, noter_les_cases
+from api.services.actions_communes.idempotence import case_deja_faite, cle_d_idempotence, cle_de_la_case, deja_executee, noter_les_cases, oublier_la_cle
 from api.services.actions_communes.plafonds import plafond_d_operations
 from api.services.actions_communes.repli import STATUTS_QUI_REFUSENT, poser_le_fait_bloquant, statut_qui_refuse
 from api.services.actions_communes.resultat import avec_le_fait_du_numero_affiche, phrase_du_code
@@ -846,6 +847,9 @@ class Execution:
     ``executees`` : les cases déjà exécutées ; si une case lâche (panne), le retour les DIT, le panier a pu changer, jamais en silence (RC13)."""
 
     executees: list[str] = field(default_factory=list)
+    cle: str = ""  # D1-16 : la clé « déjà exécutée » de la fiche, posée dès qu'elle est retenue ; retirée si la fiche lève
+    fiche: dict[str, Any] = field(default_factory=dict)  # D1-16 (G1) : la fiche lue et son tour, pour noter les cases déjà faites quand une autre lève
+    tour: Any = None
 
 
 @dataclass
@@ -908,6 +912,25 @@ async def _lire_appliquer_conclure(fiche_du_modele: dict[str, Any], ctx: Any, ex
     if isinstance(getattr(ctx, "fiche", None), dict):
         ctx.fiche[CLE_TEXTES_DU_CODE] = {}  # ceux de la fiche d'avant ne sont jamais redits
         poser_le_fait_bloquant(ctx.fiche, None, METIER_DU_FAIT_BLOQUANT)
+    try:
+        return await _lire_puis_mener(fiche_du_modele, ctx, ex)
+    except (Exception, asyncio.CancelledError):  # le délai de l'outil lève une annulation : même règle, relevée sans jamais être avalée
+        _rendre_la_fiche_rejouable(p, ex)
+        raise
+
+
+def _rendre_la_fiche_rejouable(p: dict[str, Any], ex: Execution) -> None:
+    """D1-16 : une fiche qui lève (ou que le délai coupe) n'est pas « déjà faite » : sa clé sort, rejouée dans le même tour elle s'exécute. G1 : les cases DÉJÀ appliquées avant la panne
+    sont notées case par case (``noter_les_cases``), pour que le rejeu ne les refasse pas (l'article ne se double pas)."""
+    if not ex.cle:
+        return
+    oublier_la_cle(p, ex.cle)
+    faites = {c: ex.fiche[c] for c in ex.executees if c in ex.fiche}
+    if faites:
+        noter_les_cases(p, ex.tour, faites)
+
+
+async def _lire_puis_mener(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> dict[str, Any]:
     f = await _lire(fiche_du_modele, ctx, ex)
     if isinstance(f, dict):
         return f  # l'enveloppe d'un refus entier, ou d'une fiche déjà faite
@@ -992,7 +1015,7 @@ async def _refus_des_cases(f: LaFiche, refus: list[dict]) -> None:
         # l'une après l'autre, la seconde échouait (« Il n'y a encore rien dans la commande. ») ; les deux sont refusées, avec la question à poser
         refus.append(B.refus("conflit_sur_une_ligne", [c for c in ("retirer_article", "changer_quantite") if fiche.get(c)],
                              a_faire=f"rien n'est changé sur la ligne {', '.join(doublees)} : elle y a dit deux choses ; demande-lui ce qu'elle veut pour cette ligne"))
-    fin_redite = [c for c in contrat.CASES_DE_FIN if fiche.get(c) not in (None, "") and not _prenom_qui_change(p, c, fiche.get(c))]
+    fin_redite = [c for c in contrat.CASES_DE_FIN if fiche.get(c) not in (None, "") and not _fin_qui_change(p, c, fiche.get(c))]
     if ETAPE.courante(p) == RQ.ENREGISTREE and fin_redite:
         # B4 (M7, table « phase → cases ») : enregistrée, le règlement, le numéro et le prénom ne changent plus rien ; avant, notés en silence et
         # « C'est noté » dit (RC4, E16 → G19)
@@ -1032,10 +1055,26 @@ def _refus_de_la_recherche(fiche: dict[str, Any], ctx: Any, paroles: list[str], 
     return None
 
 
-def _prenom_qui_change(p: dict[str, Any], case: str, valeur: Any) -> bool:
-    """T18 (Pierre, 26/11 ~18 h) : le prénom est une valeur de la commande en base, comme l'adresse : dit autrement après l'enregistrement, il la change (réécrite au tour même,
-    partie à la fin) ; le même prénom redit ne change rien (``deja_fait``, comme avant)."""
-    return case == P.CLE_DU_PRENOM and ETAPE.courante(p) == RQ.ENREGISTREE and moteur.prenom_retenu(str(valeur)) != P.prenom_de(p)
+def _fin_qui_change(p: dict[str, Any], case: str, valeur: Any) -> bool:
+    """T18 (Pierre, 26/11 ~18 h), D1-12 : le prénom est une valeur de la commande en base, comme l'adresse : dit autrement après l'enregistrement, il la change (réécrite au tour
+    même, partie à la fin) ; le même prénom redit ne change rien (``deja_fait``, comme avant). Le moyen, le billet et les numéros se traitent de même (point 12 de Pierre :
+    « j'ai finalement un billet de 50 » après le « oui » ne se refuse plus)."""
+    if ETAPE.courante(p) != RQ.ENREGISTREE:
+        return False
+    if case == P.CLE_DU_PRENOM:
+        return moteur.prenom_retenu(str(valeur)) != P.prenom_de(p)
+    if case == "moyen_de_paiement":
+        return MOYEN_DE_BASE_SELON_LA_FICHE.get(valeur, valeur) != P.reglement_dit(p)["moyen_de_paiement"]
+    if case == "rendu_sur":
+        avant = P.reglement_dit(p)["rendu_sur"]
+        try:
+            return avant is None or float(valeur) != float(avant)
+        except (TypeError, ValueError):
+            return True
+    if case in ("telephone", "second_numero"):
+        retenu = numero_retenu(str(valeur))
+        return retenu is not None and retenu != P.numeros_dits(p)[case]
+    return False
 
 
 async def _lire_ce_qui_est_deja_pose(f: LaFiche) -> None:
@@ -1209,6 +1248,7 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
         _ranger_l_article_redit(p, tour, cle, dite)
         fiche = {k: v for k, v in fiche.items() if k != "ajouter"}
         d01 = (None, set())  # plus d'article dans la fiche : D01 n'a rien à garder
+    ex.cle, ex.fiche, ex.tour = cle, fiche, tour
     if deja_executee(p, cle):  # rejouée à l'identique dans ce tour : rien ne change (E11)
         return Enveloppe("FAIT", faits={"deja_fait": True}, plus={"fiche_appliquee": False, "rien_ajoute": True}).vers_json()
     f = LaFiche(ctx=ctx, ex=ex, fiche=fiche, tour=tour, cle=cle, reponse_ecartee=reponse_ecartee, case_ecartee=case_ecartee,
@@ -1991,7 +2031,9 @@ async def _poser_les_informations(f: LaFiche) -> Resultat:
         p["consigne_livreur"] = ConsigneLivreur(texte=str(fiche["consigne_livreur"]), source="modele").texte
     if garde("heure"):
         # E28 : l'heure est vérifiée dès qu'elle est posée, et à chaque correction (le créneau de l'heure résolue selon l'ouverture)
-        r = await moteur.poser_l_heure(source, p, str(fiche["heure"])) or r
+        avant = await moteur.remises_du_code_qui_s_appliquent(source, p, regles)  # C2-I1b : ce que le code de remise donnait à l'heure d'avant
+        refus = await moteur.poser_l_heure(source, p, str(fiche["heure"]))
+        r = refus or await moteur.remise_du_code_qui_tombe_a_l_heure(source, p, regles, avant) or r
     if garde("note_generale"):
         r = moteur.noter_la_commande(p, regles, str(fiche["note_generale"])) or r
     if garde("code_de_remise") or garde("reduction_annoncee"):  # lot 14 (OFF3) : le code dit est vérifié par le code

@@ -53,7 +53,16 @@ from api.services.restauration.caisse.envoi_a_la_fin import (
     poser_l_annulation_restee,
     regler_les_annulations_demandees,
 )
-from api.services.restauration.caisse.envoi_caisse import Secours, alerter, envoyer_la_commande, retirer_l_ancienne, secours_par_defaut
+from api.services.restauration.caisse.envoi_caisse import (
+    sans_lever,
+    PARTI,
+    Secours,
+    alerter,
+    envoyer_la_commande,
+    marquer_puis_alerter,
+    retirer_l_ancienne,
+    secours_par_defaut,
+)
 from api.services.restauration.caisse.prises.prise import ContexteDePrise, capacites_de, prise_de_l_etablissement
 from api.services.restauration.caisse.synchro_caisse import importer_la_caisse
 
@@ -99,14 +108,23 @@ async def rattrapage_des_envois(
         envoyees = 0
         await _poser_les_annulations_restees(connexion, organization_id, nom_base, annulations_a_poser, secours or secours_par_defaut)
         await _alerter_les_allergies_restees(connexion, organization_id, fiches_aux_notes, secours or secours_par_defaut)
+        async def repris(etablissement_id: int) -> None:
+            nonlocal envoyees
+            envoyees += await _un_etablissement(connexion, organization_id, nom_base, etablissement_id)
+
         for etablissement_id in await liaison_db.ids_des_sites(connexion):
-            envoyees += await _partir_les_retenues_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
-            await _regler_les_annulations_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
-            for numero in await liaison_db.commandes_a_reprendre(connexion, etablissement_id):
-                await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, transport=transport, secours=secours, connexion=connexion)
-                envoyees += 1
-            await _retirer_les_anciennes(connexion, organization_id, nom_base, etablissement_id, transport, secours or secours_par_defaut)
-            await _reprendre_les_annulations(connexion, organization_id, nom_base, etablissement_id, transport, secours)
+            # D1-19 : un établissement mal relié (prise sans accès, caisse en panne) n'arrête pas les suivants de la base ; il est repris au passage suivant
+            await sans_lever(repris(etablissement_id), f"Restaurant catch-up for establishment {etablissement_id} of organization {organization_id}")
+        return envoyees
+
+    async def _un_etablissement(connexion, organization_id: int, nom_base: str, etablissement_id: int) -> int:
+        envoyees = await _partir_les_retenues_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
+        await _regler_les_annulations_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
+        for numero in await liaison_db.commandes_a_reprendre(connexion, etablissement_id):
+            await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, transport=transport, secours=secours, connexion=connexion)
+            envoyees += 1
+        await _retirer_les_anciennes(connexion, organization_id, nom_base, etablissement_id, transport, secours or secours_par_defaut)
+        await _reprendre_les_annulations(connexion, organization_id, nom_base, etablissement_id, transport, secours)
         return envoyees
 
     return await par_base(bases, travail)
@@ -121,8 +139,12 @@ async def _poser_les_annulations_restees(connexion, organization_id: int, nom_ba
     for a in restees or []:
         if not appel_fini(a.etat, a.cree_le or moment, moment):
             continue
-        if (etablissement_id := await poser_l_annulation_restee(connexion, organization_id, a.appel_id, a.numero, secours)) is not None:
-            await regler_les_annulations_demandees(connexion, organization_id, nom_base, etablissement_id, [a.appel_id], secours=secours)
+        await sans_lever(_poser_une_annulation_restee(connexion, organization_id, nom_base, a, secours), f"Order {a.numero}: its left-over cancellation")  # une qui lève ne bloque pas les suivantes
+
+
+async def _poser_une_annulation_restee(connexion, organization_id: int, nom_base: str, a: Any, secours: Secours) -> None:
+    if (etablissement_id := await poser_l_annulation_restee(connexion, organization_id, a.appel_id, a.numero, secours)) is not None:
+        await regler_les_annulations_demandees(connexion, organization_id, nom_base, etablissement_id, [a.appel_id], secours=secours)
 
 
 async def _alerter_les_allergies_restees(connexion, organization_id: int, fiches_aux_notes: FichesAuxNotes, secours: Secours) -> None:
@@ -133,9 +155,12 @@ async def _alerter_les_allergies_restees(connexion, organization_id: int, fiches
     for fiche in await fiches_aux_notes(organization_id, moment - FENETRE_DES_ANNULATIONS_RESTEES) or []:
         if not appel_fini(fiche.etat, fiche.cree_le or moment, moment):
             continue
-        await alerter_l_accord_retire(connexion, organization_id, {P.CLE: fiche.etat.commande}, secours)
-        if (dite := allergie_non_transmise({P.CLE: fiche.etat.commande})) is None:
-            continue
+        await sans_lever(_alerter_une_allergie_restee(connexion, organization_id, fiche, secours), f"Call {fiche.appel_id}: its left-over allergy")  # une qui lève ne bloque pas les suivantes
+
+
+async def _alerter_une_allergie_restee(connexion, organization_id: int, fiche: Any, secours: Secours) -> None:
+    await alerter_l_accord_retire(connexion, organization_id, {P.CLE: fiche.etat.commande}, secours)
+    if (dite := allergie_non_transmise({P.CLE: fiche.etat.commande})) is not None:
         await alerter_l_allergie_de_l_appel(connexion, organization_id, fiche.appel_id, dite[0], dite[1], secours)
 
 
@@ -153,7 +178,11 @@ async def _partir_les_retenues_des_appels_finis(
         if etats is None:
             break
         for numero, appel_id, maj_le in page:
-            parties += await _une_retenue(connexion, organization_id, nom_base, etablissement_id, numero, maj_le, etats.get(appel_id), moment, secours)
+            async def cette_retenue(numero=numero, appel_id=appel_id, maj_le=maj_le) -> None:
+                nonlocal parties
+                parties += await _une_retenue(connexion, organization_id, nom_base, etablissement_id, numero, maj_le, etats.get(appel_id), moment, secours)
+
+            await sans_lever(cette_retenue(), f"Order {numero}: catch-up of a retained order")  # D1-19 : une commande qui lève ne bloque pas les suivantes
         apres = (page[-1][2], page[-1][0])
     return parties
 
@@ -207,10 +236,9 @@ async def _une_retenue(
         return 1
     if maj_le > moment - LIMITE_DU_FILET:
         return 0
-    async with connexion.transaction():
-        if await liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero):
-            logger.error(f"[.mark] Order {numero}: retained, its call never ended, the restaurant is alerted")
-            await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_DU_FILET)
+    await marquer_puis_alerter(
+        connexion, lambda: liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero),
+        lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_DU_FILET), quoi=f"Order {numero}: retained, its call never ended")
     return 0
 
 
@@ -222,7 +250,7 @@ async def _retirer_les_anciennes(connexion, organization_id: int, nom_base: str,
         return
     prise = await prise_de_l_etablissement(ContexteDePrise(connexion, organization_id, etablissement_id, nom_base, transport))
     for numero in numeros:
-        await retirer_l_ancienne(connexion, organization_id, etablissement_id, prise, numero, secours)
+        await sans_lever(retirer_l_ancienne(connexion, organization_id, etablissement_id, prise, numero, secours), f"Order {numero}: removing the old one")  # D1-19
 
 
 async def _reprendre_les_annulations(connexion, organization_id: int, nom_base: str, etablissement_id: int, transport: Any, secours: Secours | None) -> None:
@@ -234,7 +262,7 @@ async def _reprendre_les_annulations(connexion, organization_id: int, nom_base: 
         return
     prise = await prise_de_l_etablissement(ContexteDePrise(connexion, organization_id, etablissement_id, nom_base, transport))
     for numero in numeros:
-        await dire_l_annulation(connexion, organization_id, etablissement_id, prise, numero, secours=secours)
+        await sans_lever(dire_l_annulation(connexion, organization_id, etablissement_id, prise, numero, secours=secours), f"Order {numero}: saying the cancellation")  # D1-19
 
 
 async def liaisons_de_la_base(connexion) -> list[dict]:
@@ -261,9 +289,11 @@ async def alerte_des_commandes_sans_reponse(_ctx=None, bases: list[tuple[int, st
             for c in await liaison_db.commandes_sans_reponse(connexion, etab, depuis_minutes=minutes):
                 # Une seule alerte par commande, rejouable sans effet double : l'heure de l'alerte est posée par la seule requête qui la pose (``alerte_nouvelle_le``) ;
                 # l'échelle de secours existante (ticket, SMS au gérant, mail ; l'appel au restaurant reste « non fait ») prévient une personne.
-                if await liaison_db.marquer_l_alerte_nouvelle(connexion, etab, c["numero"]):
-                    alertes += 1
-                    await alerter(connexion, organization_id, etab, c["numero"], secours, f"restée nouvelle depuis {c['minutes']} minutes", nouvelle_depuis_min=c["minutes"], delai_min=minutes)
+                parti = await marquer_puis_alerter(
+                    connexion, lambda: liaison_db.marquer_l_alerte_nouvelle(connexion, etab, c["numero"]),
+                    lambda: alerter(connexion, organization_id, etab, c["numero"], secours, f"restée nouvelle depuis {c['minutes']} minutes", nouvelle_depuis_min=c["minutes"], delai_min=minutes),
+                    quoi=f"Order {c['numero']}: arrived at the till and never accepted")
+                alertes += parti == PARTI
         return alertes
 
     return await par_base(bases, travail)

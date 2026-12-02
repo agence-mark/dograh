@@ -15,6 +15,7 @@ Rejouable sans effet double : chaque geste est gardé par l'état du ticket. Une
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from typing import Any
 
@@ -22,13 +23,22 @@ from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import commande_complete
 from api.db.bases_clients.restauration_commun import maintenant
 from api.services.restauration.appel_et_memoire import flux
-from api.services.restauration.caisse.envoi_caisse import Secours, secours_par_defaut, texte_du_secours
+from api.services.restauration.caisse.envoi_caisse import DELAI_DU_SECOURS, PARTI, RAISON_TICKET_NON_IMPRIME, Secours, marquer_puis_alerter, sans_lever, secours_par_defaut, texte_du_secours
 from api.services.restauration.caisse.rattrapage import liaisons_de_la_base, par_base
 from api.services.restauration.caisse.synchro_caisse import dire_la_liaison
 
 MINUTES_SANS_CONFIRMATION = 3
 TENTATIVES_MAX = 3
 MINUTES_SANS_NOUVELLES = 3  # une imprimante interroge toutes les 3 à 5 secondes : trois minutes de silence, c'est une panne
+
+
+async def _dire_le_ticket_non_imprime(connexion, organization_id: int, etablissement_id: int, numero: str, secours: Secours) -> bool:
+    """Le courriel du ticket non imprimé ; ``False`` : il n'est pas parti (R2). Une commande absente : rien à dire."""
+    commande = await commande_complete(connexion, etablissement_id, numero)
+    if commande is None:
+        return True
+    sujet, texte = texte_du_secours(commande, RAISON_TICKET_NON_IMPRIME)  # D1-23 : son texte à lui (il sortira), jamais celui d'un envoi raté
+    return await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Ticket of order {numero}: the rescue message")
 
 
 async def surveiller_les_tickets(_ctx=None, bases: list[tuple[int, str]] | None = None, *, secours: Secours | None = None) -> dict[str, Any]:
@@ -43,12 +53,13 @@ async def surveiller_les_tickets(_ctx=None, bases: list[tuple[int, str]] | None 
                 continue
             bilan["remis_en_file"] += len(await liaison_db.remettre_en_file(connexion, etab, MINUTES_SANS_CONFIRMATION, TENTATIVES_MAX))
             for t in await liaison_db.tickets_non_imprimes(connexion, etab, liaison["alerte_sans_reponse_min"]):
-                bilan["alertes"] += 1
-                await flux.emettre(organization_id, etab, "ticket.erreur", {"numero": t["numero"], "code": t["code"]})
-                commande = await commande_complete(connexion, etab, t["numero"])
-                if commande is not None:
-                    sujet, texte = texte_du_secours(commande, "ticket non imprimé : vérifier l'imprimante (papier, capot, alimentation, réseau)")
-                    await secours(organization_id, sujet.replace("non transmise à la caisse / not sent to the till", "non imprimée / not printed"), texte)
+                # D1-18 : la marque se pose après le départ du courriel (rien de parti : défaite, le passage suivant alerte) ; l'événement du portail ne part qu'avec l'alerte
+                parti = await marquer_puis_alerter(
+                    connexion, lambda: liaison_db.marquer_l_alerte_du_ticket(connexion, etab, t["numero"]), lambda: _dire_le_ticket_non_imprime(connexion, organization_id, etab, t["numero"], secours),
+                    quoi=f"Ticket of order {t['numero']}: not printed")
+                if parti == PARTI:
+                    bilan["alertes"] += 1
+                    await flux.emettre(organization_id, etab, "ticket.erreur", {"numero": t["numero"], "code": t["code"]})
             vue = imprimante["derniere_interrogation"]
             if await liaison_db.ticket_a_imprimer(connexion, etab) is not None and (vue is None or await maintenant(connexion) - vue > timedelta(minutes=MINUTES_SANS_NOUVELLES)):
                 await dire_la_liaison(connexion, organization_id, etab, "erreur", "caisse_injoignable")

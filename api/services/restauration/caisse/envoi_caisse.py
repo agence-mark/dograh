@@ -14,6 +14,7 @@ Ce que la caisse répond ne se dit jamais au client (E-36) : l'agent a déjà di
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
@@ -42,8 +43,13 @@ from api.services.restauration.caisse.prises.modification import difference_des_
 from api.services.restauration.envois_et_sms.secours import LIGNE_REMPLACE, NUMERO_MASQUE, RAISON_ALLERGIE_NON_TRANSMISE, secours_de_la_commande
 
 TENTATIVES_MAX = 5
+DELAI_DU_SECOURS = 10.0  # D1-18 : secondes laissées au courriel de secours ; coupé, il compte pour « rien parti » (la marque est défaite), il ne garde plus le verrou de la commande
+RECHERCHES_EXPIREES_MAX = 3  # D1-21 : au-delà de TENTATIVES_MAX, autant de passages dont la recherche expire (les essais continuent de compter) et la commande est déclarée en échec : jamais « à vérifier » pour toujours
+DELAI_DE_LA_RECHERCHE = 8.0  # D1-21 : secondes laissées à la recherche en caisse avant l'échec ; au-delà, la commande reste à vérifier (ni reçue ni échec)
 # 10B-c : la raison de l'alerte quand l'ancienne version d'une commande remplacée ne peut pas être retirée par la caisse (elle ne sait pas annuler : l'imprimante)
 RAISON_RETIRER_L_ANCIEN_TICKET = "retirer_l_ancien_ticket"
+RAISON_ANNULEE_RETIRER_LE_TICKET = "annulee_retirer_le_ticket"  # D1-23 : une simple annulation sur une imprimante seule (rien ne remplace le ticket)
+RAISON_TICKET_NON_IMPRIME = "ticket_non_imprime"  # D1-23 : le ticket est posé et sortira ; ce n'est pas une commande à saisir
 
 Secours = Callable[[int | None, str, str], Awaitable[Any]]
 
@@ -121,6 +127,16 @@ TEXTES_D_ALERTE: dict[str, TexteDAlerte] = {
         "La commande {court} est modifiée : retirez l'ancien ticket, le nouveau le remplace.",
         "Order {court} is changed: remove the old ticket, the new one replaces it.",
         "Client {{telephone}} : commande {{numero_court}} modifiée, retirez l'ancien ticket, le nouveau le remplace."),
+    RAISON_ANNULEE_RETIRER_LE_TICKET: TexteDAlerte(
+        "Commande {court} annulée : retirez son ticket / cancelled: remove its ticket",
+        "La commande {court} est annulée par le client : retirez son ticket et ne la préparez pas. Client {telephone}",
+        "Order {court} was cancelled by the customer: remove its ticket and do not prepare it. Customer {telephone}",
+        "Client {{telephone}} : commande {{numero_court}} ANNULEE, retirez son ticket, ne la preparez pas."),
+    RAISON_TICKET_NON_IMPRIME: TexteDAlerte(
+        "Commande {court} : ticket pas encore sorti / ticket not printed yet",
+        "Le ticket de la commande {court} n'est pas encore sorti de l'imprimante : il sortira dès qu'elle répond. Vérifiez le papier, le capot, le courant et le réseau. Ne la ressaisissez pas avant d'avoir regardé. Client {telephone}",
+        "The ticket of order {court} has not come out of the printer yet: it will print as soon as it answers. Check the paper, the cover, the power and the network. Do not key it in again before looking. Customer {telephone}",
+        "Client {{telephone}} : commande {{numero_court}}, ticket pas encore sorti, il sortira des que l'imprimante repond (papier, capot, courant, reseau)."),
     RAISON_ACCORD_RETIRE: TexteDAlerte(
         "Commande {court} : accord retiré, ne pas saisir / agreement withdrawn, do not enter",
         "Commande {court} : le client a retiré son accord (allergie ou annulation) après son oui. Ne la saisissez pas, vérifiez avec le client. Client {telephone}",
@@ -139,7 +155,7 @@ RAISONS_SANS_COMMANDE = frozenset({"introuvable", "panne_de_base"})  # le client
 RAISONS_AU_COURRIEL_PROPRE = frozenset({"annulation_perdue"})
 # Un envoi raté : la commande n'est PAS en caisse, « saisir à la main » est vrai ; texte, SMS, ticket et clé inchangés (liste fermée, par le début de la raison)
 RAISONS_A_SAISIR = (
-    "refus de la caisse :", "erreur de .mark, pas de la caisse", "la caisse refuse notre accès", "la caisse ne répond pas", "commande retenue d'un appel qui n'a jamais fini", "ticket non imprimé",
+    "refus de la caisse :", "erreur de .mark, pas de la caisse", "la caisse refuse notre accès", "la caisse ne répond pas", "commande retenue d'un appel qui n'a jamais fini",
 )
 RAISONS_AU_TEXTE_PROPRE = ("restée nouvelle depuis ",)  # la commande est arrivée en caisse : texte et SMS d'avant, sans ticket
 
@@ -201,10 +217,41 @@ async def _dire(connexion, organization_id: int | None, etablissement_id: int, n
         await flux.emettre(organization_id, etablissement_id, "commande.statut", {"numero": numero, "de": avant, "vers": apres, "source": "agent"})
 
 
-async def _l_heure_promise_est_proche(connexion, commande: dict | None) -> bool:
+async def l_heure_promise_est_proche(connexion, commande: dict | None) -> bool:
     """A3 : vrai quand la commande a une heure promise à la personne et qu'elle tombe dans la marge (ou est passée) : la reprise espacée ne peut plus attendre, le restaurant doit la saisir à la main."""
     promise = (commande or {}).get("heure_annoncee")
     return promise is not None and promise - await maintenant(connexion) <= liaison_db.MARGE_AVANT_L_HEURE
+
+
+RECUE, ABSENTE, A_VERIFIER = "recue", "absente", "a_verifier"  # ce que rend ``_la_caisse_l_a_deja`` : trouvée, pas là, ou la recherche a expiré (on ne sait pas)
+
+
+async def _la_caisse_l_a_deja(connexion, etablissement_id: int, prise: Prise, numero: str) -> str:
+    """D1-21 : avant de dire « à saisir à la main », une recherche en caisse par NOTRE numéro : trouvée = reçue (un POST expiré peut avoir abouti ; la ressaisir fait deux préparations). Son identifiant
+    est gardé ; la veille « restée nouvelle » reprend. Une recherche qui lève, ou une caisse qui ne sait pas chercher : ``ABSENTE`` (la commande reste à saisir à la main, comme avant). Une recherche
+    qui EXPIRE (``DELAI_DE_LA_RECHERCHE``) : ``A_VERIFIER`` : ni reçue ni échec, le filet repasse."""
+    trouvees: list[Any] = []
+
+    async def chercher() -> None:
+        recherche = asyncio.ensure_future(prise.chercher_commande(numero))
+        fini, _ = await asyncio.wait({recherche}, timeout=DELAI_DE_LA_RECHERCHE)  # seul NOTRE délai fait « à vérifier » : un délai du réseau lui-même lève et reste un échec de recherche
+        if not fini:
+            recherche.cancel()
+            trouvees.append(A_VERIFIER)
+            return
+        trouvees.append(recherche.result())
+
+    if not await sans_lever(chercher(), f"Order {numero}: the last look-up before declaring the failure"):
+        return ABSENTE
+    connue = trouvees[0]
+    if connue is A_VERIFIER:
+        logger.warning(f"[.mark] Order {numero}: the look-up in the {prise.nom} socket timed out, the order stays to be checked")
+        return A_VERIFIER
+    if connue is None:
+        return ABSENTE
+    await liaison_db.poser_ref_fournisseur(connexion, etablissement_id, numero, connue.get("ref_fournisseur"))
+    logger.info(f"[.mark] Order {numero}: found in the {prise.nom} socket before the failure was declared, it is received")
+    return RECUE
 
 
 async def envoyer_la_commande(
@@ -255,16 +302,7 @@ async def envoyer_la_commande(
                 await flux.emettre(organization_id, etablissement_id, "commande.statut", {"numero": numero_s, "de": "envoyee", "vers": "echec", "source": "agent"})
             await alerter(c, organization_id, etablissement_id, numero_s, secours, "la caisse refuse notre accès")
         elif issue.issue == "a_reprendre":
-            essais = await liaison_db.compter_un_essai_rate(c, etablissement_id, numero_s, ajouter=avant["statut"] == "envoyee")
-            # Une commande qui a déjà sa référence chez la caisse y EST : jamais « echec » ni « saisissez-la » (deux préparations) ; l'alerte « restée nouvelle » veille sur elle.
-            deja_en_caisse = bool(apres and apres["ref_fournisseur"])
-            if not deja_en_caisse and (essais >= TENTATIVES_MAX or await _l_heure_promise_est_proche(c, apres)):
-                pas = await restauration.changer_statut(c, etablissement_id, numero_s, "envoyee", "echec", "mark")
-                if pas.statut == "OK":  # reprise 5 : annonce et alerte seulement si le statut est VRAIMENT passé à « echec »
-                    await liaison_db.marquer_la_cause_de_l_echec(c, etablissement_id, numero_s, "caisse")
-                    if organization_id is not None:
-                        await flux.emettre(organization_id, etablissement_id, "commande.statut", {"numero": numero_s, "de": "envoyee", "vers": "echec", "source": "agent"})
-                    await alerter(c, organization_id, etablissement_id, numero_s, secours, "la caisse ne répond pas")
+            await _a_reprendre(c, organization_id, etablissement_id, prise, numero_s, avant, apres, secours)
         return issue
     except Exception as erreur:  # noqa: BLE001 -- R1 : une commande jamais perdue : elle reste à reprendre, l'échec est au journal
         logger.error(f"[.mark] Order {numero}: the send failed: {type(erreur).__name__}")
@@ -272,6 +310,24 @@ async def envoyer_la_commande(
     finally:
         if propre:
             await c.close()
+
+
+async def _a_reprendre(c, organization_id: int | None, etablissement_id: int, prise: Prise, numero_s: str, avant: dict, apres: dict | None, secours: Secours) -> None:
+    """L'envoi a raté sans être refusé : un essai de plus ; la commande passe en échec (et le restaurant doit la saisir) seulement quand la caisse n'a rien reçu."""
+    essais = await liaison_db.compter_un_essai_rate(c, etablissement_id, numero_s, ajouter=avant["statut"] == "envoyee")
+    # Une commande qui a déjà sa référence chez la caisse y EST : jamais « echec » ni « saisissez-la » (deux préparations) ; l'alerte « restée nouvelle » veille sur elle.
+    deja_en_caisse = bool(apres and apres["ref_fournisseur"])
+    proche = await l_heure_promise_est_proche(c, apres)
+    ou_en_est = await _la_caisse_l_a_deja(c, etablissement_id, prise, numero_s) if not deja_en_caisse and (essais >= TENTATIVES_MAX or proche) else RECUE
+    # une recherche expirée loin de l'heure promise : ni reçue ni échec, le filet repasse ; près de l'heure, le restaurant doit la saisir à la main
+    sans_heure_ou_trop_souvent = apres is None or apres["heure_annoncee"] is None or essais >= TENTATIVES_MAX + RECHERCHES_EXPIREES_MAX
+    if ou_en_est == ABSENTE or (ou_en_est == A_VERIFIER and (proche or sans_heure_ou_trop_souvent)):
+        pas = await restauration.changer_statut(c, etablissement_id, numero_s, "envoyee", "echec", "mark")
+        if pas.statut == "OK":  # reprise 5 : annonce et alerte seulement si le statut est VRAIMENT passé à « echec »
+            await liaison_db.marquer_la_cause_de_l_echec(c, etablissement_id, numero_s, "caisse")
+            if organization_id is not None:
+                await flux.emettre(organization_id, etablissement_id, "commande.statut", {"numero": numero_s, "de": "envoyee", "vers": "echec", "source": "agent"})
+            await alerter(c, organization_id, etablissement_id, numero_s, secours, "la caisse ne répond pas")
 
 
 async def _suites_de_l_envoi(connexion, organization_id: int | None, etablissement_id: int, prise: Prise, numero: str, avant: dict, issue: EnvoiApplique,
@@ -302,7 +358,7 @@ async def ou_en_est_chez_la_caisse(prise: Prise | None, etat: dict) -> str:
     return OU_EN_EST[etat["statut"]]
 
 
-async def annuler_en_caisse(connexion, organization_id: int | None, etablissement_id: int, prise: Prise | None, numero: str, secours: Secours) -> bool:
+async def annuler_en_caisse(connexion, organization_id: int | None, etablissement_id: int, prise: Prise | None, numero: str, secours: Secours, *, remplacee: bool = False) -> bool:
     """10B-c : le geste unique qui annule une commande déjà partie (la version remplacée, ou une annulation demandée par un autre appel) : ``annulee`` en base par le
     chemin fermé (un seul geste passe, rejoué : rien), le flux le sait, puis la caisse par ``dire_l_annulation`` (gardée « à dire », 5 essais, alerte) ; une caisse qui ne
     sait pas annuler (l'imprimante) : le restaurant est alerté de retirer l'ancien ticket. ``True`` si ce geste l'a annulée."""
@@ -322,7 +378,8 @@ async def annuler_en_caisse(connexion, organization_id: int | None, etablissemen
     if prise is not None and prise.capacites.annulation:
         await dire_l_annulation(connexion, organization_id, etablissement_id, prise, numero, secours=secours)
     else:
-        await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET)
+        # D1-23 : sur une imprimante seule, une version remplacée se retire (« le nouveau la remplace »), une simple annulation se retire sans nouveau ticket
+        await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET if remplacee else RAISON_ANNULEE_RETIRER_LE_TICKET)
     return True
 
 
@@ -330,15 +387,15 @@ async def retirer_l_ancienne(connexion, organization_id: int | None, etablisseme
     """10B-c (audit de Pierre, point 2) : retire l'ancienne version d'une commande dont la neuve est partie, à la fin de l'appel comme au filet (une seule règle). Le retour
     d'``annuler_en_caisse`` est lu : refusée parce qu'un autre geste l'a déjà retirée (annulée, refusée, en échec), rien ; refusée parce qu'elle n'est plus annulable
     (déjà remise), la cuisine a deux versions : le restaurant est alerté UNE fois (la marque et l'alerte dans UNE transaction ; une alerte qui lève défait la marque)."""
-    if await annuler_en_caisse(connexion, organization_id, etablissement_id, prise, numero, secours):
+    if await annuler_en_caisse(connexion, organization_id, etablissement_id, prise, numero, secours, remplacee=True):
         return
     etat = await liaison_db.etat_de_la_commande(connexion, etablissement_id, numero)
     if etat is None or etat["statut"] in ("annulee", "refusee", "echec"):
         return
-    async with connexion.transaction():
-        if await liaison_db.marquer_l_alerte_d_une_commande_partie(connexion, etablissement_id, numero):
-            logger.error(f"[.mark] Order {numero}: replaced by a sent order, the till cannot withdraw it any more, the restaurant is alerted")
-            await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET)
+    await marquer_puis_alerter(
+        connexion, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(connexion, etablissement_id, numero),
+        lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET),
+        quoi=f"Order {numero}: replaced by a sent order, the till cannot withdraw it any more")
 
 
 def texte_de_la_commande_restee_nouvelle(commande: dict, minutes: int, delai_min: int | None = None) -> tuple[str, str]:
@@ -413,7 +470,7 @@ async def alerter_l_allergie_non_transmise(connexion, organization_id: int | Non
 async def alerter_l_allergie_sans_base(organization_id: int | None, secours: Secours, *, court: str, allergie: str, telephone: str) -> bool:
     """10B-d (A1) : l'allergie dite sur une commande prête quand la base ne répond pas : le courriel part seul (sans SMS ni commande jointe), jamais perdu. Ne lève jamais."""
     sujet, texte = texte_du_secours(None, RAISON_ALLERGIE_NON_TRANSMISE, detail=allergie, telephone=telephone, court=court)
-    return await sans_lever(secours(organization_id, sujet, texte), f"The allergy message of order {court}")
+    return await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"The allergy message of order {court}")
 
 
 async def alerter_sans_commande(
@@ -447,6 +504,31 @@ async def sans_lever(appel: Awaitable[Any], quoi: str) -> bool:
         logger.error(f"[.mark] {quoi} failed: {type(erreur).__name__}")
         return False
     return rendu is None or bool(rendu)
+
+
+PARTI, DEJA, PERDU = "parti", "deja", "perdu"  # ce que rend ``marquer_puis_alerter`` : l'alerte est partie par ce passage, elle l'était déjà, ou rien n'est parti
+
+
+class _RienNEstParti(Exception):
+    """Aucun canal de l'alerte n'est parti : levée dans la transaction de la marque pour la défaire (R2)."""
+
+
+async def marquer_puis_alerter(connexion: Any, marque: Callable[[], Awaitable[bool]], alerte: Callable[[], Awaitable[bool]], *, quoi: str) -> str:
+    """D1-18 (point 18 de Pierre, piège 36) : LA porte de toute marque « alerté ». ``marque`` pose la marque (``True`` pour la seule requête qui la pose) et ``alerte`` dit si au moins un
+    canal est parti (``alerter`` : ``False`` = rien n'est parti) ; les deux dans UNE transaction : rien de parti, la marque est défaite avec elle et le passage suivant alerte.
+    Rend ``PARTI``, ``DEJA`` (marque déjà posée : rien à dire) ou ``PERDU`` (rien n'est parti : l'appelant ne défait pas ce qui dépend de l'alerte, ex. ``retenue`` → ``annulee``).
+    Une alerte qui lève défait aussi la marque (la transaction) et l'exception passe. Un test d'inventaire échoue si une marque d'alerte est posée hors d'ici."""
+    try:
+        async with connexion.transaction():
+            if not await marque():
+                return DEJA
+            logger.error(f"[.mark] {quoi}: the restaurant is alerted")
+            if not await alerte():
+                raise _RienNEstParti
+            return PARTI
+    except _RienNEstParti:
+        logger.error(f"[.mark] {quoi}: the alert reached no one, its mark is undone for the next replay")
+        return PERDU
 
 
 def cle_de_l_alerte(etablissement_id: int, numero: str, raison: str, *, cle_d_appel: str = "", allergie: str = "") -> str:
@@ -488,5 +570,5 @@ async def alerter(
         allergie=allergie,
     )
     logger.info(f"[.mark] Order {numero}: rescue ladder {bilan}")
-    courriel_parti = await sans_lever(secours(organization_id, sujet, texte), f"Order {numero}: the rescue message")
+    courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the rescue message")
     return courriel_parti or bilan["sms"] > 0 or bilan["ticket"] == "pose"

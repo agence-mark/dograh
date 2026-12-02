@@ -17,11 +17,11 @@ from api.services.commande import lecture, panier as P, tailles
 from api.services.commande.briques import conditions_de_vente, declinaison_nommee, taille_fixant_le_nombre, menu_a_composition_fixe, formule_a_etapes, menu_a_taille_liee, menu_pour_n_personnes, choix_entre_deux_contenus, a_volonte, inconnue, code_de_remise, choix_unique_obligatoire, option_conditionnelle, hors_jours_feries, produit_alcoolise, produit_au_poids, lot_de_vente, taille
 from api.services.commande.briques import formule as FO
 from api.services.mots_dits import liste_dite_et, montant_en_lettres, nom_dit
-from api.services.commande.note import ajouter_une_fois
+from api.services.commande.note import ajouter_une_fois, deja_dit
 from api.services.commande.resultat import Resultat
 from api.services.actions_communes.petits_mots import LIAISON_D_UNE_COMPOSITION, RENVOI_A_UNE_LIGNE
 from api.services.commande.source import Source
-from api.services.commande.moteur.socle import LONGUEUR_NOTE, Reglages, avec_le_panier, _r, _sans_accent, texte_de_l_offre
+from api.services.commande.moteur.socle import LONGUEUR_NOTE, Reglages, avec_le_panier, remises_tombees, _r, _sans_accent, texte_de_l_offre
 from api.services.commande.moteur.prealables import _article_de_la_carte, chiffrer_le_panier, _prealables, _servi_le, _valider
 
 
@@ -413,7 +413,12 @@ def noter_la_commande(p: dict[str, Any], regles: Reglages, texte: str | None) ->
     if not regles.notes_libres:
         faits = {"raison": "notes_non_acceptees"}
         return avec_le_panier(_r("HORS_CARTE", faits, ""), p)
-    p["note"] = note[:LONGUEUR_NOTE]
+    if p.get("note") and deja_dit(note, p["note"]):
+        return None  # D1-15 : la même note redite n'est écrite qu'une fois
+    complete = f"{p['note']} ; {note}" if p.get("note") else note
+    p["note"] = complete[:LONGUEUR_NOTE]  # D1-15 : la note se complète, elle n'est jamais remplacée
+    if len(complete) > LONGUEUR_NOTE:
+        return avec_le_panier(_r("OK", {"note_coupee": True, "longueur_max": LONGUEUR_NOTE}, ""), p)  # le modèle le dit à la personne : la fin de la note n'est pas gardée
     return None
 
 
@@ -442,6 +447,29 @@ async def poser_le_code_de_remise(source: Source, p: dict[str, Any], regles: Reg
         return avec_le_panier(_r("OK", faits, ""), p)
     # C7 B5 (Evan 25/11 8 h 45) : la remise est un fait (son montant aussi en lettres, le texte du restaurant s'il en a un), le modèle la dit
     return avec_le_panier(_r("OK", {**faits, "reduction": appliquee["montant"], "reduction_dite": montant_en_lettres(appliquee["montant"]), **texte_de_l_offre(appliquee)}, ""), p)
+
+
+async def remises_du_code_qui_s_appliquent(source: Source, p: dict[str, Any], regles: Reglages) -> list[dict[str, Any]]:
+    """C2-I1b : les remises des codes dits (``{ref, nom}``) que le chiffrage du panier applique à l'heure voulue d'à présent ; vide sans code dit ou sans panier chiffrable."""
+    if not p.get("codes_dits") or not p["lignes"] or not p["mode"] or P.a_completer(p):
+        return []
+    chiffre = await chiffrer_le_panier(source, p, regles)
+    if chiffre.statut != "OK":
+        return []
+    return [{"ref": r["ref"], "nom": r["nom"]} for r in chiffre.faits.get("remises") or [] if r["ref"] in (p.get("remises_du_code") or [])]
+
+
+async def remise_du_code_qui_tombe_a_l_heure(source: Source, p: dict[str, Any], regles: Reglages, avant: list[dict[str, Any]]) -> Resultat | None:
+    """C2-I1b (audit C2, I1) : un code de remise dit AVANT l'heure voulue (« j'ai le code HAPPY10 », puis « pour 20 h 30 ») recule à la prise d'heure : la remise que ``avant`` appliquait
+    et que l'heure posée n'applique plus est un fait (``remise_ne_s_applique_plus``, comme au changement d'une commande enregistrée) ; le modèle le dit et le total dit est le total écrit.
+    Le code reste dit : l'heure ramenée dans son créneau le rend. ``None`` : rien ne tombe."""
+    if not avant:
+        return None
+    chiffre = await chiffrer_le_panier(source, p, regles)
+    tombees = remises_tombees(avant, chiffre) if chiffre.statut == "OK" else []
+    if not tombees:
+        return None
+    return avec_le_panier(_r("OK", {"remise_ne_s_applique_plus": tombees}, ""), p)
 
 
 # --------------------------------------------------------------------------- #

@@ -131,12 +131,12 @@ def test_alerte_remplace_dit_l_ancienne():
 @pytest.mark.parametrize("raison", ["la caisse ne répond pas", "refus de la caisse : stock", "erreur de .mark, pas de la caisse", "la caisse refuse notre accès",
                                     "commande retenue d'un appel qui n'a jamais fini : à vérifier, à saisir à la main si le client l'attend"])
 async def test_secours_egal_a_la_base(monkeypatch, raison):
-    """Un envoi raté (la commande n'est pas en caisse : « saisir à la main » est vrai) : sujet, corps, SMS, clé et ticket sont ceux d'avant la tranche, à l'octet."""
+    """Un envoi raté (la commande n'est pas en caisse : « saisir à la main » est vrai) : sujet, corps, SMS, clé et ticket sont ceux d'avant la tranche, à l'octet."""  # D1-24 : seul le SMS change (le numéro du client en tête), texte attendu mis à jour
     vu = _echelle(monkeypatch, _commande())
     await _alerter(vu, raison)
     assert vu["courriels"] == [("Commande L12 non transmise à la caisse / not sent to the till", _corps_de_base(raison))], vu
     assert vu["tickets"] == [_commande()["numero"]], vu
-    assert vu["sms"] == [("Commande {{numero_court}} NON transmise a la caisse ({{raison}}) : {{resume}}. Client {{telephone}}",
+    assert vu["sms"] == [("Client {{telephone}} : commande {{numero_court}} NON transmise a la caisse ({{raison}}) : {{resume}}.",
                           {"numero_court": "L12", "resume": "1 Margherita, 2 Tiramisu", "telephone": "+33611111111", "raison": raison}, f"secours:3:{_commande()['numero']}")], vu
 
 
@@ -147,7 +147,7 @@ async def test_secours_egal_a_la_base_restee_nouvelle(monkeypatch):
     assert vu["courriels"] == [("Commande L12 sans réponse de la caisse / no answer from the till",
                                 "La commande L12 est arrivée à la caisse mais personne ne l'a prise en charge depuis 15 minutes. Vérifiez la caisse.\n"
                                 "Order L12 reached the till but nobody has accepted it for 15 minutes. Please check the till.\n\nTéléphone : +33611111111\nTotal : 12,50 €\n")], vu
-    assert vu["sms"] == [("Commande {{numero_court}} sans reponse de la caisse ({{raison}}) : {{resume}}. Client {{telephone}}",
+    assert vu["sms"] == [("Client {{telephone}} : commande {{numero_court}} sans reponse de la caisse ({{raison}}) : {{resume}}.",
                           {"numero_court": "L12", "resume": "1 Margherita, 2 Tiramisu", "telephone": "+33611111111", "raison": "restée nouvelle depuis 15 minutes"},
                           f"secours:3:{_commande()['numero']}")], vu
     assert vu["tickets"] == [], vu

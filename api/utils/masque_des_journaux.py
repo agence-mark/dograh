@@ -12,7 +12,9 @@ import traceback
 
 _CHIFFRES = re.compile(r"\d")
 _JETON_DU_FLUX = re.compile(r"(/telephony/ws/\d+/\d+/\d+/)[^\s\"?/]+")
-_JETON_EN_REQUETE = re.compile(r"(token=)[^\s\"'&<>]+")
+# D1-25 : le jeton de l'imprimante CloudPRNT est la seule garde de sa route : il est dans le chemin de chaque interrogation
+_JETON_DE_L_IMPRIMANTE = re.compile(r"(/restauration/imprimante/)[^\s\"?/]+")
+_JETON_EN_REQUETE =re.compile(r"(token=)[^\s\"'&<>]+")
 
 
 # Un numéro écrit dans une phrase : international (``+33 6 12 34 56 78``, ``0033612345678``) ou national français (``06 12 34 56 78``, ``06.12.34.56.78``).
@@ -34,13 +36,13 @@ def masquer_les_numeros(texte: str) -> str:
 
 
 def masquer_l_exception(type_: object, valeur: object, pile: object) -> str:
-    """L'exception d'une ligne de journal, formatée comme le journal l'aurait fait, ses numéros masqués (le ``DETAIL`` d'une erreur de base de données cite la ligne en cause)."""
-    return masquer_les_numeros("".join(traceback.format_exception(type_, valeur, pile)))
+    """L'exception d'une ligne de journal, formatée comme le journal l'aurait fait, ses numéros et ses jetons masqués (le ``DETAIL`` d'une erreur de base de données cite la ligne en cause)."""
+    return masquer_jeton_du_flux(masquer_les_numeros("".join(traceback.format_exception(type_, valeur, pile))))
 
 
 def masquer_jeton_du_flux(texte: str) -> str:
     """Le jeton du flux audio d'un appel, dans le chemin d'une adresse (``.../ws/1/2/3/<jeton>``) ou en requête (``?token=``)."""
-    return _JETON_EN_REQUETE.sub(r"\1***", _JETON_DU_FLUX.sub(r"\1***", texte))
+    return _JETON_EN_REQUETE.sub(r"\1***", _JETON_DE_L_IMPRIMANTE.sub(r"\1***", _JETON_DU_FLUX.sub(r"\1***", texte)))
 
 
 class MasquerLeJetonDuFlux(logging.Filter):

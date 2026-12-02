@@ -18,6 +18,7 @@ import unicodedata
 
 from api.services.actions_communes.moyens_de_paiement import ABREGES
 from api.services.actions_communes.euros import en_euros
+from api.services.commande.note import separer_l_allergie
 from api.services.restauration.caisse.prises.modification import tete_de_la_modification
 from datetime import datetime
 from typing import Any
@@ -57,6 +58,9 @@ def lignes_du_ticket(commande: dict[str, Any], *, fuseau: str = "Europe/Paris", 
     if programmee:
         sortie.append(("titre", "PROGRAMMÉE"))
     sortie.append(("titre", f"N° {assainir(commande.get('numero_court') or str(commande['numero'])[:8])}"))
+    allergie, reste_de_la_note = separer_l_allergie(commande.get("note"))
+    if allergie:  # D1-26 : l'allergie ouvre le ticket, en gras, avant tout article (elle n'est plus après le total)
+        sortie.append(("gras", f"ALLERGIE : {assainir(allergie)}"))
     if tete := tete_de_la_modification(commande):  # 10B-c (audit de Pierre, point 9) : la cuisine voit tout de suite ce qui change, comme la note HubRise
         sortie.append(("gras", assainir(tete)))
     sortie.append(("gras", NOM_DU_MODE.get(commande.get("mode"), assainir(commande.get("mode")).upper())))
@@ -98,8 +102,8 @@ def lignes_du_ticket(commande: dict[str, Any], *, fuseau: str = "Europe/Paris", 
     paiement = _paiement(commande.get("paiement") or {})
     if paiement:
         sortie.append(("texte", paiement))
-    if commande.get("note"):
-        sortie.append(("texte", f"Note : {assainir(commande['note'])}"))
+    if reste_de_la_note:
+        sortie.append(("texte", f"Note : {assainir(reste_de_la_note)}"))
     return sortie
 
 
