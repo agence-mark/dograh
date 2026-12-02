@@ -44,6 +44,8 @@ from api.services.restauration.envois_et_sms.secours import LIGNE_REMPLACE, NUME
 TENTATIVES_MAX = 5
 # 10B-c : la raison de l'alerte quand l'ancienne version d'une commande remplacée ne peut pas être retirée par la caisse (elle ne sait pas annuler : l'imprimante)
 RAISON_RETIRER_L_ANCIEN_TICKET = "retirer_l_ancien_ticket"
+RAISON_ANNULEE_RETIRER_LE_TICKET = "annulee_retirer_le_ticket"  # D1-23 : une simple annulation sur une imprimante seule (rien ne remplace le ticket)
+RAISON_TICKET_NON_IMPRIME = "ticket_non_imprime"  # D1-23 : le ticket est posé et sortira ; ce n'est pas une commande à saisir
 
 Secours = Callable[[int | None, str, str], Awaitable[Any]]
 
@@ -121,6 +123,16 @@ TEXTES_D_ALERTE: dict[str, TexteDAlerte] = {
         "La commande {court} est modifiée : retirez l'ancien ticket, le nouveau le remplace.",
         "Order {court} is changed: remove the old ticket, the new one replaces it.",
         "Client {{telephone}} : commande {{numero_court}} modifiée, retirez l'ancien ticket, le nouveau le remplace."),
+    RAISON_ANNULEE_RETIRER_LE_TICKET: TexteDAlerte(
+        "Commande {court} annulée : retirez son ticket / cancelled: remove its ticket",
+        "La commande {court} est annulée par le client : retirez son ticket et ne la préparez pas. Client {telephone}",
+        "Order {court} was cancelled by the customer: remove its ticket and do not prepare it. Customer {telephone}",
+        "Client {{telephone}} : commande {{numero_court}} ANNULEE, retirez son ticket, ne la preparez pas."),
+    RAISON_TICKET_NON_IMPRIME: TexteDAlerte(
+        "Commande {court} : ticket pas encore sorti / ticket not printed yet",
+        "Le ticket de la commande {court} n'est pas encore sorti de l'imprimante : il sortira dès qu'elle répond. Vérifiez le papier, le capot, le courant et le réseau. Ne la ressaisissez pas avant d'avoir regardé. Client {telephone}",
+        "The ticket of order {court} has not come out of the printer yet: it will print as soon as it answers. Check the paper, the cover, the power and the network. Do not key it in again before looking. Customer {telephone}",
+        "Client {{telephone}} : commande {{numero_court}}, ticket pas encore sorti, il sortira des que l'imprimante repond (papier, capot, courant, reseau)."),
     RAISON_ACCORD_RETIRE: TexteDAlerte(
         "Commande {court} : accord retiré, ne pas saisir / agreement withdrawn, do not enter",
         "Commande {court} : le client a retiré son accord (allergie ou annulation) après son oui. Ne la saisissez pas, vérifiez avec le client. Client {telephone}",
@@ -139,7 +151,7 @@ RAISONS_SANS_COMMANDE = frozenset({"introuvable", "panne_de_base"})  # le client
 RAISONS_AU_COURRIEL_PROPRE = frozenset({"annulation_perdue"})
 # Un envoi raté : la commande n'est PAS en caisse, « saisir à la main » est vrai ; texte, SMS, ticket et clé inchangés (liste fermée, par le début de la raison)
 RAISONS_A_SAISIR = (
-    "refus de la caisse :", "erreur de .mark, pas de la caisse", "la caisse refuse notre accès", "la caisse ne répond pas", "commande retenue d'un appel qui n'a jamais fini", "ticket non imprimé",
+    "refus de la caisse :", "erreur de .mark, pas de la caisse", "la caisse refuse notre accès", "la caisse ne répond pas", "commande retenue d'un appel qui n'a jamais fini",
 )
 RAISONS_AU_TEXTE_PROPRE = ("restée nouvelle depuis ",)  # la commande est arrivée en caisse : texte et SMS d'avant, sans ticket
 
@@ -317,7 +329,7 @@ async def ou_en_est_chez_la_caisse(prise: Prise | None, etat: dict) -> str:
     return OU_EN_EST[etat["statut"]]
 
 
-async def annuler_en_caisse(connexion, organization_id: int | None, etablissement_id: int, prise: Prise | None, numero: str, secours: Secours) -> bool:
+async def annuler_en_caisse(connexion, organization_id: int | None, etablissement_id: int, prise: Prise | None, numero: str, secours: Secours, *, remplacee: bool = False) -> bool:
     """10B-c : le geste unique qui annule une commande déjà partie (la version remplacée, ou une annulation demandée par un autre appel) : ``annulee`` en base par le
     chemin fermé (un seul geste passe, rejoué : rien), le flux le sait, puis la caisse par ``dire_l_annulation`` (gardée « à dire », 5 essais, alerte) ; une caisse qui ne
     sait pas annuler (l'imprimante) : le restaurant est alerté de retirer l'ancien ticket. ``True`` si ce geste l'a annulée."""
@@ -337,7 +349,8 @@ async def annuler_en_caisse(connexion, organization_id: int | None, etablissemen
     if prise is not None and prise.capacites.annulation:
         await dire_l_annulation(connexion, organization_id, etablissement_id, prise, numero, secours=secours)
     else:
-        await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET)
+        # D1-23 : sur une imprimante seule, une version remplacée se retire (« le nouveau la remplace »), une simple annulation se retire sans nouveau ticket
+        await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET if remplacee else RAISON_ANNULEE_RETIRER_LE_TICKET)
     return True
 
 
@@ -345,7 +358,7 @@ async def retirer_l_ancienne(connexion, organization_id: int | None, etablisseme
     """10B-c (audit de Pierre, point 2) : retire l'ancienne version d'une commande dont la neuve est partie, à la fin de l'appel comme au filet (une seule règle). Le retour
     d'``annuler_en_caisse`` est lu : refusée parce qu'un autre geste l'a déjà retirée (annulée, refusée, en échec), rien ; refusée parce qu'elle n'est plus annulable
     (déjà remise), la cuisine a deux versions : le restaurant est alerté UNE fois (la marque et l'alerte dans UNE transaction ; une alerte qui lève défait la marque)."""
-    if await annuler_en_caisse(connexion, organization_id, etablissement_id, prise, numero, secours):
+    if await annuler_en_caisse(connexion, organization_id, etablissement_id, prise, numero, secours, remplacee=True):
         return
     etat = await liaison_db.etat_de_la_commande(connexion, etablissement_id, numero)
     if etat is None or etat["statut"] in ("annulee", "refusee", "echec"):

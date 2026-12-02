@@ -92,7 +92,7 @@ async def test_un_ticket_non_imprime_alerte_une_seule_fois_avec_la_commande(db_s
     bilan = await tk.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=secours)
     assert bilan[str(cas.a)]["alertes"] == 1 and len(secours.messages) == 1  # ni l'imprimé, ni le planifié pas encore libéré
     organisation, sujet, texte = secours.messages[0]
-    assert organisation == cas.a and "C7" in sujet and "non imprimée" in sujet and "1 x Reine" in texte and "imprimante" in texte
+    assert organisation == cas.a and "C7" in sujet and "ticket pas encore sorti" in sujet and "1 x Reine" in texte and "imprimante" in texte
     assert ("ticket.erreur", {"numero": numero, "code": "non_imprime"}) in await _evenements(cas.a, etab)
     await tk.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=secours)
     assert len(secours.messages) == 1  # une seule fois
