@@ -172,6 +172,7 @@ async def envoyer_les_commandes_retenues(c: Any, organization_id: int | None, no
     organisation (un essai) : ni portail ni SMS, comme pendant l'appel."""
     lignes = await c.fetch("SELECT numero::text AS numero, site_id FROM mark.resto_commande WHERE appel_id = $1 AND statut = 'retenue'", appel_id)
     accorde = numero_accorde(fiche)
+    lignes = sorted(lignes, key=lambda ligne: ligne["numero"] != accorde)  # F1 : l'accordée part d'abord ; les versions d'avant restées « retenues » se lisent après
     for ligne in lignes:
         if ligne["numero"] == accorde:
             await envoyer_la_commande_retenue(c, organization_id, nom_base, ligne["site_id"], ligne["numero"], fiche=fiche)
@@ -209,7 +210,14 @@ async def ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id: int
     """Lot 8b-3 (T35) : l'accord de cette ligne a été retiré (allergie ou annulation dite après le « oui », lue dans la fiche finale ou dans la marque) et son annulation n'a pas abouti : le filet ne l'envoie jamais sans nouveau « oui ». Il
     alerte le restaurant UNE fois (la marque et l'alerte vont dans UNE transaction, comme la limite du filet), puis passe la ligne à « annulée » ; une annulation qui échoue encore
     est journalisée ; la ligne reste ``retenue`` et marquée, alertée, hors de la lecture du filet : elle ne part jamais, le restaurant la voit. Le client n'entend rien de
-    neuf. Rend 0 : rien ne part."""
+    neuf. Rend 0 : rien ne part.
+    Audit final (F1) : une VERSION D'AVANT (autre ligne du même appel déjà partie, aucune marque « accord retiré ») est annulée SANS alerte : le client a été servi, rien n'est retiré."""
+    if await liaison_db.remplacee_par_une_ligne_partie_de_l_appel(connexion, etablissement_id, numero):
+        try:
+            await _annuler(connexion, etablissement_id, numero)
+        except PANNES_DE_BASE:  # R1 : jamais envoyée ; rejouée à la fin suivante ou par le filet
+            logger.exception(f"[.mark] Order {numero}: the previous version could not be cancelled")
+        return 0
     parti = await marquer_puis_alerter(
         connexion, lambda: liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero),
         lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ACCORD_RETIRE), quoi=f"Order {numero}: its agreement was withdrawn, the catch-up does not send it")

@@ -611,6 +611,19 @@ async def accord_retire(connexion: asyncpg.Connection, etablissement_id: int, nu
     )
 
 
+async def remplacee_par_une_ligne_partie_de_l_appel(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
+    """Audit final (F1) : la ligne ``retenue`` ``numero`` est-elle une VERSION D'AVANT, restée ``retenue`` alors qu'une autre ligne du MÊME appel est partie (``nouvelle`` ou au-delà) ?
+    Sans la marque « accord retiré » : cette marque (``accord_retire_le``) dit seule que le client a retiré son accord, une version remplacée n'en porte jamais."""
+    return bool(
+        await connexion.fetchval(
+            "SELECT 1 FROM mark.resto_commande v WHERE v.site_id = $1 AND v.numero = $2 AND v.statut = 'retenue' AND v.accord_retire_le IS NULL AND v.appel_id IS NOT NULL "
+            "AND EXISTS (SELECT 1 FROM mark.resto_commande p WHERE p.site_id = v.site_id AND p.appel_id = v.appel_id AND p.numero <> v.numero "
+            "AND p.statut NOT IN ('retenue', 'annulee', 'refusee', 'echec'))",
+            etablissement_id, uuid.UUID(str(numero)),
+        )
+    )
+
+
 async def commandes_sans_reponse(connexion: asyncpg.Connection, etablissement_id: int, *, depuis_minutes: int) -> list[dict]:
     """Les commandes que la caisse a REÇUES (elle leur a donné un identifiant) mais qu'elle n'a pas encore prises en charge, à la plus courte de deux échéances : ``depuis_minutes``
     après l'envoi, ou (commande PRÉVUE pour plus tard, ``heure_voulue``) l'heure promise à la personne moins ``MARGE_AVANT_L_HEURE`` : une alerte, jamais un renvoi aveugle. (Un envoi qui n'a pas abouti n'a pas d'identifiant : il est à reprendre,
