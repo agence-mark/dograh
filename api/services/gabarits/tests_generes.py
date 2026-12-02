@@ -164,6 +164,37 @@ async def _ecrire(org: int, workflow_id: int, tests: list[dict[str, Any]]) -> li
     return sorted(voulus)
 
 
+TYPES_DE_SERVICE = ("emporter", "livraison", "sur_place")
+
+
+async def services_ouverts(connexion, etab: int, formulaire: Mapping[str, Any]) -> list[str]:
+    """D2-32 : les services OUVERTS dans la base (réglés à l'écran après l'installation, un service fermé n'a plus de test) ; une base sans aucune ligne de réglage
+    de type n'a rien dit encore : le formulaire fait foi."""
+    lignes = await connexion.fetch("SELECT type, ouvert FROM mark.resto_reglage_type WHERE site_id = $1 AND type = ANY($2::text[])", etab, list(TYPES_DE_SERVICE))
+    if not lignes:
+        return list(formulaire.get("services") or [])
+    ouverts = {l["type"] for l in lignes if l["ouvert"]}
+    return [t for t in TYPES_DE_SERVICE if t in ouverts]
+
+
+async def _objets_ont_change(org: int, workflow_id: int, application: Mapping[str, Any], connexion) -> bool:
+    """D2-32 : l'ensemble des zones et des services ouverts de la base n'est plus celui des tests générés de la commande (zone supprimée ou ajoutée, service fermé ou ouvert)."""
+    etab = application["formulaire"]["etablissement_id"]
+    attendus = {("zone", str(r["id"])) for r in await connexion.fetch("SELECT id FROM mark.resto_zone WHERE site_id = $1", etab)}
+    attendus |= {("mode", m) for m in await services_ouverts(connexion, etab, application["formulaire"])}
+    ecrits = {((t.get("genere") or {}).get("genre"), (t.get("genere") or {}).get("sujet")) for t in await stockage.lister(org, workflow_id)}
+    return {x for x in ecrits if x[0] in ("zone", "mode")} != attendus
+
+
+async def regenerer_si_les_objets_ont_change(org: int, application: Mapping[str, Any], connexion) -> bool:
+    """Régénère les tests de l'agent installé quand ses zones ou ses services ouverts ont changé ; rend vrai si c'est fait."""
+    wid = application["agents"].get("commande")
+    if wid is None or not await _objets_ont_change(org, wid, application, connexion):
+        return False
+    await regenerer(org, application["workflow_id"])
+    return True
+
+
 async def generer(org: int, application: Mapping[str, Any], connexion, *, b_manquer: list[str]) -> int:
     """Écrit les tests obligatoires générés de chaque agent du groupe ; rend leur nombre."""
     from api.db.bases_clients.restauration_carte import carte_du_restaurant
@@ -174,7 +205,7 @@ async def generer(org: int, application: Mapping[str, Any], connexion, *, b_manq
     etab = application["formulaire"]["etablissement_id"]
     carte = await carte_du_restaurant(connexion, etab)
     zones = [dict(z) for z in await connexion.fetch("SELECT id, nom, communes FROM mark.resto_zone WHERE site_id = $1 ORDER BY ordre, id", etab)]
-    services = list(application["formulaire"].get("services") or [])
+    services = await services_ouverts(connexion, etab, application["formulaire"])
     total = 0
     par_agent: dict[str, list[dict]] = {e: [] for e in agents}
     for cle in b_manquer:
@@ -294,6 +325,10 @@ async def jouer_les_tests_du_code(org: int, application: Mapping[str, Any]) -> d
     etab = application["formulaire"]["etablissement_id"]
     connexion = await _base_du_client(org)
     verts, rouges = 0, []
+    try:
+        await regenerer_si_les_objets_ont_change(org, application, connexion)  # D2-32 : un test dont l'objet a disparu n'est jamais rejoué rouge
+    except Exception as erreur:  # noqa: BLE001 -- le rejeu se fait de toute façon sur les tests rangés
+        logger.warning(f"[.mark] Generated tests not refreshed before replay ({type(erreur).__name__}).")
     jouees = await serie_jouee_pour_le_gabarit(org, application)
     try:
         carte = await carte_du_restaurant(connexion, etab)
@@ -374,10 +409,12 @@ async def a_jour_de_la_carte(org: int, workflow_id: int) -> bool:
     connexion = await _base_du_client(org)
     try:
         courante = await version_carte(connexion, application["formulaire"]["etablissement_id"])
+        carte_a_jour = versions == {courante} or (not versions and not courante)
+        # D2-32 : la carte n'a pas bougé, mais une zone supprimée ou un service fermé change aussi les tests obligatoires
+        if carte_a_jour and not await _objets_ont_change(org, workflow_id, application, connexion):
+            return False
     finally:
         await connexion.close()
-    if versions == {courante} or (not versions and not courante):
-        return False
     await regenerer(org, workflow_id)
     try:  # Pierre E : la régénération efface les résultats des tests d'articles et personne ne les rejouait : le code les rejoue (sans modèle, sans coût) tout de suite
         await jouer_les_tests_du_code_de(org, workflow_id)
