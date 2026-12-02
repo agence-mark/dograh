@@ -6,7 +6,7 @@ tient les RÈGLES, chacune une fonction nommée et testée (reprises de ``banc-b
 
 - ``annuler_la_reservation`` (renoncer à la réservation commencée) seulement quand une réservation est commencée ; ``annuler_une_reservation_enregistree``
   seulement quand une réservation existe et n'est pas annulée ; jamais les deux (``cases_d_annulation``) ;
-- ``seconde_reservation`` (une réservation DE PLUS, « et aussi… », décision de Pierre 02/12 21 h 45) seulement quand une réservation existe et n'est pas annulée, comme
+- ``en_plus_de_la_premiere`` (une réservation DE PLUS, « et aussi… », décision de Pierre 02/12 21 h 45) seulement quand une réservation existe et n'est pas annulée, comme
   l'annulation d'une réservation enregistrée (``cases_cachees``) ;
 - ``retrouver_une_reservation_enregistree`` cachée dès qu'une réservation est commencée, enregistrée, retrouvée, ou qu'un choix attend
   (``retrouver_cachee``) ;
@@ -107,7 +107,7 @@ def reponse_selon_la_question(vue: VueDeLaReservation) -> str:
 def cases_cachees(vue: VueDeLaReservation) -> set[str]:
     cachees = {"annuler_la_reservation", "annuler_une_reservation_enregistree"} - cases_d_annulation(vue)
     if not vue.existante:
-        cachees.add("seconde_reservation")
+        cachees.add("en_plus_de_la_premiere")
     if retrouver_cachee(vue):
         cachees.add("retrouver_une_reservation_enregistree")
     if reponse_selon_la_question(vue) == "absente":

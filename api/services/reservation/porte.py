@@ -421,9 +421,9 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
     if valeurs:
         personnes = lire_un_entier(valeurs.get("personnes")) if "personnes" in valeurs else None
         deja = moteur.reservation_de_l_appel(e)
-        if fiche.get("seconde_reservation") is True and deja and not moteur.annulee_dans_l_appel(e):
+        if fiche.get("en_plus_de_la_premiere") is True and deja and not moteur.annulee_dans_l_appel(e):
             # Pierre 02/12 21 h 45 : « et aussi dimanche… » est une réservation DE PLUS, jamais un changement de la première : refus rendu au modèle, première intacte, demande écrite pour l'équipe
-            noter("seconde_reservation", moteur._seconde_reservation_refusee(
+            noter("en_plus_de_la_premiere", moteur._seconde_reservation_refusee(
                 deja, jour=valeurs.get("jour"), heure=valeurs.get("heure"), personnes=personnes, prenom=valeurs.get("nom"), telephone=valeurs.get("telephone"), precision=valeurs.get("precision")))
         elif e.get("cible") and not moteur.annulee_dans_l_appel(e):  # R01 : après l'enregistrement (ou une réservation retrouvée), ce qu'elle dit change CETTE réservation ; R-2 : annulée dans l'appel, c'est une nouvelle demande
             noter("modifier", await moteur.modifier(
@@ -508,7 +508,7 @@ def _refus_du_metier(ctx: Any, dernier: Resultat | None) -> tuple[list[dict], bo
     metier: list[dict] = []
     transmise = False
     if dernier is not None and dernier.statut == "DEJA_FAIT" and (dernier.faits or {}).get("raison") == "deja_une_reservation_dans_cet_appel":
-        if (dernier.faits or {}).get("seconde_reservation"):  # Pierre 02/12 21 h 45 : une réservation de plus ne se prend pas ici, l'équipe la prend
+        if (dernier.faits or {}).get("en_plus_de_la_premiere"):  # Pierre 02/12 21 h 45 : une réservation de plus ne se prend pas ici, l'équipe la prend
             transmise = _transmettre_la_demande_a_l_equipe(ctx, dernier.faits.get("demande"))
             une_par_appel = "dis-lui que tu ne prends qu'une réservation par appel et que la première est gardée"
             metier.append({"raison": "deja_une_reservation_dans_cet_appel", "cases": [],
@@ -607,7 +607,7 @@ def refuse_a_dire(dernier: Any) -> bool:
     if dernier is None:
         return False
     return (dernier.statut in ("REFUSEE", "INTROUVABLE")
-            or (dernier.statut == "DEJA_FAIT" and (dernier.faits or {}).get("raison") == "deja_une_reservation_dans_cet_appel" and bool((dernier.faits or {}).get("seconde_reservation")))
+            or (dernier.statut == "DEJA_FAIT" and (dernier.faits or {}).get("raison") == "deja_une_reservation_dans_cet_appel" and bool((dernier.faits or {}).get("en_plus_de_la_premiere")))
             or (dernier.statut == "INCOMPLETE" and dernier.manque == "capacite"))
 
 

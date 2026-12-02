@@ -63,7 +63,7 @@ GLOSSAIRE: dict[str, tuple[frozenset[str], str]] = {
     'annuler_reservation': (frozenset(['outil']), 'Production : annuler une réservation.'),
     'garder_la_commande': (frozenset(['case']), "Elle renonce à ce qu'elle venait de demander sur une commande déjà enregistrée (annuler, modifier) : elle la garde. Offerte seulement tant que la demande d'annulation tient."),
     'annuler_une_commande_enregistree': (frozenset(['case']), "Annuler la commande de cet appel déjà enregistrée (E10). Visible seulement après l'enregistrement."),
-    'seconde_reservation': (frozenset(['case', 'cle_retour']), "Elle veut une réservation DE PLUS (« et aussi dimanche… ») en gardant celle de l'appel ; une seule par appel : refusée et transmise à l'équipe (Pierre 02/12 21 h 45). Visible seulement quand une réservation existe. Absente pour un déplacement."),
+    'en_plus_de_la_premiere': (frozenset(['case', 'cle_retour']), "Elle veut une réservation DE PLUS (« et aussi dimanche… ») en gardant celle de l'appel ; une seule par appel : refusée et transmise à l'équipe (Pierre 02/12 21 h 45). Visible seulement quand une réservation existe. Absente pour un déplacement."),
     'transmise_a_l_equipe': (frozenset(['cle_retour']), "Fait : la demande est écrite pour l'équipe, avec un numéro où la rappeler ; seulement alors le modèle dit que l'équipe rappelle."),
     'annuler_une_reservation_enregistree': (frozenset(['case']), "Annuler une réservation enregistrée que montre l'état ; le code demande de confirmer. Visible seulement quand une réservation existe."),
     'article': (frozenset(['case', 'cle_retour', 'sous_case', 'valeur']), 'Un article de la carte (nom dit par la personne) ; comme sujet de lecture : un article.'),

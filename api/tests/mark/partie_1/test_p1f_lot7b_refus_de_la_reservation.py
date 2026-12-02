@@ -62,8 +62,8 @@ async def _alice_samedi(salle, monkeypatch, **options):
 
 
 async def _et_aussi_dimanche(essai, parole="Et aussi dimanche à vingt heures pour deux, au nom de Bob."):
-    """Le modèle remplit la case ``seconde_reservation`` : « et aussi … », une réservation DE PLUS (décision de Pierre 02/12 21 h 45)."""
-    r = await essai.tour(parole, personnes=2, jour="dimanche", heure="vingt heures", nom="Bob", seconde_reservation=True)
+    """Le modèle remplit la case ``en_plus_de_la_premiere`` : « et aussi … », une réservation DE PLUS (décision de Pierre 02/12 21 h 45)."""
+    r = await essai.tour(parole, personnes=2, jour="dimanche", heure="vingt heures", nom="Bob", en_plus_de_la_premiere=True)
     if (r.get("question") or {}).get("id"):
         r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
     return r
@@ -82,7 +82,7 @@ def _demandes_pour_l_equipe(essai):
 async def test_67c_et_aussi_dimanche_ne_remplace_jamais_la_premiere_la_demande_est_transmise(salle, monkeypatch):
     """Décision de Pierre du 02/12 21 h 45 (seconde réservation sans annulation) : Client « Une table samedi à vingt heures pour quatre, au nom d'Alice. » … « Oui. » …
     « Et aussi dimanche à vingt heures pour deux, au nom de Bob. » : la réservation d'Alice reste intacte ; le refus est un fait rendu au modèle (le code ne dit rien) ;
-    la demande est écrite pour l'équipe dans les rappels de l'appel avec tout ce qui a été dit (jour, heure, personnes, nom, numéro). Le modèle remplit ``seconde_reservation``."""
+    la demande est écrite pour l'équipe dans les rappels de l'appel avec tout ce qui a été dit (jour, heure, personnes, nom, numéro). Le modèle remplit ``en_plus_de_la_premiere``."""
     essai = await _alice_samedi(salle, monkeypatch)
     avant = await _les_reservations(salle)
     r = await _et_aussi_dimanche(essai)
@@ -126,7 +126,7 @@ async def test_67f_le_client_insiste_meme_refus_la_demande_n_est_transmise_qu_un
 
 
 async def test_67g_temoin_plutot_dimanche_sans_la_case_reste_un_deplacement(salle, monkeypatch):
-    """Case 13 de 02-reservation, comportement gardé : sans ``seconde_reservation``, « plutôt dimanche » déplace la réservation ; rien n'est transmis."""
+    """Case 13 de 02-reservation, comportement gardé : sans ``en_plus_de_la_premiere``, « plutôt dimanche » déplace la réservation ; rien n'est transmis."""
     essai = await _alice_samedi(salle, monkeypatch)
     r = await essai.tour("plutôt dimanche à vingt heures pour deux", personnes=2, jour="dimanche", heure="vingt heures")
     r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
