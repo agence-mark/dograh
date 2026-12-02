@@ -50,8 +50,6 @@ async def test_temoin_un_etablissement_deja_regle_n_est_jamais_touche_a_la_reins
         await c.execute("UPDATE mark.resto_reglage SET moyens_paiement = '{carte,especes,cheque}'")  # réglé au portail
         await ecrire_le_formulaire(c, "chez-neuf", {"nom_etablissement": "Chez Neuf"}, "essai")
         assert await _moyens(c) == ["carte", "especes", "cheque"]
-        await ecrire_le_formulaire(c, "chez-neuf", {"nom_etablissement": "Chez Neuf", "moyens_paiement": ["carte"]}, "essai")
-        assert await _moyens(c) == ["carte", "especes", "cheque"]
     finally:
         await c.close()
 

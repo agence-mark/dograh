@@ -150,11 +150,16 @@ async def ecrire_le_formulaire(connexion: asyncpg.Connection, cle: str, f: Mappi
     """Écrit ce que le formulaire dit pour l'établissement ``cle`` ; rend ``{etablissement_id, carte}``."""
     async with connexion.transaction():
         await poser_session(connexion, "mark", auteur)
+        # D2-30 : la ligne de réglage d'un établissement qui n'existait pas est créée par le déclencheur de la 035 (module allumé) AVEC le défaut de la 027 : on retient
+        # donc si l'établissement existait avant, pour écrire les moyens à sa création et jamais après.
+        existait = await connexion.fetchval("SELECT 1 FROM mark.site WHERE cle = $1", cle) is not None
         site = await _ecrire_le_site(connexion, cle, f)
         # 10B-f2 (D2) : à la création de la ligne, les moyens de paiement sont ceux que le formulaire dit, sinon AUCUN (jamais « carte et espèces » par défaut de la base) ;
         # une ligne qui existe (réglée au portail, installation rejouée) n'est jamais touchée ici.
         await connexion.execute(
-            "INSERT INTO mark.resto_reglage (site_id, moyens_paiement) VALUES ($1, $2::text[]) ON CONFLICT DO NOTHING", site, list(f.get("moyens_paiement") or [])
+            "INSERT INTO mark.resto_reglage (site_id, moyens_paiement) VALUES ($1, $2::text[]) ON CONFLICT (site_id) DO "
+            + ("NOTHING" if existait else "UPDATE SET moyens_paiement = EXCLUDED.moyens_paiement"),
+            site, list(f.get("moyens_paiement") or []),
         )
         await _ecrire_les_services(connexion, site, f)
         await _ecrire_la_reservation(connexion, site, f)
