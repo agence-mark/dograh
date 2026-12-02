@@ -56,7 +56,7 @@ async def surveiller_les_tickets(_ctx=None, bases: list[tuple[int, str]] | None 
                 # D1-18 : la marque se pose après le départ du courriel (rien de parti : défaite, le passage suivant alerte) ; l'événement du portail ne part qu'avec l'alerte
                 parti = await marquer_puis_alerter(
                     connexion, lambda: liaison_db.marquer_l_alerte_du_ticket(connexion, etab, t["numero"]), lambda: _dire_le_ticket_non_imprime(connexion, organization_id, etab, t["numero"], secours),
-                    quoi=f"Ticket of order {t['numero']}: not printed")
+                    defaire=lambda: liaison_db.defaire_l_alerte_du_ticket(connexion, etab, t["numero"]), quoi=f"Ticket of order {t['numero']}: not printed")
                 if parti == PARTI:
                     bilan["alertes"] += 1
                     await flux.emettre(organization_id, etab, "ticket.erreur", {"numero": t["numero"], "code": t["code"]})

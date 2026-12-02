@@ -784,6 +784,32 @@ async def marquer_l_alerte_du_ticket(connexion: asyncpg.Connection, etablissemen
         etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion)))
 
 
+async def defaire_l_alerte_d_annulation(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> None:
+    """Audit final (F4) : défait ``marquer_l_alerte_d_annulation`` quand l'alerte posée avant d'être dite n'est partie par aucun canal."""
+    await connexion.execute("UPDATE mark.resto_commande SET annulation_alertee_le = NULL WHERE numero = $1 AND site_id = $2", uuid.UUID(str(numero)), etablissement_id)
+
+
+async def defaire_l_alerte_de_la_commande(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> None:
+    """Audit final (F4) : défait ``marquer_l_alerte_du_filet`` et ``marquer_l_alerte_d_une_commande_partie`` (la même heure, ``filet_alerte_le``)."""
+    await connexion.execute("UPDATE mark.resto_commande SET filet_alerte_le = NULL WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
+
+
+async def defaire_l_allergie_alertee(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str) -> None:
+    """Audit final (F4) : défait ``marquer_l_allergie_alertee``."""
+    await connexion.execute("UPDATE mark.resto_commande SET allergies_alertees_par = array_remove(allergies_alertees_par, $3) WHERE site_id = $1 AND numero = $2",
+                            etablissement_id, uuid.UUID(str(numero)), appel_id)
+
+
+async def defaire_l_alerte_nouvelle(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> None:
+    """Audit final (F4) : défait ``marquer_l_alerte_nouvelle``."""
+    await connexion.execute("UPDATE mark.resto_commande SET alerte_nouvelle_le = NULL WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
+
+
+async def defaire_l_alerte_du_ticket(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> None:
+    """Audit final (F4) : défait ``marquer_l_alerte_du_ticket``."""
+    await connexion.execute("UPDATE mark.resto_ticket SET alerte_le = NULL WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
+
+
 async def etat_de_la_commande(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> dict | None:
     """``{numero, statut, heure_annoncee, ref_fournisseur, tentatives, remplace, annulation_demandee_par, remplacee}`` de la commande de CET établissement ; ``None`` si ce
     n'en est pas une (ou numéro mal formé). 10B-c : ``remplace`` (la commande que celle-ci remplace), ``annulation_demandee_par`` (l'appel qui a demandé son annulation) et

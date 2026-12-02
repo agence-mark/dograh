@@ -102,7 +102,7 @@ async def alerter_l_allergie_de_l_appel(c: Any, organization_id: int | None, app
         if await liaison_db.etat_de_la_commande(c, etablissement_id, numero) is not None:
             await marquer_puis_alerter(  # D1-18 : la porte unique ; rien de parti = la marque est défaite, la fin rejouée alerte
                 c, lambda: liaison_db.marquer_l_allergie_alertee(c, etablissement_id, numero, appel_id),
-                lambda: alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, allergie), quoi=f"Call {appel_id}: the allergy alert of order {numero}")
+                lambda: alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, allergie), defaire=lambda: liaison_db.defaire_l_allergie_alertee(c, etablissement_id, numero, appel_id), quoi=f"Call {appel_id}: the allergy alert of order {numero}")
             return
 
 
@@ -138,7 +138,7 @@ async def alerter_l_accord_retire(c: Any, organization_id: int | None, fiche: di
         if etat["statut"] == "annulee":
             await marquer_puis_alerter(
                 c, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, str(numero)),
-                lambda: alerter(c, organization_id, etablissement_id, str(numero), secours, RAISON_ACCORD_RETIRE), quoi=f"Order {numero}: the withdrawn-agreement alert")
+                lambda: alerter(c, organization_id, etablissement_id, str(numero), secours, RAISON_ACCORD_RETIRE), defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(c, etablissement_id, str(numero)), quoi=f"Order {numero}: the withdrawn-agreement alert")
         return
 
 
@@ -201,7 +201,7 @@ async def poser_l_annulation_restee(c: Any, organization_id: int | None, appel_i
         if etat["statut"] == "terminee":
             await marquer_puis_alerter(
                 c, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, numero),
-                lambda: alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_ANNULEE), quoi=f"Order {numero}: its cancellation, marked too late")
+                lambda: alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_ANNULEE), defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(c, etablissement_id, numero), quoi=f"Order {numero}: its cancellation, marked too late")
         return None
     return None
 
@@ -220,7 +220,7 @@ async def ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id: int
         return 0
     parti = await marquer_puis_alerter(
         connexion, lambda: liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero),
-        lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ACCORD_RETIRE), quoi=f"Order {numero}: its agreement was withdrawn, the catch-up does not send it")
+        lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ACCORD_RETIRE), defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(connexion, etablissement_id, numero), quoi=f"Order {numero}: its agreement was withdrawn, the catch-up does not send it")
     if parti == PERDU:
         return 0  # D1-18 : personne n'est prévenu, la marque est défaite : la ligne reste ``retenue`` (jamais envoyée) et le passage suivant alerte AVANT de l'annuler
     try:
@@ -304,7 +304,7 @@ async def regler_les_annulations_demandees(
         # remise avant la fin de l'appel : rien à retirer, mais le restaurant est prévenu UNE fois que le client l'a annulée (``filet_alerte_le`` marque l'alerte)
         await marquer_puis_alerter(
             c, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, numero),
-            lambda: alerter(c, organization_id, etablissement_id, numero, secours or secours_par_defaut, RAISON_PRETE_ANNULEE), quoi=f"Order {numero}: its cancellation, handed over before the end of the call")
+            lambda: alerter(c, organization_id, etablissement_id, numero, secours or secours_par_defaut, RAISON_PRETE_ANNULEE), defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(c, etablissement_id, numero), quoi=f"Order {numero}: its cancellation, handed over before the end of the call")
     numeros = await liaison_db.annulations_demandees(c, etablissement_id, appels)
     if not numeros:
         return

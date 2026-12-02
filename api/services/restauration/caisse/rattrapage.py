@@ -238,7 +238,7 @@ async def _une_retenue(
         return 0
     await marquer_puis_alerter(
         connexion, lambda: liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero),
-        lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_DU_FILET), quoi=f"Order {numero}: retained, its call never ended")
+        lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_DU_FILET), defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(connexion, etablissement_id, numero), quoi=f"Order {numero}: retained, its call never ended")
     return 0
 
 
@@ -292,7 +292,7 @@ async def alerte_des_commandes_sans_reponse(_ctx=None, bases: list[tuple[int, st
                 parti = await marquer_puis_alerter(
                     connexion, lambda: liaison_db.marquer_l_alerte_nouvelle(connexion, etab, c["numero"]),
                     lambda: alerter(connexion, organization_id, etab, c["numero"], secours, f"restée nouvelle depuis {c['minutes']} minutes", nouvelle_depuis_min=c["minutes"], delai_min=minutes),
-                    quoi=f"Order {c['numero']}: arrived at the till and never accepted")
+                    defaire=lambda: liaison_db.defaire_l_alerte_nouvelle(connexion, etab, c["numero"]), quoi=f"Order {c['numero']}: arrived at the till and never accepted")
                 alertes += parti == PARTI
         return alertes
 
