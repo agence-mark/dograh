@@ -67,9 +67,13 @@ def reservation_de_l_appel(etat: dict[str, Any]) -> str | None:
 
 
 def annulee_dans_l_appel(etat: dict[str, Any]) -> bool:
-    """R-2 (02/12, case 17) : la réservation prise dans CET appel a été annulée dans cet appel : il n'y en a plus de vivante, une nouvelle se prend (RI2 : une seule VIVANTE par appel)."""
+    """R-2 (02/12, case 17, étendu le 02/12 21 h 15) : plus aucune réservation VIVANTE dans cet appel et celle qu'il visait (la sienne, ou une d'un autre appel retrouvée) a été annulée ici :
+    une nouvelle se prend (RI2 : une seule VIVANTE par appel)."""
+    annulees = etat.get("annulees") or []
     derniere = reservation_de_l_appel(etat)
-    return bool(derniere and derniere in (etat.get("annulees") or []))
+    if derniere and derniere not in annulees:
+        return False
+    return bool((derniere and derniere in annulees) or (etat.get("cible") and etat["cible"] in annulees))
 
 
 def _repartir_apres_l_annulation(etat: dict[str, Any]) -> None:
@@ -214,7 +218,7 @@ async def reserver(source: Source, etat: dict[str, Any], appelant: Appelant, **g
     du modèle, la question réglée du numéro gardé, seule question, à la fin ; un numéro dicté est relu par la question réglée du numéro dicté (DC10). Reprise R4 de C6 (comme la
     commande, n° 10) : le numéro dicté est aussi porté jusqu'à l'enregistrement ; DC10 éteint, la porte dit le motif ``numero_retenu`` après le fait accompli du modèle."""
     deja = reservation_de_l_appel(etat)
-    if deja and annulee_dans_l_appel(etat):
+    if annulee_dans_l_appel(etat):
         _repartir_apres_l_annulation(etat)  # R-2 (case 17) : annulée dans l'appel, la nouvelle se prend, relecture et « oui » comme toute réservation
     elif deja:
         # R01 : « on sera cinq » après l'enregistrement ne crée jamais une seconde table : un changement passe par modifier
