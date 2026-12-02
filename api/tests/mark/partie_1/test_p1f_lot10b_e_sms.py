@@ -138,7 +138,7 @@ async def test_sms_du_changement_quand_l_ancienne_porte_une_annulation_d_un_autr
     envoyes.clear()
     e2 = await second_appel(e1)
     await changer(e2)
-    await e1.monde.c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'un-autre-appel' WHERE numero = $1", uuid.UUID(ancienne))
+    await e1.monde.c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'un-autre-appel', annulation_demandee_le = now() WHERE numero = $1", uuid.UUID(ancienne))  # décor (clôture lot 1) : l'horloge que le statut exige (063)
     await e2.finir_l_appel()
     await _le_filet(e2)
     assert len(_de(envoyes, MODIFIEE)) == 1 and _de(envoyes, ANNULEE) == [], envoyes
@@ -288,7 +288,7 @@ async def test_sms_de_l_annulation_jamais_envoyee_et_de_cet_appel(essai_de, envo
     _alertes(monkeypatch)
     # jamais envoyée en caisse : annulée en base seule, rien à dire à la caisse : un SMS
     e1, ancienne, _ = await premiere_commande(essai_de, envoyer=False)
-    await e1.monde.c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle' WHERE numero = $1", uuid.UUID(ancienne))
+    await e1.monde.c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle', dernier_essai_le = now() WHERE numero = $1", uuid.UUID(ancienne))  # décor (clôture lot 1) : l'horloge que le statut exige (063)
     await _allumer_la_confirmation(e1)
     envoyes.clear()
     e2 = await second_appel(e1)

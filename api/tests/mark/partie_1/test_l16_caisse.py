@@ -111,7 +111,8 @@ async def test_consigne_enregistree_avec_la_commande(essai_de):
 
     e = await essai_de("casa-italia")
     numero = uuid.uuid4()
-    await e.monde.c.execute("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, telephone, consigne_livreur) VALUES ($1, 'C1', $2, 'livraison', 1250, 'nouvelle', '+33600000001', 'code 1234')", numero, e.monde.a)
+    await e.monde.c.execute("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, telephone, consigne_livreur, dernier_essai_le) "  # décor (clôture lot 1) : l'horloge que le statut exige (063)
+                            "VALUES ($1, 'C1', $2, 'livraison', 1250, 'nouvelle', '+33600000001', 'code 1234', now())", numero, e.monde.a)
     assert (await RC.commande_complete(e.monde.c, e.monde.a, numero))["consigne_livreur"] == "code 1234"
 
 

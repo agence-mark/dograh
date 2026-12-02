@@ -69,7 +69,8 @@ async def _le_filet_sans_fiche(e, alertes: list) -> None:
 
 async def _une_retenue(c, site: int) -> uuid.UUID:
     numero = uuid.uuid4()
-    await c.execute("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id) VALUES ($1, 'S1', $2, 'emporter', 1000, 'retenue', 'appel-s')",
+    await c.execute("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, accord_donne_le) "
+                    "VALUES ($1, 'S1', $2, 'emporter', 1000, 'retenue', 'appel-s', now())",
                     numero, site)
     return numero
 

@@ -796,7 +796,7 @@ async def test_migration_060_monte_et_descend(base_prete):
         await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('E')")
         site = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom) SELECT id, 'a', 'A' FROM mark.entreprise LIMIT 1 RETURNING id")
         numero = uuid.uuid4()
-        await c.execute("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut) VALUES ($1, 'C1', $2, 'emporter', 1500, 'envoyee')", numero, site)
+        await c.execute("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, dernier_essai_le) VALUES ($1, 'C1', $2, 'emporter', 1500, 'envoyee', now())", numero, site)  # décor (clôture lot 1) : l'horloge que le statut exige (063)
         await c.execute("INSERT INTO mark.resto_commande_ligne (numero, site_id, rang, code_caisse, nom, prix_unitaire, quantite) VALUES ($1, $2, 1, 'X', 'X', 100, 1)", numero, site)
         assert await c.fetchval("SELECT offerte FROM mark.resto_commande_ligne WHERE numero = $1", numero) is False
         for _ in range(2):

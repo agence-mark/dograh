@@ -126,7 +126,8 @@ async def _commande_envoyee(base: str, etab: int, ref: str | None = None, statut
     c = await schema.connecter(base)
     try:
         await c.execute(
-            "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, ref_fournisseur) VALUES ($1, 'C1', $2, 'emporter', 1900, $3, $4)",
+            "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, ref_fournisseur, accord_donne_le, dernier_essai_le) "  # décor (clôture lot 1) : l'horloge que le statut exige (063)
+            "VALUES ($1, 'C1', $2, 'emporter', 1900, $3::text, $4, CASE WHEN $3::text = 'retenue' THEN now() END, CASE WHEN $3::text IN ('nouvelle', 'envoyee') THEN now() END)",
             uuid.UUID(numero), etab, statut, ref,
         )
     finally:

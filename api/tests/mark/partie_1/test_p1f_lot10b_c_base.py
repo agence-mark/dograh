@@ -28,7 +28,7 @@ async def test_cloisonnement_du_changement(monde):
     assert await liaison_db.demander_l_annulation(monde.c, monde.a, chez_b, APPEL) is False  # le numéro d'un autre établissement : rien n'est marqué
     assert await monde.c.fetchval("SELECT annulation_demandee_par FROM mark.resto_commande WHERE numero = $1", uuid.UUID(chez_b)) is None
 
-    await monde.c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = $2 WHERE numero = $1", uuid.UUID(chez_b), APPEL)
+    await monde.c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = $2, annulation_demandee_le = now() WHERE numero = $1", uuid.UUID(chez_b), APPEL)  # décor (clôture lot 1) : l'horloge que le statut exige (063)
     assert await liaison_db.annulations_demandees(monde.c, monde.a, [APPEL]) == []
     assert await liaison_db.annulations_demandees(monde.c, monde.b, [APPEL]) == [chez_b]
     await FIN.regler_les_annulations_demandees(monde.c, None, monde.base, monde.a, [APPEL])
@@ -56,7 +56,7 @@ async def test_migration_058_monte_et_descend(base_prete):
         await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('E')")
         site = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom) SELECT id, 'a', 'A' FROM mark.entreprise LIMIT 1 RETURNING id")
         numero = uuid.uuid4()
-        await c.execute("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut) VALUES ($1, 'C1', $2, 'emporter', 1500, 'envoyee')", numero, site)
+        await c.execute("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, dernier_essai_le) VALUES ($1, 'C1', $2, 'emporter', 1500, 'envoyee', now())", numero, site)  # décor (clôture lot 1) : l'horloge que le statut exige (063)
 
         for _ in range(2):  # la descente se rejoue
             await descendre_jusqu_a(c, 58)

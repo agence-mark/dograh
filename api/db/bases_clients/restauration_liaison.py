@@ -324,9 +324,9 @@ async def commandes_a_reprendre(connexion: asyncpg.Connection, etablissement_id:
     maintenant_ = await maintenant(connexion)
     lignes = await connexion.fetch(
         "SELECT numero FROM mark.resto_commande WHERE site_id = $1 AND statut IN ('nouvelle', 'envoyee') "
-        "AND cree_par <> 'caisse' AND ref_fournisseur IS NULL AND (coalesce(dernier_essai_le, cree_le) <= $2::timestamptz - (LEAST(power(2, tentatives), 15) * interval '1 minute') "
-        "OR (heure_annoncee IS NOT NULL AND heure_annoncee - $4::interval <= $2::timestamptz AND coalesce(dernier_essai_le, cree_le) <= $2::timestamptz - interval '1 minute')) "
-        f"AND NOT EXISTS (SELECT 1 FROM mark.resto_ticket t WHERE t.numero = resto_commande.numero) AND NOT {REMPLACEE_PAR_UNE_NEUVE} ORDER BY coalesce(dernier_essai_le, cree_le) LIMIT $3",
+        "AND cree_par <> 'caisse' AND ref_fournisseur IS NULL AND (dernier_essai_le <= $2::timestamptz - (LEAST(power(2, tentatives), 15) * interval '1 minute') "
+        "OR (heure_annoncee IS NOT NULL AND heure_annoncee - $4::interval <= $2::timestamptz AND dernier_essai_le <= $2::timestamptz - interval '1 minute')) "
+        f"AND NOT EXISTS (SELECT 1 FROM mark.resto_ticket t WHERE t.numero = resto_commande.numero) AND NOT {REMPLACEE_PAR_UNE_NEUVE} ORDER BY dernier_essai_le LIMIT $3",
         etablissement_id, maintenant_, limite, MARGE_AVANT_L_HEURE,
     )
     return [str(r["numero"]) for r in lignes]
@@ -451,14 +451,14 @@ async def commandes_retenues_a_reprendre(
     connexion: asyncpg.Connection, etablissement_id: int, *, jusqu_a: datetime, apres: tuple[datetime, str] | None = None, limite: int = 50
 ) -> list[tuple[str, str, datetime]]:
     """Lot 8b-1a (E11) : une page des commandes ``retenue`` de CET établissement, avec un appel, accordées avant ``jusqu_a`` : ``(numero, appel_id, âge de l'accord)``
-    (clôture lot 1 : ``accord_donne_le``, sinon la création), dans l'ordre ``(âge, numero)``, après ``apres`` (la dernière ligne de la page d'avant). Le rattrapage lit toutes les pages et n'envoie que celles dont l'appel est
+    (clôture lot 1 : ``accord_donne_le``, obligatoire sur une ``retenue``), dans l'ordre ``(âge, numero)``, après ``apres`` (la dernière ligne de la page d'avant). Le rattrapage lit toutes les pages et n'envoie que celles dont l'appel est
     fini : une page pleine d'appels encore en cours ne cache jamais la suivante (audit 8b-1a, R2). Sans appel : jamais relue (rien ne dit qu'il est fini). Déjà alertée par le
     filet (lot 8b-1b) : plus relue."""
     de_maj, de_numero = apres if apres is not None else (None, None)
     lignes = await connexion.fetch(
-        "SELECT numero, appel_id, coalesce(accord_donne_le, cree_le) AS age FROM mark.resto_commande WHERE site_id = $1 AND statut = 'retenue' AND appel_id IS NOT NULL "
-        f"AND {_sans_l_alerte((ALERTE_DU_FILET, ALERTE_ACCORD_RETIRE))} AND coalesce(accord_donne_le, cree_le) <= $2 "
-        "AND ($4::timestamptz IS NULL OR (coalesce(accord_donne_le, cree_le), numero) > ($4::timestamptz, $5::uuid)) ORDER BY 3, numero LIMIT $3",
+        "SELECT numero, appel_id, accord_donne_le AS age FROM mark.resto_commande WHERE site_id = $1 AND statut = 'retenue' AND appel_id IS NOT NULL "
+        f"AND {_sans_l_alerte((ALERTE_DU_FILET, ALERTE_ACCORD_RETIRE))} AND accord_donne_le <= $2 "
+        "AND ($4::timestamptz IS NULL OR (accord_donne_le, numero) > ($4::timestamptz, $5::uuid)) ORDER BY 3, numero LIMIT $3",
         etablissement_id, jusqu_a, limite, de_maj, de_numero,
     )
     return [(str(r["numero"]), r["appel_id"], r["age"]) for r in lignes]
@@ -605,8 +605,8 @@ async def annulations_demandees_a_reprendre(
     ``(heure de la demande, numero)``, après ``apres`` (la dernière ligne de la page d'avant) ; le filet ne règle que celles dont l'appel est fini (même règle que les retenues)."""
     de_maj, de_numero = apres if apres is not None else (None, None)
     lignes = await connexion.fetch(
-        "SELECT numero, annulation_demandee_par, coalesce(annulation_demandee_le, maj_le) AS demandee_le FROM mark.resto_commande WHERE site_id = $1 AND annulation_demandee_par IS NOT NULL "
-        "AND statut <> ALL($2::text[]) AND ($4::timestamptz IS NULL OR (coalesce(annulation_demandee_le, maj_le), numero) > ($4::timestamptz, $5::uuid)) ORDER BY 3, numero LIMIT $3",
+        "SELECT numero, annulation_demandee_par, annulation_demandee_le AS demandee_le FROM mark.resto_commande WHERE site_id = $1 AND annulation_demandee_par IS NOT NULL "
+        "AND statut <> ALL($2::text[]) AND ($4::timestamptz IS NULL OR (annulation_demandee_le, numero) > ($4::timestamptz, $5::uuid)) ORDER BY 3, numero LIMIT $3",
         etablissement_id, list(_FINAUX_DE_L_ANNULATION), limite, de_maj, de_numero,
     )
     return [(str(r["numero"]), r["annulation_demandee_par"], r["demandee_le"]) for r in lignes]

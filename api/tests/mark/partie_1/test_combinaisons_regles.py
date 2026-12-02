@@ -242,8 +242,8 @@ async def test_apres_la_fin_de_l_appel_la_caisse_est_comparee_a_la_base(faire_mo
 async def _une_version_d_avant_restee_retenue(partie: C.Partie) -> str:
     """Une seconde ligne « retenue » du même appel (la fenêtre du changement : nouvelle version écrite, l'ancienne pas encore annulée, E4)."""
     return await partie.e.monde.c.fetchval(
-        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id) "
-        "VALUES (gen_random_uuid(), 'X1', $1, 'emporter', 0, 'retenue', $2) RETURNING numero::text", partie.e.monde.a, str(partie.e.ctx.run_id))
+        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, accord_donne_le) "  # décor (clôture lot 1) : l'horloge que le statut exige (063)
+        "VALUES (gen_random_uuid(), 'X1', $1, 'emporter', 0, 'retenue', $2, now()) RETURNING numero::text", partie.e.monde.a, str(partie.e.ctx.run_id))
 
 
 async def test_apres_la_fin_aucune_ligne_de_l_appel_ne_reste_retenue_et_l_ancienne_version_est_annulee(faire_monde, monkeypatch):
@@ -264,7 +264,7 @@ async def test_apres_la_fin_aucune_ligne_de_l_appel_ne_reste_retenue_et_l_ancien
 
     monkeypatch.setattr(envoi_a_la_fin, "_annuler", ne_pas_annuler)  # la fin n'annule plus la version d'avant
     assert any(r == "BASE" and "retenue" in d for r, d in await debranchee.finir_l_appel())
-    await debranchee.e.monde.c.execute("UPDATE mark.resto_commande SET statut = 'envoyee' WHERE numero = $1::uuid", ancienne)
+    await debranchee.e.monde.c.execute("UPDATE mark.resto_commande SET statut = 'envoyee', dernier_essai_le = now() WHERE numero = $1::uuid", ancienne)  # décor (clôture lot 1) : l'horloge que le statut exige (063)
     assert any(r == "BASE" and "envoyee" in d for r, d in await debranchee.juger_la_fin())  # une seconde version partie : faute aussi
     await debranchee.e.monde.c.execute("UPDATE mark.resto_commande SET statut = 'annulee' WHERE numero = $1::uuid", ancienne)
     assert await debranchee.juger_la_fin() == []

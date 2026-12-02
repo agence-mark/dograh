@@ -23,6 +23,8 @@ from api.tests.mark.test_base_client import _serveur, base_essai, base_prete  # 
 DESCENTE = Path(schema.__file__).parent / "migrations" / "descentes" / "051-descente.sql"
 MONTEE = Path(schema.__file__).parent / "migrations" / "051-doublon-hors-commandes-annulees.sql"
 AJOUT = "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, cle_doublon) VALUES ($1, 'C1', $2, 'emporter', 1000, $3, $4)"
+AJOUT_VIVANTE = ("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, cle_doublon, dernier_essai_le) "  # décor (clôture lot 1) : l'horloge que le statut exige (063)
+                 "VALUES ($1, 'C1', $2, 'emporter', 1000, $3, $4, now())")
 CONDITION = "WHERE cle_doublon IS NOT NULL AND statut <> 'annulee'"
 
 
@@ -42,9 +44,9 @@ async def test_la_051_se_monte_se_descend_et_se_remonte_sans_perdre_une_commande
         site = await _site(c)
         annulee, vivante = uuid.uuid4(), uuid.uuid4()
         await c.execute(AJOUT, annulee, site, "annulee", "appel:1")
-        await c.execute(AJOUT, vivante, site, "nouvelle", "appel:1")  # permis : l'annulée n'est plus « déjà faite »
+        await c.execute(AJOUT_VIVANTE, vivante, site, "nouvelle", "appel:1")  # permis : l'annulée n'est plus « déjà faite »
         with pytest.raises(asyncpg.UniqueViolationError):
-            await c.execute(AJOUT, uuid.uuid4(), site, "nouvelle", "appel:1")  # deux vivantes : refusé
+            await c.execute(AJOUT_VIVANTE, uuid.uuid4(), site, "nouvelle", "appel:1")  # deux vivantes : refusé
 
         for _ in range(2):  # la descente se rejoue (les migrations plus hautes d'abord : l'ordre des descentes)
             await descendre_jusqu_a(c, 51)

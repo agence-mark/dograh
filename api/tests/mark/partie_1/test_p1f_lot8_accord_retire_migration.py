@@ -28,8 +28,8 @@ async def test_la_056_se_monte_se_descend_et_se_remonte(base_prete):
         await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('E')")
         site = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom) SELECT id, 'a', 'A' FROM mark.entreprise LIMIT 1 RETURNING id")
         numero = uuid.uuid4()
-        await c.execute("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, accord_retire_le) "
-                        "VALUES ($1, 'C1', $2, 'emporter', 1000, 'retenue', '1', now())", numero, site)
+        await c.execute("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, accord_retire_le, accord_donne_le) "  # décor (clôture lot 1) : l'horloge que le statut exige (063)
+                        "VALUES ($1, 'C1', $2, 'emporter', 1000, 'retenue', '1', now(), now())", numero, site)
 
         for _ in range(2):  # la descente se rejoue
             await descendre_jusqu_a(c, 56)

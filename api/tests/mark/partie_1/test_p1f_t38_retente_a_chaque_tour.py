@@ -343,7 +343,7 @@ async def test_r8_saute_son_tour_pendant_l_action(essai_de, monkeypatch):
 async def test_r9_ligne_partie_jamais_annulee(essai_de, monkeypatch):
     e, numero = await _enregistree(essai_de)
     await _oui_pendant_la_panne(e, monkeypatch)
-    await e.monde.c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle' WHERE appel_id = $1", str(e.ctx.run_id))  # la ligne est partie entre-temps
+    await e.monde.c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle', dernier_essai_le = now() WHERE appel_id = $1", str(e.ctx.run_id))  # la ligne est partie entre-temps décor (clôture lot 1) : l'horloge que le statut exige (063)
     await AC.tour_de_parole(e)
     assert await _lignes(e) == [(numero, "nouvelle")] and e.source.prise.recues == [] and e.source.prise.annulees == [], (await _lignes(e), e.source.prise.annulees)
     assert CH.CLE_ANNULATION_A_REFAIRE not in e.p, "le refus de la base finit la tentative"

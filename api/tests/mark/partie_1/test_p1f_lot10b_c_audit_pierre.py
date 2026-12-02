@@ -179,7 +179,7 @@ async def test_coupure_entre_les_deux_statuts_la_neuve_part(essai_de, monkeypatc
 
     alertes = _alertes(monkeypatch)
     e1, ancienne, _ = await premiere_commande(essai_de, envoyer=False)
-    await e1.monde.c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle' WHERE numero = $1", uuid.UUID(ancienne))  # partie de l'appel, jamais tentée
+    await e1.monde.c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle', dernier_essai_le = now() WHERE numero = $1", uuid.UUID(ancienne))  # partie de l'appel, jamais tentée décor (clôture lot 1) : l'horloge que le statut exige (063)
     e2 = await second_appel(e1)
     await changer(e2)
     neuve = str((await lignes_de_l_appel(e2))[0]["numero"])

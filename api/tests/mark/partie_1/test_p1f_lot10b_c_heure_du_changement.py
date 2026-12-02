@@ -46,7 +46,7 @@ async def _partie_pour_19h(commerce) -> str:
     """La commande de l'appel 1, pour 19 h, enregistrée à midi puis partie en caisse."""
     r = await CLASSEUR.enregistrer(commerce, CLASSEUR.brouillon(heure_voulue=DIX_NEUF))
     assert r.statut == "ENREGISTREE", r
-    await commerce.c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle', envoyee_le = $2 WHERE numero = $1", uuid.UUID(r.faits["numero"]), JEUDI_MIDI)
+    await commerce.c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle', envoyee_le = $2, dernier_essai_le = now() WHERE numero = $1", uuid.UUID(r.faits["numero"]), JEUDI_MIDI)
     return r.faits["numero"]
 
 
@@ -99,7 +99,7 @@ async def _partie_sans_heure(commerce) -> tuple[str, datetime]:
     """La commande de l'appel 1, sans heure voulue, enregistrée à midi puis partie en caisse ; rend son numéro et l'heure annoncée (la promesse)."""
     r = await CLASSEUR.enregistrer(commerce, CLASSEUR.brouillon())
     assert r.statut == "ENREGISTREE", r
-    await commerce.c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle', envoyee_le = $2 WHERE numero = $1", uuid.UUID(r.faits["numero"]), JEUDI_MIDI)
+    await commerce.c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle', envoyee_le = $2, dernier_essai_le = now() WHERE numero = $1", uuid.UUID(r.faits["numero"]), JEUDI_MIDI)
     return r.faits["numero"], r.faits["heure_annoncee"]
 
 

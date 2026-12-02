@@ -977,8 +977,8 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
         await connexion.execute(
             "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, heure_voulue, heure_annoncee, telephone, prenom, "
             "second_numero, adresse, zone_id, remises, sous_total, frais, total, paiement, note, statut, cree_par, appel_id, "
-            "cle_doublon, cree_le, maj_le, taux_tva_frais, consigne_livreur, remplace, accord_donne_le) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, $15, "
-            "$16::jsonb, $17, $24, $18, $19, $20, $21, $21, $22, $23, $25, CASE WHEN $24 = 'retenue' THEN $21::timestamptz END)",
+            "cle_doublon, cree_le, maj_le, taux_tva_frais, consigne_livreur, remplace, accord_donne_le, dernier_essai_le) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, $15, "
+            "$16::jsonb, $17, $24, $18, $19, $20, $21, $21, $22, $23, $25, CASE WHEN $24 = 'retenue' THEN $21::timestamptz END, CASE WHEN $24 IN ('nouvelle', 'envoyee') THEN $21::timestamptz END)",
             numero, numero_court, etablissement_id, mode, heure_voulue, heure_annoncee, client["telephone"], client.get("prenom"),
             json.dumps(client["second_numero"]) if client.get("second_numero") else None,
             json.dumps(brouillon["adresse"]) if brouillon.get("adresse") else None,

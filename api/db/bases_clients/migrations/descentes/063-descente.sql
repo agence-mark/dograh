@@ -41,6 +41,9 @@ BEGIN
         WHERE annulation_a_dire_le IS NOT NULL AND annulation_alertee_le IS NULL;
 
     ALTER TABLE resto_commande DROP CONSTRAINT IF EXISTS resto_commande_cause_annulation_check;
+    ALTER TABLE resto_commande DROP CONSTRAINT IF EXISTS resto_commande_accord_donne_check;
+    ALTER TABLE resto_commande DROP CONSTRAINT IF EXISTS resto_commande_dernier_essai_check;
+    ALTER TABLE resto_commande DROP CONSTRAINT IF EXISTS resto_commande_annulation_demandee_check;
     ALTER TABLE resto_commande DROP COLUMN IF EXISTS cause_annulation;
     ALTER TABLE resto_commande DROP COLUMN IF EXISTS annulee_par_le_client_le;
     ALTER TABLE resto_commande DROP COLUMN IF EXISTS annulation_demandee_le;

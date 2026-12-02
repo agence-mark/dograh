@@ -128,7 +128,7 @@ def faits_du_changement(retour: dict[str, Any]) -> dict[str, Any]:
 
 async def test_pas_partie_une_seule_version_part(essai_de):
     e1, ancienne, court = await premiere_commande(essai_de, envoyer=False)
-    await e1.monde.c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle' WHERE numero = $1", uuid.UUID(ancienne))  # partie de l'appel, jamais tentée
+    await e1.monde.c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle', dernier_essai_le = now() WHERE numero = $1", uuid.UUID(ancienne))  # partie de l'appel, jamais tentée décor (clôture lot 1) : l'horloge que le statut exige (063)
     e2 = await second_appel(e1)
     r = await changer(e2)
     f = faits_du_changement(r)

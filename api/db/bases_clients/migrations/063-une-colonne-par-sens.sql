@@ -23,8 +23,22 @@ ALTER TABLE resto_commande ADD CONSTRAINT resto_commande_cause_annulation_check 
 
 -- les horloges d'avant, reprises de ``maj_le`` (leur seule source jusqu'ici)
 UPDATE resto_commande SET accord_donne_le = maj_le WHERE accord_donne_le IS NULL AND statut = 'retenue';
-UPDATE resto_commande SET dernier_essai_le = maj_le WHERE dernier_essai_le IS NULL AND statut IN ('nouvelle', 'envoyee');
+UPDATE resto_commande SET dernier_essai_le = maj_le WHERE dernier_essai_le IS NULL AND statut IN ('nouvelle', 'envoyee') AND cree_par <> 'caisse';
 UPDATE resto_commande SET annulation_demandee_le = maj_le WHERE annulation_demandee_le IS NULL AND annulation_demandee_par IS NOT NULL;
+
+-- (CMD-3) la marque « accord retiré » posée par une annulation du client (``demander_l_annulation`` : la neuve ``retenue`` d'un appel qui a demandé l'annulation de la
+-- commande qu'elle remplace) passe à ``annulee_par_le_client_le`` ; une marque d'allergie (aucune demande d'annulation de cet appel) reste ``accord_retire_le``
+UPDATE resto_commande n SET annulee_par_le_client_le = n.accord_retire_le, accord_retire_le = NULL
+    WHERE n.accord_retire_le IS NOT NULL AND n.statut = 'retenue' AND n.remplace IS NOT NULL
+      AND EXISTS (SELECT 1 FROM resto_commande r WHERE r.numero = n.remplace AND r.annulation_demandee_par IS NOT DISTINCT FROM n.appel_id AND r.annulation_demandee_par IS NOT NULL);
+
+-- chaque horloge est obligatoire là où elle sert (pas de repli dans le code) ; une commande créée par la caisse n'est jamais renvoyée par nous : pas d'horloge d'essai
+ALTER TABLE resto_commande DROP CONSTRAINT IF EXISTS resto_commande_accord_donne_check;
+ALTER TABLE resto_commande ADD CONSTRAINT resto_commande_accord_donne_check CHECK (statut <> 'retenue' OR accord_donne_le IS NOT NULL);
+ALTER TABLE resto_commande DROP CONSTRAINT IF EXISTS resto_commande_dernier_essai_check;
+ALTER TABLE resto_commande ADD CONSTRAINT resto_commande_dernier_essai_check CHECK (statut NOT IN ('nouvelle', 'envoyee') OR cree_par = 'caisse' OR dernier_essai_le IS NOT NULL);
+ALTER TABLE resto_commande DROP CONSTRAINT IF EXISTS resto_commande_annulation_demandee_check;
+ALTER TABLE resto_commande ADD CONSTRAINT resto_commande_annulation_demandee_check CHECK (annulation_demandee_par IS NULL OR annulation_demandee_le IS NOT NULL);
 
 CREATE TABLE IF NOT EXISTS resto_alerte (
     id       bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

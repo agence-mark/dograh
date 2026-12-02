@@ -31,6 +31,9 @@ commerce = _classeur.commerce
 INDEX = "SELECT array_agg(indexname::text ORDER BY indexname) FROM pg_indexes WHERE schemaname = 'mark' AND indexname IN ('resto_commande_retenue_idx', 'resto_commande_appel_idx')"
 AJOUT = "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut) VALUES ($1, 'C1', $2, 'emporter', 1000, $3)"
 
+AJOUT_063 = ("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, accord_donne_le) "  # décor (clôture lot 1) : l'horloge que le statut exige (063)
+             "VALUES ($1, 'C1', $2, 'emporter', 1000, $3, now())")
+
 
 async def _site(c) -> int:
     await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('E')")
@@ -44,7 +47,7 @@ async def test_la_054_se_monte_se_descend_et_se_remonte_sans_perdre_une_commande
         assert await c.fetchval(INDEX) == ["resto_commande_appel_idx", "resto_commande_retenue_idx"]   # audit 8b-1a, R2
         site = await _site(c)
         retenue = uuid.uuid4()
-        await c.execute(AJOUT, retenue, site, "retenue")
+        await c.execute(AJOUT_063, retenue, site, "retenue")
 
         for _ in range(2):  # la descente se rejoue
             await descendre_jusqu_a(c, 54)
@@ -56,7 +59,7 @@ async def test_la_054_se_monte_se_descend_et_se_remonte_sans_perdre_une_commande
 
         assert 54 in await schema.appliquer_migrations(c)
         assert await c.fetchval(INDEX) == ["resto_commande_appel_idx", "resto_commande_retenue_idx"]
-        await c.execute(AJOUT, uuid.uuid4(), site, "retenue")
+        await c.execute(AJOUT_063, uuid.uuid4(), site, "retenue")  # décor (clôture lot 1) : remontée jusqu'à la tête, la 063 exige l'heure d'accord
         assert await c.fetchval("SELECT count(*) FROM mark.schema_version WHERE version = 54") == 1
     finally:
         await c.close()

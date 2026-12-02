@@ -27,7 +27,8 @@ async def test_accord_retire_sans_annulation_confirmee_personne_prevenu_la_ligne
     e = await _accord_retire(essai_de)
     await e.monde.c.execute("DELETE FROM mark.resto_commande WHERE appel_id = $1", str(e.ctx.run_id))
     await e.monde.c.execute(  # l'annulation n'a pas abouti : la ligne reste « retenue », marquée « accord retiré », sans annulation confirmée dans la fiche
-        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, accord_retire_le) VALUES (gen_random_uuid(), 'X2', $1, 'emporter', 0, 'retenue', $2, now())",
+        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, accord_retire_le, accord_donne_le) "  # décor (clôture lot 1) : l'horloge que le statut exige (063)
+        "VALUES (gen_random_uuid(), 'X2', $1, 'emporter', 0, 'retenue', $2, now(), now())",
         e.monde.a, str(e.ctx.run_id))
     destinataires: list[list[str]] = [[]]
     vues: list[tuple[str, str]] = []

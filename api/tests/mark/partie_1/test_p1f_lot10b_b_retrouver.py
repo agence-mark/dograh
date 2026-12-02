@@ -62,8 +62,8 @@ async def poser(m, court: str, *, site: int | None = None, statut: str = "envoye
     annoncee = JEUDI_MIDI - il_y_a + timedelta(minutes=50)
     adresse = json.dumps({"voie": voie, "commune": "Senlis"}) if voie else None
     await m.c.execute(
-        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, telephone, prenom, adresse, total, statut, appel_id, cree_le, heure_annoncee) "
-        "VALUES ($1, $2, $3, 'emporter', $4, $5, $6::jsonb, $7, $8, $9, $10, $11)",
+        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, telephone, prenom, adresse, total, statut, appel_id, cree_le, heure_annoncee, accord_donne_le, "
+        "dernier_essai_le) VALUES ($1, $2, $3, 'emporter', $4, $5, $6::jsonb, $7, $8::text, $9, $10, $11, CASE WHEN $8::text = 'retenue' THEN now() END, CASE WHEN $8::text IN ('nouvelle', 'envoyee') THEN now() END)",  # décor (clôture lot 1) : l'horloge que le statut exige (063)
         numero, court, site or m.a, tel, prenom, adresse, total, statut, appel, JEUDI_MIDI - il_y_a, annoncee,
     )
     for rang, (nom, quantite) in enumerate(lignes, 1):
