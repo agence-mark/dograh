@@ -52,17 +52,20 @@ def _l_heure(valeur: Any) -> datetime | None:
 
 def _un_transfert_a_decroche(fiche: dict, apres: Any = None) -> bool:
     """Un renvoi vers le RESTAURANT a décroché APRÈS la demande : le restaurant l'a eue en direct, aucune alerte. Décroché vers une autre cible : l'alerte part (audit, D5) ; décroché AVANT
-    la demande : l'alerte part (DS-5, 20-decisions-sensibles H, INV-25). Une heure absente ou illisible, d'un côté ou de l'autre, compte comme « après » (comportement d'avant)."""
+    la demande : l'alerte part (DS-5, 20-decisions-sensibles H, INV-25, P7). Une heure absente ou illisible, d'un côté ou de l'autre : l'alerte part (rien ne prouve que le restaurant
+    ait entendu la demande ; une alerte de trop vaut mieux qu'une demande perdue)."""
     depuis = _l_heure(apres)
+    if depuis is None:
+        return False
     for e in fiche.get(CLE_TRANSFERTS) or []:
         if not (isinstance(e, dict) and e.get("issue") == "decroche" and _vers_le_restaurant(e.get("cible"))):
             continue
         le = _l_heure(e.get("le"))
         try:
-            if depuis is None or le is None or le >= depuis:
+            if le is not None and le >= depuis:
                 return True
         except TypeError:  # une heure avec fuseau contre une sans : illisible
-            return True
+            continue
     return False
 
 
