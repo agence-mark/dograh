@@ -69,3 +69,14 @@ async def test_l_etablissement_ecrit_porte_le_numero_normalise_et_se_relit_par_l
         await c.close()
     assert ecrit == "+33472000000"
     Etablissement(id="chez-neuf", nom="Chez Neuf", numero_transfert=ecrit)
+
+
+@pytest.mark.parametrize("saisi", ["+33 (0)4 72 00 00 00", "+33 04 72 00 00 00", "+33(0)472000000"])
+def test_le_zero_apres_plus_33_est_retire(saisi):
+    """I3 (audit D2) : « +33 (0)4… » et « +33 04… » donnaient +330472000000, un numéro faux accepté."""
+    assert F.completer(_avec(saisi))["transfert"]["numero"] == "+33472000000"
+    assert F.controler(_avec(saisi)).erreurs == {}
+
+
+def test_plus_33_exige_neuf_chiffres_apres():
+    assert F.controler(_avec("+33 4 72 00 00")).erreurs == {"transfert.numero": "numero_invalide"}
