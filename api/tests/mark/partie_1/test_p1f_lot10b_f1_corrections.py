@@ -77,7 +77,9 @@ def test_les_textes_ferment_la_boucle_de_la_commande_d_un_appel_precedent():
     commande = g.textes["commande"]
     assert "sans rien ajouter sur la cuisine ou le livreur" in commande
     assert any("rendre_la_main" in l and "retrouver" in l for l in commande.splitlines())
-    repris = g.textes["accueil_repris"]
+    from api.tests.mark.partie_1.aides_accueil import texte_complet
+
+    repris = texte_complet("accueil_repris")  # D2-31 : rendu avec toutes les missions (le gabarit brut a des lignes d'étape en trous) ; même ligne attendue
     assert any("commande vient de te rendre" in l and "service" in l and "jamais à la commande" in l for l in repris.splitlines())
     service = g.textes["service"]
     assert any("n'a pas pu reprendre" in l and "laisser_un_message" in l for l in service.splitlines())

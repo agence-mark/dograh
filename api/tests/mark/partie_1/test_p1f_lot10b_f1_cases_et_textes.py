@@ -101,8 +101,10 @@ def test_routage_d_un_appel_precedent():
     assert "où en est une commande d'un appel précédent" in service
     assert "changer" in g.passages["commande"] and "annuler" in g.passages["commande"] and "appel précédent" in g.passages["commande"]
     assert "changer" not in g.passages["service"] and "annuler" not in g.passages["service"] and "où en est" in g.passages["service"]
+    from api.tests.mark.partie_1.aides_accueil import texte_complet
+
     for nom in ("accueil", "accueil_repris"):
-        t = g.textes[nom]
+        t = texte_complet(nom)  # D2-31 : rendu avec toutes les missions (le gabarit brut a des lignes d'étape en trous) ; mêmes phrases attendues
         assert "changer ou annuler une commande d'un appel précédent" in t and "où en est une commande d'un appel précédent" in t, nom
     assert "la sortie rendre_la_main" in service  # test_p1f_lot5_gabarit : le texte du service garde sa sortie
     sortie = next(o for o in _contrat(7)["etapes"]["commande"]["outils"] if o["function"]["name"] == "rendre_la_main")["function"]["description"]

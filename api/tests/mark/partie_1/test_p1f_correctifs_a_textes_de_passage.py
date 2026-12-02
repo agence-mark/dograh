@@ -20,7 +20,9 @@ V6_COMMANDE = "une commande à emporter ou en livraison, ce qu'elle veut manger,
 
 
 def test_le_passage_de_la_commande_v7_dit_la_regle_de_l_accueil_repris():
-    accueil_repris = (RACINE / "textes_a_trous" / "accueil_repris.txt").read_text(encoding="utf-8")
+    from api.tests.mark.partie_1.aides_accueil import texte_complet
+
+    accueil_repris = texte_complet("accueil_repris")  # D2-31 : le texte rendu avec toutes les missions (le gabarit brut a des lignes d'étape en trous) ; même phrase attendue
     assert REGLE in accueil_repris, "la règle de l'accueil repris a changé : ce test de cohérence est à revoir"
     g = G.charger()
     assert g.version >= 7 and REGLE in g.passages["commande"], g.passages["commande"]

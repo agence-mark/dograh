@@ -81,4 +81,4 @@ def test_aucun_trou_ni_ligne_vide_en_trop_dans_le_prompt_compose(missions, texte
 
 def test_les_etapes_des_missions_du_texte_sont_celles_du_gabarit():
     g = json.loads((Path(G.__file__).parent / "restauration" / "gabarit.json").read_text(encoding="utf-8"))["missions"]
-    assert {m: v["etape"] for m, v in g.items() if v["etape"]} == T.ETAPE_DE_LA_MISSION
+    assert {m: v["etape"] for m, v in g.items() if v["etape"] not in (None, "accueil")} == T.ETAPE_DE_LA_MISSION  # « accueil » est l'étape principale, toujours installée
