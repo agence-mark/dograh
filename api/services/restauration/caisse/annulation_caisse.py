@@ -20,6 +20,7 @@ from api.services.restauration.caisse.envoi_caisse import (
     TEXTES_D_ALERTE,
     Secours,
     identite_de_la_commande,
+    l_heure_promise_est_proche,
     marquer_puis_alerter,
     sans_lever,
     secours_par_defaut,
@@ -69,7 +70,8 @@ async def dire_l_annulation(
         if not gardee:
             return False
         essais = await liaison_db.compter_un_essai_d_annulation(connexion, etablissement_id, numero_s)
-        if essais >= TENTATIVES_MAX:
+        # D1-22 : l'heure promise approche (même marge que l'envoi) : le restaurant ne peut plus attendre le dernier essai
+        if essais >= TENTATIVES_MAX or await l_heure_promise_est_proche(connexion, await commande_complete(connexion, etablissement_id, numero_s)):
             await marquer_puis_alerter(  # D1-18 : la marque se pose après le départ d'un canal
                 connexion, lambda: liaison_db.marquer_l_alerte_d_annulation(connexion, etablissement_id, numero_s),
                 lambda: _alerter(connexion, organization_id, etablissement_id, numero_s, essais, secours or secours_par_defaut), quoi=f"Order {numero_s}: its cancellation never reached the till")
