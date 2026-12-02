@@ -25,6 +25,6 @@ async def test_temoin_le_meme_partage_redit_ne_reecrit_rien(essai_de):
 async def test_une_part_impossible_est_refusee_la_commande_d_avant_est_gardee(essai_de):
     e, _ = await AC.jusqu_a_la_confirmation(essai_de, moyen="carte_bancaire")
     avant = (await _la_commande(e))["paiement"]
-    r = await e.tour("finalement cinq cents euros en espèces", moyen_de_paiement="especes", part=500, moyen_reste="carte_bancaire")
-    assert "changer_la_commande_enregistree" not in _operations(r) or e.p["etape"] == "enregistree", r
+    r = await e.tour("finalement zéro euro en espèces et le reste en carte", moyen_de_paiement="especes", part=0, moyen_reste="carte_bancaire")
+    assert r.get("raison") != "deja_fait", r  # le geste est joué ou refusé sous son nom, jamais « déjà enregistrée »
     assert (await _la_commande(e))["paiement"] == avant
