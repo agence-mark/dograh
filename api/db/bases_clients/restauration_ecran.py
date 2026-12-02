@@ -462,6 +462,21 @@ _OBJETS_DITS = {
 }
 
 
+async def noter_un_envoi_en_echec(connexion: asyncpg.Connection, etablissement_id: int, declencheur: str, cause: str, cle: str | None) -> None:
+    """D2-I5 : un SMS qui n'est pas parti (``delai``, ``fournisseur`` ou ``erreur``), pour le journal que le portail lit. Jamais le numéro ni le texte."""
+    await connexion.execute(
+        "INSERT INTO mark.resto_envoi_echec (site_id, declencheur, cause, cle) VALUES ($1, $2, $3, $4)", etablissement_id, declencheur, cause, (cle or "")[:200] or None
+    )
+
+
+async def envois_en_echec(connexion: asyncpg.Connection, etablissement_id: int, limite: int) -> list[dict[str, Any]]:
+    """Les envois non partis de cet établissement, les plus récents d'abord (ce que le portail lit)."""
+    lignes = await connexion.fetch(
+        "SELECT id, declencheur, cause, cle, le FROM mark.resto_envoi_echec WHERE site_id = $1 ORDER BY id DESC LIMIT $2", etablissement_id, limite
+    )
+    return [dict(r) for r in lignes]
+
+
 async def historique_des_changements(connexion: asyncpg.Connection, etablissement_id: int, limite: int, avant_id: int | None) -> list[dict[str, Any]]:
     """Le journal tenu par les déclencheurs : quoi, avant, après, source, qui, quand. Paginé (les plus récents d'abord, ``avant_id`` pour la suite)."""
     lignes = await connexion.fetch(

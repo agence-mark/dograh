@@ -464,7 +464,7 @@ function Attente({ etab, r, temps, poser, poserTemps }: { etab: number; r: Regla
                     <p key={x.type} className="flex justify-between gap-3"><span>{NOM_TYPE[x.type][langue === "en" ? 1 : 0]} <span className="text-muted-foreground">{x.ajout_actif ? t(`(${x.ajout_actif} min ajoutées)`, `(${x.ajout_actif} min added)`) : ""}</span></span><b>{x.annonce?.phrase ?? "–"}</b></p>
                 ))}
                 {temps?.types.find((x) => x.type === "livraison")?.par_zone.map((z) => (
-                    <p key={z.zone_id} className="flex justify-between gap-3"><span>{t("Livraison", "Delivery")} · {z.nom} <span className="text-muted-foreground">{t(`(délai de la zone ${z.delai_zone} min)`, `(zone time ${z.delai_zone} min)`)}</span></span><b>{z.annonce.phrase}</b></p>
+                    <p key={z.zone_id} className="flex justify-between gap-3"><span>{t("Livraison", "Delivery")} · {z.nom} <span className="text-muted-foreground">{z.delai_zone === null ? t("(délai de la zone non renseigné)", "(zone time not set)") : t(`(délai de la zone ${z.delai_zone} min)`, `(zone time ${z.delai_zone} min)`)}</span></span><b>{z.annonce.phrase}</b></p>
                 ))}
                 {temps && temps.types.some((x) => !x.ouvert && x.type !== "reservation") && <p className="text-xs text-muted-foreground">{t("Un type fermé ou en pause ne s'annonce pas.", "A closed or paused type announces nothing.")}</p>}
             </div>

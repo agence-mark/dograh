@@ -2081,7 +2081,7 @@ def _joindre_la_commande_au_message_de_l_equipe(p: dict[str, Any], ctx: Any) -> 
     if not p["lignes"] or not isinstance(ctx.fiche, dict):
         return False
     entree = {
-        "origine": ORIGINE_COMMANDE, "mode": "rappel", "numero": numero_e164((ctx.appel or {}).get("caller_number")) or None,
+        "origine": ORIGINE_COMMANDE, "mode": "rappel", "numero": numero_e164((ctx.appel or {}).get("caller_number")) or numero_e164((p.get("client") or {}).get("telephone")) or None,
         "objet": moteur.contenu_dit(p), "souhait": None, "le": horloge(getattr(ctx, "organization_id", None)).maintenant().isoformat(),
     }
     liste = ctx.fiche.setdefault(CLE_RAPPEL, [])
@@ -2090,9 +2090,9 @@ def _joindre_la_commande_au_message_de_l_equipe(p: dict[str, Any], ctx: Any) -> 
     for i, ancienne in enumerate(liste):
         if isinstance(ancienne, dict) and ancienne.get("origine") == ORIGINE_COMMANDE:
             liste[i] = entree
-            return True
+            return bool(entree["numero"])  # D2-36 (I2) : sans numéro, la demande reste écrite pour l'équipe mais le rappel n'est pas un fait
     liste.append(entree)
-    return True
+    return bool(entree["numero"])
 
 
 async def _dire_au_flux(source: Any, avant: int, p: dict[str, Any], enregistrement: Resultat | None, ctx: Any) -> None:

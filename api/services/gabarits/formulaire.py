@@ -257,17 +257,64 @@ class Controle:
     mise_en_ligne_refusee: list[str] = field(default_factory=list)  # ce qui refuse la mise en ligne (``adresse`` : la commune ; ``services`` ; ``horaires``, 10B-f2 D2)
     zones_sans_minimum: list[str] = field(default_factory=list)  # 10B-f2 (D3) : « zone X : minimum à compléter », une par zone
     b_manquer: list[str] = field(default_factory=list)  # données B requises absentes : signalées « à compléter », jamais bloquantes
+    erreurs: dict[str, str] = field(default_factory=dict)  # D2-28 : champ -> code, refusé à la saisie (le numéro de transfert invalide) ; refuse la création
     signalements: list[str] = field(default_factory=list)  # ce qui n'est pas compris (une règle inconnue) : signalé, jamais bloquant
 
     @property
     def creation_permise(self) -> bool:
-        return not self.a_manquer
+        return not self.a_manquer and not self.erreurs
+
+
+def numero_de_transfert(brut: Any) -> str | None:
+    """D2-28 : le numéro de transfert normalisé (espaces, points, tirets retirés ; ``0033`` et le ``0`` national ramenés à ``+33``) puis validé par le MÊME schéma que
+    l'établissement (le champ ``numero_transfert`` de ``schemas.etablissements.Etablissement``). Rend ``None`` si rien n'est écrit ; lève ``ValueError`` si le numéro est invalide après normalisation."""
+    from pydantic import ValidationError
+
+    from api.schemas.etablissements import Etablissement
+
+    texte = re.sub(r"[\s.\-()]", "", re.sub(r"\(0\)", "", str(brut or "")))
+    if re.fullmatch(r"00[1-9]\d+", texte):
+        texte = "+" + texte[2:]  # R2 : « 0033 » vaut « +33 » AVANT le contrôle de l'indicatif français
+    if texte.startswith("+330"):  # I3 : « +33 (0)4… » et « +33 04… » : le 0 national ne suit pas l'indicatif
+        texte = "+33" + texte[4:]
+    if texte.startswith("+33") and not re.fullmatch(r"\+33[1-9]\d{8}", texte):
+        raise ValueError(f"numero_invalide: {texte}")  # un numéro français a neuf chiffres après +33
+    if re.fullmatch(r"0[1-9]\d{8}", texte):
+        texte = "+33" + texte[1:]
+    if not texte:
+        return None
+    try:
+        return Etablissement(id="formulaire", nom="formulaire", numero_transfert=texte).numero_transfert
+    except ValidationError as erreur:
+        raise ValueError(f"numero_invalide: {texte}") from erreur
+
+
+def normaliser_le_transfert(sortie: dict[str, Any]) -> None:
+    transfert = sortie.get("transfert")
+    if not isinstance(transfert, Mapping) or not _texte(transfert.get("numero")):
+        return
+    try:
+        sortie["transfert"] = {**transfert, "numero": numero_de_transfert(transfert["numero"])}
+    except ValueError:
+        pass  # laissé tel quel : ``controler`` le refuse, par champ
 
 
 def completer(formulaire: Mapping[str, Any]) -> dict[str, Any]:
-    """Le formulaire avec les valeurs par défaut du niveau C (rien d'écrit par-dessus ce qui est dit)."""
+    """Le formulaire avec les valeurs par défaut du niveau C (rien d'écrit par-dessus ce qui est dit) ; le numéro de transfert, normalisé (D2-28)."""
     sortie = {**PAR_DEFAUT, **{k: v for k, v in dict(formulaire).items() if v is not None}}
+    normaliser_le_transfert(sortie)
     return sortie
+
+
+def erreurs_de_saisie(f: Mapping[str, Any]) -> dict[str, str]:
+    """D2-28 : ce qui est refusé à la saisie, par champ (``{"transfert.numero": "numero_invalide"}``) ; l'écran l'écrit sous le champ."""
+    transfert = f.get("transfert")
+    if isinstance(transfert, Mapping) and _texte(transfert.get("numero")):
+        try:
+            numero_de_transfert(transfert["numero"])
+        except ValueError:
+            return {"transfert.numero": "numero_invalide"}
+    return {}
 
 
 def requise(d: Donnee, missions: set[str], services: set[str]) -> bool:
@@ -362,7 +409,7 @@ def controler(formulaire: Mapping[str, Any], faits: Mapping[str, Any] | None = N
     f = completer(formulaire)
     faits = faits or {}
     nom, a_completer, refus = _a(f, faits)
-    controle = Controle(a_manquer=nom, a_completer=a_completer, mise_en_ligne_refusee=refus, zones_sans_minimum=zones_sans_minimum(f, faits))
+    controle = Controle(a_manquer=nom, a_completer=a_completer, mise_en_ligne_refusee=refus, zones_sans_minimum=zones_sans_minimum(f, faits), erreurs=erreurs_de_saisie(f))
     missions = set(f.get("missions") or ()) if isinstance(f.get("missions"), list) else set()
     services = set(f.get("services") or ()) if isinstance(f.get("services"), list) else set()
     for d in DONNEES.values():

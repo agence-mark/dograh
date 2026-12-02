@@ -81,7 +81,7 @@ async def lire_le_gabarit(nom: str, user: UserModel = Depends(get_user_with_sele
 async def controler_un_formulaire(nom: str, demande: DemandeDeFormulaire, user: UserModel = Depends(get_user_with_selected_organization)):
     _gabarit(nom)
     c = F.controler(demande.formulaire)
-    return {"creation_permise": c.creation_permise, "a_manquer": c.a_manquer, "a_completer": c.a_completer, "mise_en_ligne_refusee": c.mise_en_ligne_refusee, "zones_sans_minimum": c.zones_sans_minimum, "b_manquer": c.b_manquer, "signalements": c.signalements}
+    return {"creation_permise": c.creation_permise, "a_manquer": c.a_manquer, "a_completer": c.a_completer, "mise_en_ligne_refusee": c.mise_en_ligne_refusee, "zones_sans_minimum": c.zones_sans_minimum, "b_manquer": c.b_manquer, "signalements": c.signalements, "erreurs": c.erreurs}
 
 
 @router.post("/{nom}/agents", status_code=202)
@@ -94,6 +94,8 @@ async def creer_depuis_le_gabarit(nom: str, demande: DemandeDeFormulaire, user: 
 
     _gabarit(nom)
     c = F.controler(demande.formulaire)
+    if c.erreurs:  # D2-28 : refusé à la saisie, par champ (la route rend ``erreurs`` : l'écran l'écrit sous le champ), jamais installé puis perdu du catalogue
+        raise HTTPException(status_code=422, detail={"code": "gabarit_formulaire_invalide", "erreurs": c.erreurs})
     if not c.creation_permise:
         raise HTTPException(status_code=422, detail={"code": "gabarit_formulaire_incomplet", "a_manquer": c.a_manquer})
     nom_base = await rattachement.nom_de_la_base(user.selected_organization_id)
@@ -177,6 +179,17 @@ async def regenerer_les_tests(workflow_id: int, user: UserModel = Depends(get_us
 
     await _application(user, workflow_id)
     return {"tests": await regenerer(user.selected_organization_id, workflow_id)}
+
+
+@router.post("/agents/{workflow_id}/retouches/{etape}/garder")
+async def garder_ma_retouche(workflow_id: int, etape: str, user: UserModel = Depends(get_user_with_selected_organization)):
+    """I4 (audit D2) : la personne garde le texte qu'elle a écrit à la main dans cette étape ; le conflit est levé jusqu'au prochain changement de la fiche (qui et quand sont écrits)."""
+    from api.services.gabarits.actualisation import garder_la_retouche
+
+    await _application(user, workflow_id)
+    if not await garder_la_retouche(user.selected_organization_id, workflow_id, etape, user.id):
+        raise HTTPException(status_code=404, detail="No conflict to keep on this step.")
+    return {"gardee": True, "etape": etape}
 
 
 @router.post("/agents/{workflow_id}/appels/{run_id}/relu")

@@ -475,7 +475,9 @@ async def test_tests_generes_bloquent_par_le_controle_existant(installe):
         await c.close()
     await TG.jouer_les_tests_du_code(installe.org, installe.application)
     rouges = await garde.problemes_des_tests_obligatoires(installe.org, wid, brouillon.version_number, garde.empreinte_du_brouillon_publie(brouillon))
-    assert any(p["slug"] == "genere-mode-emporter" and p["code"] == "test_echoue" for p in rouges)
+    # D2-32 : un service fermé ne laisse plus son test obligatoire rouge (il est régénéré : le mode n'existe plus, rien ne bloque pour un objet disparu) ; le blocage d'un test
+    # jamais joué ou rouge reste prouvé plus haut (``avant``).
+    assert not any(p["slug"] == "genere-mode-emporter" for p in rouges), rouges
 
 
 async def test_installation_reprenable(db_session, base_essai, monkeypatch):  # noqa: F811

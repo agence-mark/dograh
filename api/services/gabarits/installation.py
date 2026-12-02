@@ -405,6 +405,8 @@ def _preparer(formulaire: dict[str, Any], progres: dict[str, Any] | None) -> tup
         fait = {}
     fait["empreinte_formulaire"] = du_formulaire
     controle = F.controler(f)
+    if controle.erreurs:  # D2-28
+        raise ErreurInstallation("gabarit_formulaire_invalide", [f"{champ}:{code}" for champ, code in controle.erreurs.items()])
     if not controle.creation_permise:
         raise ErreurInstallation("gabarit_formulaire_incomplet", [f"A:{c}" for c in controle.a_manquer])  # 10B-f2 : le nom seul
     try:

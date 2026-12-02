@@ -77,7 +77,9 @@ def test_les_textes_ferment_la_boucle_de_la_commande_d_un_appel_precedent():
     commande = g.textes["commande"]
     assert "sans rien ajouter sur la cuisine ou le livreur" in commande
     assert any("rendre_la_main" in l and "retrouver" in l for l in commande.splitlines())
-    repris = g.textes["accueil_repris"]
+    from api.tests.mark.partie_1.aides_accueil import texte_complet
+
+    repris = texte_complet("accueil_repris")  # D2-31 : rendu avec toutes les missions (le gabarit brut a des lignes d'étape en trous) ; même ligne attendue
     assert any("commande vient de te rendre" in l and "service" in l and "jamais à la commande" in l for l in repris.splitlines())
     service = g.textes["service"]
     assert any("n'a pas pu reprendre" in l and "laisser_un_message" in l for l in service.splitlines())
@@ -111,9 +113,9 @@ def test_contrat_compose_v6_identique_a_la_base():
 def test_les_passages_suivent_la_version():
     """F2 : la v6 garde ses textes de passage d'avant, la v7 reçoit les nouveaux ; le gabarit chargé (7) porte les nouveaux."""
     g = G.charger()
-    assert g.version == 7
+    assert g.version >= 7  # D2-P1 : le gabarit chargé est la 8 ; ses passages sont ceux de la 7 (la 8 ne les change pas)
     assert G.passages_de_la_version(g.definition, 6) == PASSAGES_V6
-    assert G.passages_de_la_version(g.definition, 7) == g.passages != PASSAGES_V6
+    assert G.passages_de_la_version(g.definition, g.version) == g.passages != PASSAGES_V6
     assert "appel précédent" in g.passages["commande"] and g.passages["commande"] != PASSAGES_V6["commande"]
     assert g.passages["reservation"] == PASSAGES_V6["reservation"]
 
@@ -214,7 +216,7 @@ async def test_diffusion_toute_en_ligne_ecrit_les_passages_de_la_nouvelle_versio
     g, a, esp = _brancher(monkeypatch, retouche=False, v7_change=False)
     resultat = await D._diffuser_une_application(SimpleNamespace(id=1), g, a)
     assert resultat["commande"]["etat"] == "inchange"
-    assert esp.ecrits == [[("outil", "passages v7", {})]]
+    assert esp.ecrits == [[("outil", f"passages v{g.version}", {})]]  # D2-P1 : la version du gabarit chargé
 
 
 async def test_la_fusion_ecrit_les_passages_quand_la_version_change(monkeypatch):

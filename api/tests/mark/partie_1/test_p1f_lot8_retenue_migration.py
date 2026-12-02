@@ -2,7 +2,7 @@
 
 | Test | Ce qu'il prouve |
 |---|---|
-| montée, descente, remontée | la 054 accepte ``retenue`` ; la descente la refuse de nouveau sans perdre une commande (une ligne ``retenue`` redevient ``nouvelle`` : ce que l'ancien code envoyait) ; la remontée remet l'état ; ses deux index (le filet, la fin de l'appel) suivent la montée et la descente |
+| montée, descente, remontée | la 054 accepte ``retenue`` ; la descente la refuse de nouveau sans perdre une commande (D2-34 : une ligne ``retenue`` passe ``annulee``, jamais ``nouvelle`` que le rattrapage enverrait) ; la remontée remet l'état ; ses deux index (le filet, la fin de l'appel) suivent la montée et la descente |
 | transitions | ``retenue`` ne mène qu'à ``nouvelle`` (l'envoi de la fin de l'appel) ou ``annulee`` (jamais accordée) ; un pas rejoué ne passe qu'une fois |
 | rattrapage | une ligne ``retenue`` n'est ni reprise ni « sans réponse » : elle ne part que par la fin de l'appel |
 | compte du client | ``retenue → annulee`` sort la commande du compte du client, une seule fois (A6) |
@@ -50,7 +50,7 @@ async def test_la_054_se_monte_se_descend_et_se_remonte_sans_perdre_une_commande
             await descendre_jusqu_a(c, 54)
         assert await c.fetchval("SELECT 1 FROM mark.schema_version WHERE version = 54") is None
         assert await c.fetchval(INDEX) is None
-        assert await c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1", retenue) == "nouvelle"  # rien de perdu
+        assert await c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1", retenue) == "annulee"  # D2-34 : annulée avant la descente, jamais envoyable (la ligne reste en base)
         with pytest.raises(asyncpg.CheckViolationError):
             await c.execute(AJOUT, uuid.uuid4(), site, "retenue")
 

@@ -322,7 +322,7 @@ export interface TempsRendu {
         format: FormatAnnonce;
         delai_minutes: number | null;
         annonce: { phrase: string; minutes: number | null } | null;
-        par_zone: { zone_id: number; nom: string; delai_zone: number; annonce: { phrase: string; minutes: number | null } }[];
+        par_zone: { zone_id: number; nom: string; delai_zone: number | null; annonce: { phrase: string; minutes: number | null } }[];
     }[];
     lecture_seule: boolean;
     source_de_l_etat: "caisse" | "portail";

@@ -15,6 +15,7 @@ faite à la main est gardée, un morceau intact est réécrit.
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 
 from loguru import logger
 
@@ -66,16 +67,69 @@ async def _ecrire(org: int, wid: int, user_id: int, definition: dict) -> None:
         await D._ecrire_sur_une_branche(org, wid, user_id, NOM_DE_LA_BRANCHE, definition)
 
 
+def _valeur_portee(neuve: str, ancienne: str | None, definition: dict) -> bool:
+    """D2-33 : l'étape porte déjà la valeur neuve du trou (une personne l'a écrite) ; une valeur neuve vide est portée quand l'ancienne n'y est plus."""
+    texte = "\n".join(_feuilles_du_texte(definition))
+    return (neuve in texte) if neuve else not (ancienne and ancienne in texte)
+
+
+def _feuilles_du_texte(o, sortie: list[str] | None = None) -> list[str]:
+    sortie = [] if sortie is None else sortie
+    if isinstance(o, dict):
+        for v in o.values():
+            _feuilles_du_texte(v, sortie)
+    elif isinstance(o, list):
+        for v in o:
+            _feuilles_du_texte(v, sortie)
+    elif isinstance(o, str):
+        sortie.append(o)
+    return sortie
+
+
+async def _valeurs_de_la_fiche(g, a: dict, connexion) -> tuple[dict, dict]:
+    """La fiche relue dans la base et les valeurs des trous qui en découlent (``(formulaire, valeurs)``)."""
+    from api.db.bases_clients.restauration_formulaire import faits_des_textes
+
+    formulaire = formulaire_d_apres_la_base(a["formulaire"], await faits_des_textes(connexion, a["formulaire"]["etablissement_id"]))
+    return formulaire, D.valeurs_des_trous_de_l_application(g, {**a, "formulaire": formulaire})
+
+
+async def garder_la_retouche(organization_id: int, workflow_id: int, etape: str, user_id: int) -> bool:
+    """I4 (audit D2) : « garder ma retouche » : la personne dit que le texte de CETTE étape, écrit à la main, est le bon malgré la fiche. Le conflit de l'étape est levé jusqu'au
+    prochain changement de la fiche pour ces trous ; qui et quand sont écrits dans ``retouches["gardees"]``. ``False`` s'il n'y a pas de conflit sur cette étape. Rien n'est réécrit dans l'agent."""
+    a = await db_client.application_de(organization_id, workflow_id)
+    if a is None:
+        return False
+    retouches = dict(a.get("retouches") or {})
+    conflits = dict(retouches.get(CLE_CONFLITS) or {})
+    trous = conflits.get(etape)
+    if not trous:
+        return False
+    g = G.charger(a["gabarit_nom"])
+    connexion = await I._base_du_client(organization_id)
+    try:
+        _, valeurs = await _valeurs_de_la_fiche(g, a, connexion)
+    finally:
+        await connexion.close()
+    gardees = dict(retouches.get("gardees") or {})
+    gardees[etape] = {"par": user_id, "le": datetime.now(UTC).isoformat(), "trous": sorted(trous), "signature": I.empreinte({k: valeurs[k] for k in trous})}
+    del conflits[etape]
+    retouches["gardees"] = gardees
+    if conflits:
+        retouches[CLE_CONFLITS] = conflits
+    else:
+        retouches.pop(CLE_CONFLITS, None)
+    await db_client.ecrire_l_application(organization_id, a["workflow_id"], retouches=retouches)
+    return True
+
+
 async def _actualiser_une_application(a: dict, connexion) -> bool:
     """Réécrit les textes d'une application d'après la base ; rend vrai si quelque chose a changé."""
     g = G.charger(a["gabarit_nom"])
     if g.version != a["gabarit_version"]:
         return False  # une autre version du gabarit : c'est à la diffusion de la poser
-    from api.db.bases_clients.restauration_formulaire import faits_des_textes
-
     org = a["organization_id"]
-    formulaire = formulaire_d_apres_la_base(a["formulaire"], await faits_des_textes(connexion, a["formulaire"]["etablissement_id"]))
-    valeurs = D.valeurs_des_trous_de_l_application(g, {**a, "formulaire": formulaire})
+    formulaire, valeurs = await _valeurs_de_la_fiche(g, a, connexion)
     if valeurs == a["trous"] and formulaire == a["formulaire"]:
         return False
     etapes = etapes_de(a["agents"])
@@ -83,6 +137,8 @@ async def _actualiser_une_application(a: dict, connexion) -> bool:
     base_par_etape = dict((a.get("retouches") or {}).get("base") or {})
     changes = sorted(k for k in valeurs if valeurs[k] != a["trous"].get(k))  # les trous qui changent : ce qu'une étape retouchée ne reçoit pas
     conflits_par_etape: dict[str, list[str]] = {}
+    gardees = dict((a.get("retouches") or {}).get("gardees") or {})
+    non_recus: set[str] = set()  # D2-33 : les trous qu'une étape retouchée n'a pas reçus : ils n'avancent pas (rien n'a été écrit)
     for etape, wid in etapes.items():
         actuel = await D._etat_actuel(wid)
         actuelle_def = getattr(actuel, "workflow_json", None) or {}
@@ -93,13 +149,23 @@ async def _actualiser_une_application(a: dict, connexion) -> bool:
         forme_actuelle = I.forme_de_l_agent(actuelle_def)
         prendre, conflits = D.fusion_a_trois(base, forme_actuelle, nouvelle_forme)
         if conflits:
-            conflits_par_etape[etape] = changes  # gardé et annoncé par la porte de mise en ligne : une retouche à la main n'est jamais remplacée en silence
+            # D2-33 : gardé et annoncé par la porte de mise en ligne (une retouche à la main n'est jamais remplacée en silence) ; seuls restent en conflit les trous
+            # que l'étape ne porte pas encore (la personne a pu écrire la valeur de la fiche elle-même).
+            restants = [k for k in changes if not _valeur_portee(valeurs[k], a["trous"].get(k), actuelle_def)]
+            gardee = (gardees.get(etape) or {})
+            if restants and gardee.get("signature") == I.empreinte({k: valeurs[k] for k in restants}):
+                restants = []  # I4 : « garder ma retouche » tient tant que la fiche n'a pas changé pour ces trous
+            elif restants:
+                gardees.pop(etape, None)  # la fiche a changé depuis le geste : il ne vaut plus, le conflit revient
+            if restants:
+                conflits_par_etape[etape] = restants
+                non_recus.update(restants)
         if prendre:
             await _ecrire(org, wid, agent.user_id, D.appliquer_la_fusion(actuelle_def, nouvelle_def, prendre))
         base_par_etape[etape] = _base_apres(base, nouvelle_forme, prendre, forme_actuelle)
     await db_client.ecrire_l_application(
-        org, a["workflow_id"], trous=dict(valeurs), formulaire=formulaire,
-        retouches={**{k: v for k, v in (a.get("retouches") or {}).items() if k != CLE_CONFLITS}, "base": base_par_etape, **({CLE_CONFLITS: conflits_par_etape} if conflits_par_etape else {})},
+        org, a["workflow_id"], trous={k: v for k, v in {**valeurs, **{k: a["trous"].get(k) for k in non_recus}}.items() if v is not None}, formulaire=formulaire,
+        retouches={**{k: v for k, v in (a.get("retouches") or {}).items() if k != CLE_CONFLITS}, "base": base_par_etape, **({"gardees": gardees} if gardees else {}), **({CLE_CONFLITS: conflits_par_etape} if conflits_par_etape else {})},
         empreinte_retouches=I.empreinte(base_par_etape),
     )
     return True

@@ -150,7 +150,7 @@ def ecarts_des_trous(g: Gabarit) -> dict[str, list[str]]:
     cites = noms_cites_par_les_textes(g)
     trous = set(g.trous)
     variables = set(g.variables_d_appel)
-    produits_par_calcul = {n for nom in T.CALCULS for n in T.noms_cites(T.CALCULS[nom]({"services": ["emporter", "livraison", "sur_place"]}))}
+    produits_par_calcul = {n for nom in T.CALCULS for n in T.noms_cites(T.CALCULS[nom]({"services": ["emporter", "livraison", "sur_place"], "missions": list(T.ETAPE_DE_LA_MISSION)}))}
     return {
         "cites_hors_liste": sorted(cites - trous - variables),
         "trous_jamais_cites": sorted(trous - cites),

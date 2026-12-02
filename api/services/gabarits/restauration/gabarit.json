@@ -252,6 +252,48 @@
     "une_table_du_lieu": {
       "calcul": "une_table_du_lieu"
     },
+    "accueil_ligne_passage": {
+      "calcul": "accueil_ligne_passage"
+    },
+    "accueil_ligne_plusieurs": {
+      "calcul": "accueil_ligne_plusieurs"
+    },
+    "accueil_ligne_motif": {
+      "calcul": "accueil_ligne_motif"
+    },
+    "accueil_ligne_parler": {
+      "calcul": "accueil_ligne_parler"
+    },
+    "accueil_ligne_place": {
+      "calcul": "accueil_ligne_place"
+    },
+    "ce_que_prend_le_restaurant": {
+      "calcul": "ce_que_prend_le_restaurant"
+    },
+    "accueil_minimum": {
+      "calcul": "accueil_minimum"
+    },
+    "accueil_ligne_paiement": {
+      "calcul": "accueil_ligne_paiement"
+    },
+    "accueil_ligne_passage_en_panne": {
+      "calcul": "accueil_ligne_passage_en_panne"
+    },
+    "accueil_ligne_commande_question": {
+      "calcul": "accueil_ligne_commande_question"
+    },
+    "reprise_ligne_demande": {
+      "calcul": "reprise_ligne_demande"
+    },
+    "reprise_ligne_service": {
+      "calcul": "reprise_ligne_service"
+    },
+    "reprise_ligne_commencee": {
+      "calcul": "reprise_ligne_commencee"
+    },
+    "reprise_ligne_finie": {
+      "calcul": "reprise_ligne_finie"
+    },
     "phrase_d_urgence": {
       "constante": "En cas de malaise, appelez tout de suite le quinze ou le cent douze."
     },

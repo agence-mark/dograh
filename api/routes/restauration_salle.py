@@ -239,9 +239,16 @@ async def get_envois(etablissement_id: int = Path(ge=1, le=10**12), user: UserMo
     """The text messages sent after an action (order, booking, menu, review): switched off by default, one place to set them."""
 
     async def geste(connexion, _auteur):
-        return EnvoisRendus.model_validate({"envois": await remises_db.envois_pour_l_ecran(connexion, etablissement_id)})
+        return await _envois_rendus(connexion, etablissement_id)
 
     return await _avec_la_base(user, etablissement_id, geste)
+
+
+async def _envois_rendus(connexion, etablissement_id: int) -> EnvoisRendus:
+    """Les envois réglés et, avec eux, ceux qui ne sont pas partis (D2-I5) : un seul rendu pour la lecture et l'écriture."""
+    from api.db.bases_clients.restauration_ecran import envois_en_echec
+
+    return EnvoisRendus.model_validate({"envois": await remises_db.envois_pour_l_ecran(connexion, etablissement_id), "echecs": await envois_en_echec(connexion, etablissement_id, 20)})
 
 
 @router.put(_CHEMIN + "/envois", response_model=EnvoisRendus)
@@ -250,7 +257,7 @@ async def put_envois(corps: EnvoisChanges, etablissement_id: int = Path(ge=1, le
 
     async def geste(connexion, auteur):
         await remises_db.ecrire_les_envois(connexion, etablissement_id, [e.model_dump(exclude_unset=True) for e in corps.envois], auteur)
-        return EnvoisRendus.model_validate({"envois": await remises_db.envois_pour_l_ecran(connexion, etablissement_id)})
+        return await _envois_rendus(connexion, etablissement_id)
 
     return await _avec_la_base(user, etablissement_id, geste)
 

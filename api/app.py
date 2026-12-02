@@ -37,6 +37,7 @@ from api.errors.mps import MPS_UNAVAILABLE_PUBLIC_MESSAGE, MPSUnavailableError
 from api.db.protection_principale import PrincipaleProtegee
 from api.services.builder.stock import ConflitDEcriture
 from api.services.gabarits.forme import FormeAMonter
+from api.services.restauration.envois_et_sms.envois import attendre_les_envois_a_l_arret
 from api.mcp_server import mcp
 from api.routes.main import router as main_router
 from api.services.pipecat.tracing_config import (
@@ -115,8 +116,7 @@ async def lifespan(app: FastAPI):
 
         crochets_des_modules.au_demarrage()
 
-        # Event-loop lag gauge — per-pod saturation signal read off
-        # /health/active-calls during autoscaling load tests.
+        # Event-loop lag gauge — per-pod saturation signal read off /health/active-calls during autoscaling load tests.
         metrics.start()
         loop_lag.start()
         # Routes exceptions that escape tasks and timer callbacks; demotes one
@@ -129,6 +129,7 @@ async def lifespan(app: FastAPI):
             logger.info("Starting graceful shutdown...")
             balayage_des_appels.cancel()
             await call_event_delivery.shutdown()
+            await attendre_les_envois_a_l_arret()  # D2-I5/P5 : les SMS de réservation en cours finissent (ou sont coupés à leur délai)
             try:
                 await sync_manager.stop()
             finally:
