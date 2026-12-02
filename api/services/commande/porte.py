@@ -848,6 +848,8 @@ class Execution:
 
     executees: list[str] = field(default_factory=list)
     cle: str = ""  # D1-16 : la clé « déjà exécutée » de la fiche, posée dès qu'elle est retenue ; retirée si la fiche lève
+    fiche: dict[str, Any] = field(default_factory=dict)  # D1-16 (G1) : la fiche lue et son tour, pour noter les cases déjà faites quand une autre lève
+    tour: Any = None
 
 
 @dataclass
@@ -912,10 +914,20 @@ async def _lire_appliquer_conclure(fiche_du_modele: dict[str, Any], ctx: Any, ex
         poser_le_fait_bloquant(ctx.fiche, None, METIER_DU_FAIT_BLOQUANT)
     try:
         return await _lire_puis_mener(fiche_du_modele, ctx, ex)
-    except Exception:
-        if ex.cle:
-            oublier_la_cle(p, ex.cle)  # D1-16 : une fiche qui lève n'a rien fait : rejouée dans le même tour, elle s'exécute (pas « déjà fait »)
+    except (Exception, asyncio.CancelledError):  # le délai de l'outil lève une annulation : même règle, relevée sans jamais être avalée
+        _rendre_la_fiche_rejouable(p, ex)
         raise
+
+
+def _rendre_la_fiche_rejouable(p: dict[str, Any], ex: Execution) -> None:
+    """D1-16 : une fiche qui lève (ou que le délai coupe) n'est pas « déjà faite » : sa clé sort, rejouée dans le même tour elle s'exécute. G1 : les cases DÉJÀ appliquées avant la panne
+    sont notées case par case (``noter_les_cases``), pour que le rejeu ne les refasse pas (l'article ne se double pas)."""
+    if not ex.cle:
+        return
+    oublier_la_cle(p, ex.cle)
+    faites = {c: ex.fiche[c] for c in ex.executees if c in ex.fiche}
+    if faites:
+        noter_les_cases(p, ex.tour, faites)
 
 
 async def _lire_puis_mener(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> dict[str, Any]:
@@ -1236,7 +1248,7 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
         _ranger_l_article_redit(p, tour, cle, dite)
         fiche = {k: v for k, v in fiche.items() if k != "ajouter"}
         d01 = (None, set())  # plus d'article dans la fiche : D01 n'a rien à garder
-    ex.cle = cle
+    ex.cle, ex.fiche, ex.tour = cle, fiche, tour
     if deja_executee(p, cle):  # rejouée à l'identique dans ce tour : rien ne change (E11)
         return Enveloppe("FAIT", faits={"deja_fait": True}, plus={"fiche_appliquee": False, "rien_ajoute": True}).vers_json()
     f = LaFiche(ctx=ctx, ex=ex, fiche=fiche, tour=tour, cle=cle, reponse_ecartee=reponse_ecartee, case_ecartee=case_ecartee,
