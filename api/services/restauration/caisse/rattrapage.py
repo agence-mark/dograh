@@ -171,7 +171,11 @@ async def _partir_les_retenues_des_appels_finis(
         if etats is None:
             break
         for numero, appel_id, maj_le in page:
-            parties += await _une_retenue(connexion, organization_id, nom_base, etablissement_id, numero, maj_le, etats.get(appel_id), moment, secours)
+            async def cette_retenue(numero=numero, appel_id=appel_id, maj_le=maj_le) -> None:
+                nonlocal parties
+                parties += await _une_retenue(connexion, organization_id, nom_base, etablissement_id, numero, maj_le, etats.get(appel_id), moment, secours)
+
+            await sans_lever(cette_retenue(), f"Order {numero}: catch-up of a retained order")  # D1-19 : une commande qui lève ne bloque pas les suivantes
         apres = (page[-1][2], page[-1][0])
     return parties
 
@@ -239,7 +243,7 @@ async def _retirer_les_anciennes(connexion, organization_id: int, nom_base: str,
         return
     prise = await prise_de_l_etablissement(ContexteDePrise(connexion, organization_id, etablissement_id, nom_base, transport))
     for numero in numeros:
-        await retirer_l_ancienne(connexion, organization_id, etablissement_id, prise, numero, secours)
+        await sans_lever(retirer_l_ancienne(connexion, organization_id, etablissement_id, prise, numero, secours), f"Order {numero}: removing the old one")  # D1-19
 
 
 async def _reprendre_les_annulations(connexion, organization_id: int, nom_base: str, etablissement_id: int, transport: Any, secours: Secours | None) -> None:
@@ -251,7 +255,7 @@ async def _reprendre_les_annulations(connexion, organization_id: int, nom_base: 
         return
     prise = await prise_de_l_etablissement(ContexteDePrise(connexion, organization_id, etablissement_id, nom_base, transport))
     for numero in numeros:
-        await dire_l_annulation(connexion, organization_id, etablissement_id, prise, numero, secours=secours)
+        await sans_lever(dire_l_annulation(connexion, organization_id, etablissement_id, prise, numero, secours=secours), f"Order {numero}: saying the cancellation")  # D1-19
 
 
 async def liaisons_de_la_base(connexion) -> list[dict]:
