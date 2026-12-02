@@ -184,10 +184,10 @@ def _canaux_en_panne(monkeypatch, *, courriel: bool, sms: bool) -> dict[str, boo
     panne = {"courriel": courriel, "sms": sms}
     vrai_notifier, vrai_envoyer = notification.notifier, sms_resto.envoyer_un_sms
 
-    async def notifier(organisation, sujet, texte):
+    async def notifier(organisation, sujet, texte, *, portee: str = "tous"):  # A-3 : le secours dit sa portée (décor)
         if panne["courriel"]:
             return []  # aucune adresse : rien n'est parti, sans lever (le ``notifier`` réel ne lève jamais)
-        return await vrai_notifier(organisation, sujet, texte)
+        return await vrai_notifier(organisation, sujet, texte, portee=portee)
 
     async def envoyer(organisation, destinataire, modele, fiche, cle):
         if panne["sms"]:
