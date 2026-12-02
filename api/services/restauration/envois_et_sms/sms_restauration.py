@@ -8,6 +8,7 @@ il ne lève jamais (dire une panne ne doit pas en faire une seconde).
 
 from __future__ import annotations
 
+import asyncio
 from enum import Enum
 from typing import Any
 
@@ -30,6 +31,7 @@ class Envoi(Enum):
     REFUSEE = "refusee"
     PANNE = "panne"
     ETEINT = "eteint"
+    LANCE = "lance"  # D2-37 : l'envoi est parti en tâche à part (la réservation) : son issue se dit au journal, pas au tour ; pas « parti » (faux comme un booléen)
 
     def __bool__(self) -> bool:
         return self is Envoi.PARTI
@@ -79,4 +81,7 @@ async def envoyer_un_sms(organization_id: int, destinataire: str, modele: str, f
         logger.warning(f"[.mark] Restaurant SMS not sent: {erreur}")
         await oublier_une_fois(cle)  # rien n'est parti : une reprise pourra le renvoyer
         return Envoi.PANNE
+    except asyncio.CancelledError:  # D2-37 : coupé au délai ou à l'annulation : rien n'est parti, la clé est rendue (sinon plus jamais renvoyé)
+        await oublier_une_fois(cle)
+        raise
     return Envoi.PARTI

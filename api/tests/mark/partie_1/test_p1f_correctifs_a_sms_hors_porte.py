@@ -125,6 +125,7 @@ def _source(monkeypatch, telephone):
 
 async def test_la_reservation_envoie_le_meme_sms_qu_avant(monkeypatch, envoyes):
     await _source(monkeypatch, MOBILE).apres_le_geste("reserver", CREEE, CTX)
+    await envois.attendre_les_envois()  # D2-37 : l'envoi de la réservation part en tâche à part
     assert envoyes == [(7, MOBILE, "Votre réservation {{prenom}} {{quand}}", {"prenom": "Karim", "quand": "demain 20 h", "personnes": 4},
                         "reservation_enregistree:1:00000000-0000-0000-0000-000000000001:2026-12-02T20:00:4:confirmee")], envoyes
 
@@ -142,4 +143,5 @@ async def test_une_erreur_du_flux_ne_coupe_pas_le_sms(monkeypatch, envoyes):
 
     monkeypatch.setattr(flux, "emettre", casse)
     await source.apres_le_geste("reserver", CREEE, CTX)
+    await envois.attendre_les_envois()  # D2-37
     assert len(envoyes) == 1

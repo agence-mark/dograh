@@ -112,7 +112,7 @@ class SourceReservation:
 
         await envois.envoyer_apres(
             self.c, ctx.organization_id, etablissement, declencheur, None, {},
-            f"{r.faits['numero']}:{r.faits.get('debut')}:{r.faits.get('personnes')}:{r.faits.get('statut')}", composer=composer,
+            f"{r.faits['numero']}:{r.faits.get('debut')}:{r.faits.get('personnes')}:{r.faits.get('statut')}", composer=composer, en_tache=True,
         )
 
 

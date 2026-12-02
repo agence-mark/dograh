@@ -143,6 +143,7 @@ async def test_reservation_chaque_geste_son_declencheur_au_numero_de_la_reservat
     await source.apres_le_geste("modifier_reservation", modifie, ctx)
     annule = await source.annuler(cree2.faits["numero"])
     await source.apres_le_geste("annuler_reservation", annule, ctx)
+    await envois.attendre_les_envois()  # D2-37 : le SMS de la réservation part en tâche à part
     assert [(e["a"], e["modele"].split()[0]) for e in envoyes] == [
         ("+33611111111", envois.RESERVATION_ENREGISTREE), ("+33611111111", envois.RESERVATION_MODIFIEE), ("+33611111111", envois.RESERVATION_ANNULEE),
     ]
