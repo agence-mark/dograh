@@ -112,7 +112,7 @@ async def _ecrire_les_services(connexion: asyncpg.Connection, site: int, f: Mapp
     if zones:
         for rang, z in enumerate(zones):
             forme = "rayon" if z.get("rayon_km") else "communes"
-            valeurs = (z["nom"], forme, list(z.get("communes") or []), z.get("rayon_km"), z["minimum"], z.get("frais"), z.get("delai"), z.get("gratuite_des"), rang)
+            valeurs = (z["nom"], forme, list(z.get("communes") or []), z.get("rayon_km"), z["minimum"], z.get("frais"), z.get("delai") or None, z.get("gratuite_des"), rang)
             existante = await connexion.fetchval("SELECT id FROM mark.resto_zone WHERE site_id = $1 AND nom = $2", site, z["nom"])
             if existante is None:  # lot 19 bis (K-reinst) : une zone déjà là est gardée telle quelle (réglée au portail : minimum, frais, gratuité), jamais supprimée ; seule une zone neuve entre
                 await connexion.execute(

@@ -21,6 +21,7 @@ from loguru import logger
 
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commun import Connexion
+from api.services.apres_appel.sms import vers_gsm7
 from api.services.restauration.envois_et_sms import sms_restauration as sms_resto
 
 
@@ -41,13 +42,14 @@ LIGNE_REMPLACE = "Modification de {court}, l'ancienne est encore en caisse : cor
 
 def allergie_du_sms(allergie: str) -> str:
     """L'allergie telle qu'elle entre dans la ligne du SMS : entière si elle tient dans ``LONGUEUR_ALLERGIE_DU_SMS`` ; sinon coupée à la dernière virgule (à défaut au dernier espace)
-    puis suivie de « , voir ticket » : le ticket et le courriel la portent en entier. Jamais de caractère hors GSM-7 ajouté."""
+    puis suivie de « , voir ticket » : le ticket et le courriel la portent en entier. Écrite en GSM-7 AVANT la coupe (R7 : « œufs » devient « oeufs »)."""
+    allergie = vers_gsm7(allergie)
     if len(allergie) <= LONGUEUR_ALLERGIE_DU_SMS:
         return allergie
     place = LONGUEUR_ALLERGIE_DU_SMS - len(RENVOI_AU_TICKET)
     debut = allergie[:place + 1]
     coupe = next((i for i in (debut.rfind(","), debut.rfind(" ")) if i > 0), place)
-    gardee = debut[:coupe].rstrip(" ,;")
+    gardee = debut[:coupe].rstrip(" ,;") or debut[:place].strip(" ,;")  # un premier mot plus long que la place : coupé net, jamais une coupe vide qui perdrait toute l'allergie
     return gardee + RENVOI_AU_TICKET
 
 

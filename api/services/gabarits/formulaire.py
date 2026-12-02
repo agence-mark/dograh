@@ -384,7 +384,7 @@ def _b_present(cle: str, f: Mapping[str, Any], faits: Mapping[str, Any]) -> bool
         return isinstance(t, Mapping) and all(isinstance(t.get(s), int) for s in set(f.get("services") or ()) & {"emporter", "livraison"})
     if cle == "zones.frais_et_delai":
         zones = f.get("zones") or []
-        return bool(zones) and all(isinstance(z.get("frais"), int) and isinstance(z.get("delai"), int) for z in zones)
+        return bool(zones) and all(isinstance(z.get("frais"), int) and isinstance(z.get("delai"), int) and z["delai"] > 0 for z in zones)  # R5 : 0 = non renseigné, pas complet
     if cle == "carte":
         return bool(f.get("carte"))
     if cle == "moyens_paiement":
