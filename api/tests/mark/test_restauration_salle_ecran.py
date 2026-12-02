@@ -113,8 +113,9 @@ async def test_le_plan_s_ecrit_se_relit_et_refuse_ce_qui_est_tenu(db_session, se
         assert (await c.put(f"{RACINE}/{etab}/salle/plan", json=PLAN, headers=_cle(cas.cle_a))).status_code == 403
         # le statut « arrivée »
         numero = resa[0]["numero"]
-        # attendu changé par décision (02-reservation case 23, INV-34) : la réservation est dans deux jours, « arrivée » est refusé (404) ; elle se pointe le jour même
-        assert (await c.post(f"{RACINE}/{etab}/reservations/{numero}/statut", json={"statut": "honoree"}, headers=cas.session)).status_code == 404
+        # attendu changé par décision (02-reservation case 23, INV-34) : la réservation est dans deux jours, « arrivée » est refusé ; elle se pointe le jour même.
+        # Attendu changé par le choix du coordinateur du 02/12 (case 23) : le refus dit sa raison, 409 au lieu de 404 (remplacement : test_pointer_trop_tot_est_un_refus_qui_dit_sa_raison)
+        assert (await c.post(f"{RACINE}/{etab}/reservations/{numero}/statut", json={"statut": "honoree"}, headers=cas.session)).status_code == 409
         base = await schema.connecter(cas.base_a)
         try:
             await base.execute("UPDATE mark.resto_reservation SET debut = $2 WHERE numero = $1::uuid", numero, horloge(cas.base_a).maintenant())

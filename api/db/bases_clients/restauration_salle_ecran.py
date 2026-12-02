@@ -223,6 +223,17 @@ async def poser_le_statut(connexion: asyncpg.Connection, etablissement_id: int, 
     return r.endswith("1")
 
 
+async def pas_encore_le_jour(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
+    """Vrai si la réservation existe, n'est pas annulée et que son jour n'est pas encore venu au restaurant (fuseau de l'établissement) : la raison d'un pointage refusé
+    par ``poser_le_statut`` (02-reservation case 23), dite à l'écran au lieu d'« introuvable ». Lecture seule."""
+    fuseau = await fuseau_de(connexion, etablissement_id)
+    return bool(await connexion.fetchval(
+        "SELECT 1 FROM mark.resto_reservation WHERE numero = $1::uuid AND site_id = $2 AND statut <> 'annulee' "
+        "AND (debut AT TIME ZONE $3)::date > ($4::timestamptz AT TIME ZONE $3)::date",
+        numero, etablissement_id, fuseau, await maintenant(connexion),
+    ))
+
+
 async def commandes_de_l_appel(connexion: asyncpg.Connection, etablissement_id: int, appel_id: str) -> list[dict[str, Any]]:
     """Les commandes de CET établissement prises dans cet appel (la plus ancienne d'abord ; plusieurs si l'une a été annulée puis refaite), avec leurs lignes :
     ce que le banc C compare à l'attendu. Lecture seule ; ``resto_commande`` et ``resto_commande_ligne``, jamais le panier en mémoire."""
