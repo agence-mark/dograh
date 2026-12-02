@@ -242,7 +242,7 @@ class SourceDePieces:
     async def formules_de_la_carte(self):
         return []
 
-    async def codes_de_remise(self):
+    async def codes_de_remise(self, servi_le=None):
         return []
 
     async def noter_une_offre_dite(self, ref, appel_id):

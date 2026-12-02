@@ -141,10 +141,10 @@ class _SourceDesRemises:
         self.remise = {"ref": "R1", "nom": "Bienvenue", "montant": 230, "phrase": phrase}
         self.en_cours = en_cours or []
 
-    async def codes_de_remise(self):
+    async def codes_de_remise(self, servi_le=None):
         return [{"code": "BIENVENUE", "ref": "R1", "nom": "Bienvenue", "phrase": self.remise["phrase"]}]
 
-    async def remises_en_cours(self):
+    async def remises_en_cours(self, servi_le=None):
         return self.en_cours
 
     async def offres_a_portee(self, mode, lignes):

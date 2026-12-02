@@ -1463,8 +1463,8 @@ _UNE_PAR_FAMILLE = (
     "famille AS (SELECT depart AS numero, numero AS racine, pas FROM montee WHERE remplace IS NULL), "
     "retenue_de_la_famille AS (SELECT DISTINCT ON (f.racine) c.numero FROM famille f JOIN mark.resto_commande c ON c.site_id = $1 AND c.numero = f.numero "
     "AND ($4::text IS NULL OR c.appel_id IS DISTINCT FROM $4) "  # second audit de Pierre : la neuve de CET appel est écartée AVANT le choix, sinon elle emporte sa famille et L12 n'est plus lue
-    f"ORDER BY f.racine, (c.statut IN {MORTS_EN_SQL}), f.pas DESC, c.cree_le DESC)"
-)
+    "ORDER BY f.racine, (c.statut IN %s), f.pas DESC, c.cree_le DESC)"
+) % MORTS_EN_SQL  # une seule chaîne SQL (un morceau de f-string après la valeur se lirait comme une phrase)
 
 
 async def commandes_du_jour_de_service(
