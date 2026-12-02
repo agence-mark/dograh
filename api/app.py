@@ -116,8 +116,7 @@ async def lifespan(app: FastAPI):
 
         crochets_des_modules.au_demarrage()
 
-        # Event-loop lag gauge — per-pod saturation signal read off
-        # /health/active-calls during autoscaling load tests.
+        # Event-loop lag gauge — per-pod saturation signal read off /health/active-calls during autoscaling load tests.
         metrics.start()
         loop_lag.start()
         # Routes exceptions that escape tasks and timer callbacks; demotes one

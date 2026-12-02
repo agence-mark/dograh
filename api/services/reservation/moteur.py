@@ -311,8 +311,7 @@ async def _reserver(
         {"debut": debut, "personnes": b["personnes"], "prenom": b["prenom"], "telephone": numero_e164, "note": b.get("note"), "appel_id": appelant.appel_id}
     )
     if r.statut in ("ENREGISTREE", "DEJA_FAIT"):
-        etat["derniere"] = etat["cible"] = r.faits.get("numero")
-        etat["numero_de_rappel"] = numero_e164  # D2-36 (I1) : le numéro validé de la réservation, gardé quand le brouillon s'efface (l'équipe peut rappeler)
+        etat.update(derniere=(num := r.faits.get("numero")), cible=num, numero_de_rappel=numero_e164)  # D2-36 (I1) : le numéro validé reste quand le brouillon s'efface
         etat.pop("brouillon", None)
         etat.pop("lecture", None)
         etat.pop(dates_futures.CLE_DU_MOMENT, None)
