@@ -10,6 +10,7 @@ Un test d'inventaire (arbre syntaxique) échoue si une marque d'alerte est posé
 from __future__ import annotations
 
 import ast
+import asyncio
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -184,3 +185,26 @@ def test_inventaire_la_porte_est_utilisee_aux_dix_endroits():
             if isinstance(noeud, ast.Call) and _nom(noeud) == "marquer_puis_alerter":
                 utilises.append(chemin.name)
     assert sorted(utilises) == sorted(["rattrapage.py"] * 2 + ["annulation_caisse.py"] + ["envoi_caisse.py"] + ["envoi_a_la_fin.py"] * 5 + ["tickets.py"]), utilises
+
+
+async def test_un_courriel_qui_pend_est_coupe_la_marque_n_est_pas_posee_le_passage_suivant_alerte(db_session, seconde_base, sans_preparation_des_organisations, application_configuree, monkeypatch):
+    """Reprise de l'audit : un courriel qui pend gardait le verrou de la commande. Coupé au délai, il compte pour « rien parti » : la marque est défaite, le passage suivant alerte."""
+    cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
+    numero = await _envoyee_sans_reponse(cas.base_a, etab)
+    monkeypatch.setattr(EC, "DELAI_DU_SECOURS", 0.05, raising=False)
+    pendant = []
+
+    async def courriel_qui_pend(_organisation, _sujet, _texte):
+        pendant.append(1)
+        await asyncio.sleep(2)
+
+    secours = SecoursEnPanne(0)
+
+    async def passer(minutes: int, qui) -> None:
+        with horloge.remplacer(cas.base_a, JEUDI_MIDI + timedelta(minutes=minutes)):
+            await rat.alerte_des_commandes_sans_reponse(None, bases=[(cas.a, cas.base_a)], secours=qui)
+
+    await passer(6, courriel_qui_pend)
+    assert pendant == [1] and await _valeur(cas.base_a, "SELECT alerte_nouvelle_le FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) is None
+    await passer(7, secours)
+    assert len(secours.messages) == 1, "le passage suivant alerte"
