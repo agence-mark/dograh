@@ -17,7 +17,7 @@ from api.services.commande import lecture, panier as P, tailles
 from api.services.commande.briques import conditions_de_vente, declinaison_nommee, taille_fixant_le_nombre, menu_a_composition_fixe, formule_a_etapes, menu_a_taille_liee, menu_pour_n_personnes, choix_entre_deux_contenus, a_volonte, inconnue, code_de_remise, choix_unique_obligatoire, option_conditionnelle, hors_jours_feries, produit_alcoolise, produit_au_poids, lot_de_vente, taille
 from api.services.commande.briques import formule as FO
 from api.services.mots_dits import liste_dite_et, montant_en_lettres, nom_dit
-from api.services.commande.note import ajouter_une_fois
+from api.services.commande.note import ajouter_une_fois, deja_dit
 from api.services.commande.resultat import Resultat
 from api.services.actions_communes.petits_mots import LIAISON_D_UNE_COMPOSITION, RENVOI_A_UNE_LIGNE
 from api.services.commande.source import Source
@@ -413,7 +413,9 @@ def noter_la_commande(p: dict[str, Any], regles: Reglages, texte: str | None) ->
     if not regles.notes_libres:
         faits = {"raison": "notes_non_acceptees"}
         return avec_le_panier(_r("HORS_CARTE", faits, ""), p)
-    p["note"] = note[:LONGUEUR_NOTE]
+    if p.get("note") and deja_dit(note, p["note"]):
+        return None  # D1-15 : la même note redite n'est écrite qu'une fois
+    p["note"] = (f"{p['note']} ; {note}" if p.get("note") else note)[:LONGUEUR_NOTE]  # D1-15 : la note se complète, elle n'est jamais remplacée
     return None
 
 
