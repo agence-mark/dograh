@@ -126,6 +126,7 @@ async def test_f2_panne_sur_le_statut_quand_le_client_annule(essai_de, monkeypat
     assert e.source.prise.recues == [] and await _lignes(e) == [(numero, "annulee")], (e.source.prise.recues, await _lignes(e))
     # Clôture lot 1, décision CMD-4 (Evan et Pierre, 02/12 ; changement d'attendu autorisé par Pierre le 02/12) : une annulation confirmée n'alerte personne (P3). Avant : une alerte.
     assert alertes == [], alertes
+    assert await e.monde.c.fetchval("SELECT cause_annulation FROM mark.resto_commande WHERE numero = $1::uuid", numero) == "client"  # clôture lot 1 (CMD-10, reprise de Pierre 02/12)
 
 
 async def test_f3_fiche_accordee_le_filet_l_envoie(essai_de, monkeypatch):

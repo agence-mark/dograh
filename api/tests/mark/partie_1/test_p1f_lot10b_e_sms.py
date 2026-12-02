@@ -390,7 +390,7 @@ async def test_sms_annulee_un_seul_par_geste_au_telephone_de_la_commande_visee(e
     await e2.finir_l_appel()
     neuve = str((await lignes_de_l_appel(e2))[0]["numero"])
     await c.execute("UPDATE mark.resto_commande SET telephone = $2 WHERE numero = $1", uuid.UUID(neuve), redit)
-    await c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle' WHERE numero = $1", uuid.UUID(ancienne))  # l'ancienne n'est pas encore retirée
+    await c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle', cause_annulation = NULL WHERE numero = $1", uuid.UUID(ancienne))  # l'ancienne n'est pas encore retirée (décor, clôture lot 1 : la cause s'efface avec le statut)
     appel = str(e2.ctx.run_id)
     await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = $2, maj_le = now(), annulation_demandee_le = now() WHERE numero = ANY($1::uuid[])", [uuid.UUID(neuve), uuid.UUID(ancienne)], appel)
     envoyes.clear()

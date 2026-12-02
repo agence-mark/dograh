@@ -123,6 +123,7 @@ async def test_t35_r_a_le_client_annule_la_base_tombe_l_appel_plante_l_alerte_ne
     # Clôture lot 1, décision CMD-4 (Evan et Pierre, 02/12 ; Pierre a autorisé ce changement d'attendu le 02/12) : une annulation confirmée par le client n'alerte personne,
     # le restaurant n'a jamais reçu la commande (P3). Avant : une alerte « accord retiré ».
     assert alertes == [], alertes
+    assert await e.monde.c.fetchval("SELECT cause_annulation FROM mark.resto_commande WHERE numero = $1::uuid", numero) == "client"  # clôture lot 1 (CMD-10, reprise de Pierre 02/12)
 
 
 async def test_t35_retente_la_base_tombe_au_tour_de_l_allergie_revient_au_suivant_la_ligne_est_marquee_et_annulee(essai_de, monkeypatch):

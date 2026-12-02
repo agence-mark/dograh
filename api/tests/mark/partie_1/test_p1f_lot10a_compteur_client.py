@@ -127,7 +127,7 @@ async def test_pour_tout_pas_permis_le_compte_vaut_les_commandes_ni_annulees_ni_
     assert len(pas) > 20
     for de, vers in pas:
         tenue_avant = 0 if de in SORTIES_DU_COMPTE else 1
-        await c.execute("UPDATE mark.resto_commande SET statut = $2 WHERE numero = $1::uuid", numero, de)
+        await c.execute("UPDATE mark.resto_commande SET statut = $2, cause_annulation = NULL WHERE numero = $1::uuid", numero, de)  # décor (clôture lot 1) : une cause n'existe que sur une annulée
         await c.execute("UPDATE mark.resto_client SET nb_commandes = $3 WHERE site_id = $1 AND telephone = $2", a, TEL, tenue_avant)
         oublier(c, ("nb_commandes_du_client", a, TEL))
         assert (await changer_statut(c, a, numero, de, vers, "portail")).statut == "OK", (de, vers)
