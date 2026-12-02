@@ -86,14 +86,18 @@ def _nombres(mots: list[str]) -> list[str]:
     return out
 
 
-def forme(texte: object) -> list[str]:
-    """Les mots d'un texte sous la même forme (forme_b6.forme)."""
+def _mots_avec_les_petits_mots(texte: object) -> list[str]:
+    """Les mots sous la même forme, petits mots (« pour », « à », « et ») gardés : ils séparent l'heure du nombre qui suit (``heures``)."""
     t = norm(texte)
     t = re.sub(r"(\d{1,2})\s*[:h]\s*(\d{2})", r"\1 h \2", t)
     t = re.sub(r"(\d{1,2})\s*h\b", r"\1 h", t)
     mots = [ABREV.get(m, m) for m in t.split()]
-    mots = [("h" if m in ("heure", "heures") else m) for m in _nombres(mots)]
-    return [m for m in mots if m not in VIDES]
+    return [("h" if m in ("heure", "heures") else m) for m in _nombres(mots)]
+
+
+def forme(texte: object) -> list[str]:
+    """Les mots d'un texte sous la même forme (forme_b6.forme)."""
+    return [m for m in _mots_avec_les_petits_mots(texte) if m not in VIDES]
 
 
 def heures(mots: list[str]) -> set[tuple[int, int]]:
@@ -236,9 +240,10 @@ def _chiffres_dits(textes: Iterable[str]) -> str:
 def _texte_dit(valeur: str, textes: list[str]) -> bool:
     dit = forme(" ".join(textes))
     v = forme(valeur)
-    hv = heures(v)
+    # INV-31b (Pierre 02/12 21 h 31) : l'heure se lit avant le retrait des petits mots, parole par parole : « vingt heures pour deux » est 20 h, jamais 20 h 02
+    hv = heures(_mots_avec_les_petits_mots(valeur))
     if hv:
-        if not (hv & heures(dit)):
+        if not any(hv & heures(_mots_avec_les_petits_mots(t)) for t in textes):
             return False
         v = [m for m in v if not (m.isdigit() or m == "h")]
     ensemble = set(dit)
