@@ -1,0 +1,52 @@
+"""[.mark] Correctifs D1 (02/12), point 22 de l'audit complet de Pierre : une annulation que la caisse en panne ne reçoit pas alerte dès que l'heure promise approche.
+
+Ex. Client « J'annule ma commande de 19 h » à 18 h 52, la caisse est en panne : avant, le restaurant n'était prévenu qu'au 5e essai (des heures plus tard : la pizza est faite) ;
+après, il l'est dès le premier essai raté, parce que l'heure promise est dans 8 minutes (même marge que l'envoi, ``MARGE_AVANT_L_HEURE``).
+"""
+
+from __future__ import annotations
+
+import uuid
+from types import SimpleNamespace
+
+from api.db.bases_clients import connexion as schema
+from api.services.restauration.caisse import annulation_caisse as AN
+from api.tests.mark.equipe_commun import sans_preparation_des_organisations  # noqa: F401
+from api.tests.mark.partie_1.test_p1f_correctifs_d1_18_porte_de_l_alerte import SecoursEnPanne, _refusee
+from api.tests.mark.test_base_client import base_essai  # noqa: F401
+from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
+from api.tests.mark.test_restauration_caisse_routes import application_configuree  # noqa: F401
+from api.tests.mark.test_restauration_envoi_caisse import commande_en_base
+from api.tests.mark.test_restauration_rattrapage import branche_de_la_caisse
+
+
+async def _annulation_a_dire(db_session, seconde_base, minutes_avant_l_heure: int):  # noqa: F811
+    cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
+    numero = await commande_en_base(cas.base_a, etab, statut="annulee", tentatives=1)
+    c = await schema.connecter(cas.base_a)
+    await c.execute(
+        "UPDATE mark.resto_commande SET annulation_a_dire_le = now(), heure_annoncee = now() + make_interval(mins => $2) WHERE numero = $1", uuid.UUID(numero), minutes_avant_l_heure)
+    return cas, etab, numero, c
+
+
+async def _un_essai(cas, etab, numero, c) -> list:
+    prise = SimpleNamespace(capacites=SimpleNamespace(annulation=True), annuler_commande=_refusee)
+    secours = SecoursEnPanne(0)
+    await AN.dire_l_annulation(c, cas.a, etab, prise, numero, secours=secours)
+    return secours.messages
+
+
+async def test_heure_promise_dans_huit_minutes_alerte_des_le_premier_essai(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
+    cas, etab, numero, c = await _annulation_a_dire(db_session, seconde_base, 8)
+    try:
+        assert len(await _un_essai(cas, etab, numero, c)) == 1
+    finally:
+        await c.close()
+
+
+async def test_temoin_heure_promise_lointaine_n_alerte_pas_avant_le_dernier_essai(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
+    cas, etab, numero, c = await _annulation_a_dire(db_session, seconde_base, 180)
+    try:
+        assert await _un_essai(cas, etab, numero, c) == []
+    finally:
+        await c.close()
