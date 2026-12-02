@@ -1,0 +1,381 @@
+"""[.mark] Clôture du moteur, lot 2 (R-F) : un test par invariant de ``labo-agent-vocal/plans/modele-des-traitements/98-invariants.md``.
+
+- Invariant tenu, prouvé ici : un test ``test_inv<N>_…`` qui joue un vrai scénario et appelle le contrôle de ``invariants_moteur.py``.
+- Invariant tenu, déjà prouvé ailleurs : ``PREUVES`` nomme le test existant ; ``test_inventaire_…`` échoue s'il disparaît.
+- Invariant « non tenu » ou « à coder » (98) : test vu rouge, marqué ``xfail(strict=True)`` avec l'écart de ``99-a-valider.md`` ; le lot 3 le rend vert et ``strict``
+  oblige alors à retirer la marque.
+``test_inventaire_chaque_invariant_a_son_test`` échoue si un invariant de la table n'a ni test ici ni preuve nommée.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+from api.tests.mark.partie_1 import invariants_moteur as INV
+from api.tests.mark.partie_1.test_p1f_correctifs_audit_final_f1_version_remplacee import _alertes_recues
+from api.tests.mark.partie_1.test_p1f_lot8_a1_allergie_apres_le_oui import _enregistree, _greffier_qui_note_l_allergie
+from api.tests.mark.partie_1 import aides_de_la_commande as AC
+from api.tests.mark.equipe_commun import sans_preparation_des_organisations  # noqa: F401
+from api.tests.mark.test_base_client import base_essai, base_prete  # noqa: F401
+from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
+from api.tests.mark.test_restauration_reservation import salle  # noqa: F401
+
+ICI = Path(__file__).resolve().parent
+MARK = ICI.parent
+
+# Invariants tenus et déjà prouvés par un test existant (fichier relatif à ``api/tests/mark/``, nom du test)
+PREUVES: dict[str, tuple[str, str]] = {
+    "INV-3": ("partie_1/test_p1f_lot2_etape.py", "test_un_panier_change_efface_la_relecture_et_l_accord"),
+    "INV-5": ("partie_1/test_l06_parole.py", "test_chiffre_retenu_dans_une_phrase_libre"),
+    "INV-8": ("partie_1/test_p1f_lot10b_d_prete.py", "test_prete_transfert_puis_alerte"),
+    "INV-13": ("partie_1/test_p1f_correctifs_c1_inconnu.py", "test_point_7_l_allergie_d_un_autre_n_est_pas_dite_a_un_inconnu_mais_reste_sur_le_ticket"),
+    "INV-14": ("partie_1/test_p1f_lot7c7a_faits_du_secours.py", "test_f7_un_allergene_inconnu_selon_le_choix_porte_options_a_confirmer"),
+    "INV-21": ("partie_1/test_p1f_lot10b_c_changer.py", "test_marque_reglable_et_difference"),
+    "INV-32": ("partie_1/test_cloture_b7_simultanes.py", "test_deux_reservations_pour_la_derniere_place_vu_rouge_sans_le_verrou_du_jour"),
+    "INV-40": ("partie_1/test_p1f_correctifs_c1_inconnu.py", "test_temoin_le_titulaire_connait_l_allergie_de_sa_commande"),
+    "INV-41": ("partie_1/test_p1f_correctifs_d2_36_rappel_seulement_avec_un_numero.py", "test_ni_ligne_ni_numero_dicte_aucun_fait_de_rappel"),
+    "INV-42": ("test_sms.py", "test_eteint_par_defaut_aucun_sms"),
+    "INV-43": ("partie_1/test_p1f_lot7c5_relance_du_modele.py", "test_c3_une_seule_relance_du_fait_par_tour_de_la_personne"),
+    "INV-50": ("partie_1/test_p1f_lot7c6_phrases_du_code.py", "test_la_liste_fermee_des_phrases_du_code_est_celle_de_la_decision_du_25_11"),
+    "INV-53": ("partie_1/test_p1f_lot10b_b_cloisonnement.py", "test_jamais_la_commande_d_un_autre_etablissement"),
+    "INV-52": ("partie_1/test_cloture_l1_structure.py", "test_cmd6_l_age_de_l_accord_survit_a_une_alerte_defaite_dans_un_autre_processus"),  # part I8 seulement
+    "INV-30": ("partie_1/test_p1f_lot7c6_relectures_de_la_reservation.py", "test_un_oui_sans_relecture_dite_ne_reserve_pas_la_relecture_se_repose"),
+}
+
+
+def _invariants_de_la_table() -> list[str]:
+    table = ICI.parents[4] / "labo-agent-vocal" / "plans" / "modele-des-traitements" / "98-invariants.md"
+    if not table.exists():
+        pytest.skip("la table 98-invariants.md n'est pas à côté du fork sur ce poste")
+    return sorted(set(re.findall(r"^\| (INV-\d+) \|", table.read_text(encoding="utf-8"), re.M)), key=lambda x: int(x[4:]))
+
+
+def test_inventaire_chaque_invariant_a_son_test_ou_sa_preuve():
+    """Un invariant de la table sans test ici ni preuve nommée fait échouer ce test ; une preuve citée qui n'existe plus aussi."""
+    ici = ICI.joinpath(Path(__file__).name).read_text(encoding="utf-8")
+    sans = [n for n in _invariants_de_la_table() if n not in PREUVES and not re.search(rf"def test_inv{n[4:]}[a-z]?_", ici)]
+    assert not sans, f"invariants sans test ni preuve : {sans}"
+    disparues = [(n, f, t) for n, (f, t) in PREUVES.items() if not re.search(rf"def {t}\(", (MARK / f).read_text(encoding="utf-8"))]
+    assert not disparues, disparues
+
+
+# ------------------------------------------------------------------------------------------------------------------- A. la commande
+
+async def test_inv1_au_plus_une_commande_vivante_par_appel(essai_de):
+    """Client « Oui, c'est bon. » / « Ah, mon fils est allergique aux noix. » / nouveau « oui » / l'appel finit : une seule commande vivante pour l'appel."""
+    e, _ = await _enregistree(essai_de)
+    _greffier_qui_note_l_allergie(e)
+    await e.tour("ah, et mon fils est allergique aux noix", note_generale="allergique aux noix")
+    await AC.jusqu_a_l_enregistrement(e, prenom="Léa", telephone="0612345678")
+    await e.finir_l_appel()
+    assert await INV.inv1_une_commande_vivante_par_appel(e.monde.c, [str(e.ctx.run_id)]) == []
+
+
+async def test_inv2_une_commande_part_une_seule_fois(essai_de):
+    """Client « Oui, c'est bon. » / la fin d'appel est jouée deux fois (rejeu) : la caisse reçoit la commande une fois."""
+    e, _ = await _enregistree(essai_de)
+    await e.finir_l_appel()
+    await e.finir_l_appel()
+    assert len(e.source.prise.recues) == 1 and INV.inv2_une_seule_fois_en_caisse(e.source.prise.recues) == [], e.source.prise.recues
+
+
+@pytest.mark.xfail(strict=True, reason="CMD-2 (99-a-valider) : un nouveau « oui » après une allergie rouvre une ligne « annulee » (lot 3 : suspendre, ne plus annuler)")
+async def test_inv4_une_annulee_ne_revit_jamais(essai_de):
+    """Client « Oui, c'est bon. » / « Ah, mon fils est allergique aux noix. » / Agent relit / Client « Oui. » : aujourd'hui la ligne passe annulee → retenue (journal)."""
+    e, numero = await _enregistree(essai_de)
+    _greffier_qui_note_l_allergie(e)
+    await e.tour("ah, et mon fils est allergique aux noix", note_generale="allergique aux noix")
+    await AC.jusqu_a_l_enregistrement(e, prenom="Léa", telephone="0612345678")
+    assert str(e.p["enregistree"]["numero"]) == numero
+    assert await INV.inv4_une_annulee_ne_revit_jamais(e.monde.c) == []
+
+
+async def test_inv7_le_oui_ne_dit_jamais_envoye(essai_de):
+    """Client « Oui, c'est bon. » : rien n'est encore parti en cuisine (P2) ; aucun fait rendu au modèle ne dit « envoyée »."""
+    e, _ = await _enregistree(essai_de)
+    assert e.source.prise.recues == [] and e.retours
+    faits = [r.get("faits") or {} for r in e.retours] + [x.get("faits") or {} for r in e.retours for x in r.get("resultats") or []]
+    dits = [k for f in faits for k, v in f.items() if "envoy" in k.lower() and v]
+    assert dits == [], dits
+
+
+# ------------------------------------------------------------------------------------------------------------------- C. le restaurant prévenu juste
+
+async def test_inv20_jamais_alerte_pour_une_commande_jamais_recue(essai_de, monkeypatch):
+    """Client « Annulez ma commande. » / « Oui. » / l'appel finit : aucune alerte (P3, CMD-1 / CMD-4 au lot 1 ; DS-1 tranché par Pierre le 02/12 : l'allergie garde son alerte)."""
+    from api.tests.mark.partie_1.test_p1f_t37_annulation_base_en_panne import _demander_l_annulation
+
+    alertes = _alertes_recues(monkeypatch)
+    e, _ = await _enregistree(essai_de)
+    q = await _demander_l_annulation(e)
+    await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
+    await e.finir_l_appel()
+    assert alertes == [] and await INV.inv20_jamais_alerte_pour_une_jamais_recue(e.monde.c) == [], alertes
+
+
+async def test_inv22a_une_marque_par_cause_et_par_commande(essai_de):
+    """Deux causes sur une commande : deux marques ; la même cause rejouée : toujours une (``resto_alerte``, CMD-9 fait au lot 1)."""
+    from api.db.bases_clients import restauration_liaison as liaison_db
+
+    e, numero = await _enregistree(essai_de)
+    c, site = e.monde.c, e.monde.a
+    await liaison_db.marquer_l_alerte(c, site, numero, "filet")
+    await liaison_db.marquer_l_alerte(c, site, numero, "filet")
+    await liaison_db.marquer_l_alerte(c, site, numero, "accord_retire")
+    assert await INV.inv22a_une_alerte_par_cause_et_par_commande(c) == []
+    assert await c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE numero = $1::uuid", numero) == 2
+
+
+@pytest.mark.xfail(strict=True, reason="CMD-5 / R3-R4 (99-a-valider) : une alerte « accord retiré » par ligne non accordée, au lieu d'une par appel (lot 3)")
+async def test_inv22b_une_alerte_par_appel_pour_les_lignes_non_accordees(essai_de, monkeypatch):
+    """Client « Oui, c'est bon. » / « Ah, allergique aux noix. » / l'appel coupe, et une version d'avant de la même commande, elle aussi sans accord, reste « retenue »
+    (coupure entre deux écritures) : le restaurant reçoit aujourd'hui deux alertes pour un seul appel."""
+    _alertes_recues(monkeypatch)
+    e, _ = await _enregistree(essai_de)
+    _greffier_qui_note_l_allergie(e)
+    await e.tour("ah, et mon fils est allergique aux noix", note_generale="allergique aux noix")
+    await e.monde.c.execute(  # décor : une seconde ligne de l'appel, marquée par une allergie, que la fin d'appel n'a pas encore réglée
+        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, accord_retire_le, accord_donne_le) "
+        "VALUES (gen_random_uuid(), 'X9', $1, 'emporter', 0, 'retenue', $2, now(), now())", e.monde.a, str(e.ctx.run_id))
+    await e.finir_l_appel()
+    assert await INV.inv22b_une_alerte_par_appel_pour_les_lignes_non_accordees(e.monde.c) == []
+
+
+@pytest.mark.xfail(strict=True, reason="A-1 (99-a-valider) : aucune alerte n'arrive au portail ; pas de lien alerte → appel pour toutes les raisons (lot 3)")
+async def test_inv23_toute_alerte_arrive_d_abord_au_portail(essai_de, monkeypatch):
+    """Client « Oui, c'est bon. » / « Ah, allergique aux noix. » / l'appel coupe : l'alerte « accord retiré » doit être lisible au portail, rattachée à l'appel."""
+    _alertes_recues(monkeypatch)
+    e, numero = await _enregistree(essai_de)
+    _greffier_qui_note_l_allergie(e)
+    await e.tour("ah, et mon fils est allergique aux noix", note_generale="allergique aux noix")
+    await e.finir_l_appel()
+    vue = await e.monde.c.fetchval(
+        "SELECT count(*) FROM mark.resto_alerte WHERE numero = $1::uuid AND appel_id = $2", numero, str(e.ctx.run_id))
+    assert vue == 1
+    droits = await e.monde.c.fetchval("SELECT count(*) FROM information_schema.role_table_grants WHERE table_schema = 'mark' AND table_name = 'resto_alerte' "
+                                      "AND grantee LIKE '%portail' AND privilege_type = 'SELECT'")
+    assert droits == 1
+
+
+# ------------------------------------------------------------------------------------------------------------------- B. l'allergie
+
+def _greffier_qui_note(e, allergie: str) -> None:
+    async def rattraper(delai: float) -> bool:
+        e.fiche_de_l_appel["allergie"] = allergie
+        return True
+
+    e.ctx.rattraper = rattraper
+
+
+def _secours_qui_note(vus: list[str]):
+    async def secours(_org, _sujet, texte):
+        vus.append(texte)
+        return True
+
+    return secours
+
+
+@pytest.mark.xfail(strict=True, reason="A-1 (99-a-valider) : l'alerte « allergie non transmise » n'arrive pas au portail (lot 3). La part tenue (en tête du ticket) : "
+                                       "test_p1f_correctifs_d1_26_allergie_en_tete_du_ticket.py::test_l_allergie_est_en_gras_avant_le_premier_article")
+async def test_inv10_l_allergie_qui_n_est_pas_sur_le_ticket_arrive_au_portail(essai_de):
+    """Commande déjà chez la caisse / Client « Ah, allergique aux noix. » sans nouveau « oui » : l'alerte « allergie non transmise » doit être lisible au portail
+    (``resto_alerte`` lue par le rôle du portail)."""
+    from api.services.restauration.caisse.envoi_a_la_fin import alerter_l_allergie_de_l_appel
+
+    vus: list[str] = []
+    e, numero = await _enregistree(essai_de)
+    await alerter_l_allergie_de_l_appel(e.monde.c, None, str(e.ctx.run_id), numero, "noix", _secours_qui_note(vus))
+    assert vus, "témoin : l'alerte est partie par le secours"
+    droits = await e.monde.c.fetchval("SELECT count(*) FROM information_schema.role_table_grants WHERE table_schema = 'mark' AND table_name = 'resto_alerte' "
+                                      "AND grantee LIKE '%portail' AND privilege_type = 'SELECT'")
+    assert droits == 1
+
+
+@pytest.mark.xfail(strict=True, reason="DS-3 (20-decisions-sensibles) : une alerte d'allergie par appel et par commande, la seconde allergie de l'appel est perdue (lot 3)")
+async def test_inv11_une_seconde_allergie_du_meme_appel_part_aussi(essai_de):
+    """Client « Ah, allergique aux noix. » (alerte) / puis « Et au sésame aussi. » dans le même appel : chaque allergie nouvelle part ; aujourd'hui la seconde est tue."""
+    from api.services.restauration.caisse.envoi_a_la_fin import alerter_l_allergie_de_l_appel
+
+    vus: list[str] = []
+    e, numero = await _enregistree(essai_de)
+    await alerter_l_allergie_de_l_appel(e.monde.c, None, str(e.ctx.run_id), numero, "noix", _secours_qui_note(vus))
+    assert len(vus) == 1, vus  # témoin : la première part
+    await alerter_l_allergie_de_l_appel(e.monde.c, None, str(e.ctx.run_id), numero, "sésame", _secours_qui_note(vus))
+    assert len(vus) == 2 and "sésame" in vus[1], vus
+
+
+@pytest.mark.xfail(strict=True, reason="DS-2 (20-decisions-sensibles) : l'alerte « accord retiré » ne porte pas l'allergie qui l'a causée (lot 3)")
+async def test_inv12_toute_alerte_d_une_commande_a_allergie_porte_l_allergie(essai_de, monkeypatch):
+    """Client « Oui, c'est bon. » / « Ah, je suis allergique au sésame. » / l'appel coupe : l'alerte « ne la saisissez pas » doit dire « sésame »."""
+    alertes = _alertes_recues(monkeypatch)
+    e, _ = await _enregistree(essai_de)
+    _greffier_qui_note(e, "sésame")
+    await e.tour("ah, et je suis allergique au sésame", note_generale="allergique au sésame")
+    await e.finir_l_appel()
+    assert alertes, "témoin : une alerte est partie"
+    assert all("sésame" in texte for _, texte in alertes), alertes
+
+
+# ------------------------------------------------------------------------------------------------------------------- C. qui reçoit quoi (suite)
+
+@pytest.mark.xfail(strict=True, reason="A-3 (99-a-valider) : ``notifier`` part par défaut vers l'organisation ET .mark (``portee='tous'``) ; .mark reçoit les alertes du restaurant (lot 3)")
+async def test_inv24_mark_ne_recoit_que_ses_pannes(essai_de, monkeypatch):
+    """Client « Oui, c'est bon. » / « Ah, allergique aux noix. » / l'appel coupe : l'alerte « accord retiré » est une affaire du restaurant, jamais envoyée à .mark."""
+    from api.services.apres_appel import notification
+
+    portees: list[str] = []
+
+    async def notifier(_organisation, _sujet, _texte, *, portee: str = "tous"):
+        portees.append(portee)
+        return ["restaurant@essai.test"]
+
+    monkeypatch.setattr(notification, "notifier", notifier)
+    e, _ = await _enregistree(essai_de)
+    _greffier_qui_note_l_allergie(e)
+    await e.tour("ah, et mon fils est allergique aux noix", note_generale="allergique aux noix")
+    await e.finir_l_appel()
+    assert portees, "témoin : une alerte est partie"
+    assert all(p == "organisation" for p in portees), portees
+
+
+@pytest.mark.xfail(strict=True, reason="DS-5 (20-decisions-sensibles) : un transfert décroché AVANT la demande non réglée la fait taire (lot 3)")
+async def test_inv25_un_transfert_decroche_avant_la_demande_ne_la_fait_pas_taire(essai_de, monkeypatch):
+    """Agent transfère au restaurant, qui décroche (il y a une heure) / plus tard, Client « Ajoutez une regina. » sur sa commande déjà prête (refus, demande notée) /
+    l'appel finit : le restaurant n'a pas entendu cette demande, l'alerte part."""
+    from datetime import UTC, datetime
+
+    from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, retrouver
+    from api.tests.mark.partie_1.test_p1f_lot10b_d_prete import NUMERO_DU_RESTAURANT, _enregistreurs, _prete
+
+    courriels, _ = _enregistreurs(monkeypatch)
+    e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    e.fiche_de_l_appel[CLE_TRANSFERTS] = [{"le": (datetime.now(UTC) - timedelta(hours=1)).isoformat(), "issue": "decroche", "cible": "numero:***"}]
+    await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
+    await e.finir_l_appel()
+    assert len(courriels) == 1, courriels
+
+
+@pytest.mark.xfail(strict=True, reason="V-4 / RE-6 : un ticket remis en file ressort sans la marque « DOUBLE POSSIBLE » (lot 3)")
+async def test_inv26_un_ticket_remis_en_file_sort_marque_double_possible(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+    """L'imprimante récupère le ticket, la confirmation se perd / 5 minutes après, il est remis en file : le second passage porte « DOUBLE POSSIBLE »."""
+    from api.services.restauration.caisse import tickets as tk
+    from api.tests.mark.equipe_commun import client_http
+    from api.tests.mark.test_restauration_envoi_caisse import Secours
+    from api.tests.mark.test_restauration_imprimante import _avec_imprimante
+    from api.tests.mark.test_restauration_tickets import _ticket, _vieillir_le_ticket
+
+    cas, etab, chemin = await _avec_imprimante(db_session, seconde_base)
+    numero = await _ticket(cas.base_a, cas.a, etab)
+    async with client_http() as c:
+        premier = await c.get(chemin, params={"type": "text/plain", "token": numero})
+        assert "DOUBLE POSSIBLE" not in premier.text  # témoin : le premier passage n'est pas marqué
+        await _vieillir_le_ticket(cas.base_a, numero, 5)
+        assert (await tk.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=Secours()))[str(cas.a)]["remis_en_file"] == 1
+        second = await c.get(chemin, params={"type": "text/plain", "token": numero})
+        assert "DOUBLE POSSIBLE" in second.text, second.text[:300]
+
+
+# ------------------------------------------------------------------------------------------------------------------- D. la réservation
+
+@pytest.mark.xfail(strict=True, reason="R-2 (99-a-valider) : après une annulation dans l'appel, la nouvelle réservation est refusée (lot 3, attendu de test_67 à changer avec la décision)")
+async def test_inv31_une_reservation_vivante_par_appel_une_nouvelle_apres_annulation(salle, monkeypatch):  # noqa: F811
+    """Client réserve samedi pour quatre / « J'annule. » / « Oui. » / « Plutôt dimanche pour deux, au nom de Bob. » / « Oui. » : une seconde réservation est prise,
+    une seule vivante."""
+    from api.tests.mark.partie_1.porte_essai_reservation import EssaiReservation
+    from api.tests.mark.partie_1.test_l07_reservation import MOTS
+
+    essai = EssaiReservation(salle, monkeypatch)
+    r = await essai.tour(MOTS, personnes=4, jour="samedi", heure="vingt heures", nom="Alice")
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    r = await essai.tour("j'annule", annuler_une_reservation_enregistree=True)
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ANNULEE", r
+    r = await essai.tour("et plutôt dimanche à vingt heures pour deux au nom de Bob", personnes=2, jour="dimanche", heure="vingt heures", nom="Bob")
+    if (r.get("question") or {}).get("id"):
+        r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert await essai.nombre_de_reservations() == 2, r
+    assert await INV.inv31_une_reservation_vivante_par_appel(salle.c) == []
+
+
+async def test_inv33_une_reservation_annulee_ne_revit_jamais_une_passee_est_figee(salle):  # noqa: F811
+    """Le portail annule la réservation d'Alice, puis l'équipe la pointe « arrivée » : refusé, elle reste annulée. Une réservation passée ne s'annule plus."""
+    from api.db.bases_clients import horloge
+    from api.db.bases_clients.restauration_reservation import annuler_reservation, creer_reservation
+    from api.db.bases_clients.restauration_salle_ecran import poser_le_statut
+    from api.tests.mark.test_restauration_reservation import SAMEDI_20H, demande
+
+    r = await creer_reservation(salle.c, salle.a, demande())
+    numero = r.faits["numero"]
+    assert (await annuler_reservation(salle.c, salle.a, numero, source="portail")).statut == "OK"
+    assert await poser_le_statut(salle.c, salle.a, numero, "honoree", "equipe") is False
+    assert await salle.c.fetchval("SELECT statut FROM mark.resto_reservation WHERE numero = $1::uuid", numero) == "annulee"
+    assert await INV.inv33_une_reservation_annulee_ne_revit_jamais(salle.c) == []
+    autre = (await creer_reservation(salle.c, salle.a, demande(appel_id="appel-2", prenom="Bob"))).faits["numero"]
+    with horloge.remplacer(salle.base, SAMEDI_20H + timedelta(days=1)):
+        figee = await annuler_reservation(salle.c, salle.a, autre, source="portail")
+    assert figee.statut == "REFUSEE" and figee.faits.get("detail") == "passee", figee
+
+
+@pytest.mark.xfail(strict=True, reason="Case 23 (98, P8) : une réservation de samedi se pointe « arrivée » dès jeudi (lot 3)")
+async def test_inv34_pointer_seulement_a_partir_du_jour_de_la_reservation(salle):  # noqa: F811
+    """Jeudi midi, l'équipe pointe « arrivée » la réservation de samedi soir : refusé ; samedi, accepté."""
+    from api.db.bases_clients import horloge
+    from api.db.bases_clients.restauration_reservation import creer_reservation
+    from api.db.bases_clients.restauration_salle_ecran import poser_le_statut
+    from api.tests.mark.test_restauration_reservation import SAMEDI_20H, demande
+
+    numero = (await creer_reservation(salle.c, salle.a, demande())).faits["numero"]
+    assert await poser_le_statut(salle.c, salle.a, numero, "honoree", "equipe") is False
+    with horloge.remplacer(salle.base, SAMEDI_20H):
+        assert await poser_le_statut(salle.c, salle.a, numero, "honoree", "equipe") is True
+
+
+# ------------------------------------------------------------------------------------------------------------------- E. réglages, sens, portail, vente
+
+@pytest.mark.xfail(strict=True, reason="DC-1 / RE-1 : frais, minimum et délai d'une zone vides valent 0 en base (NOT NULL DEFAULT 0) au lieu d'« inconnu » (lot 3)")
+async def test_inv6_une_valeur_vide_n_est_jamais_un_zero(salle):  # noqa: F811
+    """Le restaurant crée une zone sans dire ses frais ni son minimum : la base doit les garder inconnus (vides), jamais 0 que l'agent dirait « gratuit »."""
+    z = await salle.c.fetchrow("INSERT INTO mark.resto_zone (site_id, nom, forme, communes) VALUES ($1, 'Centre', 'communes', '{Beauvais}') RETURNING frais, minimum, delai",
+                               salle.a)
+    assert (z["frais"], z["minimum"], z["delai"]) == (None, None, None), dict(z)
+
+
+@pytest.mark.xfail(strict=True, reason="DC-2 (99-a-valider) : la quantité maximale (20) est une constante du code (``lecture.QUANTITE_MAX``), pas un réglage (lot 3)")
+def test_inv51_aucun_chiffre_du_metier_en_dur_la_quantite_maximale_est_un_reglage():
+    """Client « Quarante pizzas. » : le plafond vient d'un réglage du restaurant, avec 20 par défaut."""
+    import dataclasses
+
+    from api.services.commande.moteur.socle import Reglages
+
+    champs = {f.name: f.default for f in dataclasses.fields(Reglages)}
+    assert champs.get("quantite_max") == 20, sorted(champs)
+
+
+# INV-52 : la part I8 (une donnée = un sens) est prouvée au lot 1 (``PREUVES``). La part « une seule source d'horaires, fériés compris » (RE-2) reste À INSTRUIRE :
+# le décroché et la commande lisent déjà ``lire_l_ouverture`` (une seule lecture, lot 4) ; l'écart des jours fériés n'est pas encore localisé. Son test rouge s'écrit
+# au lot 3, avant la correction (R-A).
+
+
+@pytest.mark.xfail(strict=True, reason="RE-10 / A-1 : la ligne de l'appel au portail (``mark.recevoir_appel``) n'est écrite que si l'après-appel de l'agent est allumé (lot 3)")
+async def test_inv54_un_appel_une_ligne_au_portail_meme_apres_l_appel_eteint():
+    """Un appel d'un agent dont l'après-appel est éteint : l'étape « ecriture » (la ligne au portail) est jouée quand même."""
+    from types import SimpleNamespace
+
+    from api.services.apres_appel import chaine
+    from api.services.apres_appel.reglages import reglages_de_lagent
+
+    agent = reglages_de_lagent({})
+    assert not agent.actif  # témoin : l'après-appel est éteint
+    run = SimpleNamespace(gathered_context={}, initial_context={}, mode="telephone", annotations={})
+    assert "ecriture" in await chaine._etapes_a_jouer(run, 1, agent)
+
+
+@pytest.mark.xfail(strict=True, reason="V-1 / P15 : le module de vente n'est pas codé, aucune proposition n'est enregistrée pour la mesure (lot 4)")
+async def test_inv55_une_proposition_de_vente_est_enregistree_pour_la_mesure(salle):  # noqa: F811
+    """Agent « Un dessert pour finir ? » : la proposition est tracée (``resto_vente_proposee``, fiche du module de vente)."""
+    assert await salle.c.fetchval("SELECT to_regclass('mark.resto_vente_proposee') IS NOT NULL")
