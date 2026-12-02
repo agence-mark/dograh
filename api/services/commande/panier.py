@@ -107,15 +107,33 @@ CLES_DE_LA_COMMANDE_ENREGISTREE = ("mode", "zone", "adresse", "heure_voulue", "m
 CLES_HORS_EMPREINTE = ("adresse", "note", "consigne_livreur")
 # T18 (Pierre, 26/11 ~18 h) : le prénom de ``client``, gardé dans la copie sous cette clé, se compare et se réécrit comme l'adresse
 CLE_DU_PRENOM = "prenom"
+# D1-12 (audit complet de Pierre, point 12) : le moyen, le billet et les numéros dits se gardent dans la copie comme le prénom : dits autrement après l'enregistrement, ils changent la commande
+CLE_DU_REGLEMENT_DIT = "reglement_dit"
+CLE_DES_NUMEROS_DITS = "numeros_dits"
+CLES_DU_REGLEMENT_DIT = ("moyen_de_paiement", "rendu_sur")
 
 
 def prenom_de(p: dict[str, Any]) -> str | None:
     return (p.get("client") or {}).get("prenom")
 
 
+def reglement_dit(p: dict[str, Any]) -> dict[str, Any]:
+    """D1-12 : le moyen et le billet que la personne a dits (``reglement_voulu``), les seuls qu'une fiche de fin change après l'enregistrement."""
+    voulu = p.get("reglement_voulu") or {}
+    return {k: voulu.get(k) for k in CLES_DU_REGLEMENT_DIT}
+
+
+def numeros_dits(p: dict[str, Any]) -> dict[str, Any]:
+    """D1-12 : le numéro et le second numéro de ``client``."""
+    client = p.get("client") or {}
+    second = client.get("second_numero")
+    return {"telephone": client.get("telephone"), "second_numero": second.get("numero") if isinstance(second, dict) else None}
+
+
 def commande_recue(p: dict[str, Any]) -> dict[str, Any]:
     """Une copie de la commande telle que la base la reçoit à l'instant (jamais partagée avec le panier qui continue de changer)."""
-    return copy.deepcopy({**{k: p.get(k) for k in CLES_DE_LA_COMMANDE_ENREGISTREE}, CLE_DU_PRENOM: prenom_de(p)})
+    return copy.deepcopy({**{k: p.get(k) for k in CLES_DE_LA_COMMANDE_ENREGISTREE}, CLE_DU_PRENOM: prenom_de(p),
+                          CLE_DU_REGLEMENT_DIT: reglement_dit(p), CLE_DES_NUMEROS_DITS: numeros_dits(p)})
 
 
 def _differe_de(p: dict[str, Any], attendue: str | None, recue: Any) -> bool:
@@ -125,7 +143,9 @@ def _differe_de(p: dict[str, Any], attendue: str | None, recue: Any) -> bool:
         return True
     if not isinstance(recue, dict):
         return False
-    return any(recue.get(k) != p.get(k) for k in CLES_HORS_EMPREINTE) or (CLE_DU_PRENOM in recue and recue[CLE_DU_PRENOM] != prenom_de(p))
+    return (any(recue.get(k) != p.get(k) for k in CLES_HORS_EMPREINTE) or (CLE_DU_PRENOM in recue and recue[CLE_DU_PRENOM] != prenom_de(p))
+            or (CLE_DU_REGLEMENT_DIT in recue and recue[CLE_DU_REGLEMENT_DIT] != reglement_dit(p))
+            or (CLE_DES_NUMEROS_DITS in recue and recue[CLE_DES_NUMEROS_DITS] != numeros_dits(p)))
 
 
 def commande_changee(p: dict[str, Any]) -> bool:
@@ -147,9 +167,21 @@ def revenir_a_la_commande_enregistree(p: dict[str, Any], avant: dict[str, Any]) 
     recue = copy.deepcopy(avant.get("commande_enregistree"))
     if not isinstance(recue, dict):
         recue = {"lignes": [l for l in avant["lignes"] if not l.get("attente")]}
-    neuf = {**copy.deepcopy(avant), **{k: v for k, v in recue.items() if k != CLE_DU_PRENOM}}
+    neuf = {**copy.deepcopy(avant), **{k: v for k, v in recue.items() if k not in (CLE_DU_PRENOM, CLE_DU_REGLEMENT_DIT, CLE_DES_NUMEROS_DITS)}}
     if CLE_DU_PRENOM in recue:
         neuf["client"] = {**(neuf.get("client") or {}), "prenom": recue[CLE_DU_PRENOM]}
+    if CLE_DU_REGLEMENT_DIT in recue:  # D1-12 : le moyen et le billet gardés reviennent aussi
+        voulu = {k: v for k, v in (neuf.get("reglement_voulu") or {}).items() if k not in CLES_DU_REGLEMENT_DIT}
+        neuf["reglement_voulu"] = {**voulu, **{k: v for k, v in recue[CLE_DU_REGLEMENT_DIT].items() if v is not None}}
+    if CLE_DES_NUMEROS_DITS in recue:
+        client = dict(neuf.get("client") or {})
+        client["telephone"] = recue[CLE_DES_NUMEROS_DITS].get("telephone")
+        second = recue[CLE_DES_NUMEROS_DITS].get("second_numero")
+        if second:
+            client["second_numero"] = {**(client.get("second_numero") or {}), "numero": second}
+        else:
+            client.pop("second_numero", None)
+        neuf["client"] = client
     remplacer_par(p, neuf)
 
 

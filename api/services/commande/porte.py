@@ -26,6 +26,7 @@ from api.schemas.workflow_configurations import DEFAULT_COMMANDE_FOIS_AVANT_LA_S
 from api.services.actions_communes import issues as ISSUES
 from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes.moyens_de_paiement import MOYEN_DE_BASE_SELON_LA_FICHE
+from api.services.commande.moteur.reglement import _numero_dit as numero_retenu
 from api.services.actions_communes import barrieres as B
 from api.services.actions_communes import consignes as C
 from api.services.actions_communes import du as DU
@@ -992,7 +993,7 @@ async def _refus_des_cases(f: LaFiche, refus: list[dict]) -> None:
         # l'une après l'autre, la seconde échouait (« Il n'y a encore rien dans la commande. ») ; les deux sont refusées, avec la question à poser
         refus.append(B.refus("conflit_sur_une_ligne", [c for c in ("retirer_article", "changer_quantite") if fiche.get(c)],
                              a_faire=f"rien n'est changé sur la ligne {', '.join(doublees)} : elle y a dit deux choses ; demande-lui ce qu'elle veut pour cette ligne"))
-    fin_redite = [c for c in contrat.CASES_DE_FIN if fiche.get(c) not in (None, "") and not _prenom_qui_change(p, c, fiche.get(c))]
+    fin_redite = [c for c in contrat.CASES_DE_FIN if fiche.get(c) not in (None, "") and not _fin_qui_change(p, c, fiche.get(c))]
     if ETAPE.courante(p) == RQ.ENREGISTREE and fin_redite:
         # B4 (M7, table « phase → cases ») : enregistrée, le règlement, le numéro et le prénom ne changent plus rien ; avant, notés en silence et
         # « C'est noté » dit (RC4, E16 → G19)
@@ -1032,10 +1033,26 @@ def _refus_de_la_recherche(fiche: dict[str, Any], ctx: Any, paroles: list[str], 
     return None
 
 
-def _prenom_qui_change(p: dict[str, Any], case: str, valeur: Any) -> bool:
-    """T18 (Pierre, 26/11 ~18 h) : le prénom est une valeur de la commande en base, comme l'adresse : dit autrement après l'enregistrement, il la change (réécrite au tour même,
-    partie à la fin) ; le même prénom redit ne change rien (``deja_fait``, comme avant)."""
-    return case == P.CLE_DU_PRENOM and ETAPE.courante(p) == RQ.ENREGISTREE and moteur.prenom_retenu(str(valeur)) != P.prenom_de(p)
+def _fin_qui_change(p: dict[str, Any], case: str, valeur: Any) -> bool:
+    """T18 (Pierre, 26/11 ~18 h), D1-12 : le prénom est une valeur de la commande en base, comme l'adresse : dit autrement après l'enregistrement, il la change (réécrite au tour
+    même, partie à la fin) ; le même prénom redit ne change rien (``deja_fait``, comme avant). Le moyen, le billet et les numéros se traitent de même (point 12 de Pierre :
+    « j'ai finalement un billet de 50 » après le « oui » ne se refuse plus)."""
+    if ETAPE.courante(p) != RQ.ENREGISTREE:
+        return False
+    if case == P.CLE_DU_PRENOM:
+        return moteur.prenom_retenu(str(valeur)) != P.prenom_de(p)
+    if case == "moyen_de_paiement":
+        return MOYEN_DE_BASE_SELON_LA_FICHE.get(valeur, valeur) != P.reglement_dit(p)["moyen_de_paiement"]
+    if case == "rendu_sur":
+        avant = P.reglement_dit(p)["rendu_sur"]
+        try:
+            return avant is None or float(valeur) != float(avant)
+        except (TypeError, ValueError):
+            return True
+    if case in ("telephone", "second_numero"):
+        retenu = numero_retenu(str(valeur))
+        return retenu is not None and retenu != P.numeros_dits(p)[case]
+    return False
 
 
 async def _lire_ce_qui_est_deja_pose(f: LaFiche) -> None:
