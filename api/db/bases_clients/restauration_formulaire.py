@@ -39,6 +39,16 @@ async def _entreprise(connexion: asyncpg.Connection, nom: str) -> int:
     return await connexion.fetchval("INSERT INTO mark.entreprise (raison_sociale) VALUES ($1) RETURNING id", nom)
 
 
+def _numero_de_transfert_ecrit(f: Mapping[str, Any]) -> str | None:
+    """D2-28 : le numéro écrit est celui du schéma de l'établissement (normalisé) ; un numéro invalide n'est jamais écrit (la saisie l'a déjà refusé)."""
+    from api.services.gabarits.formulaire import numero_de_transfert
+
+    try:
+        return numero_de_transfert((f.get("transfert") or {}).get("numero"))
+    except ValueError:
+        return None
+
+
 async def _ecrire_le_site(connexion: asyncpg.Connection, cle: str, f: Mapping[str, Any]) -> int:
     """L'établissement (adresse, horaires, transfert) : créé ou mis à jour ; ses horaires ne sont jamais remplacés s'il en a déjà."""
     adresse = f.get("adresse") or {}
@@ -58,7 +68,7 @@ async def _ecrire_le_site(connexion: asyncpg.Connection, cle: str, f: Mapping[st
         await _entreprise(connexion, f["nom_etablissement"]), cle, f["nom_etablissement"],
         ", ".join(x for x in (adresse.get("voie"), f"{adresse.get('code_postal') or ''} {adresse.get('commune') or ''}".strip()) if x),
         adresse.get("voie"), adresse.get("code_postal"), adresse.get("insee"), adresse.get("commune"),
-        horaires_en_texte(horaires) if horaires else None, (f.get("transfert") or {}).get("numero"),
+        horaires_en_texte(horaires) if horaires else None, _numero_de_transfert_ecrit(f),
     )
     # Lot 19 bis (K-reinst) : rejouer l'installation ne remplace JAMAIS des horaires déjà posés (par le premier passage ou réglés au portail) : seul un établissement sans horaires reçoit ceux du formulaire.
     if horaires and not await connexion.fetchval("SELECT 1 FROM mark.horaire WHERE site_id = $1 LIMIT 1", site):

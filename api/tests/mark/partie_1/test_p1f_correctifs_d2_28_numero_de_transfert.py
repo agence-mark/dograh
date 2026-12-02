@@ -19,7 +19,7 @@ from api.services.gabarits import formulaire as F
 from api.services.gabarits import installation as I
 from api.tests.mark import test_base_client as BASE
 
-base_essai = BASE.base_essai
+base_essai, base_prete = BASE.base_essai, BASE.base_prete
 
 BASE_DU_FORMULAIRE = {"nom_etablissement": "Chez Neuf", "missions": ["transfert_d_appel"]}
 
@@ -60,8 +60,8 @@ async def test_la_route_du_controle_rend_l_erreur_par_champ():
     assert temoin["erreurs"] == {}
 
 
-async def test_l_etablissement_ecrit_porte_le_numero_normalise_et_se_relit_par_le_schema(base_essai):
-    c = await schema.connecter(base_essai)
+async def test_l_etablissement_ecrit_porte_le_numero_normalise_et_se_relit_par_le_schema(base_prete):
+    c = await schema.connecter(base_prete)
     try:
         await ecrire_le_formulaire(c, "chez-neuf", F.completer(_avec("04 72 00 00 00")), "essai")
         ecrit = await c.fetchval("SELECT numero_transfert FROM mark.site WHERE cle = 'chez-neuf'")

@@ -160,6 +160,10 @@ PHRASES: dict[str, dict[str, str]] = {
         "fr": "Il manque une donnée obligatoire du formulaire (missions, nom, adresse avec sa commune, services, minimum de chaque zone).",
         "en": "A mandatory field of the form is missing (missions, name, address with its town, services, minimum of each zone).",
     },
+    "gabarit_formulaire_invalide": {
+        "fr": "Une valeur du formulaire n'est pas valide (par exemple le numéro de transfert). Corrigez le champ indiqué.",
+        "en": "A value of the form is not valid (for example the transfer number). Fix the field shown.",
+    },
     "gabarit_style_inconnu": {
         "fr": "Ce style n'est pas dans la liste des styles prouvés. Choisissez-en un de la liste.",
         "en": "This style is not in the list of proven styles. Pick one from the list.",

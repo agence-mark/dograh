@@ -81,7 +81,7 @@ async def lire_le_gabarit(nom: str, user: UserModel = Depends(get_user_with_sele
 async def controler_un_formulaire(nom: str, demande: DemandeDeFormulaire, user: UserModel = Depends(get_user_with_selected_organization)):
     _gabarit(nom)
     c = F.controler(demande.formulaire)
-    return {"creation_permise": c.creation_permise, "a_manquer": c.a_manquer, "a_completer": c.a_completer, "mise_en_ligne_refusee": c.mise_en_ligne_refusee, "zones_sans_minimum": c.zones_sans_minimum, "b_manquer": c.b_manquer, "signalements": c.signalements}
+    return {"creation_permise": c.creation_permise, "a_manquer": c.a_manquer, "a_completer": c.a_completer, "mise_en_ligne_refusee": c.mise_en_ligne_refusee, "zones_sans_minimum": c.zones_sans_minimum, "b_manquer": c.b_manquer, "signalements": c.signalements, "erreurs": c.erreurs}
 
 
 @router.post("/{nom}/agents", status_code=202)
@@ -94,6 +94,8 @@ async def creer_depuis_le_gabarit(nom: str, demande: DemandeDeFormulaire, user: 
 
     _gabarit(nom)
     c = F.controler(demande.formulaire)
+    if c.erreurs:  # D2-28 : refusé à la saisie, par champ (la route rend ``erreurs`` : l'écran l'écrit sous le champ), jamais installé puis perdu du catalogue
+        raise HTTPException(status_code=422, detail={"code": "gabarit_formulaire_invalide", "erreurs": c.erreurs})
     if not c.creation_permise:
         raise HTTPException(status_code=422, detail={"code": "gabarit_formulaire_incomplet", "a_manquer": c.a_manquer})
     nom_base = await rattachement.nom_de_la_base(user.selected_organization_id)
