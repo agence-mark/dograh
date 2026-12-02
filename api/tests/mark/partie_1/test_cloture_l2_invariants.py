@@ -413,3 +413,28 @@ async def test_inv54_un_appel_une_ligne_au_portail_meme_apres_l_appel_eteint():
 async def test_inv55_une_proposition_de_vente_est_enregistree_pour_la_mesure(salle):  # noqa: F811
     """Agent « Un dessert pour finir ? » : la proposition est tracée (``resto_vente_proposee``, fiche du module de vente)."""
     assert await salle.c.fetchval("SELECT to_regclass('mark.resto_vente_proposee') IS NOT NULL")
+
+
+@pytest.mark.parametrize("sans_heure", ["transfert", "demande"])
+async def test_inv25_une_heure_manquante_ne_fait_pas_taire_l_alerte(essai_de, monkeypatch, sans_heure):
+    """DS-5, P7 (décision du coordinateur du 02/12) : Agent transfère au restaurant, qui décroche (l'heure du transfert est perdue) / Client « Ajoutez une regina. » sur sa commande
+    prête (refus, demande notée) / l'appel finit : l'alerte part. Même chose si c'est l'heure de la demande qui manque : sans heure lisible des deux côtés, rien ne prouve que le
+    restaurant ait entendu la demande."""
+    from datetime import UTC, datetime
+
+    from api.services.commande import contrat
+    from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, retrouver
+    from api.tests.mark.partie_1.test_p1f_lot10b_d_prete import NUMERO_DU_RESTAURANT, _enregistreurs, _prete
+
+    courriels, _ = _enregistreurs(monkeypatch)
+    e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
+    transfert = {"le": (datetime.now(UTC) + timedelta(minutes=1)).isoformat(), "issue": "decroche", "cible": "numero:***"}
+    if sans_heure == "transfert":
+        del transfert["le"]
+    else:
+        e.fiche_de_l_appel[contrat.CLE_DEMANDE_NON_REGLEE].pop("le")
+    e.fiche_de_l_appel[CLE_TRANSFERTS] = [transfert]
+    await e.finir_l_appel()
+    assert len(courriels) == 1, courriels
