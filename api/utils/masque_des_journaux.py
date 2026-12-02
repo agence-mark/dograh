@@ -36,8 +36,8 @@ def masquer_les_numeros(texte: str) -> str:
 
 
 def masquer_l_exception(type_: object, valeur: object, pile: object) -> str:
-    """L'exception d'une ligne de journal, formatée comme le journal l'aurait fait, ses numéros masqués (le ``DETAIL`` d'une erreur de base de données cite la ligne en cause)."""
-    return masquer_les_numeros("".join(traceback.format_exception(type_, valeur, pile)))
+    """L'exception d'une ligne de journal, formatée comme le journal l'aurait fait, ses numéros et ses jetons masqués (le ``DETAIL`` d'une erreur de base de données cite la ligne en cause)."""
+    return masquer_jeton_du_flux(masquer_les_numeros("".join(traceback.format_exception(type_, valeur, pile))))
 
 
 def masquer_jeton_du_flux(texte: str) -> str:
