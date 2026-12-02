@@ -43,7 +43,19 @@ async def branche_de_la_caisse(db_session, la_seconde_base):
     cas = await _etablissements_propres(db_session, la_seconde_base)
     pdv = "pdv-rat-" + uuid.uuid4().hex[:6]
     await _brancher(cas, cas.sites_a[0], cas.a, cas.base_a, _caisse_enregistree(pdv=pdv), cas.admin.id)
+    await _ouvert_tous_les_jours(cas.base_a, cas.sites_a[0])
     return cas, cas.sites_a[0], pdv
+
+
+async def _ouvert_tous_les_jours(base: str, etab: int) -> None:
+    """Les alertes ne partent que pendant les heures d'ouverture, et SANS horaire écrit l'établissement n'est jamais « ouvert » (10B-f2, D2) : l'essai écrit ses horaires
+    (tous les jours, jour et nuit) au lieu de dépendre de l'heure du jour où il tourne."""
+    c = await schema.connecter(base)
+    try:
+        for jour in range(1, 8):
+            await c.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) VALUES ($1, $2, '00:00'::time, '23:59:59'::time)", etab, jour)
+    finally:
+        await c.close()
 
 
 async def _vieillir(base: str, numero: str, minutes: int) -> None:
