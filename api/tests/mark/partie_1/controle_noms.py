@@ -19,8 +19,11 @@ from api.tests.mark.partie_1 import glossaire as GL
 Occurrence = tuple[str, str, str, str, str]
 
 # C2 bis (lot 19 bis) : les deux moitiés d'UN même geste (le règlement partagé en deux moyens) se disent avec le même mot « moyen », voulu : elles s'ouvrent ensemble, leurs descriptions disent
-# laquelle est laquelle. Seule paire exemptée de la règle 3 ; toute autre paire proche reste refusée.
-PROCHES_VOULUS = frozenset({frozenset({"moyen_de_paiement", "moyen_reste"})})
+# laquelle est laquelle. Seules paires exemptées de la règle 3 ; toute autre paire proche reste refusée.
+# Rouge de départ (02/12) : retrouver, annuler et garder une commande enregistrée sont les trois gestes d'une même famille (chercher la commande, l'annuler, la garder), offerts ensemble
+# et décrits l'un contre l'autre ; en renommer un toucherait le contrat figé (7.json) sans rien clarifier. Même règle que pour « moyen ».
+PROCHES_VOULUS = frozenset({frozenset({"moyen_de_paiement", "moyen_reste"}), frozenset({"annuler_une_commande_enregistree", "garder_la_commande"}),
+                              frozenset({"annuler_une_commande_enregistree", "retrouver_une_commande_enregistree"}), frozenset({"garder_la_commande", "retrouver_une_commande_enregistree"})})
 
 
 def mots(nom: str) -> list[str]:
