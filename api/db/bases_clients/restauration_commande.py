@@ -379,8 +379,8 @@ def _ligne_calculee(l: dict, code: str, n: int, nom: str, unitaire: int, note: s
 
 async def deja_commandees(connexion: asyncpg.Connection, etablissement_id: int, remplace: str | uuid.UUID | None) -> dict[str, int]:
     """Second audit de Pierre (point 9) : ``{code_caisse: quantité}`` de ce que la commande remplacée de CET établissement porte déjà (hors article offert) ; vide sans
-    remplacement. Une requête."""
-    if not remplace:
+    remplacement. Une requête. INV-4 : la remplacée ANNULÉE ne porte plus rien (la neuve est une commande neuve : un article mis en rupture depuis est refusé)."""
+    if not remplace or remplacee_est_annulee(await commande_remplacee(connexion, etablissement_id, remplace)):
         return {}
     lignes = await connexion.fetch(
         "SELECT code_caisse, SUM(quantite)::int AS quantite FROM mark.resto_commande_ligne WHERE site_id = $1 AND numero = $2 AND NOT offerte GROUP BY code_caisse",
@@ -749,12 +749,19 @@ async def creneau_refuse(
 
 
 async def commande_remplacee(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID | None) -> asyncpg.Record | None:
-    """10B-c (audit de Pierre, point 11) : la commande ``numero`` de CET établissement qu'une neuve remplace, ``{heure_voulue, heure_annoncee, mode, racine}`` (``racine`` : celle qui est en caisse,
+    """10B-c (audit de Pierre, point 11) : la commande ``numero`` de CET établissement qu'une neuve remplace, ``{heure_voulue, heure_annoncee, mode, statut, racine}`` (``racine`` : celle qui est en caisse,
     la première de la chaîne) ; ``None`` sans remplacement ou pour une commande inconnue ici. Une requête."""
     if not numero:
         return None
     return await connexion.fetchrow(
-        "SELECT heure_voulue, heure_annoncee, mode, COALESCE(remplace, numero) AS racine FROM mark.resto_commande WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
+        "SELECT heure_voulue, heure_annoncee, mode, statut, COALESCE(remplace, numero) AS racine FROM mark.resto_commande WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(numero)))
+
+
+def remplacee_est_annulee(remplacee: Any) -> bool:
+    """INV-4, CMD-17 : LA règle « la commande remplacée est annulée » (une ligne ou un état portant ``statut``). Une annulée ne revit jamais et n'est jamais partie en caisse : la
+    neuve qui la remplace garde le lien ``remplace`` mais est une commande NEUVE (heure recalculée, ouverture, ruptures, numéro court neuf, « enregistrée »), jamais le changement
+    d'une commande acceptée. Tout code qui distingue les deux cas passe par ici."""
+    return remplacee is not None and remplacee["statut"] == "annulee"
 
 
 def heure_gardee(remplacee: asyncpg.Record | None, heure_voulue: datetime | None, mode: str | None) -> bool:
@@ -969,7 +976,10 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
                 etablissement_id, remplace)
             if visee is None:
                 return Resultat("INTROUVABLE", {"numero": str(remplace)}), numero, ""
-            numero_court = _numero_court_du_remplacement(a, visee, prefixe)
+            if remplacee_est_annulee(visee):
+                numero_court = f"{prefixe}{await prendre_le_numero_du_jour(connexion, etablissement_id, a.maintenant)}"  # INV-4 : une annulée ne revit pas : numéro neuf du jour (Pierre, 02/12)
+            else:
+                numero_court = _numero_court_du_remplacement(a, visee, prefixe)
             entre_au_compte = visee["statut"] in SORTIES_DU_COMPTE  # CMD-17 : la remplacée annulée est déjà sortie du compte du client : la neuve en est une de plus
             remplace = await _racine_du_remplacement(connexion, etablissement_id, remplace, visee, cree_par if cree_par in SOURCES else "agent")
         else:
@@ -1189,6 +1199,8 @@ async def _controler_la_commande(
     mode = brouillon.get("mode")
     heure_voulue = brouillon.get("heure_voulue")
     remplacee = await commande_remplacee(connexion, etablissement_id, brouillon.get("remplace") or brouillon.get("reecrite"))  # point 11 : l'heure gardée n'est jamais contrôlée
+    if remplacee_est_annulee(remplacee):
+        remplacee = None  # INV-4, CMD-17 : la neuve d'une annulée est une commande neuve : ni heure gardée, ni heure figée, ni « rien de plus à préparer » ; seul le lien ``remplace`` reste
     figee = remplacee if brouillon.get("remplace") else None  # I3 (audit C2) : la commande de l'appel réécrite ne compte pas dans sa place, mais son heure annoncée n'est pas figée
     sans_ajout = await _ne_prepare_rien_de_plus(connexion, etablissement_id, brouillon, remplacee, heure_voulue, mode)
     refus = (_manques_de_la_demande(brouillon, jeton_relecture, maintenant_, gardee=heure_gardee(remplacee, heure_voulue, mode))

@@ -99,7 +99,7 @@ async def tenter_de_retirer_l_accord(source: Source, p: dict[str, Any], numero: 
 
 async def refaire_l_annulation(source: Source, p: dict[str, Any], appel_id: str | None = None) -> None:
     """T38 : retente l'annulation d'une ligne que la panne a laissée ``retenue``, tant que l'accord reste retiré (la commande n'est pas de nouveau enregistrée). Elle ne vise qu'une
-    ligne encore ``retenue`` (``seulement_si_retenue`` : jamais la caisse) ; réussie, refusée, ou l'accord redonné (la ligne est rouverte, il ne faut plus l'annuler), elle n'est
+    ligne encore ``retenue`` (``seulement_si_retenue`` : jamais la caisse) ; réussie, refusée, ou l'accord redonné (la marque est effacée, il ne faut plus l'annuler), elle n'est
     plus retentée. Une annulation du panier (``porte.annuler``) ne touche pas la ligne en base : elle ne l'arrête pas. Rien n'est dit au client.
     10B-c (C3) : d'abord la demande d'annulation d'une commande d'un autre appel restée à marquer (``appel_id`` : l'appel qui l'a demandée), quelle que soit l'étape : le
     « oui » est dit, il vaut jusqu'à la fin de l'appel ; refusée (commande remise entre-temps), elle reste pour la fin de l'appel, qui alerte le restaurant."""
@@ -114,7 +114,7 @@ async def refaire_l_annulation(source: Source, p: dict[str, Any], appel_id: str 
         p.pop(CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE, None)
         return
     cause = p.get(CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE)
-    if cause == "allergie":  # CMD-2 : l'allergie ne annule plus, elle repose la marque
+    if cause == "allergie":  # CMD-2 : l'allergie n'annule plus, elle repose la marque
         r = await tenter_de_retirer_l_accord(source, p, str(numero))
         if r is not None and r.statut != "OK":
             logger.warning(f"[.mark] la marque d'accord retiré n'est plus posable ({r.statut}) : elle n'est plus retentée")
