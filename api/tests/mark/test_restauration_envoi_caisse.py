@@ -220,14 +220,14 @@ async def test_la_reprise_est_espacee_selon_le_nombre_d_essais(db_session, secon
     try:
         base = horloge(cas.base_a).maintenant()
         for numero in (uns, trois):  # le dernier essai remonte à 5 minutes
-            await c.execute("UPDATE mark.resto_commande SET maj_le = $2 WHERE numero = $1", uuid.UUID(numero), base - timedelta(minutes=5))
+            await c.execute("UPDATE mark.resto_commande SET maj_le = $2, dernier_essai_le = $2 WHERE numero = $1", uuid.UUID(numero), base - timedelta(minutes=5))
         with remplacer(cas.base_a, base):
             a_reprendre = await lia.commandes_a_reprendre(c, etab)
         assert a_reprendre == [uns]  # 1 essai : reprise après 2 min ; 3 essais : après 8 min, pas encore
         with remplacer(cas.base_a, base + timedelta(minutes=4)):
             assert set(await lia.commandes_a_reprendre(c, etab)) == {uns, trois}
         autre = await commande_en_base(cas.base_a, cas.sites_a[1], statut="envoyee")
-        await c.execute("UPDATE mark.resto_commande SET maj_le = $2 WHERE numero = $1", uuid.UUID(autre), base - timedelta(hours=1))
+        await c.execute("UPDATE mark.resto_commande SET maj_le = $2, dernier_essai_le = $2 WHERE numero = $1", uuid.UUID(autre), base - timedelta(hours=1))
         with remplacer(cas.base_a, base):
             assert autre not in await lia.commandes_a_reprendre(c, etab)  # une commande d'un autre établissement n'est jamais reprise ici
     finally:

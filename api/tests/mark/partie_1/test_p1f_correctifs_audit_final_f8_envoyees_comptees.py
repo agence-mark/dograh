@@ -25,7 +25,7 @@ async def test_une_commande_reprise_est_comptee_meme_si_l_etablissement_leve_ens
     numero = await commande_en_base(cas.base_a, etab, statut="envoyee", tentatives=1)
     c = await schema.connecter(cas.base_a)
     try:
-        await c.execute("UPDATE mark.resto_commande SET maj_le = $2 WHERE numero = $1", uuid.UUID(numero), horloge(cas.base_a).maintenant() - timedelta(minutes=10))
+        await c.execute("UPDATE mark.resto_commande SET maj_le = $2, dernier_essai_le = $2 WHERE numero = $1", uuid.UUID(numero), horloge(cas.base_a).maintenant() - timedelta(minutes=10))
     finally:
         await c.close()
 

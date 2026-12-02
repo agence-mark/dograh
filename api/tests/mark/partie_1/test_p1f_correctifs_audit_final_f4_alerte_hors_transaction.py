@@ -65,7 +65,7 @@ async def test_rien_parti_la_marque_est_defaite_puis_le_passage_suivant_alerte(d
     try:
         secours = SecoursEnPanne(1)
         await FIN.ne_pas_envoyer_une_retenue_sans_accord(c, cas.a, etab, numero, secours)
-        assert await _valeur(cas.base_a, "SELECT filet_alerte_le FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) is None
+        assert await _valeur(cas.base_a, "SELECT (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison IN ('filet', 'accord_retire', 'prete_annulee', 'retirer_l_ancien_ticket')) FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) is None
         await FIN.ne_pas_envoyer_une_retenue_sans_accord(c, cas.a, etab, numero, secours)
         assert len(secours.messages) == 1
     finally:

@@ -60,11 +60,13 @@ async def test_migration_047_montee_descente(base_prete):
 
     c = await schema.connecter_proprietaire(base_prete)
     try:
+        await descendre_jusqu_a(c, 63)  # clôture lot 1 (décor) : la 063 a remplacé cette colonne ; on la regarde avant la 063
         assert all(await presentes(c)) and await seuil(c) == "5"
         for _ in range(2):
             await descendre_jusqu_a(c, 47)
             assert not any(await presentes(c)) and await seuil(c) == "3" and 47 not in [r["version"] for r in await c.fetch("SELECT version FROM mark.schema_version")]
             assert 47 in await schema.appliquer_migrations(c)
+            await descendre_jusqu_a(c, 63)  # clôture lot 1 (décor) : la 063 a remplacé cette colonne ; on la regarde avant la 063
             assert all(await presentes(c)) and await seuil(c) == "5"
     finally:
         await c.close()
@@ -294,7 +296,7 @@ async def test_commande_restee_nouvelle_cinq_minutes_alerte(db_session, seconde_
         assert await passer(envoi + timedelta(minutes=4)) == 0 and not secours.messages  # quatre minutes : trop tôt
         assert await passer(envoi + timedelta(minutes=5, seconds=10)) == 1 and len(secours.messages) == 1  # cinq minutes : l'alerte
         assert await passer(envoi + timedelta(minutes=9)) == 0 and len(secours.messages) == 1  # rejouée : sans effet double
-        alerte = await c.fetchval("SELECT alerte_nouvelle_le FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero))
+        alerte = await c.fetchval("SELECT (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison = 'restee_nouvelle') FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero))
         assert alerte is not None and alerte == envoi + timedelta(minutes=5, seconds=10)
         # l'acceptation par la caisse : son heure est gardée
         with horloge.remplacer(cas.base_a, envoi + timedelta(minutes=12)):

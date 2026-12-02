@@ -362,8 +362,8 @@ async def test_sms_en_panne_de_base_ne_bloque_pas_les_annulations_suivantes(essa
     await _allumer_la_confirmation(e1)
     c, site = e1.monde.c, e1.monde.a
     seconde = await _copie_de_la_commande(c, premiere, "L98")
-    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '2 minutes' WHERE numero = $1", uuid.UUID(premiere))
-    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '1 minute' WHERE numero = $1", uuid.UUID(seconde))
+    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '2 minutes', annulation_demandee_le = now() - interval '2 minutes' WHERE numero = $1", uuid.UUID(premiere))
+    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '1 minute', annulation_demandee_le = now() - interval '1 minute' WHERE numero = $1", uuid.UUID(seconde))
     envoyes.clear()
     reel = FIN.commande_complete
 
@@ -392,7 +392,7 @@ async def test_sms_annulee_un_seul_par_geste_au_telephone_de_la_commande_visee(e
     await c.execute("UPDATE mark.resto_commande SET telephone = $2 WHERE numero = $1", uuid.UUID(neuve), redit)
     await c.execute("UPDATE mark.resto_commande SET statut = 'nouvelle' WHERE numero = $1", uuid.UUID(ancienne))  # l'ancienne n'est pas encore retirée
     appel = str(e2.ctx.run_id)
-    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = $2, maj_le = now() WHERE numero = ANY($1::uuid[])", [uuid.UUID(neuve), uuid.UUID(ancienne)], appel)
+    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = $2, maj_le = now(), annulation_demandee_le = now() WHERE numero = ANY($1::uuid[])", [uuid.UUID(neuve), uuid.UUID(ancienne)], appel)
     envoyes.clear()
     await FIN.regler_les_annulations_demandees(c, 990001, e1.monde.base, site, [appel])
     (sms,) = _de(envoyes, ANNULEE)
@@ -478,8 +478,8 @@ async def test_sms_aucune_erreur_ne_coupe_la_boucle_des_annulations(essai_de, en
     await _poser(c, autre_site, ENREGISTREE, "Confirmation de l'autre établissement")
     seconde = await _copie_de_la_commande(c, premiere, "L98")
     suivante = await _copie_de_la_commande(c, premiere, "L97", autre_site)
-    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '2 minutes' WHERE numero = $1", uuid.UUID(premiere))
-    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '1 minute' WHERE numero = ANY($1::uuid[])", [uuid.UUID(seconde), uuid.UUID(suivante)])
+    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '2 minutes', annulation_demandee_le = now() - interval '2 minutes' WHERE numero = $1", uuid.UUID(premiere))
+    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '1 minute', annulation_demandee_le = now() - interval '1 minute' WHERE numero = ANY($1::uuid[])", [uuid.UUID(seconde), uuid.UUID(suivante)])
     envoyes.clear()
     reel, reel_envoi_actif = FIN.commande_complete, liaison_db.envoi_actif
     appels_envoi_actif = {"n": 0}
@@ -524,8 +524,8 @@ async def test_sms_annulation_en_attente_en_panne_ne_coupe_pas_la_boucle(essai_d
     await _allumer_la_confirmation(e1)
     c, site = e1.monde.c, e1.monde.a
     seconde = await _copie_de_la_commande(c, premiere, "L98")
-    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '2 minutes' WHERE numero = $1", uuid.UUID(premiere))
-    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '1 minute' WHERE numero = $1", uuid.UUID(seconde))
+    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '2 minutes', annulation_demandee_le = now() - interval '2 minutes' WHERE numero = $1", uuid.UUID(premiere))
+    await c.execute("UPDATE mark.resto_commande SET annulation_demandee_par = 'appel-x', maj_le = now() - interval '1 minute', annulation_demandee_le = now() - interval '1 minute' WHERE numero = $1", uuid.UUID(seconde))
     envoyes.clear()
     reel = liaison_db.annulation_en_attente
 

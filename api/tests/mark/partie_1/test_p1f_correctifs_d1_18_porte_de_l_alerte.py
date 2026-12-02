@@ -90,7 +90,7 @@ async def test_restee_nouvelle_rien_ne_part_au_premier_passage_l_alerte_part_au_
             await rat.alerte_des_commandes_sans_reponse(None, bases=[(cas.a, cas.base_a)], secours=secours)
 
     await passer(6)
-    assert secours.messages == [] and await _valeur(cas.base_a, "SELECT alerte_nouvelle_le FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) is None
+    assert secours.messages == [] and await _valeur(cas.base_a, "SELECT (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison = 'restee_nouvelle') FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) is None
     await passer(7)
     assert len(secours.messages) == 1, "le second passage alerte"
     await passer(8)
@@ -117,10 +117,10 @@ async def test_filet_d_une_retenue_sans_accord_rien_ne_part_la_ligne_reste_reten
     try:
         secours = SecoursEnPanne(1)
         await FIN.ne_pas_envoyer_une_retenue_sans_accord(c, cas.a, etab, numero, secours)
-        ligne = await c.fetchrow("SELECT statut, filet_alerte_le FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero))
+        ligne = await c.fetchrow("SELECT statut, (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison IN ('filet', 'accord_retire', 'prete_annulee', 'retirer_l_ancien_ticket')) AS filet_alerte_le FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero))
         assert secours.messages == [] and (ligne["statut"], ligne["filet_alerte_le"]) == ("retenue", None), dict(ligne)
         await FIN.ne_pas_envoyer_une_retenue_sans_accord(c, cas.a, etab, numero, secours)
-        ligne = await c.fetchrow("SELECT statut, filet_alerte_le IS NOT NULL AS alertee FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero))
+        ligne = await c.fetchrow("SELECT statut, (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison IN ('filet', 'accord_retire', 'prete_annulee', 'retirer_l_ancien_ticket')) IS NOT NULL AS alertee FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero))
         assert len(secours.messages) == 1 and (ligne["statut"], ligne["alertee"]) == ("annulee", True), dict(ligne)
     finally:
         await c.close()
@@ -135,7 +135,7 @@ async def test_annulation_perdue_rien_ne_part_au_dernier_essai_l_alerte_part_au_
         await c.execute("UPDATE mark.resto_commande SET annulation_a_dire_le = now(), annulation_essais = $2 WHERE numero = $1", uuid.UUID(numero), EC.TENTATIVES_MAX - 1)
         secours = SecoursEnPanne(1)
         await AN.dire_l_annulation(c, cas.a, etab, prise, numero, secours=secours)
-        assert secours.messages == [] and await c.fetchval("SELECT annulation_alertee_le FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) is None
+        assert secours.messages == [] and await c.fetchval("SELECT (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison = 'annulation_perdue') FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) is None
         await AN.dire_l_annulation(c, cas.a, etab, prise, numero, secours=secours)
         assert len(secours.messages) == 1
     finally:
@@ -205,6 +205,6 @@ async def test_un_courriel_qui_pend_est_coupe_la_marque_n_est_pas_posee_le_passa
             await rat.alerte_des_commandes_sans_reponse(None, bases=[(cas.a, cas.base_a)], secours=qui)
 
     await passer(6, courriel_qui_pend)
-    assert pendant == [1] and await _valeur(cas.base_a, "SELECT alerte_nouvelle_le FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) is None
+    assert pendant == [1] and await _valeur(cas.base_a, "SELECT (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison = 'restee_nouvelle') FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) is None
     await passer(7, secours)
     assert len(secours.messages) == 1, "le passage suivant alerte"

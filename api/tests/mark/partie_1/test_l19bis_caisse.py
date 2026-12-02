@@ -368,7 +368,7 @@ async def _colonnes_d_annulation(base: str, numero: str) -> dict:
     c = await schema.connecter(base)
     try:
         return dict(await c.fetchrow(
-            "SELECT annulation_a_dire_le IS NOT NULL AS a_dire, annulation_essais, annulation_alertee_le IS NOT NULL AS alertee, statut FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)
+            "SELECT annulation_a_dire_le IS NOT NULL AS a_dire, annulation_essais, (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison = 'annulation_perdue') IS NOT NULL AS alertee, statut FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)
         ))
     finally:
         await c.close()
@@ -452,11 +452,13 @@ async def test_migration_048_montee_descente(base_prete):  # noqa: F811
 
     c = await schema.connecter_proprietaire(base_prete)
     try:
+        await descendre_jusqu_a(c, 63)  # clôture lot 1 (décor) : la 063 a remplacé cette colonne ; on la regarde avant la 063
         assert all(await presentes(c))
         for _ in range(2):
             await descendre_jusqu_a(c, 48)
             assert not any(await presentes(c)) and 48 not in [r["version"] for r in await c.fetch("SELECT version FROM mark.schema_version")]
             assert 48 in await schema.appliquer_migrations(c)
+            await descendre_jusqu_a(c, 63)  # clôture lot 1 (décor) : la 063 a remplacé cette colonne ; on la regarde avant la 063
             assert all(await presentes(c))
     finally:
         await c.close()

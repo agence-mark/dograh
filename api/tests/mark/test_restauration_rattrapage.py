@@ -61,7 +61,7 @@ async def _ouvert_tous_les_jours(base: str, etab: int) -> None:
 async def _vieillir(base: str, numero: str, minutes: int) -> None:
     c = await schema.connecter(base)
     try:
-        await c.execute("UPDATE mark.resto_commande SET maj_le = $2 WHERE numero = $1", uuid.UUID(numero), horloge(base).maintenant() - timedelta(minutes=minutes))
+        await c.execute("UPDATE mark.resto_commande SET maj_le = $2, dernier_essai_le = $2, accord_donne_le = $2 WHERE numero = $1", uuid.UUID(numero), horloge(base).maintenant() - timedelta(minutes=minutes))
     finally:
         await c.close()
 

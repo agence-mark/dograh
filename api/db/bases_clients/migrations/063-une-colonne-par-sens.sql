@@ -18,7 +18,8 @@ ALTER TABLE resto_commande ADD COLUMN IF NOT EXISTS annulee_par_le_client_le tim
 ALTER TABLE resto_commande ADD COLUMN IF NOT EXISTS cause_annulation text;
 ALTER TABLE resto_commande DROP CONSTRAINT IF EXISTS resto_commande_cause_annulation_check;
 ALTER TABLE resto_commande ADD CONSTRAINT resto_commande_cause_annulation_check CHECK (
-    cause_annulation IS NULL OR (statut = 'annulee' AND cause_annulation IN ('client', 'remplacee', 'allergie', 'caisse', 'portail', 'changement_non_fait')));
+    cause_annulation IS NULL OR cause_annulation IN ('client', 'remplacee', 'allergie', 'caisse', 'portail', 'changement_non_fait'));
+-- la cause n'est écrite que par ``changer_statut`` (vers ``annulee``) et effacée par la réouverture au nouveau « oui » ; la base tient la liste fermée
 
 -- les horloges d'avant, reprises de ``maj_le`` (leur seule source jusqu'ici)
 UPDATE resto_commande SET accord_donne_le = maj_le WHERE accord_donne_le IS NULL AND statut = 'retenue';

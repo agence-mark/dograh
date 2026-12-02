@@ -54,7 +54,7 @@ async def _retenue(faire_monde, monkeypatch) -> C.Partie:
 
 
 async def _vieillir(partie: C.Partie, minutes: int) -> None:
-    await partie.e.monde.c.execute("UPDATE mark.resto_commande SET maj_le = maj_le - make_interval(mins => $2) WHERE appel_id = $1", str(partie.e.ctx.run_id), minutes)
+    await partie.e.monde.c.execute("UPDATE mark.resto_commande SET maj_le = maj_le - make_interval(mins => $2), accord_donne_le = coalesce(accord_donne_le, cree_le) - make_interval(mins => $2) WHERE appel_id = $1", str(partie.e.ctx.run_id), minutes)
 
 
 async def _rattraper(partie: C.Partie, alertes: list | None = None) -> None:
@@ -99,8 +99,9 @@ async def test_l_etat_des_appels_se_lit_en_une_requete_par_page(faire_monde, mon
     c, a, run = partie.e.monde.c, partie.e.monde.a, int(partie.e.ctx.run_id)
     await _vieillir(partie, 60)
     await c.execute(
-        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, maj_le) "
-        "SELECT gen_random_uuid(), 'B' || g, $1, 'emporter', 0, 'retenue', ($2 + g)::text, (SELECT maj_le FROM mark.resto_commande WHERE appel_id = $3) "
+        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, maj_le, accord_donne_le) "
+        "SELECT gen_random_uuid(), 'B' || g, $1, 'emporter', 0, 'retenue', ($2 + g)::text, (SELECT maj_le FROM mark.resto_commande WHERE appel_id = $3), "
+        "(SELECT accord_donne_le FROM mark.resto_commande WHERE appel_id = $3) "
         "FROM generate_series(1, 2) g", a, run, str(run),
     )
     base = BasePrincipale(monkeypatch, {run: (True, VOIX), run + 1: (False, "textchat"), run + 2: (False, "textchat")})
@@ -124,7 +125,7 @@ async def test_une_ligne_qui_ne_peut_pas_partir_alerte_le_restaurant_une_fois_pu
 
 
 async def _marque_d_alerte(partie: C.Partie):
-    return await partie.e.monde.c.fetchval("SELECT filet_alerte_le FROM mark.resto_commande WHERE appel_id = $1", str(partie.e.ctx.run_id))
+    return await partie.e.monde.c.fetchval("SELECT (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison IN ('filet', 'accord_retire', 'prete_annulee', 'retirer_l_ancien_ticket')) FROM mark.resto_commande WHERE appel_id = $1", str(partie.e.ctx.run_id))
 
 
 async def test_une_alerte_du_filet_qui_echoue_ne_laisse_pas_la_marque_et_se_redit_une_fois(faire_monde, monkeypatch):

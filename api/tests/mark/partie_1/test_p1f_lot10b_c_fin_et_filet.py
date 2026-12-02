@@ -58,7 +58,8 @@ async def _le_filet(e, termine: bool = True) -> None:
     from api.services.restauration.caisse import rattrapage
     from api.services.restauration.caisse.prises.prise import poser_prise_de_test
 
-    await e.monde.c.execute("UPDATE mark.resto_commande SET maj_le = $2::timestamptz - interval '60 minutes' WHERE appel_id = $1 OR annulation_demandee_par = $1",
+    await e.monde.c.execute("UPDATE mark.resto_commande SET maj_le = $2::timestamptz - interval '60 minutes', accord_donne_le = $2::timestamptz - interval '60 minutes', "
+                            "annulation_demandee_le = $2::timestamptz - interval '60 minutes' WHERE appel_id = $1 OR annulation_demandee_par = $1",
                             str(e.ctx.run_id), await maintenant(e.monde.c))
     await e.monde.c.execute("INSERT INTO mark.resto_liaison (site_id, prise) VALUES ($1, 'test') ON CONFLICT (site_id) DO NOTHING", e.monde.a)
 
@@ -226,7 +227,8 @@ async def test_remplacee_jamais_reprise_tant_que_la_neuve_tient(essai_de):
     assert (await ligne(e2, neuve))["statut"] == "envoyee" and (await ligne(e2, ancienne))["statut"] == "envoyee"
 
     c, site = e2.monde.c, e2.monde.a
-    await c.execute("UPDATE mark.resto_commande SET maj_le = $2::timestamptz - interval '60 minutes' WHERE site_id = $1", site, await maintenant(c))
+    await c.execute("UPDATE mark.resto_commande SET maj_le = $2::timestamptz - interval '60 minutes', accord_donne_le = $2::timestamptz - interval '60 minutes', "
+                    "annulation_demandee_le = $2::timestamptz - interval '60 minutes', dernier_essai_le = $2::timestamptz - interval '60 minutes' WHERE site_id = $1", site, await maintenant(c))
     a_reprendre = await LIAISON.commandes_a_reprendre(c, site)
     assert neuve in a_reprendre and ancienne not in a_reprendre, a_reprendre
     e2.source.prise.profil = "tout_va_bien"

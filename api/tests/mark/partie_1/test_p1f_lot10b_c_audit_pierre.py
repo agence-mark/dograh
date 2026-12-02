@@ -70,7 +70,8 @@ async def _le_filet(e, *appels: Any, a_poser: list[MEMOIRE.AnnulationAPoser] | N
     from api.services.restauration.caisse.prises.prise import poser_prise_de_test
 
     finis = {str(x.ctx.run_id) for x in (e, *appels)}
-    await e.monde.c.execute("UPDATE mark.resto_commande SET maj_le = $2::timestamptz - interval '60 minutes' WHERE site_id = $1", e.monde.a, await maintenant(e.monde.c))
+    await e.monde.c.execute("UPDATE mark.resto_commande SET maj_le = $2::timestamptz - interval '60 minutes', accord_donne_le = $2::timestamptz - interval '60 minutes', "
+                            "annulation_demandee_le = $2::timestamptz - interval '60 minutes' WHERE site_id = $1", e.monde.a, await maintenant(e.monde.c))
     await e.monde.c.execute("INSERT INTO mark.resto_liaison (site_id, prise) VALUES ($1, 'test') ON CONFLICT (site_id) DO NOTHING", e.monde.a)
 
     async def etats_des_appels(cles: list[str], organization_id: int) -> dict:

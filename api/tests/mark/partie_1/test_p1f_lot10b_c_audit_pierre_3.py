@@ -650,6 +650,7 @@ async def test_migration_059_monte_et_descend(base_prete):
     colonne = "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'mark' AND table_name = 'resto_commande' AND column_name = 'allergies_alertees_par'"
     c = await schema.connecter_proprietaire(base_prete)
     try:
+        await descendre_jusqu_a(c, 63)  # clôture lot 1 (décor) : la 063 a remplacé cette colonne ; on la regarde avant la 063
         assert await c.fetchval("SELECT 1 FROM mark.schema_version WHERE version = 59") == 1 and await c.fetchval(colonne) == 1
         await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('E')")
         site = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom) SELECT id, 'a', 'A' FROM mark.entreprise LIMIT 1 RETURNING id")
@@ -660,7 +661,9 @@ async def test_migration_059_monte_et_descend(base_prete):
             await descendre_jusqu_a(c, 59)
             assert await c.fetchval(colonne) == 0
         assert await c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1", numero) == "envoyee"
-        assert 59 in await schema.appliquer_migrations(c) and await c.fetchval(colonne) == 1
+        assert 59 in await schema.appliquer_migrations(c)
+        await descendre_jusqu_a(c, 63)  # clôture lot 1 (décor) : la 063 a remplacé cette colonne ; on la regarde avant la 063
+        assert await c.fetchval(colonne) == 1
     finally:
         await c.close()
 
@@ -822,7 +825,7 @@ async def test_annule_apres_changement_serveur_mort_la_neuve_ne_part_pas(essai_d
     neuve = str((await lignes_de_l_appel(e2))[0]["numero"])
     await e2.tour("non, finalement annulez tout", **{CASE_ANNULER: True})
     await _oui(e2)
-    assert (await ligne(e2, neuve))["accord_retire_le"] is not None  # la neuve a perdu son accord en même temps que la racine a reçu la marque
+    assert (await ligne(e2, neuve))["annulee_par_le_client_le"] is not None  # (clôture lot 1, CMD-3 : la marque d'une annulation par le client a sa colonne) la neuve a perdu son accord en même temps que la racine a reçu la marque
     for _ in range(2):
         await _le_filet(e2)
     assert _recues(e2, neuve) == [], "la commande annulée est partie en cuisine"

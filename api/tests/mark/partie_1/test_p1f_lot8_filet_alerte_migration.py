@@ -24,6 +24,7 @@ INDEX = "SELECT indexdef FROM pg_indexes WHERE schemaname = 'mark' AND indexname
 async def test_la_055_se_monte_se_descend_et_se_remonte(base_prete):
     c = await schema.connecter_proprietaire(base_prete)
     try:
+        await descendre_jusqu_a(c, 63)  # clôture lot 1 (décor) : la 063 a remplacé cette colonne ; on la regarde avant la 063
         assert await c.fetchval("SELECT 1 FROM mark.schema_version WHERE version = 55") == 1
         assert await c.fetchval(COLONNE) == 1 and "filet_alerte_le IS NULL" in await c.fetchval(INDEX)
         await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('E')")
@@ -39,6 +40,7 @@ async def test_la_055_se_monte_se_descend_et_se_remonte(base_prete):
         assert await c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1", numero) == "retenue"  # rien de perdu
 
         assert 55 in await schema.appliquer_migrations(c)
+        await descendre_jusqu_a(c, 63)  # clôture lot 1 (décor) : la 063 a remplacé cette colonne ; on la regarde avant la 063
         assert await c.fetchval(COLONNE) == 1 and "filet_alerte_le IS NULL" in await c.fetchval(INDEX)
         assert await c.fetchval("SELECT count(*) FROM mark.schema_version WHERE version = 55") == 1
     finally:
