@@ -35,6 +35,7 @@ CASE_DE_L_ARGENT = "rendu_sur"
 CASES_DE_L_ARGENT = (CASE_DE_L_ARGENT, "part")  # C2 bis : la part d'un règlement partagé se dit en argent comme le billet
 FIN_DE_PHRASE = "||"  # T17 : un point, « ! » ou « ? » sépare deux nombres comme ``SEPARATEUR`` mais n'est jamais la virgule des centimes (``lecture_a_virgule_decimale``)
 SEPARATEUR = "|"  # C6 : la ponctuation qui sépare deux nombres dans les mots d'une valeur (``_mots_de_valeur``)
+CASE_DE_L_HEURE = "heure"  # la seule case où se lisent les heures dites (réservation, heure de retrait de la commande ; décision du coordinateur, 02/12 23 h 38)
 CASE_D_UN_NOMBRE = "nombre"  # lot 6 : une valeur de la phrase du modèle qui n'est pas de l'argent (heure, nombre de personnes)
 
 
@@ -129,23 +130,58 @@ def _minutes_apres_l_heure(mots: list[str], i: int) -> int:
     return minutes_en_chiffres(i)
 
 
+def _est_apres_midi(mots: list[str], k: int) -> bool:
+    return mots[k] == "midi" and k > 0 and mots[k - 1] == "apres"
+
+
+def _moitie_du_jour(mots: list[str], i: int) -> str | None:
+    """« matin » ou « soir » (« soir », « après-midi ») dit pour l'heure à la place ``i`` : le plus proche après elle, sinon avant elle, dans sa proposition
+    (jamais au-delà d'une ponctuation ni d'une autre heure) ; ``None`` si rien ne le précise (décision du coordinateur, 02/12 23 h 38)."""
+    def moitie(k: int) -> str | None:
+        if mots[k] == "matin":
+            return "matin"
+        return "soir" if mots[k] == "soir" or _est_apres_midi(mots, k) else None
+
+    for pas, k in ((1, i + 2), (-1, i - 1)):  # après l'heure (son « h » passé), puis avant elle
+        while 0 <= k < len(mots) and mots[k] != SEPARATEUR and not (pas < 0 and mots[k] == "h"):
+            if moitie(k):
+                return moitie(k)
+            if pas > 0 and (mots[k] == "h" or (mots[k] in ("midi", "minuit") and not _est_apres_midi(mots, k))):
+                break
+            k += pas
+    return None
+
+
 def heures(mots: list[str], large: bool = True) -> set[tuple[int, int]]:
     """Les heures que ces mots disent (avec ``_mots_avec_les_petits_mots(texte, ponctuation=True)``) : « 20 h », « 20 h 30 », « vingt heures et demie », « et quart », « moins le quart »,
-    « moins vingt », « midi », « midi et demi », « minuit ». Une heure dite en chiffres sans matin ni soir vaut aussi son autre moitié de journée (« sept heures » couvre 19 h) si ``large`` ;
-    « midi » et « minuit » sont exacts. Le nombre qui suit n'est des minutes que collé à l'heure (« vingt heures trente »), jamais après un petit mot ou une ponctuation
-    (« vingt heures pour deux » : 20 h, pas 20 h 02) ni devant un mot de personnes (« vingt heures, trente personnes »)."""
+    « moins vingt », « midi », « midi et demi », « minuit ». Le sens (décision du coordinateur, 02/12 23 h 38) : « matin » fixe une heure avant midi, « soir » et « après-midi » une heure du
+    soir ; une heure dite de 13 à 23 (ou 0, 24) reste exacte ; de 1 à 12 sans précision, elle vaut aussi son autre moitié de journée (« sept heures » couvre 19 h) si ``large`` ;
+    « midi » et « minuit » sont exacts ; « dans une heure », « dans deux heures » ne disent aucune heure. Le nombre qui suit n'est des minutes que collé à l'heure (« vingt heures trente »),
+    jamais après un petit mot ou une ponctuation (« vingt heures pour deux » : 20 h, pas 20 h 02) ni devant un mot de personnes (« vingt heures, trente personnes »)."""
     out: set[tuple[int, int]] = set()
     for i, m in enumerate(mots):
         if m.isdigit() and i + 1 < len(mots) and mots[i + 1] == "h" and int(m) <= 24:
-            h, suite, exact = int(m) % 24, i + 2, False
-        elif m in ("midi", "minuit"):
-            h, suite, exact = (12 if m == "midi" else 0), i + 1, True
+            if i > 0 and mots[i - 1] == "dans":
+                continue  # « dans une heure » : un délai, pas une heure
+            dite, suite = int(m), i + 2
+            if not 1 <= dite <= 12:
+                base = {dite % 24}
+            else:
+                moitie = _moitie_du_jour(mots, i)
+                if dite == 12:
+                    base = {12, 0} if large else {12}
+                elif moitie == "matin":
+                    base = {dite}
+                elif moitie == "soir":
+                    base = {dite + 12}
+                else:
+                    base = {dite, dite + 12} if large else {dite}
+        elif m in ("midi", "minuit") and not _est_apres_midi(mots, i):
+            base, suite = {12 if m == "midi" else 0}, i + 1
         else:
             continue
         mn = _minutes_apres_l_heure(mots, suite)
-        if mn < 0:
-            h, mn = (h - 1) % 24, 60 + mn
-        out |= {(h, mn)} if exact or not large else {(h, mn), ((h + 12) % 24, mn), ((h - 12) % 24, mn)}
+        out |= {((h - 1) % 24, 60 + mn) if mn < 0 else (h, mn) for h in base}
     return out
 
 
@@ -276,12 +312,13 @@ def _chiffres_dits(textes: Iterable[str]) -> str:
     return "".join(flux)
 
 
-def _texte_dit(valeur: str, textes: list[str]) -> bool:
+def _texte_dit(valeur: str, textes: list[str], lire_l_heure: bool = False) -> bool:
     dit = forme(" ".join(textes))
     v = forme(valeur)
     # INV-31b (Pierre 02/12 21 h 31) : l'heure se lit avant le retrait des petits mots, parole par parole : « vingt heures pour deux » est 20 h, jamais 20 h 02
-    # D'autres façons de dire l'heure (« et demie », « et quart », « moins le quart », « midi », « minuit ») : la valeur se lit exacte, ce qu'elle a dit s'élargit à l'autre moitié de la journée
-    hv = heures(_mots_avec_les_petits_mots(valeur, ponctuation=True), large=False)
+    # D'autres façons de dire l'heure (« et demie », « et quart », « moins le quart », « midi », « minuit ») : la valeur se lit exacte, ce qu'elle a dit selon son sens (``heures``)
+    # Décision du coordinateur (02/12 23 h 38) : seulement pour la case de l'heure ; une adresse ou une consigne qui contient « midi » vérifie tous ses chiffres
+    hv = heures(_mots_avec_les_petits_mots(valeur, ponctuation=True), large=False) if lire_l_heure else set()
     if hv:
         if not any(hv & heures(_mots_avec_les_petits_mots(t, ponctuation=True)) for t in textes):
             return False
@@ -310,4 +347,4 @@ def valeur_dite_par_elle(valeur: object, case: str, paroles: Iterable[str], dit_
     if case == CASE_D_UN_NOMBRE:
         return any(str(valeur) == v for p in paroles for v, _ in valeurs(p))
     textes = paroles + [str(t) for t in dit_par_le_code or () if t]
-    return _texte_dit(str(valeur), textes)
+    return _texte_dit(str(valeur), textes, lire_l_heure=case == CASE_DE_L_HEURE)
