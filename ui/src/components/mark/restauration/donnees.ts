@@ -224,6 +224,8 @@ export interface ReglageDuModule {
     conservation_client_mois: number;
     /** Minutes après le dernier « oui » avant que le filet reprenne une commande dont la fin d'appel n'a pas été jouée (1 à 120). */
     filet_retenue_min: number;
+    /** Minutes après lesquelles une alerte au restaurant jamais confirmée partie (serveur arrêté pendant l'envoi) est reprise (1 à 120). */
+    reprise_de_l_alerte_min: number;
 }
 export interface TempsRecurrent {
     id?: number | null;

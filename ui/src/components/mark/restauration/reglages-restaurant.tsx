@@ -251,7 +251,7 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
             reglage: {
                 moyens_paiement: reglage.moyens_paiement, plafond_titre_restaurant: reglage.moyens_paiement.includes("titre_restaurant") && plafond !== "" ? centimes(plafond) : undefined, numero_mode: reglage.numero_mode,
                 prefixe_mixte: reglage.prefixe_mixte, prefixe_numero_court: reglage.prefixe_numero_court, notes_libres: reglage.notes_libres, titre_alcool_exclu: reglage.titre_alcool_exclu, titre_sans_rendu: reglage.titre_sans_rendu, pause_caisse_pause_telephone: reglage.pause_caisse_pause_telephone,
-                conservation_client_mois: reglage.conservation_client_mois, filet_retenue_min: reglage.filet_retenue_min,
+                conservation_client_mois: reglage.conservation_client_mois, filet_retenue_min: reglage.filet_retenue_min, reprise_de_l_alerte_min: reglage.reprise_de_l_alerte_min,
             },
             ...(seuils ? { seuils: { alerte_sans_reponse_min: seuils.alerte_sans_reponse_min, releve_messages_min: seuils.releve_messages_min } } : {}),
             ...(imprimante ? { imprimante } : {}),
@@ -386,6 +386,14 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
                 <Champs>
                     <Ligne libelle={t("Délai avant l'envoi", "Delay before sending")}>
                         <Nombre valeur={String(reglage.filet_retenue_min)} changer={(v) => setReglage({ ...reglage, filet_retenue_min: Math.min(120, Math.max(1, Math.round(Number(v)) || 1)) })} unite={t("min", "min")} min={1} max={120} libelle={t("Délai avant l'envoi", "Delay before sending")} />
+                    </Ligne>
+                </Champs>
+            </Section>
+
+            <Section titre={t("Reprise d'une alerte interrompue", "Retry of an interrupted alert")} info={t("Si le serveur s'arrête pendant l'envoi d'une alerte au restaurant, elle est reprise et dite une fois, ce nombre de minutes après. Réglable de 1 à 120 minutes.", "If the server stops while an alert to the restaurant is being sent, it is retried and sent once, this many minutes later. Adjustable from 1 to 120 minutes.")}>
+                <Champs>
+                    <Ligne libelle={t("Délai avant la reprise", "Delay before retry")}>
+                        <Nombre valeur={String(reglage.reprise_de_l_alerte_min)} changer={(v) => setReglage({ ...reglage, reprise_de_l_alerte_min: Math.min(120, Math.max(1, Math.round(Number(v)) || 1)) })} unite={t("min", "min")} min={1} max={120} libelle={t("Délai avant la reprise", "Delay before retry")} />
                     </Ligne>
                 </Champs>
             </Section>
