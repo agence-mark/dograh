@@ -181,6 +181,17 @@ async def regenerer_les_tests(workflow_id: int, user: UserModel = Depends(get_us
     return {"tests": await regenerer(user.selected_organization_id, workflow_id)}
 
 
+@router.post("/agents/{workflow_id}/retouches/{etape}/garder")
+async def garder_ma_retouche(workflow_id: int, etape: str, user: UserModel = Depends(get_user_with_selected_organization)):
+    """I4 (audit D2) : la personne garde le texte qu'elle a écrit à la main dans cette étape ; le conflit est levé jusqu'au prochain changement de la fiche (qui et quand sont écrits)."""
+    from api.services.gabarits.actualisation import garder_la_retouche
+
+    await _application(user, workflow_id)
+    if not await garder_la_retouche(user.selected_organization_id, workflow_id, etape, user.id):
+        raise HTTPException(status_code=404, detail="No conflict to keep on this step.")
+    return {"gardee": True, "etape": etape}
+
+
 @router.post("/agents/{workflow_id}/appels/{run_id}/relu")
 async def marquer_un_appel_relu(workflow_id: int, run_id: int, user: UserModel = Depends(get_user_with_selected_organization)):
     await _application(user, workflow_id)
