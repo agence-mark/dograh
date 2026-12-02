@@ -21,7 +21,7 @@ from api.services.commande.note import ajouter_une_fois, deja_dit
 from api.services.commande.resultat import Resultat
 from api.services.actions_communes.petits_mots import LIAISON_D_UNE_COMPOSITION, RENVOI_A_UNE_LIGNE
 from api.services.commande.source import Source
-from api.services.commande.moteur.socle import LONGUEUR_NOTE, Reglages, avec_le_panier, _r, _sans_accent, texte_de_l_offre
+from api.services.commande.moteur.socle import LONGUEUR_NOTE, Reglages, avec_le_panier, remises_tombees, _r, _sans_accent, texte_de_l_offre
 from api.services.commande.moteur.prealables import _article_de_la_carte, chiffrer_le_panier, _prealables, _servi_le, _valider
 
 
@@ -444,6 +444,29 @@ async def poser_le_code_de_remise(source: Source, p: dict[str, Any], regles: Reg
         return avec_le_panier(_r("OK", faits, ""), p)
     # C7 B5 (Evan 25/11 8 h 45) : la remise est un fait (son montant aussi en lettres, le texte du restaurant s'il en a un), le modèle la dit
     return avec_le_panier(_r("OK", {**faits, "reduction": appliquee["montant"], "reduction_dite": montant_en_lettres(appliquee["montant"]), **texte_de_l_offre(appliquee)}, ""), p)
+
+
+async def remises_du_code_qui_s_appliquent(source: Source, p: dict[str, Any], regles: Reglages) -> list[dict[str, Any]]:
+    """C2-I1b : les remises des codes dits (``{ref, nom}``) que le chiffrage du panier applique à l'heure voulue d'à présent ; vide sans code dit ou sans panier chiffrable."""
+    if not p.get("codes_dits") or not p["lignes"] or not p["mode"] or P.a_completer(p):
+        return []
+    chiffre = await chiffrer_le_panier(source, p, regles)
+    if chiffre.statut != "OK":
+        return []
+    return [{"ref": r["ref"], "nom": r["nom"]} for r in chiffre.faits.get("remises") or [] if r["ref"] in (p.get("remises_du_code") or [])]
+
+
+async def remise_du_code_qui_tombe_a_l_heure(source: Source, p: dict[str, Any], regles: Reglages, avant: list[dict[str, Any]]) -> Resultat | None:
+    """C2-I1b (audit C2, I1) : un code de remise dit AVANT l'heure voulue (« j'ai le code HAPPY10 », puis « pour 20 h 30 ») recule à la prise d'heure : la remise que ``avant`` appliquait
+    et que l'heure posée n'applique plus est un fait (``remise_ne_s_applique_plus``, comme au changement d'une commande enregistrée) ; le modèle le dit et le total dit est le total écrit.
+    Le code reste dit : l'heure ramenée dans son créneau le rend. ``None`` : rien ne tombe."""
+    if not avant:
+        return None
+    chiffre = await chiffrer_le_panier(source, p, regles)
+    tombees = remises_tombees(avant, chiffre) if chiffre.statut == "OK" else []
+    if not tombees:
+        return None
+    return avec_le_panier(_r("OK", {"remise_ne_s_applique_plus": tombees}, ""), p)
 
 
 # --------------------------------------------------------------------------- #

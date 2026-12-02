@@ -2019,7 +2019,9 @@ async def _poser_les_informations(f: LaFiche) -> Resultat:
         p["consigne_livreur"] = ConsigneLivreur(texte=str(fiche["consigne_livreur"]), source="modele").texte
     if garde("heure"):
         # E28 : l'heure est vérifiée dès qu'elle est posée, et à chaque correction (le créneau de l'heure résolue selon l'ouverture)
-        r = await moteur.poser_l_heure(source, p, str(fiche["heure"])) or r
+        avant = await moteur.remises_du_code_qui_s_appliquent(source, p, regles)  # C2-I1b : ce que le code de remise donnait à l'heure d'avant
+        refus = await moteur.poser_l_heure(source, p, str(fiche["heure"]))
+        r = refus or await moteur.remise_du_code_qui_tombe_a_l_heure(source, p, regles, avant) or r
     if garde("note_generale"):
         r = moteur.noter_la_commande(p, regles, str(fiche["note_generale"])) or r
     if garde("code_de_remise") or garde("reduction_annoncee"):  # lot 14 (OFF3) : le code dit est vérifié par le code
