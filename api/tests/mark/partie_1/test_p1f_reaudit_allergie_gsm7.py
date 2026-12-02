@@ -1,4 +1,4 @@
-"""[.mark] Réaudit R7 (F3) : l'allergie dite est translittérée en GSM-7 AVANT la coupe : le SMS reste un seul SMS en GSM-7."""
+"""[.mark] Réaudit R7 (F3) : l'allergie dite est translittérée en GSM-7 AVANT la coupe : le SMS reste codé en GSM-7 (160 signes, puis 153 par partie au-delà ; jamais 70 en UCS-2), décision R7."""
 import pytest
 from api.services.apres_appel import sms as SMS
 from api.tests.mark.partie_1.test_p1f_correctifs_d1_24_sms_de_secours_numero_en_tete import QUATRE_LIGNES, _texte
