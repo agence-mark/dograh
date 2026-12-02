@@ -14,6 +14,7 @@ Ce que la caisse répond ne se dit jamais au client (E-36) : l'agent a déjà di
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
@@ -42,6 +43,7 @@ from api.services.restauration.caisse.prises.modification import difference_des_
 from api.services.restauration.envois_et_sms.secours import LIGNE_REMPLACE, NUMERO_MASQUE, RAISON_ALLERGIE_NON_TRANSMISE, secours_de_la_commande
 
 TENTATIVES_MAX = 5
+DELAI_DE_LA_RECHERCHE = 8.0  # D1-21 : secondes laissées à la recherche en caisse avant l'échec ; au-delà, la commande reste à vérifier (ni reçue ni échec)
 # 10B-c : la raison de l'alerte quand l'ancienne version d'une commande remplacée ne peut pas être retirée par la caisse (elle ne sait pas annuler : l'imprimante)
 RAISON_RETIRER_L_ANCIEN_TICKET = "retirer_l_ancien_ticket"
 RAISON_ANNULEE_RETIRER_LE_TICKET = "annulee_retirer_le_ticket"  # D1-23 : une simple annulation sur une imprimante seule (rien ne remplace le ticket)
@@ -219,22 +221,32 @@ async def l_heure_promise_est_proche(connexion, commande: dict | None) -> bool:
     return promise is not None and promise - await maintenant(connexion) <= liaison_db.MARGE_AVANT_L_HEURE
 
 
-async def _la_caisse_l_a_deja(connexion, etablissement_id: int, prise: Prise, numero: str) -> bool:
+RECUE, ABSENTE, A_VERIFIER = "recue", "absente", "a_verifier"  # ce que rend ``_la_caisse_l_a_deja`` : trouvée, pas là, ou la recherche a expiré (on ne sait pas)
+
+
+async def _la_caisse_l_a_deja(connexion, etablissement_id: int, prise: Prise, numero: str) -> str:
     """D1-21 : avant de dire « à saisir à la main », une recherche en caisse par NOTRE numéro : trouvée = reçue (un POST expiré peut avoir abouti ; la ressaisir fait deux préparations). Son identifiant
-    est gardé ; la veille « restée nouvelle » reprend. Une recherche qui ne répond pas, ou une caisse qui ne sait pas chercher : ``False`` (la commande reste à saisir à la main, comme avant)."""
+    est gardé ; la veille « restée nouvelle » reprend. Une recherche qui lève, ou une caisse qui ne sait pas chercher : ``ABSENTE`` (la commande reste à saisir à la main, comme avant). Une recherche
+    qui EXPIRE (``DELAI_DE_LA_RECHERCHE``) : ``A_VERIFIER`` : ni reçue ni échec, le filet repasse."""
     trouvees: list[Any] = []
 
     async def chercher() -> None:
-        trouvees.append(await prise.chercher_commande(numero))
+        try:
+            trouvees.append(await asyncio.wait_for(prise.chercher_commande(numero), DELAI_DE_LA_RECHERCHE))
+        except asyncio.TimeoutError:
+            trouvees.append(A_VERIFIER)
 
     if not await sans_lever(chercher(), f"Order {numero}: the last look-up before declaring the failure"):
-        return False
+        return ABSENTE
     connue = trouvees[0]
+    if connue is A_VERIFIER:
+        logger.warning(f"[.mark] Order {numero}: the look-up in the {prise.nom} socket timed out, the order stays to be checked")
+        return A_VERIFIER
     if connue is None:
-        return False
+        return ABSENTE
     await liaison_db.poser_ref_fournisseur(connexion, etablissement_id, numero, connue.get("ref_fournisseur"))
     logger.info(f"[.mark] Order {numero}: found in the {prise.nom} socket before the failure was declared, it is received")
-    return True
+    return RECUE
 
 
 async def envoyer_la_commande(
@@ -288,7 +300,10 @@ async def envoyer_la_commande(
             essais = await liaison_db.compter_un_essai_rate(c, etablissement_id, numero_s, ajouter=avant["statut"] == "envoyee")
             # Une commande qui a déjà sa référence chez la caisse y EST : jamais « echec » ni « saisissez-la » (deux préparations) ; l'alerte « restée nouvelle » veille sur elle.
             deja_en_caisse = bool(apres and apres["ref_fournisseur"])
-            if not deja_en_caisse and (essais >= TENTATIVES_MAX or await l_heure_promise_est_proche(c, apres)) and not await _la_caisse_l_a_deja(c, etablissement_id, prise, numero_s):
+            proche = await l_heure_promise_est_proche(c, apres)
+            ou_en_est = await _la_caisse_l_a_deja(c, etablissement_id, prise, numero_s) if not deja_en_caisse and (essais >= TENTATIVES_MAX or proche) else RECUE
+            # une recherche expirée loin de l'heure promise : ni reçue ni échec, le filet repasse ; près de l'heure, le restaurant doit la saisir à la main
+            if ou_en_est == ABSENTE or (ou_en_est == A_VERIFIER and proche):
                 pas = await restauration.changer_statut(c, etablissement_id, numero_s, "envoyee", "echec", "mark")
                 if pas.statut == "OK":  # reprise 5 : annonce et alerte seulement si le statut est VRAIMENT passé à « echec »
                     await liaison_db.marquer_la_cause_de_l_echec(c, etablissement_id, numero_s, "caisse")
