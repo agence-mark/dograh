@@ -33,6 +33,7 @@ MODELE_SMS_ENVOI_RATE = "Client {{telephone}} : commande {{numero_court}} NON tr
 MODELE_SMS_RESTEE_NOUVELLE = "Client {{telephone}} : commande {{numero_court}} sans reponse de la caisse ({{raison}}) : {{resume}}."
 RAISON_ALLERGIE_NON_TRANSMISE = "allergie_non_transmise"  # son texte porte déjà l'allergie : pas de ligne en plus
 NUMERO_MASQUE = "numéro masqué"  # 10B-d (A3) : ce que le restaurant lit quand l'appel n'avait pas de numéro (jamais « Client - » ni un blanc)
+LONGUEUR_ALLERGIE_DU_SMS = 40  # D1-24 : l'allergie dite est coupée dans la ligne du SMS (le ticket et le courriel la portent en entier) : le numéro du client reste dans les 160 premiers signes
 LIGNE_ALLERGIE_DU_SMS = "ALLERGIE {{allergie_dite}}, prévenez la cuisine."  # 10B-d (A1) : en tête de tout SMS d'alerte d'une commande où une allergie a été dite
 LIGNE_REMPLACE = "Modification de {court}, l'ancienne est encore en caisse : corrigez-la, ne la refaites pas."  # 10B-d : une commande neuve qui en remplace une déjà partie
 
@@ -60,7 +61,7 @@ async def secours_de_la_commande(
             modele = modele_sms or (MODELE_SMS_RESTEE_NOUVELLE if nouvelle else MODELE_SMS_ENVOI_RATE)
             if allergie and modele_sms is not None and raison != RAISON_ALLERGIE_NON_TRANSMISE:  # 10B-d (A1) : l'allergie dite, EN TÊTE : le SMS coupé à 160 ne la perd jamais
                 modele = f"{LIGNE_ALLERGIE_DU_SMS} {modele}"
-                fiche["allergie_dite"] = allergie
+                fiche["allergie_dite"] = allergie if len(allergie) <= LONGUEUR_ALLERGIE_DU_SMS else allergie[:LONGUEUR_ALLERGIE_DU_SMS - 1].rstrip(" ,;") + "…"
             if commande.get("modification") and modele_sms is None:
                 modele = f"{LIGNE_REMPLACE.format(court=commande['modification']['remplace'])} {modele}"
             for destinataire in await sms_resto.numeros_du_gerant(connexion, etablissement_id):
