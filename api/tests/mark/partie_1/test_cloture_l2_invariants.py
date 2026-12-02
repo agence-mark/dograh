@@ -319,6 +319,27 @@ async def test_inv31_une_reservation_vivante_par_appel_une_nouvelle_apres_annula
     assert await INV.inv31_une_reservation_vivante_par_appel(salle.c) == []
 
 
+async def test_inv31b_une_reservation_d_un_autre_appel_annulee_ici_une_nouvelle_se_prend(salle, monkeypatch):  # noqa: F811
+    """R-2 étendu (décision du coordinateur 02/12 21 h 15) : Client « J'annule ma réservation de samedi (prise hier). » / « Oui. » / « Plutôt dimanche pour deux, au nom de Bob. » / « Oui. » :
+    la réservation de dimanche est prise, une seule vivante par appel."""
+    from api.db.bases_clients.restauration_reservation import creer_reservation
+    from api.tests.mark.partie_1.porte_essai_reservation import EssaiReservation
+    from api.tests.mark.test_restauration_reservation import demande
+
+    ancienne = (await creer_reservation(salle.c, salle.a, demande(appel_id="hier"))).faits["numero"]
+    essai = EssaiReservation(salle, monkeypatch)
+    await essai.tour("ma réservation de samedi", retrouver_une_reservation_enregistree={"nom": "Alice", "jour": "samedi"})
+    assert essai.etat.get("cible") == ancienne
+    r = await essai.tour("j'annule", annuler_une_reservation_enregistree=True)
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ANNULEE" and await salle.c.fetchval("SELECT statut FROM mark.resto_reservation WHERE numero = $1::uuid", ancienne) == "annulee", r
+    r = await essai.tour("et plutôt dimanche à vingt heures pour deux au nom de Bob", personnes=2, jour="dimanche", heure="vingt heures", nom="Bob")
+    if (r.get("question") or {}).get("id"):
+        r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    vivantes = await salle.c.fetch("SELECT numero FROM mark.resto_reservation WHERE statut = 'confirmee' AND prenom = 'Bob'")
+    assert len(vivantes) == 1, r
+
+
 async def test_inv33_une_reservation_annulee_ne_revit_jamais_une_passee_est_figee(salle):  # noqa: F811
     """Le portail annule la réservation d'Alice, puis l'équipe la pointe « arrivée » : refusé, elle reste annulée. Une réservation passée ne s'annule plus."""
     from api.db.bases_clients import horloge
