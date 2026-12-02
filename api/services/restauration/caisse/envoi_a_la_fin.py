@@ -35,6 +35,7 @@ from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, allergie_d
 from api.services.commande.note import deja_dit, note_avec_l_allergie, reunir_les_allergies, separer_l_allergie
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.envoi_caisse import (
+    PERDU,
     RAISON_ACCORD_RETIRE,
     Secours,
     alerter,
@@ -42,6 +43,7 @@ from api.services.restauration.caisse.envoi_caisse import (
     annuler_en_caisse,
     envoyer_la_commande,
     jamais_envoyee,
+    marquer_puis_alerter,
     ou_en_est_chez_la_caisse,
     secours_par_defaut,
 )
@@ -93,22 +95,14 @@ def allergie_non_transmise(fiche: dict | None) -> tuple[str, str] | None:
     return str(reprise["remplace"]), dite
 
 
-class _RienNEstParti(Exception):
-    """Aucun canal de l'alerte n'est parti : levée dans la transaction de la marque pour la défaire (R2)."""
-
-
 async def alerter_l_allergie_de_l_appel(c: Any, organization_id: int | None, appel_id: str, numero: str, allergie: str, secours: Secours = secours_par_defaut) -> None:
     """Second audit de Pierre (point 2) : le restaurant est alerté UNE fois par appel et par commande (``allergies_alertees_par``, posée avec l'alerte dans une transaction), que la
     fin de l'appel ou le filet la joue. R2 : si aucun canal n'est parti (la panne est avalée plus bas), la marque est défaite avec la transaction : la fin rejouée alerte."""
     for etablissement_id in await liaison_db.ids_des_sites(c):
         if await liaison_db.etat_de_la_commande(c, etablissement_id, numero) is not None:
-            try:
-                async with c.transaction():
-                    if await liaison_db.marquer_l_allergie_alertee(c, etablissement_id, numero, appel_id):
-                        if not await alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, allergie):
-                            raise _RienNEstParti
-            except _RienNEstParti:
-                logger.error(f"[.mark] Call {appel_id}: the allergy alert of order {numero} reached no one, its mark is undone for the next replay")
+            await marquer_puis_alerter(  # D1-18 : la porte unique ; rien de parti = la marque est défaite, la fin rejouée alerte
+                c, lambda: liaison_db.marquer_l_allergie_alertee(c, etablissement_id, numero, appel_id),
+                lambda: alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, allergie), quoi=f"Call {appel_id}: the allergy alert of order {numero}")
             return
 
 
@@ -142,14 +136,9 @@ async def alerter_l_accord_retire(c: Any, organization_id: int | None, fiche: di
         if etat is None:
             continue
         if etat["statut"] == "annulee":
-            try:
-                async with c.transaction():
-                    if await liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, str(numero)):
-                        logger.error(f"[.mark] Order {numero}: its agreement was withdrawn and the call ended without a new one, the restaurant is alerted")
-                        if not await alerter(c, organization_id, etablissement_id, str(numero), secours, RAISON_ACCORD_RETIRE):
-                            raise _RienNEstParti  # piège 36 : aucun canal n'est parti, la marque est défaite, la fin rejouée alerte
-            except _RienNEstParti:
-                logger.error(f"[.mark] Order {numero}: the withdrawn-agreement alert reached no one, its mark is undone for the next replay")
+            await marquer_puis_alerter(
+                c, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, str(numero)),
+                lambda: alerter(c, organization_id, etablissement_id, str(numero), secours, RAISON_ACCORD_RETIRE), quoi=f"Order {numero}: the withdrawn-agreement alert")
         return
 
 
@@ -209,10 +198,9 @@ async def poser_l_annulation_restee(c: Any, organization_id: int | None, appel_i
         if etat["annulation_demandee_par"] == appel_id or await liaison_db.demander_l_annulation(c, etablissement_id, numero, appel_id):
             return etablissement_id
         if etat["statut"] == "terminee":
-            async with c.transaction():
-                if await liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, numero):
-                    logger.error(f"[.mark] Order {numero}: its cancellation could not be marked before it was handed over, the restaurant is alerted")
-                    await alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_ANNULEE)
+            await marquer_puis_alerter(
+                c, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, numero),
+                lambda: alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_ANNULEE), quoi=f"Order {numero}: its cancellation, marked too late")
         return None
     return None
 
@@ -222,10 +210,11 @@ async def ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id: int
     alerte le restaurant UNE fois (la marque et l'alerte vont dans UNE transaction, comme la limite du filet), puis passe la ligne à « annulée » ; une annulation qui échoue encore
     est journalisée ; la ligne reste ``retenue`` et marquée, alertée, hors de la lecture du filet : elle ne part jamais, le restaurant la voit. Le client n'entend rien de
     neuf. Rend 0 : rien ne part."""
-    async with connexion.transaction():
-        if await liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero):
-            logger.error(f"[.mark] Order {numero}: its agreement was withdrawn and its cancellation failed, the catch-up does not send it, the restaurant is alerted")
-            await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ACCORD_RETIRE)
+    parti = await marquer_puis_alerter(
+        connexion, lambda: liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero),
+        lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ACCORD_RETIRE), quoi=f"Order {numero}: its agreement was withdrawn, the catch-up does not send it")
+    if parti == PERDU:
+        return 0  # D1-18 : personne n'est prévenu, la marque est défaite : la ligne reste ``retenue`` (jamais envoyée) et le passage suivant alerte AVANT de l'annuler
     try:
         await _annuler(connexion, etablissement_id, numero)
     except PANNES_DE_BASE:  # R1 : jamais envoyée ; la marque et l'alerte la gardent hors d'envoi
@@ -299,9 +288,9 @@ async def regler_les_annulations_demandees(
     (contrat § 3) et le restaurant est alerté (``RAISON_PRETE_ANNULEE``). Rejouée : rien de double."""
     for numero in await liaison_db.annulations_demandees_sur_une_commande_remise(c, etablissement_id, appels):
         # remise avant la fin de l'appel : rien à retirer, mais le restaurant est prévenu UNE fois que le client l'a annulée (``filet_alerte_le`` marque l'alerte)
-        async with c.transaction():
-            if await liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, numero):
-                await alerter(c, organization_id, etablissement_id, numero, secours or secours_par_defaut, RAISON_PRETE_ANNULEE)
+        await marquer_puis_alerter(
+            c, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, numero),
+            lambda: alerter(c, organization_id, etablissement_id, numero, secours or secours_par_defaut, RAISON_PRETE_ANNULEE), quoi=f"Order {numero}: its cancellation, handed over before the end of the call")
     numeros = await liaison_db.annulations_demandees(c, etablissement_id, appels)
     if not numeros:
         return

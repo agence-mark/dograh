@@ -53,7 +53,15 @@ from api.services.restauration.caisse.envoi_a_la_fin import (
     poser_l_annulation_restee,
     regler_les_annulations_demandees,
 )
-from api.services.restauration.caisse.envoi_caisse import Secours, alerter, envoyer_la_commande, retirer_l_ancienne, secours_par_defaut
+from api.services.restauration.caisse.envoi_caisse import (
+    PARTI,
+    Secours,
+    alerter,
+    envoyer_la_commande,
+    marquer_puis_alerter,
+    retirer_l_ancienne,
+    secours_par_defaut,
+)
 from api.services.restauration.caisse.prises.prise import ContexteDePrise, capacites_de, prise_de_l_etablissement
 from api.services.restauration.caisse.synchro_caisse import importer_la_caisse
 
@@ -207,10 +215,9 @@ async def _une_retenue(
         return 1
     if maj_le > moment - LIMITE_DU_FILET:
         return 0
-    async with connexion.transaction():
-        if await liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero):
-            logger.error(f"[.mark] Order {numero}: retained, its call never ended, the restaurant is alerted")
-            await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_DU_FILET)
+    await marquer_puis_alerter(
+        connexion, lambda: liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero),
+        lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_DU_FILET), quoi=f"Order {numero}: retained, its call never ended")
     return 0
 
 
@@ -261,9 +268,11 @@ async def alerte_des_commandes_sans_reponse(_ctx=None, bases: list[tuple[int, st
             for c in await liaison_db.commandes_sans_reponse(connexion, etab, depuis_minutes=minutes):
                 # Une seule alerte par commande, rejouable sans effet double : l'heure de l'alerte est posée par la seule requête qui la pose (``alerte_nouvelle_le``) ;
                 # l'échelle de secours existante (ticket, SMS au gérant, mail ; l'appel au restaurant reste « non fait ») prévient une personne.
-                if await liaison_db.marquer_l_alerte_nouvelle(connexion, etab, c["numero"]):
-                    alertes += 1
-                    await alerter(connexion, organization_id, etab, c["numero"], secours, f"restée nouvelle depuis {c['minutes']} minutes", nouvelle_depuis_min=c["minutes"], delai_min=minutes)
+                parti = await marquer_puis_alerter(
+                    connexion, lambda: liaison_db.marquer_l_alerte_nouvelle(connexion, etab, c["numero"]),
+                    lambda: alerter(connexion, organization_id, etab, c["numero"], secours, f"restée nouvelle depuis {c['minutes']} minutes", nouvelle_depuis_min=c["minutes"], delai_min=minutes),
+                    quoi=f"Order {c['numero']}: arrived at the till and never accepted")
+                alertes += parti == PARTI
         return alertes
 
     return await par_base(bases, travail)

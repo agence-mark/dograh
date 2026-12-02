@@ -754,14 +754,21 @@ async def remettre_en_file(connexion: asyncpg.Connection, etablissement_id: int,
 
 async def tickets_non_imprimes(connexion: asyncpg.Connection, etablissement_id: int, depuis_minutes: int) -> list[dict]:
     """Les tickets libérés depuis plus de ``depuis_minutes`` qui ne sont pas imprimés et dont l'alerte n'a pas encore été dite, leur commande vivante (le ticket
-    d'une commande annulée n'a rien à imprimer). Marque l'alerte (une seule fois)."""
+    d'une commande annulée n'a rien à imprimer). D1-18 : ne marque RIEN (la marque se pose après le départ de l'alerte : ``marquer_l_alerte_du_ticket``, dans la porte)."""
     maintenant_ = await maintenant(connexion)
     lignes = await connexion.fetch(
-        "UPDATE mark.resto_ticket SET alerte_le = $2 WHERE site_id = $1 AND statut <> 'imprime' AND alerte_le IS NULL "
-        f"AND COALESCE(liberer_le, cree_le) <= $3 AND {_COMMANDE_DU_TICKET_VIVANTE} RETURNING numero, code",
-        etablissement_id, maintenant_, maintenant_ - timedelta(minutes=depuis_minutes),
+        "SELECT numero, code FROM mark.resto_ticket WHERE site_id = $1 AND statut <> 'imprime' AND alerte_le IS NULL "
+        f"AND COALESCE(liberer_le, cree_le) <= $2 AND {_COMMANDE_DU_TICKET_VIVANTE} ORDER BY cree_le",
+        etablissement_id, maintenant_ - timedelta(minutes=depuis_minutes),
     )
     return [{"numero": str(r["numero"]), "code": r["code"] or "non_imprime"} for r in lignes]
+
+
+async def marquer_l_alerte_du_ticket(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
+    """D1-18 : pose l'heure de l'alerte « ticket non imprimé » ; ``True`` pour le SEUL appel qui la pose (une alerte par ticket), dans la porte ``marquer_puis_alerter``."""
+    return bool(await connexion.fetchval(
+        "UPDATE mark.resto_ticket SET alerte_le = $3 WHERE site_id = $1 AND numero = $2 AND statut <> 'imprime' AND alerte_le IS NULL RETURNING 1",
+        etablissement_id, uuid.UUID(str(numero)), await maintenant(connexion)))
 
 
 async def etat_de_la_commande(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> dict | None:

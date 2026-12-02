@@ -335,10 +335,10 @@ async def retirer_l_ancienne(connexion, organization_id: int | None, etablisseme
     etat = await liaison_db.etat_de_la_commande(connexion, etablissement_id, numero)
     if etat is None or etat["statut"] in ("annulee", "refusee", "echec"):
         return
-    async with connexion.transaction():
-        if await liaison_db.marquer_l_alerte_d_une_commande_partie(connexion, etablissement_id, numero):
-            logger.error(f"[.mark] Order {numero}: replaced by a sent order, the till cannot withdraw it any more, the restaurant is alerted")
-            await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET)
+    await marquer_puis_alerter(
+        connexion, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(connexion, etablissement_id, numero),
+        lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET),
+        quoi=f"Order {numero}: replaced by a sent order, the till cannot withdraw it any more")
 
 
 def texte_de_la_commande_restee_nouvelle(commande: dict, minutes: int, delai_min: int | None = None) -> tuple[str, str]:
@@ -447,6 +447,31 @@ async def sans_lever(appel: Awaitable[Any], quoi: str) -> bool:
         logger.error(f"[.mark] {quoi} failed: {type(erreur).__name__}")
         return False
     return rendu is None or bool(rendu)
+
+
+PARTI, DEJA, PERDU = "parti", "deja", "perdu"  # ce que rend ``marquer_puis_alerter`` : l'alerte est partie par ce passage, elle l'était déjà, ou rien n'est parti
+
+
+class _RienNEstParti(Exception):
+    """Aucun canal de l'alerte n'est parti : levée dans la transaction de la marque pour la défaire (R2)."""
+
+
+async def marquer_puis_alerter(connexion: Any, marque: Callable[[], Awaitable[bool]], alerte: Callable[[], Awaitable[bool]], *, quoi: str) -> str:
+    """D1-18 (point 18 de Pierre, piège 36) : LA porte de toute marque « alerté ». ``marque`` pose la marque (``True`` pour la seule requête qui la pose) et ``alerte`` dit si au moins un
+    canal est parti (``alerter`` : ``False`` = rien n'est parti) ; les deux dans UNE transaction : rien de parti, la marque est défaite avec elle et le passage suivant alerte.
+    Rend ``PARTI``, ``DEJA`` (marque déjà posée : rien à dire) ou ``PERDU`` (rien n'est parti : l'appelant ne défait pas ce qui dépend de l'alerte, ex. ``retenue`` → ``annulee``).
+    Une alerte qui lève défait aussi la marque (la transaction) et l'exception passe. Un test d'inventaire échoue si une marque d'alerte est posée hors d'ici."""
+    try:
+        async with connexion.transaction():
+            if not await marque():
+                return DEJA
+            logger.error(f"[.mark] {quoi}: the restaurant is alerted")
+            if not await alerte():
+                raise _RienNEstParti
+            return PARTI
+    except _RienNEstParti:
+        logger.error(f"[.mark] {quoi}: the alert reached no one, its mark is undone for the next replay")
+        return PERDU
 
 
 def cle_de_l_alerte(etablissement_id: int, numero: str, raison: str, *, cle_d_appel: str = "", allergie: str = "") -> str:

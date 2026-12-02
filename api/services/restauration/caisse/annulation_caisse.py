@@ -20,6 +20,8 @@ from api.services.restauration.caisse.envoi_caisse import (
     TEXTES_D_ALERTE,
     Secours,
     identite_de_la_commande,
+    marquer_puis_alerter,
+    sans_lever,
     secours_par_defaut,
 )
 from api.services.restauration.caisse.prises.prise import GesteNonPermis, Prise
@@ -67,25 +69,26 @@ async def dire_l_annulation(
         if not gardee:
             return False
         essais = await liaison_db.compter_un_essai_d_annulation(connexion, etablissement_id, numero_s)
-        if essais >= TENTATIVES_MAX and await liaison_db.marquer_l_alerte_d_annulation(connexion, etablissement_id, numero_s):
-            await _alerter(connexion, organization_id, etablissement_id, numero_s, essais, secours or secours_par_defaut)
+        if essais >= TENTATIVES_MAX:
+            await marquer_puis_alerter(  # D1-18 : la marque se pose après le départ d'un canal
+                connexion, lambda: liaison_db.marquer_l_alerte_d_annulation(connexion, etablissement_id, numero_s),
+                lambda: _alerter(connexion, organization_id, etablissement_id, numero_s, essais, secours or secours_par_defaut), quoi=f"Order {numero_s}: its cancellation never reached the till")
         return False
     except Exception as erreur:  # noqa: BLE001
         logger.error(f"[.mark] Order {numero_s}: keeping the cancellation to tell the till failed: {type(erreur).__name__}")
         return False
 
 
-async def _alerter(connexion: Connexion, organization_id: int | None, etablissement_id: int, numero: str, essais: int, secours: Secours) -> None:
+async def _alerter(connexion: Connexion, organization_id: int | None, etablissement_id: int, numero: str, essais: int, secours: Secours) -> bool:
+    """``False`` : aucun canal n'est parti (R2) ; ``True`` : au moins un, ou rien à dire (commande absente)."""
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None:
-        return
+        return True
     sujet, texte = texte_de_l_annulation_perdue(commande, essais)
     # 10B-d : le SMS dit « annulez-la en caisse » (la commande, elle, EST en caisse), jamais « NON transmise » ; pas de ticket (il la ferait préparer)
     bilan: Any = await secours_de_la_commande(
         connexion, organization_id, etablissement_id, commande, RAISON_ANNULATION_PERDUE, modele_sms=TEXTES_D_ALERTE[RAISON_ANNULATION_PERDUE].sms, ticket=False,
         cle=f"alerte:{etablissement_id}:{numero}:{RAISON_ANNULATION_PERDUE}")
     logger.info(f"[.mark] Order {numero}: cancellation rescue ladder {bilan}")
-    try:
-        await secours(organization_id, sujet, texte)
-    except Exception as erreur:  # noqa: BLE001 -- dire une panne ne doit pas en faire une seconde
-        logger.error(f"[.mark] Order {numero}: the cancellation rescue message failed: {type(erreur).__name__}")
+    courriel_parti = await sans_lever(secours(organization_id, sujet, texte), f"Order {numero}: the cancellation rescue message")
+    return courriel_parti or bilan["sms"] > 0
