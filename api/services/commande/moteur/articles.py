@@ -415,7 +415,10 @@ def noter_la_commande(p: dict[str, Any], regles: Reglages, texte: str | None) ->
         return avec_le_panier(_r("HORS_CARTE", faits, ""), p)
     if p.get("note") and deja_dit(note, p["note"]):
         return None  # D1-15 : la même note redite n'est écrite qu'une fois
-    p["note"] = (f"{p['note']} ; {note}" if p.get("note") else note)[:LONGUEUR_NOTE]  # D1-15 : la note se complète, elle n'est jamais remplacée
+    complete = f"{p['note']} ; {note}" if p.get("note") else note
+    p["note"] = complete[:LONGUEUR_NOTE]  # D1-15 : la note se complète, elle n'est jamais remplacée
+    if len(complete) > LONGUEUR_NOTE:
+        return avec_le_panier(_r("OK", {"note_coupee": True, "longueur_max": LONGUEUR_NOTE}, ""), p)  # le modèle le dit à la personne : la fin de la note n'est pas gardée
     return None
 
 
