@@ -43,6 +43,7 @@ from api.services.restauration.caisse.prises.modification import difference_des_
 from api.services.restauration.envois_et_sms.secours import LIGNE_REMPLACE, NUMERO_MASQUE, RAISON_ALLERGIE_NON_TRANSMISE, secours_de_la_commande
 
 TENTATIVES_MAX = 5
+DELAI_DU_SECOURS = 10.0  # D1-18 : secondes laissées au courriel de secours ; coupé, il compte pour « rien parti » (la marque est défaite), il ne garde plus le verrou de la commande
 DELAI_DE_LA_RECHERCHE = 8.0  # D1-21 : secondes laissées à la recherche en caisse avant l'échec ; au-delà, la commande reste à vérifier (ni reçue ni échec)
 # 10B-c : la raison de l'alerte quand l'ancienne version d'une commande remplacée ne peut pas être retirée par la caisse (elle ne sait pas annuler : l'imprimante)
 RAISON_RETIRER_L_ANCIEN_TICKET = "retirer_l_ancien_ticket"
@@ -559,5 +560,5 @@ async def alerter(
         allergie=allergie,
     )
     logger.info(f"[.mark] Order {numero}: rescue ladder {bilan}")
-    courriel_parti = await sans_lever(secours(organization_id, sujet, texte), f"Order {numero}: the rescue message")
+    courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the rescue message")
     return courriel_parti or bilan["sms"] > 0 or bilan["ticket"] == "pose"
