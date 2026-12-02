@@ -298,19 +298,7 @@ async def envoyer_la_commande(
                 await flux.emettre(organization_id, etablissement_id, "commande.statut", {"numero": numero_s, "de": "envoyee", "vers": "echec", "source": "agent"})
             await alerter(c, organization_id, etablissement_id, numero_s, secours, "la caisse refuse notre accès")
         elif issue.issue == "a_reprendre":
-            essais = await liaison_db.compter_un_essai_rate(c, etablissement_id, numero_s, ajouter=avant["statut"] == "envoyee")
-            # Une commande qui a déjà sa référence chez la caisse y EST : jamais « echec » ni « saisissez-la » (deux préparations) ; l'alerte « restée nouvelle » veille sur elle.
-            deja_en_caisse = bool(apres and apres["ref_fournisseur"])
-            proche = await l_heure_promise_est_proche(c, apres)
-            ou_en_est = await _la_caisse_l_a_deja(c, etablissement_id, prise, numero_s) if not deja_en_caisse and (essais >= TENTATIVES_MAX or proche) else RECUE
-            # une recherche expirée loin de l'heure promise : ni reçue ni échec, le filet repasse ; près de l'heure, le restaurant doit la saisir à la main
-            if ou_en_est == ABSENTE or (ou_en_est == A_VERIFIER and proche):
-                pas = await restauration.changer_statut(c, etablissement_id, numero_s, "envoyee", "echec", "mark")
-                if pas.statut == "OK":  # reprise 5 : annonce et alerte seulement si le statut est VRAIMENT passé à « echec »
-                    await liaison_db.marquer_la_cause_de_l_echec(c, etablissement_id, numero_s, "caisse")
-                    if organization_id is not None:
-                        await flux.emettre(organization_id, etablissement_id, "commande.statut", {"numero": numero_s, "de": "envoyee", "vers": "echec", "source": "agent"})
-                    await alerter(c, organization_id, etablissement_id, numero_s, secours, "la caisse ne répond pas")
+            await _a_reprendre(c, organization_id, etablissement_id, prise, numero_s, avant, apres, secours)
         return issue
     except Exception as erreur:  # noqa: BLE001 -- R1 : une commande jamais perdue : elle reste à reprendre, l'échec est au journal
         logger.error(f"[.mark] Order {numero}: the send failed: {type(erreur).__name__}")
@@ -318,6 +306,23 @@ async def envoyer_la_commande(
     finally:
         if propre:
             await c.close()
+
+
+async def _a_reprendre(c, organization_id: int | None, etablissement_id: int, prise: Prise, numero_s: str, avant: dict, apres: dict | None, secours: Secours) -> None:
+    """L'envoi a raté sans être refusé : un essai de plus ; la commande passe en échec (et le restaurant doit la saisir) seulement quand la caisse n'a rien reçu."""
+    essais = await liaison_db.compter_un_essai_rate(c, etablissement_id, numero_s, ajouter=avant["statut"] == "envoyee")
+    # Une commande qui a déjà sa référence chez la caisse y EST : jamais « echec » ni « saisissez-la » (deux préparations) ; l'alerte « restée nouvelle » veille sur elle.
+    deja_en_caisse = bool(apres and apres["ref_fournisseur"])
+    proche = await l_heure_promise_est_proche(c, apres)
+    ou_en_est = await _la_caisse_l_a_deja(c, etablissement_id, prise, numero_s) if not deja_en_caisse and (essais >= TENTATIVES_MAX or proche) else RECUE
+    # une recherche expirée loin de l'heure promise : ni reçue ni échec, le filet repasse ; près de l'heure, le restaurant doit la saisir à la main
+    if ou_en_est == ABSENTE or (ou_en_est == A_VERIFIER and proche):
+        pas = await restauration.changer_statut(c, etablissement_id, numero_s, "envoyee", "echec", "mark")
+        if pas.statut == "OK":  # reprise 5 : annonce et alerte seulement si le statut est VRAIMENT passé à « echec »
+            await liaison_db.marquer_la_cause_de_l_echec(c, etablissement_id, numero_s, "caisse")
+            if organization_id is not None:
+                await flux.emettre(organization_id, etablissement_id, "commande.statut", {"numero": numero_s, "de": "envoyee", "vers": "echec", "source": "agent"})
+            await alerter(c, organization_id, etablissement_id, numero_s, secours, "la caisse ne répond pas")
 
 
 async def _suites_de_l_envoi(connexion, organization_id: int | None, etablissement_id: int, prise: Prise, numero: str, avant: dict, issue: EnvoiApplique,
