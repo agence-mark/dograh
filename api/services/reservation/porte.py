@@ -34,7 +34,7 @@ from api.services.actions_communes.seuil_de_sortie import CLE_RESERVATION, CLE_R
 from api.services.actions_communes import registre_des_questions as RC
 from api.services.actions_communes.arguments import en_json, lire_un_entier, lire_un_texte
 from api.services.actions_communes.enveloppe import Enveloppe, Question
-from api.services.actions_communes.idempotence import cle_d_idempotence, deja_executee
+from api.services.actions_communes.idempotence import cle_d_idempotence, deja_executee, oublier_la_cle
 from api.services.actions_communes import parole as PAROLE
 from api.services.actions_communes.parole import CLE_TEXTES_DU_CODE
 from api.services.actions_communes.repli import poser_le_fait_bloquant
@@ -299,7 +299,17 @@ def _refus_partiels(e: dict[str, Any], fiche: dict[str, Any], fiche_de_l_appel: 
 
 
 async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], contexte: Any) -> dict[str, Any]:
-    """La fiche du modèle exécutée par le code, dans son ordre ; rend l'enveloppe (statut, résultats, question numérotée, refus et ``a_faire``)."""
+    """La fiche du modèle exécutée par le code, dans son ordre ; rend l'enveloppe (statut, résultats, question numérotée, refus et ``a_faire``).
+    D1-16 : une fiche qui lève n'a rien fait, sa clé « déjà exécutée » est retirée (la même fiche rejouée dans le même tour s'exécute)."""
+    try:
+        return await _executer_la_fiche_de_reservation(fiche_du_modele, contexte)
+    except Exception:
+        fiche = {k: v for k, v in fiche_du_modele.items() if v is not None}
+        oublier_la_cle(contexte.etat, cle_d_idempotence((contexte.fiche if isinstance(contexte.fiche, dict) else {}).get(CLE_DU_TOUR, 0), "fiche", fiche))
+        raise
+
+
+async def _executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], contexte: Any) -> dict[str, Any]:
     ctx = contexte
     e, fiche = ctx.etat, fiche_du_modele
     fiche_de_l_appel = ctx.fiche if isinstance(ctx.fiche, dict) else {}

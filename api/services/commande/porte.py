@@ -37,7 +37,7 @@ from api.services.actions_communes.cases_liees import cases_ecartees
 from api.services.actions_communes.enveloppe import QUESTIONS_DITES_PAR_LE_CODE, Enveloppe
 from api.services.actions_communes import parole as PAROLE
 from api.services.actions_communes.parole import CLE_TEXTES_DU_CODE  # lot 7 : la même clé pour la commande et la réservation
-from api.services.actions_communes.idempotence import case_deja_faite, cle_d_idempotence, cle_de_la_case, deja_executee, noter_les_cases
+from api.services.actions_communes.idempotence import case_deja_faite, cle_d_idempotence, cle_de_la_case, deja_executee, noter_les_cases, oublier_la_cle
 from api.services.actions_communes.plafonds import plafond_d_operations
 from api.services.actions_communes.repli import STATUTS_QUI_REFUSENT, poser_le_fait_bloquant, statut_qui_refuse
 from api.services.actions_communes.resultat import avec_le_fait_du_numero_affiche, phrase_du_code
@@ -847,6 +847,7 @@ class Execution:
     ``executees`` : les cases déjà exécutées ; si une case lâche (panne), le retour les DIT, le panier a pu changer, jamais en silence (RC13)."""
 
     executees: list[str] = field(default_factory=list)
+    cle: str = ""  # D1-16 : la clé « déjà exécutée » de la fiche, posée dès qu'elle est retenue ; retirée si la fiche lève
 
 
 @dataclass
@@ -909,6 +910,15 @@ async def _lire_appliquer_conclure(fiche_du_modele: dict[str, Any], ctx: Any, ex
     if isinstance(getattr(ctx, "fiche", None), dict):
         ctx.fiche[CLE_TEXTES_DU_CODE] = {}  # ceux de la fiche d'avant ne sont jamais redits
         poser_le_fait_bloquant(ctx.fiche, None, METIER_DU_FAIT_BLOQUANT)
+    try:
+        return await _lire_puis_mener(fiche_du_modele, ctx, ex)
+    except Exception:
+        if ex.cle:
+            oublier_la_cle(p, ex.cle)  # D1-16 : une fiche qui lève n'a rien fait : rejouée dans le même tour, elle s'exécute (pas « déjà fait »)
+        raise
+
+
+async def _lire_puis_mener(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> dict[str, Any]:
     f = await _lire(fiche_du_modele, ctx, ex)
     if isinstance(f, dict):
         return f  # l'enveloppe d'un refus entier, ou d'une fiche déjà faite
@@ -1226,6 +1236,7 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
         _ranger_l_article_redit(p, tour, cle, dite)
         fiche = {k: v for k, v in fiche.items() if k != "ajouter"}
         d01 = (None, set())  # plus d'article dans la fiche : D01 n'a rien à garder
+    ex.cle = cle
     if deja_executee(p, cle):  # rejouée à l'identique dans ce tour : rien ne change (E11)
         return Enveloppe("FAIT", faits={"deja_fait": True}, plus={"fiche_appliquee": False, "rien_ajoute": True}).vers_json()
     f = LaFiche(ctx=ctx, ex=ex, fiche=fiche, tour=tour, cle=cle, reponse_ecartee=reponse_ecartee, case_ecartee=case_ecartee,

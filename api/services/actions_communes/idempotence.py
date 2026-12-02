@@ -33,6 +33,14 @@ def deja_executee(memoire: dict[str, Any], cle: str) -> bool:
     return False
 
 
+def oublier_la_cle(memoire: dict[str, Any], cle: str, cases: dict[str, Any] | None = None, tour: Any = None) -> None:
+    """D1-16 (audit complet de Pierre, point 16) : la fiche qui LÈVE n'a rien fait : sa clé (et celles de ses cases, si ``cases`` est donné) sort de la mémoire, la même fiche rejouée
+    dans le même tour s'exécute au lieu d'être dite « déjà faite »."""
+    vues = CONV.de(memoire).setdefault("fiches_executees", [])
+    retirees = {cle, *(cle_de_la_case(tour, c, v) for c, v in (cases or {}).items())}
+    vues[:] = [v for v in vues if v not in retirees]
+
+
 def cle_de_la_case(tour: Any, case: str, valeur: Any) -> str:
     return cle_d_idempotence(tour, f"case:{case}", {case: valeur})
 
