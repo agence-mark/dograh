@@ -273,13 +273,13 @@ def numero_de_transfert(brut: Any) -> str | None:
     from api.schemas.etablissements import Etablissement
 
     texte = re.sub(r"[\s.\-()]", "", re.sub(r"\(0\)", "", str(brut or "")))
+    if re.fullmatch(r"00[1-9]\d+", texte):
+        texte = "+" + texte[2:]  # R2 : « 0033 » vaut « +33 » AVANT le contrôle de l'indicatif français
     if texte.startswith("+330"):  # I3 : « +33 (0)4… » et « +33 04… » : le 0 national ne suit pas l'indicatif
         texte = "+33" + texte[4:]
     if texte.startswith("+33") and not re.fullmatch(r"\+33[1-9]\d{8}", texte):
         raise ValueError(f"numero_invalide: {texte}")  # un numéro français a neuf chiffres après +33
-    if re.fullmatch(r"00[1-9]\d+", texte):
-        texte = "+" + texte[2:]
-    elif re.fullmatch(r"0[1-9]\d{8}", texte):
+    if re.fullmatch(r"0[1-9]\d{8}", texte):
         texte = "+33" + texte[1:]
     if not texte:
         return None

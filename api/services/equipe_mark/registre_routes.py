@@ -271,6 +271,8 @@ REGLES: tuple[Regle, ...] = (
     _r({"POST"}, r"^/gabarits/agents/\{workflow_id\}/porte$", P("tests.jouer")),
     _r({"POST"}, r"^/gabarits/agents/\{workflow_id\}/tests/regenerer$", P("tests.jouer")),
     _r({"POST"}, r"^/gabarits/agents/\{workflow_id\}/appels/\{run_id\}/relu$", P("agents.modifier")),
+    # D2-I4 : « garder ma retouche » modifie l'agent installé comme « relu » : un geste de l'équipe, jamais par une clé d'API.
+    _r({"POST"}, r"^/gabarits/agents/\{workflow_id\}/retouches/\{etape\}/garder$", P("agents.modifier")),
     _r({"GET"}, r"^/gabarits/\{nom\}$", MEMBRE),
     _r({"POST"}, r"^/gabarits/\{nom\}/formulaire/controle$", MEMBRE),
     _r({"POST"}, r"^/gabarits/\{nom\}/agents$", P("clients.creer")),
