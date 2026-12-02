@@ -208,14 +208,17 @@ async def ecrire_les_creneaux(connexion: asyncpg.Connection, etablissement_id: i
 
 
 async def poser_le_statut(connexion: asyncpg.Connection, etablissement_id: int, numero: str, statut: str, auteur: str) -> bool:
-    """Marque une réservation arrivée (``honoree``), absente, ou la remet à confirmée. Une réservation annulée ne change plus. Faux : introuvable ou annulée."""
+    """Marque une réservation arrivée (``honoree``), absente, ou la remet à confirmée. Une réservation annulée ne change plus. Faux : introuvable ou annulée,
+    ou (arrivée / absente) pas encore le jour de la réservation : ``02-reservation`` case 23 (INV-34, ``déduit P8``), le jour compté dans le fuseau de l'établissement."""
     if statut not in STATUTS_CHOISIS:
         raise ValueError(f"Statut hors liste : {statut!r}")
+    fuseau = await fuseau_de(connexion, etablissement_id)
     async with connexion.transaction():
         await poser_session(connexion, "mark", auteur)
         r = await connexion.execute(
-            "UPDATE mark.resto_reservation SET statut = $3, maj_le = $4 WHERE numero = $1::uuid AND site_id = $2 AND statut <> 'annulee'",
-            numero, etablissement_id, statut, await maintenant(connexion),
+            "UPDATE mark.resto_reservation SET statut = $3, maj_le = $4 WHERE numero = $1::uuid AND site_id = $2 AND statut <> 'annulee' "
+            "AND (NOT $6::boolean OR (debut AT TIME ZONE $5)::date <= ($4::timestamptz AT TIME ZONE $5)::date)",
+            numero, etablissement_id, statut, await maintenant(connexion), fuseau, statut in ("honoree", "absente"),
         )
     return r.endswith("1")
 
