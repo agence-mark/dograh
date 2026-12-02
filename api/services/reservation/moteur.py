@@ -75,6 +75,11 @@ def _seconde_reservation_refusee(numero: str, **demande: Any) -> Resultat:
     return _r("DEJA_FAIT", faits)  # la porte range le refus en fait (``transmise_a_l_equipe``) ; le modèle le dit
 
 
+def _en_plus_sans_valeur() -> Resultat:
+    """« Et aussi une autre table » (case ``en_plus_de_la_premiere``) sans jour, heure ni personnes : la première est gardée, il manque de quoi demander la réservation de plus ; un fait, jamais le silence."""
+    return _r("INCOMPLETE", {"en_plus_de_la_premiere": True}, "jour_heure_personnes")
+
+
 def annulee_dans_l_appel(etat: dict[str, Any]) -> bool:
     """R-2 (02/12, case 17, étendu le 02/12 21 h 15) : plus aucune réservation VIVANTE dans cet appel et celle qu'il visait (la sienne, ou une d'un autre appel retrouvée) a été annulée ici :
     une nouvelle se prend (RI2 : une seule VIVANTE par appel)."""
