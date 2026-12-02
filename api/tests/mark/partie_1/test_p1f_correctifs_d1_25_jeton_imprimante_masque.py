@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 
-from api.utils.masque_des_journaux import MasquerLeJetonDuFlux, masquer_jeton_du_flux
+from api.utils.masque_des_journaux import MasquerLeJetonDuFlux, masquer_jeton_du_flux, masquer_l_exception
 
 JETON = "Zk3v9QmXr2LpA7sTnW5yBcD8eFgHjK1uVoI4aNxMq0E"
 
@@ -30,3 +30,12 @@ def test_le_jeton_de_l_imprimante_sort_masque_d_une_ligne_d_acces():
 def test_temoin_les_autres_chemins_restent_lisibles():
     ligne = _ligne_d_acces("/api/v1/restauration/commandes?limit=20")
     assert "/restauration/commandes?limit=20" in ligne
+
+
+def test_le_jeton_dans_le_texte_d_une_exception_sort_masque():
+    """Reprise de l'audit : une exception (client HTTP, base) qui cite l'adresse de l'imprimante ne livre pas le jeton dans la pile du journal."""
+    try:
+        raise RuntimeError(f"404 Not Found for url: https://exemple.fr/api/v1/restauration/imprimante/{JETON}?type=text%2Fplain")
+    except RuntimeError as erreur:
+        texte = masquer_l_exception(type(erreur), erreur, erreur.__traceback__)
+    assert JETON not in texte and "/restauration/imprimante/***" in texte, texte
