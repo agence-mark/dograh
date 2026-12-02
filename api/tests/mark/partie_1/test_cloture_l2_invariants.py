@@ -94,6 +94,24 @@ async def test_inv4_une_annulee_ne_revit_jamais(essai_de):
     assert await INV.inv4_une_annulee_ne_revit_jamais(e.monde.c) == []
 
 
+@pytest.mark.xfail(strict=True, reason="CMD-17 (99-a-valider, à trancher par Pierre ; trouvée par le test au hasard) : annuler puis recommander dans l'appel rouvre la ligne "
+                                       "« annulee » (cause client) au lieu d'écrire une ligne neuve (lot 3)")
+async def test_inv4b_annuler_puis_recommander_ne_rouvre_pas_l_annulee(essai_de):
+    """Client « Oui, c'est bon. » / « Annulez. » / « Oui. » / « Finalement, un gâteau aux noix. » / « Oui. » : la ligne annulée reste annulée, la nouvelle commande
+    est une ligne neuve (graine 20261202, suite 7 de ``test_cloture_l2_enchainements.py``)."""
+    from api.tests.mark.partie_1.test_p1f_t37_annulation_base_en_panne import _demander_l_annulation
+
+    e, numero = await _enregistree(essai_de)
+    q = await _demander_l_annulation(e)
+    await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
+    assert await e.monde.c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1::uuid", numero) == "annulee"  # témoin
+    await e.tour("finalement, un gâteau aux noix", ajouter=[{"article": "gâteau aux noix", "quantite": 1}])
+    await AC.refuser_la_proposition(e)
+    await AC.jusqu_a_l_enregistrement(e, prenom="Léa", telephone="0612345678")
+    assert await INV.inv4_une_annulee_ne_revit_jamais(e.monde.c) == []
+    assert str(e.p["enregistree"]["numero"]) != numero
+
+
 async def test_inv7_le_oui_ne_dit_jamais_envoye(essai_de):
     """Client « Oui, c'est bon. » : rien n'est encore parti en cuisine (P2) ; aucun fait rendu au modèle ne dit « envoyée »."""
     e, _ = await _enregistree(essai_de)
