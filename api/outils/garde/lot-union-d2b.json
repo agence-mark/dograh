@@ -1,0 +1,58 @@
+{
+ "lot": "union-d2b",
+ "mode": "rapide",
+ "commit_teste": "a2176eae3d44c7148720d9d3855189c0b205fe37",
+ "base_de_comparaison": "06127e623f1ef80f323d05be3d5e1df2c7c2f851",
+ "poste": "sa13",
+ "vert": true,
+ "controles": {
+  "ruff": {
+   "vert": true,
+   "ecarts": [],
+   "fichiers_de_la_zone": 21
+  },
+  "linter": {
+   "vert": true,
+   "ignore_imports": 4,
+   "ignore_imports_max": 4,
+   "sortie": [
+    "---------------------------------------",
+    "",
+    "Le moteur commun ne connait pas le metier restauration KEPT (4 ignored imports)",
+    "Le moteur d'appel et les connecteurs ne connaissent pas le metier restauration KEPT",
+    "",
+    "Contracts: 2 kept, 0 broken."
+   ]
+  },
+  "inventaire": {
+   "vert": true,
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 11.65s ========================"
+  },
+  "noqa": {
+   "vert": true,
+   "ajoutes": []
+  },
+  "donnes": {
+   "vert": true,
+   "tests": [
+    "tests/mark/partie_1/test_l17_gabarit.py",
+    "tests/mark/partie_1/test_p1f_correctifs_d2_28_numero_de_transfert.py",
+    "tests/mark/partie_1/test_p1f_correctifs_d2_30_moyens_a_la_creation.py",
+    "tests/mark/partie_1/test_p1f_correctifs_d2_31_accueil_selon_les_etapes_installees.py",
+    "tests/mark/partie_1/test_p1f_correctifs_d2_32_tests_regeneres_a_la_suppression.py",
+    "tests/mark/partie_1/test_p1f_correctifs_d2_33_retouche_et_service_annonces.py",
+    "tests/mark/partie_1/test_p1f_correctifs_d2_34_descente_054_retenue.py",
+    "tests/mark/partie_1/test_p1f_correctifs_d2_35_chiffre_rang_ou_personnes.py",
+    "tests/mark/partie_1/test_p1f_correctifs_d2_36_rappel_seulement_avec_un_numero.py",
+    "tests/mark/partie_1/test_p1f_correctifs_d2_37_sms_hors_du_delai_de_l_outil.py",
+    "tests/mark/partie_1/test_p1f_correctifs_d2_i5_echecs_d_envoi_lus_par_le_portail.py",
+    "tests/mark/partie_1/test_p1f_correctifs_d2_p2_p3_lignes_selon_les_etapes.py",
+    "tests/mark/partie_1/test_p1f_correctifs_d2_r6_delai_de_zone_inconnu_cote_ecran.py",
+    "tests/mark/partie_1/test_p1f_correctifs_d2_revue_route_garder_et_zero_zero_trente_trois.py",
+    "tests/mark/test_restauration_classeur_droits.py",
+    "tests/mark/test_restauration_classeur_tables.py"
+   ],
+   "sortie": "PASSED tests/mark/test_restauration_classeur_droits.py::test_le_portail_d_un_etablissement_ne_lit_que_les_lignes_de_cet_etablissement\nPASSED tests/mark/test_restauration_classeur_droits.py::test_le_portail_n_ecrit_pas_chez_un_autre_etablissement_ni_dans_les_tables_en_lecture\nPASSED tests/mark/test_restauration_classeur_droits.py::test_ni_public_ni_l_interface_ni_les_salaries_n_ont_de_droit_sur_le_module\nPASSED tests/mark/test_restauration_classeur_droits.py::test_le_journal_garde_qui_quoi_et_la_source_et_la_version_de_la_carte_monte\nPASSED tests/mark/test_restauration_classeur_tables.py::test_chaque_migration_monte_se_descend_et_remonte\n================ 151 passed, 41 warnings in 180.59s (0:03:00) ================="
+  }
+ }
+}
