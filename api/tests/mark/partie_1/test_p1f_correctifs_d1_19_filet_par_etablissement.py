@@ -84,3 +84,31 @@ async def test_temoin_deux_sites_bien_relies_sont_repris(db_session, seconde_bas
     monkeypatch.setattr(rat, "prise_de_l_etablissement", prise_de_l_etablissement)
     await rat.rattrapage_des_envois(None, bases=[(cas.a, cas.base_a)], secours=Secours())
     assert sorted(prise.annulees) == sorted(numeros.values())
+
+
+async def test_une_commande_qui_leve_ne_bloque_pas_la_suivante_du_meme_site(db_session, seconde_base, sans_preparation_des_organisations, application_configuree, monkeypatch):
+    """Reprise de l'audit : deux annulations à redire sur le MÊME site, la première lève : la seconde est tout de même redite (un ``try`` par commande)."""
+    from api.services.restauration.caisse import annulation_caisse
+
+    cas = await _etablissements_propres(db_session, seconde_base)
+    un = sorted(cas.sites_a)[0]
+    numeros = [await commande_en_base(cas.base_a, un, statut="annulee", tentatives=1) for _ in range(2)]
+    c = await schema.connecter(cas.base_a)
+    try:
+        await c.execute("UPDATE mark.resto_commande SET annulation_a_dire_le = now() - interval '1 hour' WHERE numero = ANY($1::uuid[])", [uuid.UUID(n) for n in numeros])
+    finally:
+        await c.close()
+    vues = []
+
+    async def dire_l_annulation(_connexion, _org, _etab, _prise, numero, **_plus):
+        vues.append(str(numero))
+        if len(vues) == 1:
+            raise RuntimeError("panne sur la première")
+
+    async def prise_de_l_etablissement(_contexte):
+        return PriseQuiAnnule()
+
+    monkeypatch.setattr(rat, "prise_de_l_etablissement", prise_de_l_etablissement)
+    monkeypatch.setattr(annulation_caisse, "dire_l_annulation", dire_l_annulation)
+    await rat.rattrapage_des_envois(None, bases=[(cas.a, cas.base_a)], secours=Secours())
+    assert sorted(vues) == sorted(numeros), vues
