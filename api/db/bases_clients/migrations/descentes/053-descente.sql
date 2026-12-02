@@ -4,10 +4,16 @@
 -- =====================================================================
 SET search_path = mark;
 
-ALTER TABLE resto_reglage_type ADD COLUMN IF NOT EXISTS fin_aujourd_hui time;
-ALTER TABLE resto_reglage_type ADD COLUMN IF NOT EXISTS fin_aujourd_hui_le date;
-ALTER TABLE resto_reglage_type DROP CONSTRAINT IF EXISTS resto_reglage_type_fin_aujourd_hui_check;
-ALTER TABLE resto_reglage_type ADD CONSTRAINT resto_reglage_type_fin_aujourd_hui_check
-    CHECK ((fin_aujourd_hui IS NULL) = (fin_aujourd_hui_le IS NULL));
+DO $$
+BEGIN
+    -- D2 : rejouable sur une base dont les tables du module sont déjà descendues (la table peut manquer).
+    IF to_regclass('mark.resto_reglage_type') IS NOT NULL THEN
+        ALTER TABLE mark.resto_reglage_type ADD COLUMN IF NOT EXISTS fin_aujourd_hui time;
+        ALTER TABLE mark.resto_reglage_type ADD COLUMN IF NOT EXISTS fin_aujourd_hui_le date;
+        ALTER TABLE mark.resto_reglage_type DROP CONSTRAINT IF EXISTS resto_reglage_type_fin_aujourd_hui_check;
+        ALTER TABLE mark.resto_reglage_type ADD CONSTRAINT resto_reglage_type_fin_aujourd_hui_check
+            CHECK ((fin_aujourd_hui IS NULL) = (fin_aujourd_hui_le IS NULL));
+    END IF;
+END $$;
 
 DELETE FROM schema_version WHERE version = 53;

@@ -14,7 +14,6 @@
   "tests/mark/test_restauration_tva_figee.py::test_la_ventilation_survit_a_la_purge_sans_doubler",
   "tests/mark/test_restauration_tva_figee.py::test_une_commande_sans_taux_est_dans_le_taux_inconnu",
   "tests/mark/test_restauration_temps_route.py::test_la_pause_ferme_le_type_seulement_est_gardee_quand_elle_est_absente_et_levee_par_null",
-  "tests/mark/test_restauration_classeur_tables.py::test_chaque_migration_monte_se_descend_et_remonte",
   "tests/mark/partie_1/test_l00_glossaire.py::test_noms_du_fork",
   "tests/mark/partie_1/test_l02_contrat.py::test_schema_fiche_identique_au_banc[300]",
   "tests/mark/partie_1/test_l02_contrat.py::test_schema_fiche_identique_au_banc[300b]"
