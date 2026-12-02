@@ -44,7 +44,7 @@ def _alertes(monkeypatch) -> list[tuple[str, str]]:
 
     vues: list[tuple[str, str]] = []
 
-    async def notifier(_organisation, sujet, texte):
+    async def notifier(_organisation, sujet, texte, *, portee: str = "tous"):  # A-3 : le secours dit sa portée (décor)
         vues.append((sujet, texte))
 
     monkeypatch.setattr(notification, "notifier", notifier)

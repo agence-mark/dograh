@@ -18,6 +18,8 @@ import asyncio
 import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -207,10 +209,27 @@ def texte_du_secours(commande: dict | None, raison: str, detail: str = "", telep
     return entree.sujet.format(**valeurs), corps
 
 
-async def secours_par_defaut(organization_id: int | None, sujet: str, texte: str) -> Any:
-    from api.services.apres_appel.notification import notifier
+# A-3 (03-envoi-et-alertes § A et B, INV-24) : .mark ne reçoit que SES pannes (caisse muette, accès refusé, erreur de notre code, total non relu, base illisible) ; toute autre raison
+# est une affaire du restaurant seul. Le secours garde sa forme (organisation, sujet, texte) : la raison pose sa portée pour le secours par défaut, qui l'envoie à ``notifier``.
+RAISONS_DE_PANNE_DE_MARK = frozenset({"erreur de .mark, pas de la caisse", "la caisse refuse notre accès", "la caisse ne répond pas", "panne_de_base"})
+_PORTEE_DU_SECOURS: ContextVar[str] = ContextVar("portee_du_secours", default="organisation")
 
-    return await notifier(organization_id, sujet, texte)
+
+@contextmanager
+def portee_du_secours(panne_de_mark: bool):
+    """Le secours lancé dans ce bloc part au restaurant ET à .mark (une panne de .mark), sinon au restaurant seul. À poser AVANT de créer la tâche (``wait_for``)."""
+    jeton = _PORTEE_DU_SECOURS.set("tous" if panne_de_mark else "organisation")
+    try:
+        yield
+    finally:
+        _PORTEE_DU_SECOURS.reset(jeton)
+
+
+async def secours_par_defaut(organization_id: int | None, sujet: str, texte: str) -> Any:
+    """Le courriel : au restaurant seul (A-3), sauf une panne de .mark (``portee_du_secours``) qui part aussi à .mark."""
+    from api.services.apres_appel import notification
+
+    return await notification.notifier(organization_id, sujet, texte, portee=_PORTEE_DU_SECOURS.get())
 
 
 async def _dire(connexion, organization_id: int | None, etablissement_id: int, numero: str, avant: str | None, apres: str | None) -> None:
@@ -444,7 +463,8 @@ async def _prevenir_d_un_total_non_relu(connexion, organization_id: int | None, 
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is not None:
         sujet, texte = texte_du_total_non_relu(commande)
-        await secours(organization_id, sujet, texte)
+        with portee_du_secours(True):  # table 03 § B : « total non relu » est une panne de .mark
+            await secours(organization_id, sujet, texte)
 
 
 async def _prevenir_d_un_ecart_de_total(connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, notre_total: int, total_caisse: int) -> None:
@@ -489,7 +509,8 @@ async def alerter_sans_commande(
         )
         logger.info(f"[.mark] Rescue ladder without an order ({raison}): {bilan}")
         sms_parti = bilan["sms"] > 0
-    courriel_parti = await sans_lever(secours(organization_id, sujet, texte), f"The rescue message ({raison})")
+    with portee_du_secours(raison in RAISONS_DE_PANNE_DE_MARK):
+        courriel_parti = await sans_lever(secours(organization_id, sujet, texte), f"The rescue message ({raison})")
     return sms_parti or courriel_parti
 
 
@@ -582,5 +603,6 @@ async def alerter(
         allergie=allergie,
     )
     logger.info(f"[.mark] Order {numero}: rescue ladder {bilan}")
-    courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the rescue message")
+    with portee_du_secours(raison in RAISONS_DE_PANNE_DE_MARK):
+        courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the rescue message")
     return courriel_parti or bilan["sms"] > 0 or bilan["ticket"] == "pose"
