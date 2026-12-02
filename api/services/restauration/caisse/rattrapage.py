@@ -108,13 +108,20 @@ async def rattrapage_des_envois(
         await _poser_les_annulations_restees(connexion, organization_id, nom_base, annulations_a_poser, secours or secours_par_defaut)
         await _alerter_les_allergies_restees(connexion, organization_id, fiches_aux_notes, secours or secours_par_defaut)
         for etablissement_id in await liaison_db.ids_des_sites(connexion):
-            envoyees += await _partir_les_retenues_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
-            await _regler_les_annulations_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
-            for numero in await liaison_db.commandes_a_reprendre(connexion, etablissement_id):
-                await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, transport=transport, secours=secours, connexion=connexion)
-                envoyees += 1
-            await _retirer_les_anciennes(connexion, organization_id, nom_base, etablissement_id, transport, secours or secours_par_defaut)
-            await _reprendre_les_annulations(connexion, organization_id, nom_base, etablissement_id, transport, secours)
+            try:  # D1-19 : un établissement mal relié (prise sans accès, caisse en panne) n'arrête pas les suivants de la base ; il est repris au passage suivant
+                envoyees += await _un_etablissement(connexion, organization_id, nom_base, etablissement_id)
+            except Exception as erreur:  # noqa: BLE001 -- rejoué au passage suivant, sans effet double
+                logger.error(f"[.mark] Restaurant catch-up failed for establishment {etablissement_id} of organization {organization_id}: {type(erreur).__name__}")
+        return envoyees
+
+    async def _un_etablissement(connexion, organization_id: int, nom_base: str, etablissement_id: int) -> int:
+        envoyees = await _partir_les_retenues_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
+        await _regler_les_annulations_des_appels_finis(connexion, organization_id, nom_base, etablissement_id, etats_des_appels, secours or secours_par_defaut)
+        for numero in await liaison_db.commandes_a_reprendre(connexion, etablissement_id):
+            await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, transport=transport, secours=secours, connexion=connexion)
+            envoyees += 1
+        await _retirer_les_anciennes(connexion, organization_id, nom_base, etablissement_id, transport, secours or secours_par_defaut)
+        await _reprendre_les_annulations(connexion, organization_id, nom_base, etablissement_id, transport, secours)
         return envoyees
 
     return await par_base(bases, travail)
