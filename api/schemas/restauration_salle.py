@@ -274,8 +274,17 @@ class EnvoiRendu(BaseModel):
     trous: list[str]
 
 
+class EnvoiEnEchecRendu(BaseModel):
+    """Un SMS qui n'est pas parti (D2-I5) : ni numéro, ni texte, ni clé ; la cause est un code (``delai``, ``fournisseur`` ou ``erreur``)."""
+
+    declencheur: str
+    cause: Literal["delai", "fournisseur", "erreur"]
+    le: datetime
+
+
 class EnvoisRendus(BaseModel):
     envois: list[EnvoiRendu]
+    echecs: list[EnvoiEnEchecRendu] = []  # les 20 derniers envois non partis de l'établissement, les plus récents d'abord
 
 
 class EnvoiDemande(BaseModel):

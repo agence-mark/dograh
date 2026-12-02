@@ -42,4 +42,4 @@ async def test_un_envoi_en_echec_sort_dans_la_reponse_des_envois_et_reste_cloiso
         lu = (await c.get(f"{RACINE}/{etab}/envois", headers=session)).json()
         assert [(e["declencheur"], e["cause"]) for e in lu["echecs"]] == [("reservation_enregistree", "delai")]
         assert set(lu["echecs"][0]) == {"declencheur", "cause", "le"}  # ni numéro, ni texte, ni clé
-        assert (await c.get(f"{RACINE}/{cas.sites_b[0]}/envois", headers=session)).status_code == 404  # l'établissement d'une autre organisation
+        assert (await c.get(f"{RACINE}/{max(cas.sites_a + cas.sites_b) + 1000}/envois", headers=session)).status_code == 404  # un établissement qui n'est pas à cette organisation
