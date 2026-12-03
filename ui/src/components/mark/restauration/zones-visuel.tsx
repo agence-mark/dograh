@@ -11,13 +11,14 @@ export const couleurZone = (rang: number) => `var(--zone-${(rang % 5) + 1})`;
 
 const euros = (c: number) => `${(c / 100).toFixed(c % 100 ? 2 : 0).replace(".", ",")} €`;
 
-/** Le texte d'une zone : son prix (« Gratuit » à 0), son minimum, ou les deux, selon ce qui est réglé. */
+/** Le texte d'une zone, champ par champ : son prix (« Gratuit » à 0, « Frais non saisis » si vide), son minimum (rien à 0, « Minimum non saisi » si vide). */
 export function texteZone(z: { frais_centimes: number | null; minimum_centimes: number | null }, t: Traduire) {
   const parts: string[] = [];
-  if (z.frais_centimes !== null) parts.push(z.frais_centimes === 0 ? t("Gratuit", "Free") : euros(z.frais_centimes));
-  if (z.minimum_centimes) parts.push(`min ${euros(z.minimum_centimes)}`);
-  if (z.frais_centimes === null && z.minimum_centimes === null) return t("Non saisi", "Not set"); // DC-1 (P8) : un vide est inconnu, jamais « sans condition »
-  return parts.join(" · ") || t("Sans condition", "No condition");
+  // DC-1 (P8) : un vide est inconnu, jamais « gratuit » ni « sans condition » ; chaque champ le dit pour lui-même
+  parts.push(z.frais_centimes === null ? t("Frais non saisis", "Fee not set") : z.frais_centimes === 0 ? t("Gratuit", "Free") : euros(z.frais_centimes));
+  if (z.minimum_centimes === null) parts.push(t("Minimum non saisi", "Minimum not set"));
+  else if (z.minimum_centimes) parts.push(`min ${euros(z.minimum_centimes)}`);
+  return parts.join(" · ");
 }
 
 /** Badge d'une zone : fond doux et pastille de sa couleur, texte à l'encre. Cliquable si `onClick`. */

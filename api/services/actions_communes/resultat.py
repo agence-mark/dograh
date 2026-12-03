@@ -108,15 +108,21 @@ def question_apres_enregistrement(ctx) -> str | None:
     return _phrase_du_code_dans_un_resultat(ctx, APRES_ENREGISTREMENT)
 
 
-def phrase_du_code(ctx, motif_id: str, rang: int = 0, **valeurs: str) -> str | None:
+def phrase_du_code(ctx, motif_id: str, rang: int = 0, *, frais_inconnus: bool = False, **valeurs: str) -> str | None:
     """C6 : une phrase réglée du catalogue, ses variables remplacées (``{total}``…) et RIEN d'autre : le code ne compose pas la phrase, il remplit celle de l'écran. ``rang`` fait tourner les
-    variantes (Q3 = A) : l'appelant le tient (une fois par phrase dite). Seules les variables déclarées par le motif sont remplacées. ``None`` : éteinte. ⛔ Ne lève jamais."""
+    variantes (Q3 = A) : l'appelant le tient (une fois par phrase dite). Seules les variables déclarées par le motif sont remplacées. ``frais_inconnus`` (DC-1) : la variante du code qui dit « hors frais de livraison » (motifs du total). ``None`` : éteinte. ⛔ Ne lève jamais."""
     from api.services.phrases.catalogue import MOTIFS
 
     texte = _phrase_du_code_dans_un_resultat(ctx, motif_id, rang)
     motif = MOTIFS.get(motif_id)
     if texte is None or motif is None:
         return texte
+    if frais_inconnus:
+        from api.services.phrases.catalogue import VARIANTES_FRAIS_INCONNUS
+
+        variantes = VARIANTES_FRAIS_INCONNUS.get(motif_id)
+        if variantes:
+            texte = variantes[rang % len(variantes)]  # DC-1 : la variante portée par le code (la phrase réglée reste la règle quand les frais sont connus)
     for nom in motif.variables:
         if nom in valeurs:
             texte = texte.replace("{" + nom + "}", str(valeurs[nom]))

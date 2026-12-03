@@ -1838,7 +1838,7 @@ def _phrase_du_total(ctx: Any, p: dict[str, Any], nee: dict[str, Any] | None) ->
         return None
     # 7c : le rang compte les relectures (une par tour), jamais la parité de la version du panier (un remplacement en ajoute deux : la même variante revenait)
     rang = J.noter(p, CLE_RELECTURES_DU_TOTAL, nee.get("nee_au_tour")) - 1
-    phrase = phrase_du_code(ctx, motif, rang, total=montant_en_lettres(relecture["total"]))
+    phrase = phrase_du_code(ctx, motif, rang, total=montant_en_lettres(relecture["total"]), frais_inconnus=bool(relecture.get("frais_inconnus")))
     fiche = getattr(ctx, "fiche", None)
     if phrase and isinstance(fiche, dict):
         etat = PAROLE.etat_du_tour(fiche)
@@ -1867,7 +1867,7 @@ def _phrase_du_changement(ctx: Any, p: dict[str, Any], dernier: Resultat | None)
     total = (p.get("enregistree") or {}).get("total")
     if dernier is None or dernier.statut not in STATUTS_ENREGISTRES or not dernier.faits.get("remplace") or total in (None, ""):
         return None
-    return phrase_du_code(ctx, TOTAL_APRES_CHANGEMENT, int(p.get("version") or 0), total=montant_en_lettres(int(total)))
+    return phrase_du_code(ctx, TOTAL_APRES_CHANGEMENT, int(p.get("version") or 0), frais_inconnus=bool(dernier.faits.get("frais_inconnus")), total=montant_en_lettres(int(total)))  # DC-1 : frais inconnus, le total est dit hors frais
 
 
 def _phrase_du_numero_de_commande(ctx: Any, p: dict[str, Any], dernier: Resultat | None) -> str | None:

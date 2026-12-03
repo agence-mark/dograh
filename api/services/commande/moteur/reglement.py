@@ -236,6 +236,7 @@ def poser_la_relecture(source: Source, p: dict[str, Any], chiffre: Resultat) -> 
     ETAPE.transition(p, ETAPE.RELECTURE_POSEE, l_accord_vaut=meme_relecture, relecture={
         "empreinte": P.empreinte(p), "jeton": uuid.uuid4().hex, "version": p["version"], "telephone": p["client"].get("telephone"),
         "recapitulatif": True, "total": total, "motif_du_total": motif_du_total,
+        **({"frais_inconnus": True} if chiffre.faits.get("frais_inconnus") else {}),  # DC-1 : le code dit la variante « hors frais » du total
     })
     p["derniere_lecture"], p["derniere_lecture_mode"], p["derniere_lecture_heure"] = maintenant, p["mode"], p.get("heure_voulue_dite")
     return avec_le_panier(_r("INCOMPLETE", faits, "", "relecture"), p, total=total)

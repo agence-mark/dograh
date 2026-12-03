@@ -78,7 +78,7 @@ export function OngletLivraison() {
     };
     const ajouter = async () => {
         const km = Math.min(RAYON_LU_KM, Math.round(((zones.at(-1)?.cercle_km ?? 0) + 4) * 10) / 10);
-        const neuve: Zone = { id: null, nom: `${t("Zone", "Zone")} ${zones.length + 1}`, forme: mode === "rayons" ? "rayon" : "communes", cercle_km: km, communes: [], exclues: [...new Set(zones.flatMap((z) => z.exclues))], frais: 500, minimum: 3000, gratuite_des: null, delai: 60 };
+        const neuve: Zone = { id: null, nom: `${t("Zone", "Zone")} ${zones.length + 1}`, forme: mode === "rayons" ? "rayon" : "communes", cercle_km: km, communes: [], exclues: [...new Set(zones.flatMap((z) => z.exclues))], frais: null, minimum: null, gratuite_des: null, delai: null }; // DC-1 (P8) : un nouveau cercle naît vide (inconnu), jamais de frais, de minimum ni de délai inventés
         if (await ecrire([...zones, neuve], { fr: `Cercle de ${km} km ajouté.`, en: `${km} km circle added.` })) setZone(-1);
     };
 
