@@ -107,7 +107,7 @@ async def _ecrire_les_services(connexion: asyncpg.Connection, site: int, f: Mapp
                 "UPDATE mark.resto_reglage_type SET planifiee_permise = $3, jours_a_l_avance = $4, delai_minimal = $5 WHERE site_id = $1 AND type = $2",
                 site, type_, bool(plus_tard.get("permise")), int(plus_tard.get("jours_a_l_avance") or 0), int(plus_tard.get("delai_minimal") or 0),
             )
-    # 10B-f2 : une zone sans minimum n'est pas écrite (la colonne est NOT NULL à 0 : elle dirait « pas de minimum » au lieu de « non renseigné ») ; elle reste à compléter.
+    # 10B-f2 : une zone sans minimum n'est pas écrite (décision D3 : jamais mise en ligne sans son minimum) ; elle reste à compléter. (Depuis la 064 la colonne accepte l'inconnu : c'est la règle D3, plus la colonne, qui l'exige.)
     zones = [z for z in f.get("zones") or [] if isinstance(z, Mapping) and isinstance(z.get("minimum"), int) and str(z.get("nom") or "").strip()]
     if zones:
         for rang, z in enumerate(zones):
@@ -117,7 +117,7 @@ async def _ecrire_les_services(connexion: asyncpg.Connection, site: int, f: Mapp
             if existante is None:  # lot 19 bis (K-reinst) : une zone déjà là est gardée telle quelle (réglée au portail : minimum, frais, gratuité), jamais supprimée ; seule une zone neuve entre
                 await connexion.execute(
                     "INSERT INTO mark.resto_zone (site_id, nom, forme, communes, rayon_km, minimum, frais, delai, gratuite_des, ordre, couleur) "
-                    "VALUES ($1, $2, $3, $4::text[], $5, $6, coalesce($7, 0), $8, $9, $10, $10 + 1)",  # frais : 0 = « sans frais » ; le délai ($8) reste NULL s'il est inconnu (C2 point 29)
+                    "VALUES ($1, $2, $3, $4::text[], $5, $6, $7, $8, $9, $10, $10 + 1)",  # frais ($7) et délai ($8) restent NULL s'ils sont inconnus (DC-1, C2 point 29) ; un 0 saisi reste 0
                     site, *valeurs,
                 )
 
@@ -190,7 +190,7 @@ async def _poser_les_synonymes_du_formulaire(connexion: asyncpg.Connection, site
 async def faits_de_l_etablissement(connexion: asyncpg.Connection, etablissement_id: int) -> dict[str, Any]:
     """Ce que la BASE porte pour l'établissement : chaque donnée B qu'elle peut dire présente ou absente (lot 19 bis, S7 : le formulaire figé à l'installation
     ne fait plus foi, ce qui est saisi à l'écran compte, ce qui est vidé manque). Ne disent rien (absents d'ici, le contrôle relit alors le formulaire) :
-    les moyens de paiement, les allergènes et les frais et délai des zones (voir plus bas), dont la base porte une valeur par défaut qu'on ne distingue pas d'une saisie."""
+    les moyens de paiement et les allergènes (voir plus bas), dont la base porte une valeur par défaut qu'on ne distingue pas d'une saisie."""
     id_ = etablissement_id
     un = connexion.fetchval
     types_ouverts_sans_delai = await un(
@@ -211,8 +211,10 @@ async def faits_de_l_etablissement(connexion: asyncpg.Connection, etablissement_
     }
     # 10B-f2 (D3) : une zone n'est écrite qu'avec son minimum (installation) ou par le portail : sa présence ici dit que le minimum est saisi.
     faits["zones.ecrites"] = [r["nom"] for r in await connexion.fetch("SELECT nom FROM mark.resto_zone WHERE site_id = $1", id_)]
-    if not zones:  # sans zone, rien à dire de leurs frais ; avec des zones la base ne dit RIEN (frais et délai : NOT NULL à 0, « 0 » et « non saisi » ne se distinguent pas ; Pierre A6)
+    if not zones:  # sans zone, rien à dire de leurs frais ; avec des zones, DC-1 (064) : un vide (NULL) est « non saisi », un 0 saisi est « gratuit » : la base le dit
         faits["zones.frais_et_delai"] = False
+    else:
+        faits["zones.frais_et_delai"] = not await un("SELECT count(*) FROM mark.resto_zone WHERE site_id = $1 AND (frais IS NULL OR delai IS NULL)", id_)
     return faits
 
 

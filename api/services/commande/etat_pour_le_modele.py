@@ -103,7 +103,8 @@ class SourceQuiRetient:
         try:
             zone = (getattr(r, "faits", None) or {}).get("zone") or {}
             if getattr(r, "statut", None) == "RETENU" and zone.get("id") is not None:
-                self.minimums[str(zone["id"])] = int(zone.get("minimum") or 0)
+                if zone.get("minimum") is not None:  # DC-1 : un minimum non saisi est inconnu, il ne se retient pas comme « 0 »
+                    self.minimums[str(zone["id"])] = int(zone["minimum"])
         except Exception:  # noqa: BLE001
             pass
         return r

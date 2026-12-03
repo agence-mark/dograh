@@ -474,7 +474,7 @@ async def _zone_de_livraison(connexion: asyncpg.Connection, etablissement_id: in
     zone = await zone_de_l_etablissement(connexion, etablissement_id, zone_id)
     if zone is None:
         return None, 0, _refus("HORS_ZONE")
-    if sous_total < zone["minimum"]:
+    if zone["minimum"] is not None and sous_total < zone["minimum"]:  # DC-1 : un minimum non saisi (``None``) est inconnu, jamais « 0 » ni un refus : la commande s'enregistre
         return None, 0, _refus("MINIMUM_NON_ATTEINT", minimum=zone["minimum"], sous_total=sous_total, minimum_dit=montant_en_lettres(zone["minimum"]))  # F3 (C7) : le montant en lettres
     return zone, livraison_offerte.brique_off4_frais_retires(zone, sous_total)["frais"], None  # lot 14 (OFF4) : la règle nommée
 
@@ -536,7 +536,7 @@ async def chiffrer_panier(
     calculees, sous_total, erreur = _lignes(panier, lignes, await deja_commandees(connexion, etablissement_id, remplace))
     if erreur:
         return erreur
-    frais, delai_zone, offerte = 0, None, False  # ``delai_zone`` : ``None`` = « non renseigné » (C2 point 29), jamais 0
+    frais, delai_zone, offerte, frais_inconnus = 0, None, False, False  # ``delai_zone`` : ``None`` = « non renseigné » (C2 point 29), jamais 0
     if mode == "livraison" and zone_id:
         zone, frais, erreur = await _zone_de_livraison(connexion, etablissement_id, zone_id, sous_total)
         if erreur:
@@ -546,6 +546,7 @@ async def chiffrer_panier(
             return erreur
         delai_zone = zone["delai"]
         offerte = livraison_offerte.brique_off4_frais_retires(zone, sous_total)["livraison_offerte"]
+        frais_inconnus = livraison_offerte.frais_inconnus(zone, sous_total)
     # Lot 7 : les remises, choisies au mieux pour le client, calculées au centime ; ce que l'agent dit vient d'ici.
     retenues, offertes, _ = await _remises_du_panier(connexion, etablissement_id, panier, mode, calculees, sous_total, moment_de_la_commande(servi_le, moment), client, None, codes)
     offerts_total = sum(l["prix_unitaire"] * l["quantite"] for l in offertes)
@@ -554,6 +555,7 @@ async def chiffrer_panier(
         "OK",
         {
             "lignes": calculees, "sous_total": sous_total, "frais": frais, "delai_zone": delai_zone, "livraison_offerte": offerte,
+            **({"frais_inconnus": True} if frais_inconnus else {}),  # DC-1 : des frais non saisis ne sont jamais « gratuits », le modèle dit qu'ils seront confirmés
             "offerts": [{"code_caisse": l["code_caisse"], "nom": l["nom"], "prix_unitaire": l["prix_unitaire"], "quantite": l["quantite"]} for l in offertes],
             "remises": [
                 {"ref": r["ref"], "nom": r["nom"], "mecanisme": r["mecanisme"], "montant": r["montant"], "phrase": r["phrase"], "ref_caisse": r["ref_caisse"]}
@@ -873,6 +875,11 @@ async def _heure_annoncee(
     return annonce, annonce["annonce"].prete
 
 
+def _frais_inconnus(a: Any) -> bool:
+    """DC-1 : une livraison dont la zone n'a pas de frais saisis (et sans seuil de gratuité atteint)."""
+    return a.mode == "livraison" and a.zone is not None and livraison_offerte.frais_inconnus(a.zone, a.sous_total)
+
+
 async def _remises_et_total(
     connexion: asyncpg.Connection, etablissement_id: int, brouillon: dict, panier: _Panier, calculees: list[dict], sous_total: int, frais: int, moment: datetime
 ) -> tuple[Resultat | None, list[dict], list[dict], int, int]:
@@ -905,6 +912,8 @@ def _enregistree(faits: dict, annonce: dict | None, mode: str, maintenant_: date
         return Resultat("ENREGISTREE", faits)
     if annonce.get("delai_zone_inconnu"):
         faits["heure_sans_le_trajet"] = True  # I2 (audit C2) : zone sans délai connu : l'heure ne compte pas le trajet
+    if annonce.get("delai_type_inconnu"):
+        faits["heure_sans_le_delai"] = True  # DC-1 : le temps de préparation n'est pas saisi : l'heure ne compte aucun délai, jamais une promesse ferme
     a = annonce["annonce"]
     faits["annonce"] = {"format": a.format, "minutes": a.minutes, "debut": a.debut, "fin": a.fin, "dite": dite(a, fuseau)}
     faits["quand_dit"] = dite(a, fuseau)
@@ -1089,6 +1098,8 @@ async def enregistrer_commande(
     if declencher_envoi is not None:
         await declencher_envoi(numero)  # l'envoi : après l'enregistrement validé, clé de tâche = le numéro
     faits = {"numero": str(numero), "numero_court": numero_court, "heure_annoncee": a.heure_annoncee, "total": a.total}
+    if _frais_inconnus(a):
+        faits["frais_inconnus"] = True  # DC-1 : la commande est enregistrée, ses frais de livraison seront confirmés (jamais « gratuits »)
     return _enregistree(faits, annonce, a.mode, a.maintenant, a.fuseau)
 
 
@@ -1115,6 +1126,8 @@ async def reecrire_la_commande(
         actuel = await connexion.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1 AND site_id = $2", numero, etablissement_id)
         return Resultat("INTROUVABLE", {"numero": str(numero)}) if actuel is None else Resultat("INTERDIT", {"numero": str(numero), "statut_actuel": actuel})
     faits = {"numero": str(numero), "numero_court": numero_court, "heure_annoncee": a.heure_annoncee, "total": a.total}
+    if _frais_inconnus(a):
+        faits["frais_inconnus"] = True  # DC-1 : la commande est enregistrée, ses frais de livraison seront confirmés (jamais « gratuits »)
     return _enregistree(faits, annonce, a.mode, a.maintenant, a.fuseau)
 
 
