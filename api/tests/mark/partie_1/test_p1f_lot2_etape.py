@@ -375,3 +375,23 @@ def test_a_clore_n_est_admis_que_si_c_est_tout_figure_dans_les_gestes_joues():
     avec = SimpleNamespace(observations=[SimpleNamespace(fiche={"ajouter": []}), SimpleNamespace(fiche={"c_est_tout": True})])
     assert C.rc16_etape(sans, SimpleNamespace(apres=p))[0][0] == "RC16"
     assert C.rc16_etape(avec, SimpleNamespace(apres=p)) == []
+
+
+# CMD-7 (99-a-valider, 01-commande A.3 cases 1 et 3, Pierre/Evan : « une règle à un seul endroit ») : un « oui » et un enregistrement sans relecture posée sont « impossible » dans la table,
+# comme la porte ne les laisse déjà pas passer.
+@pytest.mark.parametrize("avant", [E.EN_COURS, E.A_CLORE])
+@pytest.mark.parametrize("evenement", [E.ACCORD_DONNE, E.ENREGISTREE_EN_BASE])
+def test_cmd7_un_oui_ou_un_enregistrement_sans_relecture_est_impossible_dans_la_table(avant, evenement):
+    assert (avant, evenement) not in E._ARRIVEE
+    p = P.nouveau()
+    p["etape"] = avant
+    with pytest.raises(ValueError):
+        E.transition(p, evenement, faits={"numero": "1"}, empreinte="e")
+    assert p["etape"] == avant
+
+
+# CMD-8 (99-a-valider, 01-commande A.3 case 4) : « l'enregistrement défait » n'est jamais émis : il n'existe plus.
+def test_cmd8_l_enregistrement_defait_n_existe_plus():
+    assert not hasattr(E, "ENREGISTREMENT_DEFAIT")
+    assert "enregistrement_defait" not in E.EVENEMENTS
+    assert all(ev != "enregistrement_defait" for (_, ev) in E._ARRIVEE)
