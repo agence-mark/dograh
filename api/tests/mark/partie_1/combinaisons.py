@@ -67,6 +67,7 @@ class Observation:
     relance_du_fait: bool = False  # lot 7b-C5 : le modèle a déjà été relancé avec le fait dans ce tour (le plafond d'une relance par tour)
     identique: bool = False  # PE-1 : la fiche est celle du tour d'avant ; le juge attend le panier inchangé ET le refus qui fait demander « un de plus ou le même ? »
     base_avant: dict[str, Any] | None = None  # T15 (b) : la commande de ``resto_commande`` telle que l'observation d'avant (ou la fin de la recette) l'a lue
+    version_accordee: Counter | None = None  # CMD-11 : la version accordée que le JUGE tenait avant ce geste (``Partie.version_accordee``) ; inconnue = ``None``
 
     @property
     def dit_par_le_code(self) -> str:
@@ -518,7 +519,8 @@ class Partie:
             consigne = R.consigne_de_relance(self.p, e.fiche_de_l_appel, PAROLE.etat_du_tour(e.fiche_de_l_appel))
         base, prise = await self._lire_la_base()
         o = Observation(nom, avant, copy.deepcopy(self.p), retour, textes, decision, attendu, fiche, duree, consigne, base, prise, nombre_de_fins if fiche is not None else 0,
-                        relance_du_fait=PAROLE.etat_du_tour(e.fiche_de_l_appel).relance_du_fait, identique=identique, base_avant=self.base_d_avant)
+                        relance_du_fait=PAROLE.etat_du_tour(e.fiche_de_l_appel).relance_du_fait, identique=identique, base_avant=self.base_d_avant,
+                        version_accordee=None if self.version_accordee is None else Counter(self.version_accordee))
         self.base_d_avant = base
         self.observations.append(o)
         # CMD-11 (second audit, coordinateur 03/12 13 h 12) : la version de référence ne bouge qu'à un « oui » (ou quand la question du changement tombe) : tant que « c'est bon ? » attend,
@@ -798,11 +800,28 @@ def _annule_la_commande_rouverte(o: Observation) -> bool:
 A_FAIRE_DE_LA_VERSION_D_AVANT = "dis-lui avec tes mots que sa commande reste comme avant"
 
 
+def _est_un_non(o: Observation) -> bool:
+    """La réponse de la fiche est un « non » (``refuse``, ou ``refuse}`` que B5 lit « refuse »)."""
+    sens = ((o.fiche or {}).get("reponse") or {}).get("sens") if isinstance((o.fiche or {}).get("reponse"), dict) else None
+    return str(sens or "").strip().strip("}").strip() == "refuse"
+
+
+def _non_a_c_est_bon(o: Observation) -> bool:
+    """CMD-11 : la fiche répond « non » à la question « c'est bon ? » d'un changement."""
+    return question(o.avant).get("type") == TYPE_CHANGEMENT_A_RELIRE and _est_un_non(o)
+
+
 def _version_d_avant_remise(o: Observation) -> bool:
     """CMD-11 : la fiche répond « non » à la question « c'est bon ? » d'un changement, et le retour de cette réponse porte le fait ``version_d_avant_reste``."""
-    if question(o.avant).get("type") != TYPE_CHANGEMENT_A_RELIRE:
+    if not _non_a_c_est_bon(o):
         return False
     return any(x.get("operation") == "reponse" and (x.get("faits") or {}).get("version_d_avant_reste") is True for x in (o.retour or {}).get("resultats") or [])
+
+
+def _non_seul(o: Observation) -> bool:
+    """CMD-11, R-G du juge E18 (coordinateur 03/12) : le « non » est seul quand le panier d'après EST la version accordée (rien d'ajouté ni de changé après lui) ; version accordée
+    inconnue = pas seul (l'exigence « changée » reste)."""
+    return _version_d_avant_remise(o) and o.version_accordee is not None and lignes_de(o.apres) == o.version_accordee
 
 
 def rc4(o: Observation) -> list[Faute]:
@@ -824,8 +843,16 @@ def rc4(o: Observation) -> list[Faute]:
         fait = (("enregistree",) if not avant_e else ("changee", "enregistree"), "enregistrée" if not avant_e else "changée")  # changée : le changement ou la nouvelle confirmation (l'heure)
     if o.fiche is not None and not o.avant.get("annulee") and o.apres.get("annulee"):
         fait = (("annulee", "annulee_en_cours"), "annulée")  # les deux faits d'une annulation (enregistrée puis annulée ; en cours, ``annuler``)
-    if fait and fait[1] == "changée" and _version_d_avant_remise(o):
-        # CMD-11 (coordinateur 03/12 12 h 18 et 13 h 12, grave : « un seul fait juste ») : au « non » à « c'est bon ? », la commande revient à la version accordée ; ce retour se dit par
+    if o.fiche is not None and apres_e and _non_a_c_est_bon(o) and not _non_seul(o):
+        # CMD-11, R-G du juge E18 (coordinateur 03/12) : « non » suivi d'un ajout ou d'un autre changement dans la même fiche = DEUX faits : ``version_d_avant_reste`` puis le fait
+        # accompli « changée » du nouveau changement ; l'exigence « changée » ne tombe QUE si le panier d'après est la version accordée (le « non » est seul)
+        fait = (("changee", "enregistree"), "changée")
+        if not _version_d_avant_remise(o):
+            f.append(("RC4", "un « non » à « c'est bon ? » : le retour ne porte pas le fait « version_d_avant_reste » (la version revenue n'est pas dite)"))
+        if A_FAIRE_DE_LA_VERSION_D_AVANT not in str(r.get("a_faire") or ""):
+            f.append(("RC4", f"la version d'avant est remise puis un changement est fait : le modèle n'a pas la consigne de dire que la commande reste comme avant (a_faire : « {r.get('a_faire')} »)"))
+    elif fait and fait[1] == "changée" and _non_seul(o):
+        # CMD-11 (coordinateur 03/12 12 h 18 et 13 h 12, grave : « un seul fait juste ») : au « non » SEUL à « c'est bon ? », la commande revient à la version accordée ; ce retour se dit par
         # UN seul fait au modèle, ``version_d_avant_reste``, avec sa consigne (« Je garde votre margherita. »), jamais par un fait accompli « changée » en plus
         if dit_fait := (o.textes or {}).get("fait_accompli"):
             f.append(("RC4", f"la version d'avant est remise : un fait accompli « {dit_fait} » est donné en plus de « version_d_avant_reste » (un seul fait)"))

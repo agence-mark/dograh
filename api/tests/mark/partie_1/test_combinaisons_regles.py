@@ -13,6 +13,7 @@ Lot 0 des trois modules : la profondeur 1 vit dans ``test_combinaisons_profondeu
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 from types import SimpleNamespace
 
@@ -188,7 +189,7 @@ def test_rc4_la_phrase_dite_doit_etre_celle_du_fait_accompli_vu_rouge():
     assert not C.rc4(_observation(**enregistree, textes={"fait_accompli": enregistree_}))
 
 
-def _non_au_changement(faits: dict, a_faire: str | None, textes: dict | None = None, base_lignes: int = 1, base_total: int = 1090):
+def _non_au_changement(faits: dict, a_faire: str | None, textes: dict | None = None, base_lignes: int = 1, base_total: int = 1090, sens: str = "refuse"):
     """« Mettez-en deux » (enregistrée, 21,80 €, « c'est bon ? » attend) puis « non » : la version accordée (une margherita, 10,90 €) revient."""
     q = {"id": "Q-4", "type": C.TYPE_CHANGEMENT_A_RELIRE, "objet": "changement_a_relire:j"}
     ligne = {"ref": C.MARGHERITA, "code": "PIZ-MARGHERITA-NORMALE", "quantite": 1, "pret": True}
@@ -196,7 +197,8 @@ def _non_au_changement(faits: dict, a_faire: str | None, textes: dict | None = N
     apres = {"enregistree": {"numero": "n1", "total": 1090}, "lignes": [ligne], "mode": "emporter"}
     base = {"numero": "n1", "statut": "retenue", "total": base_total, "mode": "emporter", "lignes": [{"code_caisse": "PIZ-MARGHERITA-NORMALE", "quantite": base_lignes}]}
     retour = {"resultats": [{"operation": "reponse", "faits": faits}], "a_faire": a_faire}
-    return _observation(geste="G24", avant=avant, apres=apres, retour=retour, textes=textes or {}, fiche={"reponse": {"question_id": "Q-4", "sens": "refuse"}}, base=base)
+    return _observation(geste="G24", avant=avant, apres=apres, retour=retour, textes=textes or {}, fiche={"reponse": {"question_id": "Q-4", "sens": sens}}, base=base,
+                        version_accordee=C.Counter({C.MARGHERITA: 1}))  # décor : la version accordée que le juge tenait (une margherita)
 
 
 def test_cmd11_le_non_au_changement_se_juge_par_son_fait_et_par_la_base_vu_rouge(monkeypatch):
@@ -218,6 +220,40 @@ def test_cmd11_le_non_au_changement_se_juge_par_son_fait_et_par_la_base_vu_rouge
     assert C._non(C.Counter({C.MARGHERITA: 2}), {**p, C.CLE_VERSION_ACCORDEE_DU_JUGE: None}) is None, "version accordée inconnue : effet inconnu, le cas échoue"
     assert C._oui(C.Counter({C.MARGHERITA: 2}), p) == C.Counter({C.MARGHERITA: 2})
     assert C._non(C.Counter({C.MARGHERITA: 2}), {}) == C.Counter({C.MARGHERITA: 2}), "« non » sans question de changement : rien ne change"
+
+
+def _non_et_ajout(avec_changee: bool, avec_version: bool = True, ajout: bool = True):
+    """E18 + « non, et une regina » (G24+G5) : la version accordée revient (une margherita), puis la regina entre (20,00 € ici) ; ``ajout=False`` : le « non » est seul."""
+    consigne = C.A_FAIRE_DE_LA_VERSION_D_AVANT + " (la version d'avant est gardée), sans prix, puis demande-lui ce qu'elle veut"
+    o = _non_au_changement({"version_d_avant_reste": True} if avec_version else {}, consigne)
+    margherita = o.apres["lignes"][0]
+    lignes = [margherita, {**margherita, "ref": C.REGINA, "code": "PIZ-REGINA-NORMALE"}] if ajout else [margherita]
+    changee = {"fait": "changee", "total": 2000}
+    apres = {**o.apres, "lignes": lignes, "enregistree": {"numero": "n1", "total": 2000 if ajout else 1090}, **(_fait_dit(changee) if ajout else {})}
+    return dataclasses.replace(o, apres=apres, textes={"fait_accompli": changee} if avec_changee else {})
+
+
+def test_cmd11_non_plus_ajout_donne_deux_faits_vu_rouge(monkeypatch):
+    """Vérification qui remplace, par décision (R-G du juge E18, coordinateur 03/12 ; P8, CMD-11), l'attendu « le fait ``version_d_avant_reste`` lève l'exigence « changée » » de RC4 :
+    un « non » suivi d'un ajout ou d'un autre changement dans la même fiche donne DEUX faits (``version_d_avant_reste``, puis « changée » avec son total et « c'est bon ? ») ;
+    l'exigence « changée » ne tombe que si le panier d'après est la version accordée (le « non » est seul)."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    assert not C.rc4(_non_et_ajout(avec_changee=True)), "les deux faits dits : juste"
+    assert C.rc4(_non_et_ajout(avec_changee=False)), "(a) « non » + ajout sans le fait « changée » : rouge (le changement n'est pas dit)"
+    assert C.rc4(_non_et_ajout(avec_changee=True, avec_version=False)), "« non » + ajout sans ``version_d_avant_reste`` : la version revenue n'est pas dite"
+    assert C.rc4(_non_et_ajout(avec_changee=True, ajout=False)), "(b) « non » seul avec un fait « changée » en trop : rouge"
+    assert not C.rc4(_non_et_ajout(avec_changee=False, ajout=False)), "« non » seul, un seul fait : juste"
+    inconnue = _non_et_ajout(avec_changee=False, ajout=False)
+    assert C.rc4(dataclasses.replace(inconnue, version_accordee=None)), "version accordée inconnue : le « non » n'est pas dit seul, « changée » reste exigé"
+
+
+def test_cmd11_la_version_d_avant_remise_est_un_non(monkeypatch):
+    """Faible de l'audit : ``_version_d_avant_remise`` vérifie que la réponse de la fiche est un « non » (un « oui » qui porterait le fait n'est pas une version remise) ; « refuse} » (B5) est un « non »."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    consigne = C.A_FAIRE_DE_LA_VERSION_D_AVANT
+    assert C._version_d_avant_remise(_non_au_changement({"version_d_avant_reste": True}, consigne))
+    assert C._version_d_avant_remise(_non_au_changement({"version_d_avant_reste": True}, consigne, sens="refuse}"))
+    assert not C._version_d_avant_remise(_non_au_changement({"version_d_avant_reste": True}, consigne, sens="accepte"))
 
 
 def test_rc10_la_relecture_doit_etre_dite_dans_le_tour_ou_elle_est_marquee_vu_rouge():
