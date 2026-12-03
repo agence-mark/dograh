@@ -58,6 +58,29 @@ async def demande_de_rappel_ecriture_perdue(connexion: asyncpg.Connection, appel
         return demande_id
 
 
+async def demande_vide_de_l_appel(connexion: asyncpg.Connection, appel_id: int) -> int | None:
+    """[.mark] Q-N3, 3e audit RE-10 : après-appel éteint, un rendez-vous posé tient à une demande (``rendez_vous.demande_id`` est
+    exigé). La demande de l'appel si elle existe (panne) ; sinon une demande VIDE (type « autre », ni contact ni résumé), née
+    CLOSE : ni « à rappeler » (``v_a_rappeler``), ni ouverte, et NON liée à ``appel.demande_id`` (``v_portail_kpi`` compterait
+    « transmis »). Rattachée à l'appel par ``appel_demande`` seulement. Idempotente (le rejeu la retrouve)."""
+    async with connexion.transaction():
+        appel = await connexion.fetchrow("SELECT demande_id, site_id, debut FROM mark.appel WHERE id = $1 FOR UPDATE", appel_id)
+        if appel is None:
+            return None
+        if appel["demande_id"]:
+            return appel["demande_id"]
+        deja = await connexion.fetchval("SELECT demande_id FROM mark.appel_demande WHERE appel_id = $1 ORDER BY ordre LIMIT 1", appel_id)
+        if deja:
+            return deja
+        demande_id = await connexion.fetchval(
+            "INSERT INTO mark.demande (site_id, type, statut, priorite, creee_le, close_le) VALUES ($1, 'autre', 'close', 2, $2, now()) RETURNING id",
+            appel["site_id"],
+            appel["debut"],
+        )
+        await connexion.execute("INSERT INTO mark.appel_demande (appel_id, ordre, demande_id) VALUES ($1, 1, $2)", appel_id, demande_id)
+        return demande_id
+
+
 async def ecrire_synthese(
     connexion: asyncpg.Connection, appel_id: int, texte: str
 ) -> None:

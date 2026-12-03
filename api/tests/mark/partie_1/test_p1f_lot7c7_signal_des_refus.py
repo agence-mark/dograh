@@ -353,11 +353,12 @@ def _propositions(r) -> list[tuple[str, str]]:
     return pareilles(*[p["quand_dit"] for p in r.faits.get("propositions") or []])
 
 
-A_FAIRE_DU_GROUPE = LIRE.A_FAIRE_DU_GROUPE  # F6 : la consigne d'offre de message ; C7 B9 : une constante de la porte de la réservation (plus de la base), lue par ``RvP``
-GROUPE = [(A_FAIRE_DU_GROUPE, "c'est l'équipe qui s'en occupe")]
+# V-7 (remplace RE-5, décision d'Evan 02/12) : le refus « groupe trop grand » n'existe plus (ni sa consigne d'offre de message, F6) ; les deux refus du grand groupe (``transfert_d_abord``,
+# ``grand_groupe_sans_place``) ne portent aucun texte à vider et ont leurs tests (``test_cloture_l3_v7_grands_groupes``). Audit V-7 (g), règle 1 de Pierre : le cas « au changement » revient,
+# avec l'attendu V-7 (aucune table de sept : ce n'est plus le refus de la taille, c'est la place qui manque, ``complet``).
 
 
-async def _groupe_trop_grand_au_changement(salle_, _mp):
+async def _grand_groupe_au_changement(salle_, _mp):
     n = (await _RESA.creer(salle_)).faits["numero"]
     return await RR.modifier_reservation(salle_.c, salle_.a, n, {"couverts": 7})
 
@@ -369,10 +370,7 @@ CAS_DE_LA_SALLE: list[Cas] = [
     Cas("type_ferme", _type_ferme, "Rv", [], "type_ferme"),
     Cas("ferme", lambda _s, _m: RR._refus("ferme"), "Rv", [], "ferme"),
     Cas("complet", _complet, "Rv", _propositions, "complet"),
-    Cas("groupe_trop_grand_avant_le_jour", lambda s, _m: RR.groupe_trop_grand(s.c, s.a, 25), "RvP", GROUPE, "groupe_trop_grand"),
-    Cas("groupe_trop_grand_de_la_capacite", lambda s, _m: RR.capacite_du_jour(s.c, s.a, _RESA.SAMEDI_20H.date(), 7), "RvP", GROUPE, "groupe_trop_grand"),
-    Cas("groupe_trop_grand_a_l_enregistrement", _creer(couverts=7), "RvP", GROUPE, "groupe_trop_grand"),
-    Cas("groupe_trop_grand_au_changement", _groupe_trop_grand_au_changement, "RvP", GROUPE, "groupe_trop_grand"),  # le voisin (refus 11)
+    Cas("grand_groupe_au_changement", _grand_groupe_au_changement, "Rv", _propositions, "complet"),  # V-7 (g) : le voisin (refus 11), attendu V-7
     Cas("passee", _passee, "Rv", [], "passee"),
     Cas("plus_modifiable", _plus_modifiable, "Rv", [], "plus_modifiable"),
     Cas("combien_de_personnes_a_la_base", _creer("couverts"), "Rv", [], "couverts"),

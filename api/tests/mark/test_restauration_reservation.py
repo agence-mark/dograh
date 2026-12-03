@@ -112,7 +112,7 @@ async def test_les_regles_refusent_chacune_pour_sa_raison_sans_rien_ecrire(salle
         r = await creer(salle, debut=debut)
         assert (r.statut, r.faits["raison"], r.faits["detail"]) == ("REFUSEE", "autre", detail), (detail, r)
     assert (await creer(salle, debut=datetime(2026, 11, 14, 20, 10, tzinfo=PARIS))).faits["detail"] == "hors_service"      # pas de 15 minutes
-    assert (await creer(salle, couverts=7)).faits["detail"] == "groupe_trop_grand"
+    assert (await creer(salle, couverts=7)).faits["detail"] == "complet"   # V-7 (remplace RE-5, décision d'Evan 02/12) : plus de refus « groupe trop grand » ; ici aucune table de sept : c'est la place qui manque
     await salle.c.execute("INSERT INTO mark.resto_reglage_type (site_id, type, ouvert) VALUES ($1, 'reservation', false)", salle.a)
     assert (await creer(salle)).faits["detail"] == "type_ferme"
     assert await salle.c.fetchval("SELECT count(*) FROM mark.resto_reservation") == 0

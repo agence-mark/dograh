@@ -19200,6 +19200,10 @@ export type ReglesDemandees = {
      * Couverts Max Creneau
      */
     couverts_max_creneau?: number | null;
+    /**
+     * Passer D Abord Par Une Personne
+     */
+    passer_d_abord_par_une_personne?: boolean;
 };
 
 /**

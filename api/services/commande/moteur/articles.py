@@ -21,6 +21,7 @@ from api.services.commande.note import ajouter_une_fois, deja_dit
 from api.services.commande.resultat import Resultat
 from api.services.actions_communes.petits_mots import LIAISON_D_UNE_COMPOSITION, RENVOI_A_UNE_LIGNE
 from api.services.commande.source import Source
+from api.services.actions_communes.plafonds import PROPOSITIONS_MAX
 from api.services.commande.moteur.socle import LONGUEUR_NOTE, Reglages, avec_le_panier, remises_tombees, _r, _sans_accent, texte_de_l_offre
 from api.services.commande.moteur.prealables import _article_de_la_carte, chiffrer_le_panier, _prealables, _servi_le, _valider
 
@@ -179,7 +180,7 @@ def choix_sans_objet(ligne: dict, morceau: str, notes_libres: bool) -> None:
 
 
 def _appliquer_les_choix(article: dict, ligne: dict, texte: str, *, roles: tuple[str, ...] | None = None, dans: str | None = None,
-                         notes_libres: bool = True) -> Resultat | None:
+                         notes_libres: bool = True, propositions: int = PROPOSITIONS_MAX) -> Resultat | None:
     """Les choix dits (« sauce barbecue et double fromage ») cherchés DANS les groupes de l'article : jamais ailleurs. ``dans`` : un
     groupe d'abord (la question ouverte). Rend un refus fermé ou ``None`` quand tout est posé."""
     for quantite, morceau, brut in lecture.morceaux_d_options(texte):
@@ -223,7 +224,7 @@ def _appliquer_les_choix(article: dict, ligne: dict, texte: str, *, roles: tuple
             proches = [index[c["id"]][2] for c in trouve["candidats"] if c["id"] in index]
             suppl = [o for c in trouve["candidats"] if c["id"] in index for o in [index[c["id"]][2]] if index[c["id"]][1]["role"] == "supplement"]
             propose = suppl or proches
-            faits = {"article": ligne["nom"], "dit": morceau, "plus_proches": [{"nom": o["nom"], "prix": o["prix"]} for o in propose[:3]]}
+            faits = {"article": ligne["nom"], "dit": morceau, "plus_proches": [{"nom": o["nom"], "prix": o["prix"]} for o in propose[:propositions]]}
             if not propose:
                 faits["choix_possibles"] = _ce_qui_se_choisit(index)  # aucune option proche du mot dit : ce que l'article propose
             return _r("HORS_CARTE", faits, "")
@@ -657,7 +658,7 @@ async def _un_article(
     if trouve.statut != "RETENU" and trouve.faits.get("rangements"):
         return _question_de_rangement(texte, trouve.faits["rangements"])
     if trouve.statut != "RETENU":
-        proches = list(dict.fromkeys(c["libelle"] for c in trouve.faits.get("candidats", [])))[:3]  # deux entrées de la carte au même libellé : un seul nom proposé
+        proches = list(dict.fromkeys(c["libelle"] for c in trouve.faits.get("candidats", [])))[:regles.nombre_de_propositions]  # deux entrées de la carte au même libellé : un seul nom proposé
         faits = {"dit": texte, "plus_proches": proches}
         return _r("INTROUVABLE", faits, "")
     article = await _article_de_la_carte(source, p, trouve.faits["retenu"], p["mode"])
@@ -674,8 +675,8 @@ async def _un_article(
     if lot.get("raison"):
         return _r("INTERDIT", lot, "")
     quantite = lot.get("lots", quantite)
-    if quantite > lecture.QUANTITE_MAX:  # C4 : le plafond s'applique aux lignes comptées (des lots), jamais aux pièces dites
-        faits = {"quantite": lot.get("pieces", quantite), "quantite_max": lecture.QUANTITE_MAX}
+    if quantite > regles.quantite_max:  # C4 : le plafond s'applique aux lignes comptées (des lots), jamais aux pièces dites
+        faits = {"quantite": lot.get("pieces", quantite), "quantite_max": regles.quantite_max}
         return _r("ARGUMENT_INVALIDE", faits, "", "quantite")
     au_poids = produit_au_poids.brique_qte1_chiffrer_au_poids(article, poids, quantite)
     if au_poids.get("raison"):
@@ -711,7 +712,7 @@ async def _un_article(
         _appliquer_les_defauts(article, ligne)
     for texte_choix, roles in ((moities, ("moities",)), (choix, None)):
         if texte_choix and ligne["code"]:
-            erreur = _appliquer_les_choix(article, ligne, texte_choix, roles=roles, notes_libres=regles.notes_libres)
+            erreur = _appliquer_les_choix(article, ligne, texte_choix, roles=roles, notes_libres=regles.notes_libres, propositions=regles.nombre_de_propositions)
             if erreur:
                 return erreur
         elif texte_choix:
@@ -997,7 +998,7 @@ async def _travailler_une_ligne(
         choix = choix if taille_dite else None
         _appliquer_les_defauts(article, ligne)
         for texte_en_attente in ligne.pop("choix_a_poser", []):
-            erreur = _appliquer_les_choix(article, ligne, texte_en_attente)
+            erreur = _appliquer_les_choix(article, ligne, texte_en_attente, propositions=regles.nombre_de_propositions)
             if erreur:
                 return avec_le_panier(erreur, p)
         for retrait_en_attente in ligne.pop("retraits_a_poser", []):
@@ -1007,7 +1008,7 @@ async def _travailler_une_ligne(
     for texte, roles in ((moities, ("moities",)), (choix, None)):
         if texte:
             dans = attente["groupe"] if attente and attente.get("type") in ("groupe", formule_a_etapes.TYPE_DE_LA_QUESTION) and roles is None else None
-            erreur = _appliquer_les_choix(article, ligne, texte, roles=roles, dans=dans, notes_libres=regles.notes_libres)
+            erreur = _appliquer_les_choix(article, ligne, texte, roles=roles, dans=dans, notes_libres=regles.notes_libres, propositions=regles.nombre_de_propositions)
             if erreur:
                 return avec_le_panier(erreur, p)
     if sans:
@@ -1082,7 +1083,7 @@ async def lots_des_quantites_hautes(source: Source, p: dict[str, Any], regles: R
     lots: dict[int, int] = {}
     try:
         for x in [*(fiche.get("ajouter") or []), *(fiche.get("changer_quantite") or [])]:
-            if not isinstance(x, dict) or not isinstance(x.get("quantite"), int) or isinstance(x["quantite"], bool) or x["quantite"] <= lecture.QUANTITE_MAX:
+            if not isinstance(x, dict) or not isinstance(x.get("quantite"), int) or isinstance(x["quantite"], bool) or x["quantite"] <= regles.quantite_max:
                 continue
             if x.get("ligne") is not None:
                 cible, _ = await _trouver_la_ligne(p, str(x["ligne"]))
@@ -1114,8 +1115,8 @@ async def modifier(
         if lot.get("raison"):
             return avec_le_panier(_r("INTERDIT", lot, ""), p)
         quantite = lot["lots"]
-    if quantite is not None and quantite > lecture.QUANTITE_MAX:
-        faits = {"quantite_max": lecture.QUANTITE_MAX}  # pas la quantité dite : elle change d'un tour à l'autre et remettrait le compteur du journal à zéro
+    if quantite is not None and quantite > regles.quantite_max:
+        faits = {"quantite_max": regles.quantite_max}  # pas la quantité dite : elle change d'un tour à l'autre et remettrait le compteur du journal à zéro
         return avec_le_panier(_r("ARGUMENT_INVALIDE", faits, "", "quantite"), p)
     if quantite == 0:
         return await retirer(source, p, regles, ligne=str(cible["n"]))

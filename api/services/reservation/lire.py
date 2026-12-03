@@ -11,7 +11,6 @@ from datetime import date
 from typing import Any
 
 from api.db.bases_clients import dates_futures
-from api.db.bases_clients.capacite import GROUPE_TROP_GRAND
 from api.services.actions_communes.arguments import lire_un_entier, lire_un_texte
 from api.services.actions_communes.enveloppe import Enveloppe
 from api.services.commande.lire import lecture_sur_une_copie
@@ -20,14 +19,33 @@ from api.services.reservation import moteur
 
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 
-# F6 (lot 7b-C7), puis C7 B9 : la suite d'un groupe trop grand, la même partout où il est refusé (avant le jour, capacité du jour, enregistrement, changement).
-# C'est une consigne au modèle : elle vit dans la porte de la réservation (ici, que la porte et la lecture lisent), jamais dans les faits de la base.
-A_FAIRE_DU_GROUPE = "dis-lui qu'un groupe de cette taille se règle avec l'équipe et propose de laisser un message à l'équipe"
+# V-7 (remplace RE-5 : plus de refus « groupe trop grand »), puis C7 B9 : la suite d'un grand groupe, la même partout où le moteur la rend (lecture des places, geste de réserver).
+# Ce sont des consignes au modèle : elles vivent dans la porte de la réservation (ici, que la porte et la lecture lisent), jamais dans les faits de la base.
+A_FAIRE_DU_TRANSFERT = ("dis-lui que pour un groupe de cette taille tu lui passes le restaurant, puis passe-le avec l'outil de transfert ; "
+                        "tu ne réserves rien toi-même avant")
+A_FAIRE_SANS_PLACE_AVEC_TRANSFERT = ("dis-lui qu'il n'y a pas de place pour un groupe de cette taille à cette heure et que tu lui passes le restaurant, "
+                                     "puis passe-le avec l'outil de transfert")
+A_FAIRE_SANS_PLACE_SANS_TRANSFERT = ("dis-lui qu'il n'y a pas de place pour un groupe de cette taille à cette heure, que tu ne peux pas lui passer le restaurant, "
+                                     "et propose de laisser un message à l'équipe")
+# V-7 (2), Pierre 03/12 : pas de place à l'heure demandée : l'horaire libre le plus proche est proposé d'abord ; le transfert seulement si le client refuse.
+A_FAIRE_AUTRE_HORAIRE_PUIS_TRANSFERT = ("dis-lui qu'il n'y a plus de place à cette heure et propose-lui l'horaire libre le plus proche des faits ; "
+                                        "s'il refuse, dis-lui que tu lui passes le restaurant, puis passe-le avec l'outil de transfert")
+A_FAIRE_AUTRE_HORAIRE_PUIS_MESSAGE = ("dis-lui qu'il n'y a plus de place à cette heure et propose-lui l'horaire libre le plus proche des faits ; "
+                                      "s'il refuse, dis-lui que tu ne peux pas lui passer le restaurant et propose de laisser un message à l'équipe")
+# La consigne de l'OUTIL de transfert (``CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE``) a déjà dit au modèle que personne n'était disponible : la reprise ne le redit pas (audit V-7 (a), « une seule fois »).
+A_FAIRE_DE_LA_REPRISE = "personne n'était disponible au restaurant et tu l'as déjà dit à l'appelant : ne le redis pas, prends toi-même sa réservation et continue la réservation"
 
 
 def a_faire_du_refus(faits: dict[str, Any] | None) -> str | None:
-    """La consigne que la porte pose sur un refus de la base, lue de son ``detail`` (liste fermée) : seul le groupe trop grand en a une."""
-    return A_FAIRE_DU_GROUPE if (faits or {}).get("detail") == GROUPE_TROP_GRAND else None
+    """La consigne que la porte pose sur un refus du moteur, lue de son ``detail`` (liste fermée) : seuls les refus d'un grand groupe en ont une (transfert d'abord, sans place, ou un autre horaire d'abord). Le transfert se dit ``possible`` ou non."""
+    faits = faits or {}
+    if faits.get("detail") == "transfert_d_abord":
+        return A_FAIRE_DU_TRANSFERT
+    if faits.get("detail") == "complet" and faits.get("grand_groupe"):
+        return A_FAIRE_AUTRE_HORAIRE_PUIS_TRANSFERT if faits.get("transfert") == "possible" else A_FAIRE_AUTRE_HORAIRE_PUIS_MESSAGE
+    if faits.get("detail") == "grand_groupe_sans_place":
+        return A_FAIRE_SANS_PLACE_AVEC_TRANSFERT if faits.get("transfert") == "possible" else A_FAIRE_SANS_PLACE_SANS_TRANSFERT
+    return None
 
 
 async def _places_libres(source: Any, copie: dict[str, Any], arguments: dict[str, Any]) -> Enveloppe:
@@ -37,7 +55,7 @@ async def _places_libres(source: Any, copie: dict[str, Any], arguments: dict[str
         jour = brouillon["jour"]   # le modèle relit le jour avec sa date : « samedi soir » garde son moment, jamais les créneaux du midi
     personnes = lire_un_entier(arguments.get("personnes")) or brouillon.get("personnes") or 1
     r = await moteur.disponibilites(source, copie, jour, personnes)
-    if r.statut == "REFUSEE":   # un groupe trop grand : la raison et la suite, jamais des horaires ni « À quelle heure »
+    if r.statut == "REFUSEE":   # un grand groupe à passer ou sans place : la raison et la suite, jamais des horaires ni « À quelle heure »
         return Enveloppe("LU", resultats=[{"operation": "lire", "sujet": "places_libres", "statut_du_module": r.statut}], raison=str(r.faits.get("detail") or "rien_a_faire"),
                          a_faire=a_faire_du_refus(r.faits))
     if r.statut != "OK":
@@ -65,7 +83,10 @@ async def lire(source: Any, etat: dict[str, Any], arguments: dict[str, Any]) -> 
     sujet = str(arguments.get("sujet") or "").strip()
     copie = lecture_sur_une_copie(etat)
     if sujet == "places_libres":
-        return (await _places_libres(source, copie, arguments)).vers_json()
+        retour = (await _places_libres(source, copie, arguments)).vers_json()
+        # Une lecture ne change rien à l'appel, sauf ce qui se dit UNE fois du transfert d'un grand groupe : la reprise à dire et le transfert demandé (audit V-7 (f))
+        etat.update({cle: copie[cle] for cle in (moteur.TRANSFERT_D_ABORD_DEMANDE, "reprise_a_dire", "reprise_dite") if cle in copie})
+        return retour
     if sujet == "horaires":
         return (await _horaires(source)).vers_json()
     return Enveloppe(

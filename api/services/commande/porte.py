@@ -44,7 +44,7 @@ from api.services.actions_communes.resultat import avec_le_fait_du_numero_affich
 from api.services.actions_communes.types import ConsigneLivreur
 from api.services.actions_communes.forme import valeur_dite_par_elle
 from api.services.apres_appel.rappels import CLE_RAPPEL, ORIGINE_COMMANDE
-from api.services.etablissements.appel import CLE_NUMERO_TRANSFERT
+from api.services.actions_communes.transfert import transfert_de_l_appel as _transfert_de_l_appel  # V-7 : la même règle pour la réservation (une seule porte du transfert)
 from api.services.commande import contrat, etat_pour_le_modele, moteur
 from api.services.commande.moteur.socle import prealable_du_metier
 from api.services.commande.moteur.socle import CLE_STATUT_LU
@@ -91,6 +91,15 @@ def regles_de_la_commande(ctx: Any):
         regles = replace(regles, question_apres_enregistrement=question_apres_enregistrement(ctx),
                          question_numero_dicte=question_du_numero_dicte(ctx))
     return regles
+
+
+async def regles_avec_le_site(regles: Any, source: Any) -> Any:
+    """DC-2, RE-9 (clôture lot 3, écart 9) : les chiffres du métier réglés par le restaurant (``quantite_max``, ``nombre_de_propositions``) posés sur les règles de l'appel. UNE lecture
+    par geste (la ligne de réglage est gardée pour l'appel, jamais une requête par article). Une source sans site (``reglages_du_metier`` absent : un catalogue d'essai) laisse les règles telles quelles."""
+    lire = getattr(source, "reglages_du_metier", None)
+    if regles is None or lire is None or not is_dataclass(regles):
+        return regles
+    return replace(regles, **await lire())
 
 
 # --------------------------------------------------------------------------- la fiche de la commande (lot 3)
@@ -997,7 +1006,7 @@ async def _refus_des_cases(f: LaFiche, refus: list[dict]) -> None:
     """Les barrières d'une case (D8 : le filet des cases liées vient après) : plafond, valeurs hors liste, commande déjà enregistrée, conflit sur une ligne,
     valeur pas dans ses mots, relecture pas acceptée."""
     fiche, p, ctx = f.fiche, f.p, f.ctx
-    plafond = plafond_d_operations(fiche, lots=await moteur.lots_des_quantites_hautes(f.source, p, f.regles, fiche))
+    plafond = plafond_d_operations(fiche, qte_max=f.regles.quantite_max, lots=await moteur.lots_des_quantites_hautes(f.source, p, f.regles, fiche))
     if plafond is not None:
         refus.append(plafond)
     paroles = list((ctx.fiche or {}).get(CLE_DES_PAROLES) or [])
@@ -1422,18 +1431,6 @@ async def _case_annuler_enregistree(f: LaFiche) -> tuple[Resultat, str]:
 
 
 ESSAIS_DE_RETROUVER = 2  # recherches sans résultat permises dans un appel : la première demande une donnée de plus, la seconde dit qu'il manque tout et ouvre le transfert
-
-
-def _transfert_de_l_appel(ctx: Any) -> str:
-    """10B-d : le fait ``transfert`` (``possible`` / ``impossible``) que le modèle reçoit. ``possible`` SEULEMENT si l'outil de transfert du gabarit est vraiment montré dans cet appel :
-    la MÊME porte que la liste des outils (``CustomToolManager._transfert_expose`` : numéro réglé, ouverture, un seul renvoi), jamais une seconde règle ici. Sans quoi l'agent
-    dirait « je vous passe le restaurant » devant un outil que le modèle ne voit pas (refus n° 16). Le réglage « un seul renvoi » se lit sur les réglages de l'agent de l'étape."""
-    from api.services.workflow.pipecat_engine_custom_tools import POSE_PAR_LE_GABARIT, CustomToolManager
-
-    moteur = SimpleNamespace(_call_context_vars=ctx.appel or {}, _gathered_context=ctx.fiche, reglages_appel=getattr(ctx, "configurations", None))
-    outil = SimpleNamespace(category="transfer_call", definition={"type": "transfer_call", "config": {
-        "destination_source": "static", "destination": "{{" + CLE_NUMERO_TRANSFERT + "}}", "pose_par": POSE_PAR_LE_GABARIT}})
-    return "possible" if CustomToolManager(moteur, agent=SimpleNamespace())._transfert_expose(outil) else "impossible"
 
 
 CASES_QUI_ANNULENT_LA_COMMANDE = frozenset({"annuler_une_commande_enregistree"})
@@ -2251,6 +2248,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
         from api.services.commande import porte_du_service
 
         async with ouvrir_la_source(ctx) as source_ouverte:
+            regles = await regles_avec_le_site(regles, source_ouverte)  # DC-2, RE-9 : les chiffres du métier réglés par le restaurant
             source = etat_pour_le_modele.SourceQuiRetient(source_ouverte)
             if action.nom in porte_du_service.OUTILS_DE_L_ACCUEIL:
                 return await porte_du_service.executer_un_outil_de_l_accueil(action.nom, source, p, regles, dict(arguments or {}), ctx)

@@ -252,6 +252,7 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
                 moyens_paiement: reglage.moyens_paiement, plafond_titre_restaurant: reglage.moyens_paiement.includes("titre_restaurant") && plafond !== "" ? centimes(plafond) : undefined, numero_mode: reglage.numero_mode,
                 prefixe_mixte: reglage.prefixe_mixte, prefixe_numero_court: reglage.prefixe_numero_court, notes_libres: reglage.notes_libres, titre_alcool_exclu: reglage.titre_alcool_exclu, titre_sans_rendu: reglage.titre_sans_rendu, pause_caisse_pause_telephone: reglage.pause_caisse_pause_telephone,
                 conservation_client_mois: reglage.conservation_client_mois, filet_retenue_min: reglage.filet_retenue_min, reprise_de_l_alerte_min: reglage.reprise_de_l_alerte_min,
+                quantite_max: reglage.quantite_max, nombre_de_propositions: reglage.nombre_de_propositions,
             },
             ...(seuils ? { seuils: { alerte_sans_reponse_min: seuils.alerte_sans_reponse_min, releve_messages_min: seuils.releve_messages_min } } : {}),
             ...(imprimante ? { imprimante } : {}),
@@ -394,6 +395,17 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
                 <Champs>
                     <Ligne libelle={t("Délai avant la reprise", "Delay before retry")}>
                         <Nombre valeur={String(reglage.reprise_de_l_alerte_min)} changer={(v) => setReglage({ ...reglage, reprise_de_l_alerte_min: Math.min(120, Math.max(1, Math.round(Number(v)) || 1)) })} unite={t("min", "min")} min={1} max={120} libelle={t("Délai avant la reprise", "Delay before retry")} />
+                    </Ligne>
+                </Champs>
+            </Section>
+
+            <Section titre={t("Limites de la commande", "Order limits")} info={t("La quantité maximale d'un même article que l'agent prend sur une ligne (au-delà, il refuse et le dit), et le nombre d'articles qu'il propose au plus quand un mot n'est pas trouvé ou en vente en plus. Réglable : quantité de 1 à 99, propositions de 1 à 5.", "The largest quantity of one item the agent takes on a line (beyond it, it declines and says so), and the most items it suggests when a word is not found or as an add-on. Adjustable: quantity from 1 to 99, suggestions from 1 to 5.")}>
+                <Champs>
+                    <Ligne libelle={t("Quantité maximale d'un article", "Maximum quantity of one item")}>
+                        <Nombre valeur={String(reglage.quantite_max)} changer={(v) => setReglage({ ...reglage, quantite_max: Math.min(99, Math.max(1, Math.round(Number(v)) || 1)) })} min={1} max={99} libelle={t("Quantité maximale d'un article", "Maximum quantity of one item")} />
+                    </Ligne>
+                    <Ligne libelle={t("Nombre de propositions", "Number of suggestions")}>
+                        <Nombre valeur={String(reglage.nombre_de_propositions)} changer={(v) => setReglage({ ...reglage, nombre_de_propositions: Math.min(5, Math.max(1, Math.round(Number(v)) || 1)) })} min={1} max={5} libelle={t("Nombre de propositions", "Number of suggestions")} />
                     </Ligne>
                 </Champs>
             </Section>

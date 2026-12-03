@@ -1,0 +1,60 @@
+"""[.mark] Mécanisme commun : le transfert vers une personne, tel que la porte d'un métier le dit au modèle (10B-d, X10 ; V-7).
+
+Une seule règle, celle de la liste des outils (``CustomToolManager._transfert_expose`` : numéro réglé, ouverture, un seul renvoi), jamais une seconde écrite ici : l'agent ne dit
+« je vous passe le restaurant » que devant un outil de transfert que le modèle voit vraiment (refus n° 16). Le réglage « un seul renvoi » se lit sur les réglages de l'agent de l'étape.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+from loguru import logger
+
+from api.services.equipe.transferts_humains import un_renvoi_a_echoue
+from api.services.etablissements.appel import CLE_NUMERO_TRANSFERT
+
+
+def transfert_de_l_appel(ctx: Any) -> str:
+    """10B-d : le fait ``transfert`` (``possible`` / ``impossible``) que le modèle reçoit. ``possible`` SEULEMENT si l'outil de transfert du gabarit est vraiment montré dans cet appel."""
+    from api.services.workflow.pipecat_engine_custom_tools import POSE_PAR_LE_GABARIT, CustomToolManager
+
+    moteur = SimpleNamespace(_call_context_vars=ctx.appel or {}, _gathered_context=ctx.fiche, reglages_appel=getattr(ctx, "configurations", None))
+    outil = SimpleNamespace(category="transfer_call", definition={"type": "transfer_call", "config": {
+        "destination_source": "static", "destination": "{{" + CLE_NUMERO_TRANSFERT + "}}", "pose_par": POSE_PAR_LE_GABARIT}})
+    return "possible" if CustomToolManager(moteur, agent=SimpleNamespace())._transfert_expose(outil) else "impossible"
+
+
+def etat_du_transfert(ctx: Any) -> str:
+    """V-7 : où en est le transfert dans CET appel, en trois mots fermés. ``echoue`` : un renvoi vers une personne a déjà échoué (personne n'a décroché, répondeur, occupé) : l'agent a repris
+    l'appel et ne transfère pas une seconde fois, même quand le réglage « un seul renvoi » est éteint. Sinon ``possible`` ou ``impossible`` (``transfert_de_l_appel``)."""
+    try:
+        if un_renvoi_a_echoue(ctx.fiche if isinstance(ctx.fiche, dict) else None):
+            return "echoue"
+        return transfert_de_l_appel(ctx)
+    except Exception as erreur:  # ⛔ ne lève jamais : sans réponse sûre, le transfert est dit impossible (jamais promis)
+        logger.warning(f"[.mark] Transfer state not read, taken as impossible: {erreur!r}")
+        return "impossible"
+
+
+# V-7 (audit, 03/12 (a)) : ce que le modèle entend quand le transfert d'un grand groupe (réglage « passer d'abord par une personne ») n'a pas abouti : UNE consigne, jamais « prends la demande pour un rappel ».
+CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE = (
+    "Le transfert n'a pas abouti : personne n'est disponible au restaurant. Dis-le à l'appelant, puis reprends toi-même sa réservation avec l'outil de réservation, "
+    "avec ce qu'il t'a déjà dit."
+)
+
+
+def l_echec_est_celui_d_un_grand_groupe(fiche: Any) -> bool:
+    """Le renvoi qui vient d'échouer est-il celui d'un grand groupe que la réservation a demandé (``transfert_d_abord_demande``) ? Si oui, la marque est consommée et ``grand_groupe_sans_reponse`` posée
+    (la reprise la lit) ; sinon rien ne change : un renvoi raté pour un autre sujet ne déclenche pas la reprise. ⛔ Ne lève jamais."""
+    try:
+        from api.services.reservation.moteur import CLE, GRAND_GROUPE_SANS_REPONSE, TRANSFERT_D_ABORD_DEMANDE
+
+        etat = fiche.get(CLE) if isinstance(fiche, dict) else None
+        if not isinstance(etat, dict) or not etat.pop(TRANSFERT_D_ABORD_DEMANDE, None):
+            return False
+        etat[GRAND_GROUPE_SANS_REPONSE] = True
+        return True
+    except Exception as erreur:  # noqa: BLE001
+        logger.warning(f"[.mark] Large-group transfer failure not read: {erreur!r}")
+        return False
