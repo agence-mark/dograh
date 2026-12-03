@@ -293,7 +293,7 @@ async def _ecriture_minimale(ctx: ContexteModule) -> dict:
 
             # Sans adresse, sans motif ni titre (donnée personnelle) : le créneau, l'intervenant, le lien externe.
             poses = [
-                {k: e[k] for k in ("systeme", "agenda", "id_externe", "debut", "fin", "type") if k in e}
+                {k: e[k] for k in ("systeme", "agenda", "personne", "id_externe", "debut", "fin", "type") if k in e}
                 for e in ctx.envoi["hub"]["rendez_vous"]
                 if isinstance(e, dict)
             ]

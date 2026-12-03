@@ -261,8 +261,13 @@ async def test_apres_appel_eteint_le_rendez_vous_pose_est_ecrit_sans_adresse(
         assert vide["statut"] == "close" and vide["close_le"] is not None
         assert await connexion.fetchval("SELECT demande_id FROM mark.appel") is None
         assert await connexion.fetchval("SELECT count(*) FROM mark.v_a_rappeler") == 0
-        assert await connexion.fetchval("SELECT coalesce(sum(ouvertes), 0)::int FROM mark.v_portail_rappels") == 0
-        assert await connexion.fetchval("SELECT coalesce(sum(transmis), 0)::int FROM mark.v_portail_kpi") == 0
+        # Les prédicats de v_portail_rappels (« ouvertes », 015) et de v_portail_kpi (« transmis », 022), lus tels quels (ces vues
+        # ne se lisent que par le compte du portail).
+        assert await connexion.fetchval(
+            "SELECT count(*) FROM mark.demande WHERE rappelee_le IS NULL AND close_le IS NULL AND rattachee_a_id IS NULL") == 0
+        assert await connexion.fetchval(
+            "SELECT count(*) FROM mark.appel a WHERE a.demande_id IS NOT NULL "
+            "OR EXISTS (SELECT 1 FROM mark.transfert tr WHERE tr.appel_id = a.id)") == 0
         # L'intervenant de l'équipe (la « personne » nommée) est gardé.
         assert await connexion.fetchval(
             "SELECT p.cle FROM mark.rendez_vous r JOIN mark.personne p ON p.id = r.intervenant_id") == "camille"
