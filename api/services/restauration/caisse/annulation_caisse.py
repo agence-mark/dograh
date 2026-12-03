@@ -28,7 +28,6 @@ from api.services.restauration.caisse.envoi_caisse import (
     secours_par_defaut,
 )
 from api.services.restauration.caisse.prises.prise import GesteNonPermis, Prise
-from api.services.restauration.envois_et_sms import envois
 from api.services.restauration.envois_et_sms.secours import NUMERO_MASQUE, secours_de_la_commande
 from loguru import logger
 
@@ -159,17 +158,3 @@ async def alerter_si_la_caisse_tient_une_echouee(
     except Exception as erreur:  # noqa: BLE001
         logger.error(f"[.mark] Order {numero}: alerting about the failed order held by the till failed: {type(erreur).__name__}")
         return "perdu"
-
-
-async def dire_au_client_l_annulation_de_la_caisse(connexion: Connexion, organization_id: int | None, etablissement_id: int, numero: str) -> None:
-    """CMD-13 (tables § E) : le client apprend que sa commande est annulée PAR LA CAISSE, si le SMS de confirmation est allumé (P14, éteint par défaut) ; une fois par commande
-    (la clé de ``envoi_a_la_fin``). La porte (``envois``) lit l'interrupteur d'abord et ne lève jamais."""
-
-    async def composer():
-        commande = await commande_complete(connexion, etablissement_id, numero)
-        if commande is None:
-            return None
-        client = commande.get("client") or {}
-        return client.get("telephone"), {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"]}
-
-    await envois.envoyer_apres(connexion, organization_id, etablissement_id, envois.COMMANDE_ANNULEE, None, {}, f"{numero}:annulee", composer=composer)

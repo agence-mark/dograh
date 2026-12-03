@@ -38,7 +38,9 @@ POSTES_D_ENVOI = {
 }
 # Sous ``services/restauration/`` : seuls le client (``envois``) et le gérant (``secours``, la seule exception écrite) appellent ``envoyer_un_sms``.
 APPELANTS_RESTAURATION = {"services/restauration/envois_et_sms/envois.py", "services/restauration/envois_et_sms/secours.py"}
-FONCTIONS_QUI_ENVOIENT = {"_dire_la_commande_creee", "_dire_la_commande_modifiee", "_dire_la_commande_annulee", "prevenir_l_appelant"}
+# Décision du coordinateur du 03/12 (« suite CMD-12 rendue, trois points tranchés ») : « annulée par la caisse » est un geste public de ``envoi_a_la_fin.py`` (même clé que l'annulation),
+# il remplace ``dire_au_client_l_annulation_de_la_caisse`` ; la vérification de remplacement est dans ``test_inventaire_envois_par_geste_unique``.
+FONCTIONS_QUI_ENVOIENT = {"_dire_la_commande_creee", "_dire_la_commande_modifiee", "_dire_la_commande_annulee", "dire_la_commande_annulee_par_la_caisse", "prevenir_l_appelant"}
 
 
 def _fichiers() -> list[Path]:
@@ -153,6 +155,18 @@ async def test_inventaire_envois_par_geste_unique(essai_de, envoyes):
                 appels.setdefault(dans.get(id(n), "<module>"), set()).add(_dans(p))
     assert set(appels) <= FONCTIONS_QUI_ENVOIENT, f"un envoi de SMS hors des fonctions d'un geste unique : {sorted(set(appels) - FONCTIONS_QUI_ENVOIENT)}"
     assert "_dire_la_commande_annulee" in appels, "le SMS d'annulation doit avoir sa fonction"
+    # remplacement (décision du 03/12) : le geste « annulée par la caisse » remplace l'ancien envoi de ``annulation_caisse.py`` : ce fichier n'envoie plus rien,
+    # et le nouveau geste, dans ``envoi_a_la_fin.py``, n'appelle la porte qu'une fois
+    assert not any("annulation_caisse.py" in fichiers for fichiers in appels.values()), appels
+    assert appels["dire_la_commande_annulee_par_la_caisse"] == {"services/restauration/caisse/envoi_a_la_fin.py"}, appels
+    appels_de_la_porte = 0
+    for p in _fichiers():
+        if _dans(p) == "services/restauration/caisse/envoi_a_la_fin.py":
+            arbre = _arbre(p)
+            for f in ast.walk(arbre):
+                if isinstance(f, ast.AsyncFunctionDef) and f.name == "dire_la_commande_annulee_par_la_caisse":
+                    appels_de_la_porte = sum(1 for n in ast.walk(f) if isinstance(n, ast.Call) and _nom_appele(n) in envoyeurs)
+    assert appels_de_la_porte == 1, appels_de_la_porte
 
     # la fonction de l'annulation n'est appelée que par la boucle de ``regler_les_annulations_demandees`` (jamais par ``annuler_en_caisse``, trois appelants)
     appelants: set[str] = set()
