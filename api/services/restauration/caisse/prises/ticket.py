@@ -52,9 +52,12 @@ def _paiement(paiement: dict) -> str | None:
     return ligne
 
 
-def lignes_du_ticket(commande: dict[str, Any], *, fuseau: str = "Europe/Paris", programmee: bool = False) -> list[tuple[str, str]]:
-    """Le ticket en lignes ``(style, texte)`` d'après la commande du format commun (``commande_complete``)."""
+def lignes_du_ticket(commande: dict[str, Any], *, fuseau: str = "Europe/Paris", programmee: bool = False, double_possible: bool = False) -> list[tuple[str, str]]:
+    """Le ticket en lignes ``(style, texte)`` d'après la commande du format commun (``commande_complete``). ``double_possible`` : le ticket a déjà été donné à
+    l'imprimante au moins une fois (V-4 / RE-6, INV-26) : la cuisine voit la mention en tête et ne prépare pas deux fois."""
     sortie: list[tuple[str, str]] = []
+    if double_possible:
+        sortie.append(("gras", "DOUBLE POSSIBLE, VÉRIFIER"))  # V-4 (décisions du coordinateur, 03/12) : une ligne de 25 signes, largeur normale, texte comme balisage
     if programmee:
         sortie.append(("titre", "PROGRAMMÉE"))
     sortie.append(("titre", f"N° {assainir(commande.get('numero_court') or str(commande['numero'])[:8])}"))
@@ -150,9 +153,9 @@ def en_markup(lignes: list[tuple[str, str]]) -> bytes:
     return ("\n".join(corps) + "\n").encode("utf-8")
 
 
-def rendre(commande: dict[str, Any], media: str, *, fuseau: str = "Europe/Paris", programmee: bool = False) -> bytes:
+def rendre(commande: dict[str, Any], media: str, *, fuseau: str = "Europe/Paris", programmee: bool = False, double_possible: bool = False) -> bytes:
     """Le ticket dans le type de média demandé par l'imprimante (``MEDIAS``) ; un autre type : ``ValueError``."""
-    lignes = lignes_du_ticket(commande, fuseau=fuseau, programmee=programmee)
+    lignes = lignes_du_ticket(commande, fuseau=fuseau, programmee=programmee, double_possible=double_possible)
     if media == MEDIA_MARKUP:
         return en_markup(lignes)
     if media == MEDIA_TEXTE:
