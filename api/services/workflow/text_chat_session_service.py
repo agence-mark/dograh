@@ -297,6 +297,14 @@ async def _issue_de_la_partie(run_id: int, text_session: WorkflowRunTextSessionM
     )
 
 
+async def _issue_et_rappels_de_la_fin(run_id: int, text_session: WorkflowRunTextSessionModel, extracted: dict) -> tuple[str | None, str | None, list]:
+    """L'issue de la partie, sa disposition, et les rappels de la fiche (o) : lus UNE fois, après la transmission de fin ; rejoués tels quels si l'écriture est refaite sur un état rechargé."""
+    issue = await _issue_de_la_partie(run_id, text_session, extracted)
+    rappels_de_la_fin = rappels_de(_fiche_de_la_partie(text_session))
+    mapped_issue = await map_disposition(text_session.workflow_run.workflow.organization_id, issue) if issue else None
+    return issue, mapped_issue, rappels_de_la_fin
+
+
 async def _jouer_la_fin_de_la_partie(run_id: int, text_session: WorkflowRunTextSessionModel) -> None:
     """[.mark] Lot 8a (C4) : la fin d'une partie au clavier demandée ou par inactivité (seul point d'entrée : les trois appelants passent par ``complete_text_chat_session``). Jouée UNE fois, la fin
     écrite et seulement alors (un conflit de révision n'a pas fini la partie). ⛔ Ne lève jamais."""
@@ -359,11 +367,7 @@ async def complete_text_chat_session(
     # [.mark] agent-facon-tala, C4: the business outcome at EVERY ending (hangup, inactivity, end of the
     # keyboard), from the conversation and the record, like a voice call's teardown. ``None``: the list has no
     # outcome to take, the mechanical status stays.
-    issue = await _issue_de_la_partie(run_id, text_session, extracted)
-    rappels_de_la_fin = rappels_de(_fiche_de_la_partie(text_session))  # (o) lus UNE fois, après la transmission de fin ; rejoués tels quels si l'écriture est refaite sur un état rechargé
-    mapped_issue = (
-        await map_disposition(workflow_run.workflow.organization_id, issue) if issue else None
-    )
+    issue, mapped_issue, rappels_de_la_fin = await _issue_et_rappels_de_la_fin(run_id, text_session, extracted)
 
     # The snapshot this write is built from was read before the extraction
     # above, which waits on an LLM for a second or more. Guard the write with
