@@ -274,16 +274,16 @@ async def test_l3_k_fin_d_appel_apres_le_non_une_seule_transmission(salle, monke
     assert len(_demandes_pour_l_equipe(essai)) == 1
 
 
-async def test_l3_l_le_oui_avec_un_autre_jour_ou_une_autre_heure_ne_rend_pas_la_mise_de_cote(salle, monkeypatch):
-    """(l) Client « Annulez samedi et réservez-moi aussi dimanche… » … « Oui, mais finalement plutôt lundi à vingt heures pour deux. » : samedi est annulé ; ce que le client vient de dire compte :
-    dimanche n'est pas rendu, lundi est relu."""
+async def test_l3_l_le_oui_avec_un_autre_jour_ou_une_autre_heure_rend_la_mise_de_cote_avec_la_nouvelle_valeur(salle, monkeypatch):
+    """ATTENDU CHANGÉ PAR DÉCISION : (m) du 03/12 03 h 06 remplace (l). Avant : « Oui, mais finalement plutôt lundi à vingt heures pour deux. » ne rendait pas la mise de côté (``reservation_mise_de_cote``
+    absent, ``mise_de_cote`` retirée). Maintenant : samedi est annulé et la mise de côté est rendue AVEC lundi par-dessus (le nom et le numéro dits ne sont pas perdus), lundi est relu ; rien n'est transmis."""
     essai = await _alice_samedi(salle, monkeypatch)
     r = await essai.tour(PHRASE_ANNULER_ET_EN_PLUS, **CASES_ANNULER_ET_EN_PLUS)
     r = await essai.tour("Oui, mais finalement plutôt lundi à vingt heures pour deux.", reponse={"question_id": r["question"]["id"], "sens": "accepte"},
                          jour="lundi", personnes=2, heure="vingt heures")
-    assert "reservation_mise_de_cote" not in r["faits"], r["faits"]
+    assert r["faits"].get("reservation_mise_de_cote") == {**LA_MISE_DE_COTE, "jour": "lundi"}, r["faits"]
     assert "mise_de_cote" not in essai.etat
-    assert (essai.etat.get("brouillon") or {}).get("jour") == "lundi", essai.etat  # lundi est la demande en cours (il manque le nom : le client ne l'a pas redit)
+    assert (essai.etat.get("brouillon") or {}).get("jour") == "lundi", essai.etat
     assert not _demandes_pour_l_equipe(essai)
 
 

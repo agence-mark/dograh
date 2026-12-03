@@ -409,8 +409,8 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
             if op == "annuler" and r.statut in ("OK", "DEJA_FAIT"):
                 mise = e.pop("mise_de_cote")
                 mise.pop(LIGNE_DE_RAPPEL, None)
-                if not _le_oui_dit_autre_chose(mise, fiche, ecartees):  # (l) : « oui, mais plutôt lundi » : ce que le client vient de dire compte, l'ancienne n'est pas rendue
-                    ctx.mise_de_cote_rendue = mise  # 03/12 02 h 11 (h) : le « oui » annule ; la réservation mise de côté est rendue au modèle, qui la relit
+                # (m) remplace (l) : « oui, mais plutôt à 21 h » : la mise de côté est rendue avec la nouvelle valeur par-dessus ; le « oui » annule, le modèle relit
+                ctx.mise_de_cote_rendue = _la_mise_de_cote_avec_ce_que_le_oui_dit(mise, fiche, ecartees)
             elif reponse.get("sens") == "refuse":
                 mise = e.pop("mise_de_cote")
                 # 03/12 02 h 11 (i) : le « non » garde la première ; la seconde suit la règle de la seconde réservation : refusée en le disant, transmise à l'équipe avec ses détails
@@ -513,13 +513,17 @@ def _numero_de_rappel(ctx: Any) -> str | None:
 LIGNE_DE_RAPPEL = "numero_de_rappel_de_la_ligne"  # clé de la mise de côté : le numéro de la ligne d'où le client appelle (jamais dit au modèle)
 
 
-def _le_oui_dit_autre_chose(mise: dict[str, Any], fiche: dict[str, Any], ecartees: set[str]) -> bool:
-    """03/12 02 h 36 (l) : la parole du « oui » porte un autre jour ou une autre heure que ceux mis de côté (« Oui, mais plutôt lundi à vingt heures. ») : ce que le client vient de dire compte,
-    la mise de côté n'est pas rendue. Le même jour et la même heure redits ne sont rien de nouveau."""
+def _la_mise_de_cote_avec_ce_que_le_oui_dit(mise: dict[str, Any], fiche: dict[str, Any], ecartees: set[str]) -> dict[str, Any]:
+    """03/12 03 h 06 (m), qui remplace (l) : la parole du « oui » porte un autre jour ou une autre heure que ceux mis de côté (« Oui, mais plutôt à 21 h. ») : la mise de côté est rendue AVEC la
+    nouvelle valeur par-dessus ; le reste dit (nombre, nom, numéro, précision) n'est pas perdu. Le même jour et la même heure redits ne changent rien."""
     def propre(v: Any) -> str:
         return " ".join(str(v).split()).casefold()
 
-    return any(fiche.get(k) not in (None, "", []) and k not in ecartees and propre(fiche[k]) != propre(mise.get(k)) for k in ("jour", "heure"))
+    rendue = dict(mise)
+    for k in ("jour", "heure"):
+        if fiche.get(k) not in (None, "", []) and k not in ecartees and propre(fiche[k]) != propre(mise.get(k)):
+            rendue[k] = fiche[k]
+    return rendue
 
 
 def transmettre_la_mise_de_cote_gardee(fiche_de_l_appel: Any) -> bool:
@@ -542,8 +546,8 @@ def transmettre_la_mise_de_cote_gardee(fiche_de_l_appel: Any) -> bool:
 
 def _transmettre_la_demande_a_l_equipe(ctx: Any, demande: Any) -> bool:
     """Décision de Pierre 02/12 21 h 45 (reprise de la transmission retirée par dab95965e, adaptée) : la seconde réservation demandée sans annulation est écrite pour l'équipe dans la liste des
-    rappels de l'appel (la même que la commande en panne) avec TOUS les détails dits (jour, heure, personnes, nom, précision, numéro) ; une seule entrée par appel, remplacée si la demande
-    change (le client qui insiste ne la double pas). ``True`` si elle est écrite ET qu'un numéro l'accompagne (D2-36, RI7 / INV-41 : sans numéro, la demande reste écrite mais « l'équipe
+    rappels de l'appel (la même que la commande en panne) avec TOUS les détails dits (jour, heure, personnes, nom, précision, numéro) ; une entrée par demande distincte (03/12 03 h 06 (n)), la même
+    demande redite ne la double pas. ``True`` si elle est écrite ET qu'un numéro l'accompagne (D2-36, RI7 / INV-41 : sans numéro, la demande reste écrite mais « l'équipe
     rappelle » n'est pas un fait : le code ne le rend pas, le modèle ne le promet pas)."""
     if not isinstance(ctx.fiche, dict):
         return False
@@ -556,7 +560,8 @@ def _transmettre_la_demande_a_l_equipe(ctx: Any, demande: Any) -> bool:
     if not isinstance(liste, list):
         liste = ctx.fiche[CLE_RAPPEL] = []
     for i, ancienne in enumerate(liste):
-        if isinstance(ancienne, dict) and ancienne.get("origine") == ORIGINE_RESERVATION:
+        # 03/12 03 h 06 (n) : une entrée par demande DISTINCTE (jamais une qui en efface une autre) ; la même demande redite (même objet) reste une seule, remise à jour
+        if isinstance(ancienne, dict) and ancienne.get("origine") == ORIGINE_RESERVATION and ancienne.get("objet") == entree["objet"]:
             liste[i] = entree
             return bool(entree["numero"])
     liste.append(entree)
