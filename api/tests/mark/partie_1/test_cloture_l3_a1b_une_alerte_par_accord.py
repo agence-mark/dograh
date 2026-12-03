@@ -11,6 +11,7 @@ from api.db.bases_clients.restauration_commun import maintenant
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
 from api.tests.mark.partie_1.test_p1f_correctifs_audit_final_f1_version_remplacee import _alertes_recues
 from api.tests.mark.partie_1.test_p1f_lot8_a1_allergie_apres_le_oui import _enregistree, _lignes
+from api.tests.mark.test_base_client import _serveur, base_essai, base_prete  # noqa: F401
 
 
 def _greffier(e, allergie: str) -> None:
@@ -84,3 +85,67 @@ async def test_accord_retire_puis_nouveau_oui_puis_nouvelle_allergie_une_seconde
     assert e.source.prise.recues == [] and await _lignes(e) == [(numero, "annulee")], (e.source.prise.recues, await _lignes(e))
     assert len([s for s, _ in vues if "accord" in s.lower()]) == 1, vues
     assert await _au_portail(e, numero, "accord_retire") == [True, False]
+
+
+async def test_les_oracles_inv22_comptent_par_accord(essai_de, monkeypatch):
+    """Vérification de remplacement (attendus d'INV-22 changés par la décision du 03/12 23 h 05) : les deux « accord retiré » de deux accords de la même ligne ne sont pas
+    une faute ; deux du même accord restent impossibles (la base les refuse) ; une seconde ligne du même appel, dans son accord en cours, reste une faute INV-22b."""
+    import asyncpg
+    import pytest
+
+    from api.tests.mark.partie_1.invariants_moteur import inv22a_une_alerte_par_cause_et_par_commande, inv22b_une_alerte_par_appel_pour_les_lignes_non_accordees
+
+    _alertes_recues(monkeypatch)
+    e, numero = await _enregistree(essai_de)
+    _greffier(e, "noix")
+    await e.tour("ah, et mon fils est allergique aux noix", note_generale="allergique aux noix")
+    await _alerte_partie_et_vue(e, numero, "accord_retire")
+    await AC.jusqu_a_l_enregistrement(e, prenom="Léa", telephone="0612345678")
+    _greffier(e, "sésame")
+    await e.tour("et au sésame aussi", note_generale="allergique aux noix et au sésame")
+    await e.finir_l_appel()
+    c = e.monde.c
+    assert await inv22a_une_alerte_par_cause_et_par_commande(c) == [] and await inv22b_une_alerte_par_appel_pour_les_lignes_non_accordees(c) == []
+    with pytest.raises(asyncpg.UniqueViolationError):  # deux alertes du même accord : la base les refuse toujours
+        await c.execute("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, le, accord) SELECT site_id, numero, raison, appel_id, le, accord "
+                        "FROM mark.resto_alerte WHERE numero = $1::uuid AND raison = 'accord_retire' ORDER BY id DESC LIMIT 1", numero)
+    autre = await c.fetchval(  # décor : une autre ligne du même appel, alertée « accord retiré » dans son accord en cours
+        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, maj_le, accord_donne_le) "
+        "SELECT gen_random_uuid(), 'B1', site_id, 'emporter', 0, 'retenue', appel_id, maj_le, accord_donne_le FROM mark.resto_commande WHERE numero = $1::uuid RETURNING numero",
+        numero)
+    await c.execute("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, le) SELECT site_id, numero, 'accord_retire', appel_id, now() FROM mark.resto_commande "
+                    "WHERE numero = $1", autre)
+    fautes = await inv22b_une_alerte_par_appel_pour_les_lignes_non_accordees(c)
+    assert len(fautes) == 1 and "2 alertes" in fautes[0], fautes
+
+
+async def test_l_accord_monte_avec_la_068_et_sa_descente_garde_une_alerte_par_cle_d_avant(base_prete):  # noqa: F811
+    """Bonnes pratiques du serveur : ``resto_alerte.accord`` (068) monte (dans la clé « une par cause ») et descend ; descendue, de deux alertes de la même cause d'accords
+    différents la plus récente reste (la clé d'avant n'en tient qu'une) ; remontée, la colonne revient ; la descente se rejoue."""
+    from api.db.bases_clients import connexion as schema
+    from api.tests.mark.test_cloture_descentes_migrations_clientes import _jouer
+
+    c = await schema.connecter_proprietaire(base_prete)
+    try:
+        async def colonne() -> bool:
+            return bool(await c.fetchval("SELECT 1 FROM information_schema.columns WHERE table_schema = 'mark' AND table_name = 'resto_alerte' AND column_name = 'accord'"))
+
+        site = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 's68c', 's68c', 'Europe/Paris' FROM mark.entreprise LIMIT 1 RETURNING id") \
+            or await c.fetchval("WITH e AS (INSERT INTO mark.entreprise (raison_sociale) VALUES ('E') RETURNING id) "
+                                "INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 's68c', 's68c', 'Europe/Paris' FROM e RETURNING id")
+        numero = await c.fetchval("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, maj_le, accord_donne_le) "
+                                  "VALUES (gen_random_uuid(), 'L1', $1, 'emporter', 0, 'retenue', 'appel-68c', now(), now()) RETURNING numero", site)
+        for accord in (0, 7):  # la même cause, deux accords
+            await c.execute("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, le, accord) VALUES ($1, $2, 'restee_nouvelle', 'appel-68c', now(), $3)",
+                            site, numero, accord)
+        plus_recente = await c.fetchval("SELECT max(id) FROM mark.resto_alerte WHERE numero = $1", numero)
+        assert await colonne()
+        for _ in range(2):  # rejouable
+            await _jouer(c, "068-descente.sql")
+        assert not await colonne()
+        assert [r["id"] for r in await c.fetch("SELECT id FROM mark.resto_alerte WHERE numero = $1", numero)] == [plus_recente]
+        await schema.appliquer_migrations(c)
+        assert await colonne()
+        assert "accord" in await c.fetchval("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'resto_alerte_une_par_cause'")
+    finally:
+        await c.close()

@@ -61,17 +61,21 @@ async def inv20_jamais_alerte_pour_une_jamais_recue(c: Any) -> list[str]:
 
 
 async def inv22a_une_alerte_par_cause_et_par_commande(c: Any) -> list[str]:
-    """INV-22, première moitié (CMD-9) : une marque par (commande, raison, appel)."""
+    """INV-22, première moitié (CMD-9) : une marque par (commande, raison, appel, accord).
+    Attendu changé par décision (coordinateur, 03/12 23 h 05, INV-23 + CMD-9) : une alerte par cause, par commande, par appel ET par accord (``resto_alerte.accord``, 068) ;
+    vérification de remplacement : ``test_cloture_l3_a1b_une_alerte_par_accord`` (deux alertes du même accord restent une faute)."""
     lignes = await c.fetch(
-        "SELECT numero, raison, appel_id, count(*) AS n FROM mark.resto_alerte GROUP BY numero, raison, appel_id HAVING count(*) > 1")
+        "SELECT numero, raison, appel_id, count(*) AS n FROM mark.resto_alerte GROUP BY numero, raison, appel_id, accord HAVING count(*) > 1")
     return [f"INV-22 : {r['n']} alertes « {r['raison']} » sur la commande {r['numero']}" for r in lignes]
 
 
 async def inv22b_une_alerte_par_appel_pour_les_lignes_non_accordees(c: Any) -> list[str]:
-    """INV-22, seconde moitié (CMD-5, R3/R4) : au plus une alerte « accord retiré » par appel pour ses lignes non accordées."""
+    """INV-22, seconde moitié (CMD-5, R3/R4) : au plus une alerte « accord retiré » par appel pour ses lignes non accordées.
+    Attendu changé par décision (coordinateur, 03/12 23 h 05) : par appel ET par accord : seules comptent les alertes de l'accord en cours de leur ligne (celles d'avant
+    son dernier nouveau « oui » restent au portail) ; vérification de remplacement : ``test_cloture_l3_a1b_une_alerte_par_accord``."""
     lignes = await c.fetch(
         "SELECT k.appel_id, count(*) AS n FROM mark.resto_alerte a JOIN mark.resto_commande k ON k.numero = a.numero "
-        "WHERE a.raison = 'accord_retire' AND k.appel_id IS NOT NULL GROUP BY k.appel_id HAVING count(*) > 1")
+        "WHERE a.raison = 'accord_retire' AND k.appel_id IS NOT NULL AND a.accord = coalesce(k.derniere_alerte_avant_le_oui, 0) GROUP BY k.appel_id HAVING count(*) > 1")
     return [f"INV-22 : l'appel {r['appel_id']} a déclenché {r['n']} alertes « accord retiré »" for r in lignes]
 
 

@@ -1,7 +1,7 @@
 -- =====================================================================
 --  Descente de la 068 (clôture du moteur, lot 3, A-1). Idempotente, rejouable sur une base dont les tables du module sont déjà descendues.
 --  Le portail perd la lecture (droits « aucun » de la 063, son droit sur « vu » et sa politique retirés) ; les alertes sans commande (que la 063 ne sait pas tenir) partent ;
---  ``vu_le``, ``telephone``, ``detail``, ``courriel``, l'index par appel et la marque ``derniere_alerte_avant_le_oui`` partent ; la clé redevient celle de la 067. Les appels recopiés sur les marques d'avant restent (une marque de la
+--  ``vu_le``, ``telephone``, ``detail``, ``courriel``, ``accord`` (la plus récente alerte de chaque clé d'avant reste), l'index par appel et la marque ``derniere_alerte_avant_le_oui`` partent ; la clé redevient celle de la 067. Les appels recopiés sur les marques d'avant restent (une marque de la
 --  063 sait porter un appel) : une marque d'une raison sans appel dans le code d'avant que celui-ci ne retrouve plus est, au pire, redite une fois.
 -- =====================================================================
 SET search_path = mark;
@@ -32,6 +32,13 @@ BEGIN
     ALTER TABLE mark.resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_rattachee_check;
     ALTER TABLE mark.resto_alerte ALTER COLUMN numero SET NOT NULL;
     ALTER TABLE mark.resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_une_par_cause;
+    -- l'accord (03/12 23 h 05) part : de deux alertes de la même cause d'accords différents, la clé d'avant n'en tient qu'une : la plus récente reste
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'mark' AND table_name = 'resto_alerte' AND column_name = 'accord') THEN
+        DELETE FROM mark.resto_alerte a USING mark.resto_alerte b
+            WHERE b.numero = a.numero AND b.raison = a.raison AND b.appel_id IS NOT DISTINCT FROM a.appel_id
+              AND b.allergie_empreinte IS NOT DISTINCT FROM a.allergie_empreinte AND b.id > a.id;
+        ALTER TABLE mark.resto_alerte DROP COLUMN accord;
+    END IF;
     ALTER TABLE mark.resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_telephone_check;
     ALTER TABLE mark.resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_courriel_check;
     ALTER TABLE mark.resto_alerte DROP COLUMN IF EXISTS telephone;

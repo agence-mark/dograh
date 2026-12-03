@@ -12,6 +12,8 @@
 --  - ``resto_commande.derniere_alerte_avant_le_oui`` : décision du coordinateur (03/12 21 h 33, INV-23, P3) : un nouveau « oui » n'efface plus les alertes du filet et
 --    « accord retiré » (la ligne du portail reste, avec son « vu ») ; il note ici la plus haute alerte de la ligne posée avant lui : le filet ne compte plus que les alertes
 --    d'après (``restauration_liaison.commandes_retenues_a_reprendre``) et relit la commande réaccordée.
+--  - ``accord`` (décision du coordinateur, 03/12 23 h 05, INV-23 + CMD-9) : une alerte par cause, par commande, par appel ET par accord : une alerte posée après un nouveau
+--    « oui » s'écrit en nouvelle ligne (``accord`` = la ``derniere_alerte_avant_le_oui`` de sa commande à sa pose), l'ancienne garde son « vu ». Dans la clé « une par cause ».
 --  Idempotente, descente ``descentes/068-descente.sql``.
 -- =====================================================================
 SET search_path = mark;
@@ -28,6 +30,8 @@ ALTER TABLE resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_courriel_check;
 ALTER TABLE resto_alerte ADD CONSTRAINT resto_alerte_courriel_check CHECK (courriel IS NULL OR courriel IN ('parti', 'rate'));
 
 ALTER TABLE resto_commande ADD COLUMN IF NOT EXISTS derniere_alerte_avant_le_oui bigint;
+-- décision du 03/12 23 h 05 : l'accord de l'alerte (la marque ``derniere_alerte_avant_le_oui`` de sa commande à sa pose ; 0 : avant tout nouveau « oui », ou sans commande)
+ALTER TABLE resto_alerte ADD COLUMN IF NOT EXISTS accord bigint NOT NULL DEFAULT 0;
 
 ALTER TABLE resto_alerte ALTER COLUMN numero DROP NOT NULL;
 ALTER TABLE resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_rattachee_check;
@@ -47,10 +51,10 @@ UPDATE resto_alerte a SET appel_id = d.appel FROM (
         FROM resto_alerte b JOIN resto_commande k ON k.numero = b.numero WHERE b.appel_id IS NULL) d
     WHERE a.id = d.id AND d.appel IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM resto_alerte b WHERE b.numero = a.numero AND b.raison = a.raison AND b.appel_id = d.appel
-                      AND b.allergie_empreinte IS NOT DISTINCT FROM a.allergie_empreinte);
+                      AND b.allergie_empreinte IS NOT DISTINCT FROM a.allergie_empreinte AND b.accord = a.accord);
 
 ALTER TABLE resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_une_par_cause;
-ALTER TABLE resto_alerte ADD CONSTRAINT resto_alerte_une_par_cause UNIQUE NULLS NOT DISTINCT (numero, raison, appel_id, allergie_empreinte, telephone);
+ALTER TABLE resto_alerte ADD CONSTRAINT resto_alerte_une_par_cause UNIQUE NULLS NOT DISTINCT (numero, raison, appel_id, allergie_empreinte, telephone, accord);
 CREATE INDEX IF NOT EXISTS resto_alerte_appel_idx ON resto_alerte (site_id, appel_id) WHERE appel_id IS NOT NULL;
 
 -- les droits : le fork lit et écrit ; le portail lit les alertes de ses établissements et y pose « vu » ; PUBLIC rien

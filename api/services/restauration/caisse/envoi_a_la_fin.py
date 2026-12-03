@@ -297,7 +297,8 @@ async def la_ligne_de_l_alerte_accord_retire(c: Any, etablissement_id: int, nume
     # R2 (03/12) : le choix est STABLE : une ligne de l'appel qui porte déjà une marque « accord retiré » jamais confirmée (panne entre la marque et l'envoi) est reprise en priorité
     marquees = [r["numero"] for r in await c.fetch(
         "SELECT a.numero::text AS numero FROM mark.resto_alerte a JOIN mark.resto_commande k ON k.numero = a.numero WHERE k.site_id = $1 AND k.appel_id = $2 AND a.raison = $3 "
-        "AND a.reprendre_le IS NOT NULL ORDER BY a.le, a.numero", etablissement_id, appel_id, liaison_db.ALERTE_ACCORD_RETIRE)]
+        "AND a.reprendre_le IS NOT NULL AND a.accord = coalesce(k.derniere_alerte_avant_le_oui, 0) ORDER BY a.le, a.numero",  # 03/12 23 h 05 : l'accord en cours seul
+        etablissement_id, appel_id, liaison_db.ALERTE_ACCORD_RETIRE)]
     if de_la_fiche_alertable and de_la_fiche_alertable in marquees:
         return de_la_fiche_alertable
     candidates = []
