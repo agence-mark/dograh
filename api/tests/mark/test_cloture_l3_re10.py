@@ -147,34 +147,36 @@ async def test_apres_appel_eteint_la_ligne_ecrite_est_minimale(base_espionne):
 
 
 @pytest.mark.asyncio
-async def test_apres_appel_eteint_les_rendez_vous_poses_et_les_incidents_restent(base_espionne, monkeypatch):
-    """Décision du 03/12 : restent les liens vers ce que l'agent a fait (rendez-vous posés) et les incidents techniques."""
-    from api.db.bases_clients import hub, traces
+async def test_apres_appel_eteint_les_incidents_techniques_restent(base_espionne, monkeypatch):
+    """Décision du 03/12 : restent les incidents techniques (les rendez-vous ont leur test sur une vraie base, plus bas)."""
+    from api.db.bases_clients import traces
 
     vu = []
 
-    async def rdv(connexion, appel_id, demande_id, contact_id, rendez_vous):
-        vu.append(("rdv", appel_id, contact_id, rendez_vous))
-
     async def incidents(connexion, appel_id, liste):
-        vu.append(("incidents", appel_id, liste))
+        vu.append((appel_id, liste))
 
-    monkeypatch.setattr(hub, "ecrire_rendez_vous", rdv)
     monkeypatch.setattr(traces, "ecrire_incidents", incidents)
     contexte = _contexte(actif=False)
+    contexte.envoi.pop("hub")  # sans rendez-vous
     contexte.envoi["incidents"] = [{"cause": "caisse_muette"}]
     await chaine._ecriture(contexte, {})
-    assert vu == [("rdv", 11, None, [{"x": 1}]), ("incidents", 11, [{"cause": "caisse_muette"}])]
+    assert vu == [(11, [{"cause": "caisse_muette"}])]
 
 
 @pytest.mark.asyncio
 async def test_apres_appel_eteint_un_appel_perdu_par_une_panne_garde_sa_demande_a_rappeler(base_espionne):
     """Témoin (L7 / PN1) : le numéro est indispensable à la demande « à rappeler » d'une panne ; elle reste écrite."""
     contexte = _contexte(actif=False)
-    contexte.envoi["demande"] = {"type": "autre", "priorite": 1, "resume": "à rappeler", "nee_d_une_panne": True}
+    contexte.envoi["demande"] = {
+        "type": "autre", "priorite": 1, "resume": "à rappeler", "nee_d_une_panne": True,
+        "sujet": "urgence", "degre_urgence": "haute", "assignee": "marie",
+    }
     await chaine._ecriture(contexte, {})
     ecrit = base_espionne["envoi"]
-    assert ecrit["numero_appelant"] == "+33612345678" and ecrit["demande"]["nee_d_une_panne"] is True
+    assert ecrit["numero_appelant"] == "+33612345678"
+    # second audit : le numéro, « à rappeler » (priorité 1) et l'heure ; ni résumé, ni sujet, ni urgence, ni assigné.
+    assert ecrit["demande"] == {"type": "autre", "priorite": 1, "nee_d_une_panne": True}
     assert "champs" not in ecrit and "verbatim" not in ecrit and "contact" not in ecrit
 
 
@@ -203,3 +205,58 @@ async def test_un_essai_de_l_ecran_apres_appel_allume_et_essais_ecrit_toujours(a
     """Témoin : allumé + « essais » : l'essai de l'écran s'écrit, comme avant."""
     agent = ApresAppelAgent(actif=True, essais=True, synthese=False, mail=False)
     assert "ecriture" in await chaine._etapes_a_jouer(_run(mode="webrtc"), 1, agent)
+
+
+# --------------------------------------------------------------------------- #
+# Second audit RE-10 (03/12 08 h 18) : après-appel éteint, un rendez-vous posé s'écrit au portail, SANS adresse ni donnée
+# personnelle ; sur une VRAIE base (le faux ``recevoir_appel`` de l'ancien test cachait l'absence de demande).
+# --------------------------------------------------------------------------- #
+
+
+async def test_apres_appel_eteint_le_rendez_vous_pose_est_ecrit_sans_adresse(
+    base_v4, smtp, modele, db_session, async_session
+):
+    """Client : « Un rendez-vous mardi à 10 h. » (après-appel éteint) -> la ligne du rendez-vous existe, sans adresse."""
+    from unittest.mock import patch
+
+    from api.db.bases_clients import connexion as schema
+    from api.db.bases_clients.equipe import ecrire_equipe
+    from api.schemas.base_client import Equipe, Personne
+    from api.tasks.workflow_completion import process_workflow_completion
+    from api.tests.mark import test_apres_appel as t
+
+    org = await t._organisation(async_session, db_session, actif=False)
+    await t._regler(db_session, org, base_v4, smtp)
+    await t._equipe(base_v4)
+    connexion = await schema.connecter(base_v4)
+    try:
+        await ecrire_equipe(connexion, Equipe(personnes=[
+            Personne(cle="camille", prenom="Camille", mail="camille@example.org",
+                     agendas={"google_agenda": "camille@example.org"})]), "test")
+    finally:
+        await connexion.close()
+    run = await t._run(db_session, org)
+    poses = [{
+        "systeme": "google_agenda", "agenda": "camille@example.org", "id_externe": "evt-1",
+        "debut": "2030-01-08T10:00:00+01:00", "fin": "2030-01-08T11:00:00+01:00", "motif": "visite chez Mme Durand",
+        "adresse": {"voie": "rue de l'Exemple", "numero": "1", "code_postal": "60000", "commune": "Ville"},
+    }]
+    await db_session.update_workflow_run(run.id, gathered_context={**run.gathered_context, "hub_rendez_vous": poses})
+    file: list[dict] = []
+    with patch("api.tasks.arq.enqueue_job", await t._executer_tout_de_suite(file)):
+        await process_workflow_completion(None, run.id)
+
+    connexion = await schema.connecter(base_v4)
+    try:
+        rdv = await connexion.fetchrow("SELECT r.*, d.resume, d.contact_id FROM mark.rendez_vous r JOIN mark.demande d ON d.id = r.demande_id")
+        assert rdv is not None and rdv["adresse_id"] is None
+        assert rdv["debut"].isoformat() == "2030-01-08T09:00:00+00:00"
+        assert (rdv["resume"], rdv["contact_id"]) == (None, None)
+        assert await connexion.fetchval("SELECT count(*) FROM mark.adresse") == 0
+        assert await connexion.fetchval("SELECT count(*) FROM mark.mention WHERE extrait IS NOT NULL") == 0
+    finally:
+        await connexion.close()
+
+
+from api.tests.mark.test_apres_appel import base_v4, modele, smtp  # noqa: E402, F401
+from api.tests.mark.test_base_client import base_essai, base_prete  # noqa: E402, F401
