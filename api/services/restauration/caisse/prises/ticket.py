@@ -57,7 +57,7 @@ def lignes_du_ticket(commande: dict[str, Any], *, fuseau: str = "Europe/Paris", 
     l'imprimante au moins une fois (V-4 / RE-6, INV-26) : la cuisine voit la mention en tête et ne prépare pas deux fois."""
     sortie: list[tuple[str, str]] = []
     if double_possible:
-        sortie.append(("titre", "DOUBLE POSSIBLE, vérifier"))
+        sortie.append(("gras", "DOUBLE POSSIBLE, VÉRIFIER"))  # V-4 (décisions du coordinateur, 03/12) : une ligne de 25 signes, largeur normale, texte comme balisage
     if programmee:
         sortie.append(("titre", "PROGRAMMÉE"))
     sortie.append(("titre", f"N° {assainir(commande.get('numero_court') or str(commande['numero'])[:8])}"))
