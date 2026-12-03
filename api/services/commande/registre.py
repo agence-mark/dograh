@@ -40,6 +40,8 @@ TYPE_DE_L_ETAPE = formule_a_etapes.TYPE_DE_LA_QUESTION  # le type de la question
 CLE_ARTICLE_DIT = "article_dit"  # D24 : l'article de la fiche gardé avec une question d'hésitation
 # DC4 (Evan, 22/11) : annuler une commande enregistrée se fait en deux temps ; la première question, avec le montant, est posée par le modèle (C6 n° 7, montant exigé de sa phrase)
 TYPE_ANNULATION = "annulation_enregistree"
+# CMD-11 (décision du coordinateur, 03/12) : la commande enregistrée vient d'être changée (écrite tout de suite) ; « c'est bon ? » : un « non » remet la version d'avant, un « oui » ou rien la laisse
+TYPE_CHANGEMENT_A_RELIRE = "changement_a_relire"
 
 
 def montant_enregistre_dit(p: dict[str, Any]) -> str | None:
@@ -59,7 +61,7 @@ def demander_l_annulation(p: dict[str, Any]) -> None:
 # L'ordre fixe : on finit ce qui est commencé (le doute sur un article, sa taille, l'étape de sa formule) avant de proposer, de relire, puis d'identifier.
 # L'heure proposée vient en tête : fermé, la commande pour plus tard est la première question (décision d'Evan, 21/11 : « dès le début de l'appel,
 # le magasin est fermé, voulez-vous planifier pour l'ouverture à 18 h »).
-ORDRE = (TYPE_ANNULATION, contrat.TYPE_QUELLE_COMMANDE, "heure_proposee", "ambiguite", "variante", TYPE_DE_L_ETAPE, "proposition", "relecture", TYPE_DU_NUMERO,
+ORDRE = (TYPE_ANNULATION, contrat.TYPE_QUELLE_COMMANDE, "heure_proposee", "ambiguite", "variante", TYPE_DE_L_ETAPE, "proposition", TYPE_CHANGEMENT_A_RELIRE, "relecture", TYPE_DU_NUMERO,
          TYPE_DU_NUMERO_DICTE)
 CLE_DES_NUMEROS = RC.CLE_DES_NUMEROS
 CLE_DES_QUESTIONS = RC.CLE_DES_QUESTIONS  # objet → question (texte, choix…) ; une seule est posée (``conversation.question_de``)
@@ -116,6 +118,8 @@ def condition(p: dict[str, Any], q: dict[str, Any]) -> bool:
     if q.get("type") == TYPE_ANNULATION:
         return ETAPE.courante(p) == ENREGISTREE or ETAPE.reprise_gardee(p) is not None  # R1 : la commande gardée après une allergie se confirme aussi
     t = q.get("type")
+    if t == TYPE_CHANGEMENT_A_RELIRE:
+        return ETAPE.courante(p) == ENREGISTREE and isinstance(p.get(contrat.CLE_VERSION_A_RELIRE), dict)  # CMD-11 : elle tombe avec la version d'avant gardée (réponse, annulation)
     if ETAPE.courante(p) == ANNULEE or (ETAPE.courante(p) == ENREGISTREE and t not in ("variante", "ambiguite", TYPE_DE_L_ETAPE)):
         # enregistrée, la commande se change encore (E10) : la question d'une ligne changée se pose ; les autres sont closes
         return False

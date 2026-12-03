@@ -140,6 +140,8 @@ A_FAIRE_DE_LA_CONFIRMATION = (  # C6 n° 5 et 10 : le modèle confirme avec ses 
 A_FAIRE_DU_CHANGEMENT = (  # C6 n° 6 : le modèle dit que la commande enregistrée est changée ; le nouveau total et la question sont dits par le code juste après sa phrase
     "dis-lui avec tes mots que sa commande est changée, sans prix et sans question : le code dit le nouveau total et la question juste après ta phrase"
 )
+A_FAIRE_DU_CHANGEMENT_A_RELIRE = (  # CMD-11 : le changement est déjà écrit ; le client le valide ou le refuse
+    "dis-lui avec tes mots que sa commande est changée et le nouveau total (faits.changement_a_relire), puis demande-lui si c'est bon : s'il dit non, la commande reste comme avant")
 A_SANS_LE_NUMERO_DE_COMMANDE = "sans numéro de commande : le code dit le nouveau numéro juste après ta phrase"  # 8b-2 : le numéro change, il n'est entendu qu'une fois
 A_FAIRE_AVANT_LE_NUMERO_DICTE = (  # C6 n° 12 : DC10, le modèle dit ce que la fiche a fait ; la relecture du numéro dicté et sa question sont dites par le code après sa phrase
     "dis-lui avec tes mots ce que sa fiche a fait, sans numéro de téléphone et sans question : le code relit le numéro dicté et pose la question juste après ta phrase"
@@ -156,6 +158,8 @@ A_FAIRE_DES_FAITS = {  # second audit de Pierre (point 14) : un fait de 10B-c qu
     "minimum_inconnu": "si le client te demande le minimum de commande, dis-lui avec tes mots que le restaurant le lui confirmera : ne dis jamais qu'il n'y en a pas, et n'en donne aucun montant",
     "heure_sans_le_delai": "dis-lui avec tes mots que le restaurant n'a pas indiqué son temps de préparation : cette heure n'est qu'une estimation et sera confirmée, ne la donne pas comme une promesse ferme",
     "changement_annule": "dis-lui avec tes mots que le changement est annulé : sa commande reste comme avant",
+    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), sans prix, puis demande-lui ce qu'elle veut",
+    "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste, puis demande-lui ce qu'elle veut",
     "commande_rechargee": "dis-lui avec tes mots que sa commande ne peut plus être rechargée : ne dis pas qu'elle peut encore changer",
 }
 FAITS_DITS_QUAND_FAUX = frozenset({"commande_rechargee"})  # son fait est « faux » : il dit que la commande n'a pas pu être rechargée
@@ -283,6 +287,11 @@ def textes_du_code(p: dict[str, Any], dernier: Resultat | None, nee: dict[str, A
         return textes
 
     enregistree = dernier.statut in STATUTS_ENREGISTRES
+    if enregistree and dernier.faits.get("remplace") and nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE:
+        # CMD-11 : le MODÈLE dit le changement avec le nouveau total (exigé de sa phrase, comme le montant de l'annulation) et pose « c'est bon ? » ; M108 ne s'y ajoute pas (une seule question)
+        montant = RQ.montant_enregistre_dit(p)
+        return _avec_l_adresse({"suffixe": "", "chiffres_exiges": {"montant": montant} if montant else {}, "fait_accompli": {"fait": "changee", "total": (p.get("enregistree") or {}).get("total")},
+                                "a_faire": A_FAIRE_DU_CHANGEMENT_A_RELIRE}, dernier)
     if enregistree and dernier.faits.get("remplace"):
         # B2 (M3, TF2) : changée après l'être : le modèle le dit, le code dit le nouveau total ; rien de ce qui se dit n'a changé, sans le total (RC3) ; l'heure a changé : la confirmation
         if (p.get("enregistree") or {}).get("total") != total_d_avant:
@@ -451,12 +460,11 @@ async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: mote
                 return Resultat("OK", {"recapitulatif": "pas_entendue", RELECTURE_PAS_ENTENDUE: True}, "")
             ETAPE.transition(p, ETAPE.ACCORD_DONNE)
             return Resultat("OK", {"recapitulatif": "accepte"}, "")
-        faits_d_avant = moteur.revenir_a_la_version_d_avant(p) if sens == "refuse" else {}  # CMD-11 : « non » à un changement : le panier revient à la version accordée
         ETAPE.transition(p, ETAPE.ACCORD_RETIRE)
         # B1 (C3 a) : « autre » à la relecture ne la ferme pas, elle reste posée.
         # B4 (M4, C3, RC1 E11 → G24) : « non » non plus : fermée, plus rien n'était demandé (cases de fin cachées, rien qui manque) ; elle reste
         # posée et le modèle demande ce qu'elle veut changer (comme la réservation)
-        faits = {"recapitulatif": sens or "autre", **faits_d_avant}
+        faits = {"recapitulatif": sens or "autre"}
         if sens == "refuse":
             faits["a_faire"] = "demande-lui ce qu'elle veut changer"
         return Resultat("OK", faits, "")
@@ -466,6 +474,11 @@ async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: mote
         return moteur.repondre_au_numero_affiche(p, sens, appelant)  # C7 : la seule voie par laquelle le numéro qui s'affiche est gardé ou refusé
     if question["type"] == contrat.TYPE_QUELLE_COMMANDE:
         return Resultat("OK", {"rien_ajoute": True}, "")  # Pierre 1 : rien à répondre ici, la case de recherche porte la réponse
+    if question["type"] == RQ.TYPE_CHANGEMENT_A_RELIRE:
+        if sens == "refuse":
+            return await moteur.revenir_a_la_version_d_avant(source, p, regles, appelant)  # CMD-11 : « non » : la version d'avant est remise en base et dans le panier
+        p.pop(contrat.CLE_VERSION_A_RELIRE, None)  # « oui » ou rien dit : la version écrite reste
+        return Resultat("OK", {"rien_ajoute": True}, "")
     if question["type"] == RQ.TYPE_ANNULATION:
         if sens == "accepte":
             return await moteur.annuler_commande_enregistree(source, p, regles, appelant.appel_id)  # DC4, second temps : annulée, puis confirmée par le code
@@ -1734,6 +1747,8 @@ async def _changement_apres_l_enregistrement(f: LaFiche) -> None:
     f.resultats.append(_resultat_public("changer_la_commande_enregistree", f.dernier))
     if f.dernier.statut == "INCOMPLETE" and f.dernier.manque == "articles":
         RQ.demander_l_annulation(p)  # B4 (M2) + DC4 : tout retirer d'une commande enregistrée, c'est l'annuler : rien n'a changé, la confirmation en deux temps est posée
+    elif f.dernier.statut in STATUTS_ENREGISTRES and f.dernier.faits.get("remplace") and moteur.retenir_la_version_d_avant(p, avant):
+        RQ.ouvrir(p, {"type": RQ.TYPE_CHANGEMENT_A_RELIRE, "texte": ""})  # CMD-11 : écrit tout de suite ; « c'est bon ? » : un « non » remet la version d'avant (en base et dans le panier)
 
 
 def _la_fin_est_due(f: LaFiche) -> str | None:
@@ -1992,6 +2007,8 @@ def _faits_de_la_fiche(p, bloquant, dernier, refusants, heures, nee) -> dict[str
     visee = moteur.commande_visee_par_l_annulation(p)  # R1 : la commande de l'appel, ou celle qu'une allergie a gardée
     if nee is not None and nee.get("type") == RQ.TYPE_ANNULATION and (visee or {}).get("total") is not None:
         faits["annulation_a_confirmer"] = {"montant": visee["total"]}  # DC4 (Q2 = A) : le modèle pose la question, le montant est un fait que la barrière des chiffres laisse passer
+    if nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE and (p.get("enregistree") or {}).get("total") is not None:
+        faits["changement_a_relire"] = {"total": p["enregistree"]["total"]}  # CMD-11 : le modèle pose la question, le nouveau total est un fait que la barrière des chiffres laisse passer
     if nee is not None and nee.get("type") == "proposition" and nee.get("prix") and not nee.get("offerte"):
         faits["proposition_a_poser"] = {"article": nee.get("article_propose"), "prix": nee["prix"]}  # le prix, en centimes : un fait que le modèle dit seulement si on le lui demande (décision d'Evan 30/11)
     return faits
@@ -2002,6 +2019,8 @@ def _a_faire_de_la_fiche(refus, executees, nee) -> Any:
     a_faire = B.a_faire_des_refus(refus, executees)
     if nee is not None and nee.get("type") == RQ.TYPE_ANNULATION and not refus:
         a_faire = A_FAIRE_DE_L_ANNULATION
+    if nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE and not refus:
+        a_faire = A_FAIRE_DU_CHANGEMENT_A_RELIRE
     if nee is not None and nee.get("type") == contrat.TYPE_QUELLE_COMMANDE and not refus:
         a_faire = A_FAIRE_DE_QUELLE_COMMANDE
     if nee is not None and nee.get("type") == formule_a_etapes.TYPE_DE_LA_QUESTION and not refus:

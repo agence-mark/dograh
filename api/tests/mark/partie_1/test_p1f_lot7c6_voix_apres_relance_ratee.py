@@ -66,14 +66,15 @@ async def test_confirmation_relance_ratee_seule_la_suite_reglee_part(essai_de):
     assert dit == f"C'est enregistré. {suite}", (dit, suite)  # PE-2 Q4 (BILAN:270) : la confirmation réglée précède la suite ; avant : la suite seule
 
 
-async def test_changement_relance_ratee_le_total_n_est_dit_qu_une_fois(essai_de):
-    """Client « Mettez-en deux. » / modèle « C'est changé, ça fait {total}. » (le total est au code), relance en 429 / code « Elle fait maintenant … Puis-je … ? », le total une seule fois."""
+async def test_changement_relance_ratee_la_phrase_reglee_pas_compris(essai_de):
+    """Attendu changé par la décision du coordinateur du 03/12 (CMD-11 et P8) : l'ancien test voulait « le code dit le total une fois » ; le modèle dit maintenant le changement avec le nouveau
+    total et pose « c'est bon ? » (comme l'annulation, DC4) : modèle « C'est changé. » (sans le total exigé), relance en 429 / le code ne dit ni le total ni M108 : rien n'est réglé après
+    le changement, donc P3 « pas compris »."""
     e, _ = await _enregistree(essai_de)
     r = await e.tour("finalement mettez-en deux", changer_quantite=[{"ligne": e.p["lignes"][0]["n"], "quantite": 2}])
-    total = montant_en_lettres(e.p["enregistree"]["total"])
-    dit, suite = await _voix_apres_la_fiche(e, r, f"C'est changé, ça fait {total}.")
-    assert (J.fait_accompli(e.p) or {}).get("fait") == "changee" and "C'est changé" not in dit, dit  # le fait gardé au journal en faits (B9), jamais redit par le code (reprise R1 de C6)
-    assert suite and dit == suite and dit.count(total) == 1, (dit, suite)
+    dit, suite = await _voix_apres_la_fiche(e, r, "C'est changé.")
+    assert (J.fait_accompli(e.p) or {}).get("fait") == "changee", J.fait_accompli(e.p)
+    assert not suite and dit == REGLEE, (dit, suite)
 
 
 async def test_annulation_relance_ratee_la_phrase_reglee_pas_compris(essai_de):

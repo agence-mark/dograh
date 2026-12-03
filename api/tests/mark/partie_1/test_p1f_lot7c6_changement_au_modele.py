@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes import parole as PAROLE
 from api.services.commande import porte as PORTE
 from api.services.mots_dits import montant_en_lettres
@@ -48,14 +49,18 @@ def _dire(e, r, phrase: str) -> str | None:
     return retenue.a_dire if retenue is not None else phrase
 
 
-async def test_le_changement_est_dit_par_le_modele_le_code_dit_le_nouveau_total_puis_m108(essai_de):
+async def test_le_changement_est_dit_par_le_modele_avec_le_nouveau_total_et_la_question_c_est_bon(essai_de):
+    """Attendu changé par la décision du coordinateur du 03/12 (CMD-11 et P8, ``99-a-valider.md``) : l'ancien test voulait « le code dit le nouveau total, puis M108 » ; le changement reste
+    écrit tout de suite, mais le modèle le dit avec le nouveau total (exigé de sa phrase, un fait que la barrière laisse passer) et pose « c'est bon ? » (une question ouverte, un id) ;
+    le code ne dit plus ni le total ni M108 (une seule question)."""
     e, r = await _changee(essai_de)
     textes = e.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}
-    assert not textes.get("avant"), textes  # le code ne dit plus « C'est changé »
-    dit = _dire(e, r, CHANGEE_PAR_LE_MODELE) or ""
-    assert dit.startswith(CHANGEE_PAR_LE_MODELE), dit
-    reste = dit[len(CHANGEE_PAR_LE_MODELE):].strip()
-    assert any(reste == f"{t} {QUESTION_M108}" for t in _phrases_du_total(e)), dit
+    assert not textes.get("avant") and not textes.get("suffixe"), textes
+    total = e.p["enregistree"]["total"]
+    assert textes["chiffres_exiges"] == {"montant": montant_en_lettres(total)}, textes
+    ouverte = CONV.question_de(e.p) or {}
+    assert ouverte.get("id") and ouverte.get("type") == "changement_a_relire", ouverte
+    assert r["faits"]["changement_a_relire"] == {"total": total}, r["faits"]
 
 
 async def test_le_total_dit_par_le_modele_est_retenu_la_phrase_du_code_le_dit(essai_de):

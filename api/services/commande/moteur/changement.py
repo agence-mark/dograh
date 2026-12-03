@@ -13,6 +13,7 @@ from loguru import logger
 
 from api.db.bases_clients.restauration_commun import PANNES_DE_BASE
 from api.services.actions_communes import conversation as CONV
+from api.services.commande import contrat
 from api.services.commande import etape as ETAPE
 from api.services.commande.etape import CLE_ALLERGIE_DE_LA_REPRISE
 from api.services.commande import panier as P
@@ -44,15 +45,31 @@ CLE_ANNULATION_DEMANDEE_A_REFAIRE = "annulation_demandee_a_refaire"
 CLE_VERSION_D_AVANT_RESTE = "version_d_avant_reste"  # CMD-11 : le fait rendu au modèle quand le changement n'a pas abouti ou est refusé : la version accordée (en base) reste
 
 
-def revenir_a_la_version_d_avant(p: dict[str, Any]) -> dict[str, Any]:
-    """CMD-11 (décision du coordinateur, 03/12 11 h 44) : « non » à la relecture d'un changement de la commande enregistrée de cet appel : le panier REVIENT à la version accordée (celle
-    de la base, qui partira) et le modèle reçoit ``version_d_avant_reste``. Rend ces faits, ou ``{}`` quand le panier n'a rien changé (ou qu'il n'y a pas de commande enregistrée)."""
+def retenir_la_version_d_avant(p: dict[str, Any], avant: dict[str, Any]) -> bool:
+    """CMD-11 (décision du coordinateur, 03/12, applique CMD-11 et P8) : le changement de la commande enregistrée est écrit tout de suite ; la version d'AVANT (ce que la base avait reçu,
+    lu dans le panier d'avant la fiche) est gardée au panier jusqu'à la réponse du client à « c'est bon ? ». Rend ``False`` (rien gardé, aucune question) sans copie d'avant."""
+    recue = (avant or {}).get("commande_enregistree")
+    if not isinstance(recue, dict):
+        return False
+    p[contrat.CLE_VERSION_A_RELIRE] = copy.deepcopy(recue)
+    return True
+
+
+async def revenir_a_la_version_d_avant(source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant) -> Resultat:
+    """CMD-11 : « non » à « c'est bon ? » après un changement de la commande enregistrée : la version d'avant est REMISE en base (la ligne est réécrite à sa place, par la même voie que
+    le changement : tout ou rien) et dans le panier, le modèle reçoit ``version_d_avant_reste`` et demande ce que le client veut. La garde est rendue dans tous les cas (le « non » ne se rejoue pas).
+    Quand la base refuse de remettre la version d'avant, rien n'est dit de remis : le fait ``version_d_avant_non_remise`` laisse la version écrite telle quelle."""
+    garde = p.pop(contrat.CLE_VERSION_A_RELIRE, None)
     commande = commande_de_l_appel(p)
-    if commande is None or not P.commande_changee(p):
-        return {}
-    P.revenir_a_la_commande_enregistree(p, copy.deepcopy(p))
-    p["relecture"] = None  # la relecture du changement refusé ne vaut plus
-    return {CLE_VERSION_D_AVANT_RESTE: True, "numero_court": commande.get("numero_court")}
+    if not isinstance(garde, dict) or commande is None:
+        return _r("OK", {"rien_ajoute": True}, "")
+    ecrite = copy.deepcopy(p)
+    P.revenir_a_la_commande_enregistree(p, {**copy.deepcopy(p), "commande_enregistree": garde})
+    r = await changer_commande_enregistree(source, p, regles, appelant, ecrite)
+    if r.statut != "ENREGISTREE":
+        faits = {k: v for k, v in (r.faits or {}).items() if k != CLE_VERSION_D_AVANT_RESTE}
+        return _r(r.statut, {**faits, "version_d_avant_non_remise": True, "numero_court": commande.get("numero_court")}, r.suggestion, r.manque)
+    return avec_le_panier(_r("OK", {CLE_VERSION_D_AVANT_RESTE: True, "numero_court": (r.faits or {}).get("numero_court")}, ""), p)
 
 
 async def tenter_la_demande_d_annulation(source: Source, p: dict[str, Any], numero: str, appel_id: str) -> bool | None:
