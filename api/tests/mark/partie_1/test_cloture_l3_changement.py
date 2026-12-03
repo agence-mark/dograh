@@ -40,19 +40,43 @@ async def test_cmd11_un_changement_qui_n_aboutit_pas_dit_au_modele_que_la_versio
     assert sum(int(l.get("quantite") or 0) for l in (o.base or {}).get("lignes") or []) == sum(enregistre.values()), o.base
 
 
-async def test_cmd11_un_non_a_la_relecture_d_un_changement_ramene_le_panier_a_la_version_accordee(faire_monde, monkeypatch):
-    """Décision du coordinateur (03/12 11 h 44, point 1) : Client « Non, laissez comme avant. » à la relecture d'un changement / le panier REVIENT à la version accordée (celle en
-    base, qui partira) et le modèle reçoit ``version_d_avant_reste``. Décor : le panier changé (trois margheritas) sans écriture, comme avant une relecture."""
-    from api.services.commande import moteur
-
+async def _changer_puis_repondre(faire_monde, monkeypatch, sens: str, dit: str):
+    """Par la porte, sans aucun appel direct au moteur : commande enregistrée à une margherita, « mettez-en deux » (G8, réécrite tout de suite en base), puis la réponse du client
+    à la question « c'est bon ? » que la porte pose. Rend (la partie, le retour de la réponse, la quantité en base après la réponse)."""
     partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
     assert await partie.recette("E16")
-    enregistre = C.lignes_de(partie.p)
-    partie.p["lignes"][0]["quantite"] = 3
-    assert C.lignes_de(partie.p) != enregistre
-    faits = moteur.revenir_a_la_version_d_avant(partie.p)
-    assert faits.get("version_d_avant_reste") is True, faits
-    assert C.lignes_de(partie.p) == enregistre, dict(C.lignes_de(partie.p))
+    o = await partie.geste("G8")
+    assert sum(int(l.get("quantite") or 0) for l in o.base["lignes"]) == 2, o.base  # le changement est écrit tout de suite (rien ne se perd si l'appel coupe)
+    q = C.question(partie.p)
+    partie.e.dit(dit)
+    retour = await partie.e.fiche(reponse={"question_id": q.get("id") or "Q-0", "sens": sens})  # la question « c'est bon ? » que la porte pose (sans elle, la réponse est écartée)
+    base, _ = await partie._lire_la_base()
+    return partie, retour, sum(int(l.get("quantite") or 0) for l in base["lignes"])
+
+
+def _faits_du_retour(retour: dict) -> dict:
+    faits: dict = {}
+    for x in (retour or {}).get("resultats") or []:
+        faits.update(x.get("faits") or {})
+    return faits
+
+
+async def test_cmd11_un_non_a_la_relecture_d_un_changement_remet_la_version_d_avant_en_base_et_dans_le_panier(faire_monde, monkeypatch):
+    """Décision du coordinateur (03/12, applique CMD-11 et P8, et la décision du 03/12 11 h 44) : Client « Mettez deux pizzas. » / Agent « Deux margheritas, 24 €, c'est bon ? » /
+    Client « Non, laissez comme avant. » / la version d'avant (une margherita) est remise EN BASE et dans le panier, le modèle reçoit ``version_d_avant_reste``.
+    Remplace l'ancien test n° 2, qui montait le décor à la main sans passer par la porte (le chemin du « non » y était mort en production : la commande enregistrée est réécrite au tour même)."""
+    partie, retour, en_base = await _changer_puis_repondre(faire_monde, monkeypatch, "refuse", "Non, laissez comme avant.")
+    assert en_base == 1, f"la version d'avant n'est pas remise en base : {en_base} margherita(s)"
+    assert sum(C.lignes_de(partie.p).values()) == 1, dict(C.lignes_de(partie.p))
+    assert _faits_du_retour(retour).get("version_d_avant_reste") is True, retour
+
+
+async def test_cmd11_temoin_un_oui_a_la_relecture_d_un_changement_laisse_la_version_ecrite(faire_monde, monkeypatch):
+    """Témoin (même décision) : Client « Oui, c'est bon. » / rien ne change, la version écrite (deux margheritas) reste en base et dans le panier."""
+    partie, retour, en_base = await _changer_puis_repondre(faire_monde, monkeypatch, "accepte", "Oui, c'est bon.")
+    assert en_base == 2, en_base
+    assert sum(C.lignes_de(partie.p).values()) == 2, dict(C.lignes_de(partie.p))
+    assert "version_d_avant_reste" not in str(retour), retour
 
 
 # --------------------------------------------------------------------------- DS-9
