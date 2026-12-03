@@ -63,3 +63,79 @@ async def test_un_delai_de_retrait_vide_est_un_fait_inconnu_pas_zero_minute(comm
 async def test_temoin_un_delai_de_retrait_saisi_ne_porte_pas_la_marque(commerce):
     r = await _lecture(commerce)  # la base d'essai : emporter à 20 minutes
     assert r.statut == "OK" and "heure_sans_le_delai" not in r.faits, r
+
+
+# --------------------------------------------------------------------------- #
+# DC-1, suite (coordinateur, 03/12 02 h 02) : une commande à frais inconnus le GARDE écrit, et le ticket comme la caisse disent « à confirmer », jamais « 0 € »
+# --------------------------------------------------------------------------- #
+
+from api.db.bases_clients.restauration_commande import commande_complete, reecrire_la_commande  # noqa: E402
+from api.services.restauration.caisse.prises import hubrise_traduction as ht  # noqa: E402
+from api.services.restauration.caisse.prises import ticket as T  # noqa: E402
+
+_TICKET = {"numero": "11111111-2222-3333-4444-555555555555", "numero_court": "L12", "mode": "livraison", "heure_annoncee": None, "total": 1250,
+           "client": {"telephone": "+33611111111", "prenom": "Léa"}, "lignes": [{"nom": "Regina", "quantite": 1}], "adresse": {"voie": "1 rue X", "commune": "Senlis"}}
+
+
+def test_le_ticket_d_une_livraison_a_frais_inconnus_dit_a_confirmer_et_un_total_hors_frais():
+    """Client « Une regina en livraison. » (frais de la zone non saisis) : le ticket dit « Frais de livraison : à confirmer », le total dit qu'il est hors frais."""
+    lignes = T.lignes_du_ticket({**_TICKET, "frais": 0, "frais_inconnus": True})
+    assert ("texte", "Frais de livraison : à confirmer") in lignes, lignes
+    total = next(texte for style, texte in lignes if style == "total")
+    assert "hors frais de livraison" in total.lower() and "12,50 €" in total, total
+    assert not any("0,00 €" in texte for _, texte in lignes), lignes  # jamais « 0 € » de frais
+    assert "à confirmer" in T.en_texte(lignes).decode() and "à confirmer" in T.en_markup(lignes).decode()
+
+
+def test_temoin_des_frais_saisis_a_3_euros_s_impriment_comme_avant():
+    lignes = T.lignes_du_ticket({**_TICKET, "frais": 300, "total": 1550})
+    assert ("texte", "Livraison : 3,00 €") in lignes and ("total", "TOTAL 15,50 €") in lignes, lignes
+    assert not any("à confirmer" in texte or "hors frais" in texte.lower() for _, texte in lignes)
+
+
+def test_temoin_des_frais_saisis_a_0_ne_disent_ni_a_confirmer_ni_hors_frais():
+    lignes = T.lignes_du_ticket({**_TICKET, "frais": 0})  # un vrai 0 : le ticket d'avant n'a aucune ligne de frais, il reste ainsi
+    assert ("total", "TOTAL 12,50 €") in lignes, lignes
+    assert not any("livraison :" in texte.lower() or "à confirmer" in texte for _, texte in lignes), lignes
+
+
+def test_la_caisse_hubrise_recoit_a_confirmer_et_aucun_frais_a_zero():
+    corps = ht.commande_vers_hubrise({**_TICKET, "frais": 0, "frais_inconnus": True, "paiement": {}, "remises": [], "lignes": [
+        {"nom": "Regina", "code_caisse": "R", "prix_unitaire": 1250, "quantite": 1}]})
+    assert "charges" not in corps, corps
+    assert "Frais de livraison : à confirmer" in corps["customer"]["delivery_notes"], corps
+
+
+async def _colonne(commerce, numero: str):
+    return await commerce.c.fetchval("SELECT frais_inconnus FROM mark.resto_commande WHERE numero = $1", __import__("uuid").UUID(numero))
+
+
+async def test_une_commande_a_frais_inconnus_l_ecrit_a_l_enregistrement_et_la_commande_complete_le_rend(commerce):
+    await commerce.c.execute("UPDATE mark.resto_zone SET frais = NULL, minimum = NULL WHERE id = $1", commerce.zones["Senlis"])
+    r = await CLASSEUR.enregistrer(commerce, CLASSEUR.brouillon(mode="livraison", adresse={"commune": "Senlis"}, zone_id=commerce.zones["Senlis"], paiement=_paiement(2380)))
+    assert r.statut == "ENREGISTREE", r
+    assert await _colonne(commerce, r.faits["numero"]) is True
+    complete = await commande_complete(commerce.c, commerce.a, r.faits["numero"])
+    assert complete["frais_inconnus"] is True and complete["frais"] == 0, complete
+    assert ("texte", "Frais de livraison : à confirmer") in T.lignes_du_ticket(complete)
+
+
+async def test_temoin_une_commande_a_frais_saisis_ou_a_emporter_n_a_pas_la_marque(commerce):
+    r = await CLASSEUR.enregistrer(commerce, CLASSEUR.brouillon(mode="livraison", adresse={"commune": "Senlis"}, zone_id=commerce.zones["Proches"], paiement=_paiement(2380)))
+    assert await _colonne(commerce, r.faits["numero"]) is False  # frais saisis à 0
+    e = await CLASSEUR.enregistrer(commerce, CLASSEUR.brouillon(appel_id="appel-2", client={"telephone": "+33600000002", "prenom": "Bob"}))
+    assert await _colonne(commerce, e.faits["numero"]) is False
+
+
+async def test_la_reecriture_met_la_marque_a_jour_dans_les_deux_sens(commerce):
+    await commerce.c.execute("UPDATE mark.resto_zone SET frais = NULL, minimum = NULL WHERE id = $1", commerce.zones["Senlis"])
+    r = await CLASSEUR.enregistrer(commerce, CLASSEUR.brouillon(mode="livraison", adresse={"commune": "Senlis"}, zone_id=commerce.zones["Proches"], paiement=_paiement(2380)))
+    numero = r.faits["numero"]
+    assert await commerce.c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1", __import__("uuid").UUID(numero)) == "retenue"
+    assert await _colonne(commerce, numero) is False
+    vers_inconnus = CLASSEUR.brouillon(mode="livraison", adresse={"commune": "Senlis"}, zone_id=commerce.zones["Senlis"], paiement=_paiement(2380))
+    assert (await reecrire_la_commande(commerce.c, commerce.a, numero, vers_inconnus, "relu-2")).statut == "ENREGISTREE"
+    assert await _colonne(commerce, numero) is True
+    vers_saisis = CLASSEUR.brouillon(mode="livraison", adresse={"commune": "Senlis"}, zone_id=commerce.zones["Proches"], paiement=_paiement(2380))
+    assert (await reecrire_la_commande(commerce.c, commerce.a, numero, vers_saisis, "relu-3")).statut == "ENREGISTREE"
+    assert await _colonne(commerce, numero) is False
