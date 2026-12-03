@@ -489,3 +489,38 @@ async def test_cmd11_temoin_le_non_seul_garde_sa_question(faire_monde, monkeypat
     o = await partie.geste("G24")
     a_faire = str((o.retour or {}).get("a_faire") or "")
     assert RESTE_COMME_AVANT in a_faire and QUESTION_EN_PLUS in a_faire and CHANGEE not in a_faire, a_faire
+
+# --------------------------------------------------------------------------- juge E18, coordinateur 03/12 23 h 05 bis : on simplifie, ces faits ne portent plus de question
+
+FAITS_SANS_QUESTION = ("version_d_avant_reste", "version_d_avant_non_remise", "heure_annoncee_passee")
+
+
+@pytest.mark.parametrize("fait", FAITS_SANS_QUESTION)
+def test_ces_faits_disent_seulement_le_fait_sans_question(fait):
+    """Coordinateur 03/12 23 h 05 bis (4e refus du juge E18 : on simplifie) : ces faits ne portent plus de question (« puis demande-lui ce qu'elle veut ») : ils disent le fait ;
+    la seule question du tour est celle de l'outil, sinon le modèle enchaîne avec ses mots (Q-N4)."""
+    from api.services.commande.porte import consignes_des_faits
+    from api.services.commande.resultat import Resultat
+
+    consignes = consignes_des_faits([Resultat("OK", {fait: True}, "")])
+    assert len(consignes) == 1 and "demande-lui" not in consignes[0][1], consignes
+
+
+async def test_cmd11_non_et_on_recommence_tout_une_seule_question_au_premier_retour(faire_monde, monkeypatch):
+    """Même décision : Client « Non, enlevez tout. » / Agent « Je garde votre margherita. Vous voulez l'annuler ou vider le panier ? » / avant : au premier retour, la question de
+    la confirmation ET « reste comme avant… puis demande-lui ce qu'elle veut » / après : une seule question, celle de la confirmation."""
+    partie, _, _ = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
+    q = _question_du_changement(partie.p)
+    partie.e.dit("Non, enlevez tout.")
+    r = await partie.e.fiche(reponse={"question_id": q["id"], "sens": "refuse"}, vider_le_panier=True)
+    a_faire = str((r or {}).get("a_faire") or "")
+    assert _faits_du_retour(r).get("version_d_avant_reste") is True and RESTE_COMME_AVANT in a_faire, r
+    assert a_faire.count("demande-lui") == 1, f"plus d'une question au premier retour : {a_faire}"
+
+
+async def test_cmd11_le_non_seul_dit_le_fait_sans_question(faire_monde, monkeypatch):
+    """Même décision : Client « Non. » / Agent « Très bien, je garde votre margherita. » : le fait, sans question imposée (le modèle enchaîne avec ses mots)."""
+    partie, _, _ = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
+    o = await partie.geste("G24")
+    a_faire = str((o.retour or {}).get("a_faire") or "")
+    assert RESTE_COMME_AVANT in a_faire and "demande-lui" not in a_faire, a_faire
