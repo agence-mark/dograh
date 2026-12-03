@@ -35,7 +35,7 @@ TABLES = {
     36: [],  # numéro de carte : une colonne, aucune table (SA-48)
     35: ["resto_module"],  # état « module allumé » au niveau de la base (M50)
     62: ["resto_envoi_echec"],  # D2-I5 : le journal des envois (SMS) non partis, lu par le portail ; 038 à 061 : des colonnes ou des contraintes seulement
-    63: ["resto_alerte"],  # 063 (lot 1 de la clôture, R1/CMD-9) : une ligne par alerte, écrite par le serveur seul ; droits « aucun » pour le portail
+    63: ["resto_alerte"],  # 063 (lot 1 de la clôture, R1/CMD-9) : une ligne par alerte, écrite par le serveur seul ; lue par le portail depuis la 068 (A-1)
     37: ["resto_signalement_carte"],  # lot 1 (partie 1) : les signalements de la carte ; 038 à 041 : des colonnes seulement, aucune table
 }
 TOUTES = [t for v in sorted(TABLES) for t in TABLES[v]]

@@ -113,7 +113,7 @@ async def alerter_l_allergie_de_l_appel(c: Any, organization_id: int | None, app
             detail = f"{nouvelle} (déjà signalé : {', '.join(dites)})" if dites else nouvelle
             await marquer_puis_alerter(  # D1-18 : la porte unique ; rien de parti = la marque est défaite, la fin rejouée alerte
                 c, lambda: liaison_db.marquer_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle),
-                lambda: alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, detail), defaire=lambda: liaison_db.defaire_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle), confirmer=lambda: liaison_db.confirmer_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle), quoi=f"Call {appel_id}: the allergy alert of order {numero}")
+                lambda: alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, detail, appel_id=appel_id or None, allergie_de_la_marque=nouvelle), defaire=lambda: liaison_db.defaire_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle), confirmer=lambda: liaison_db.confirmer_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle), quoi=f"Call {appel_id}: the allergy alert of order {numero}")
             return
 
 
@@ -216,10 +216,12 @@ async def poser_l_annulation_restee(c: Any, organization_id: int | None, appel_i
         if etat["annulation_demandee_par"] == appel_id or await liaison_db.demander_l_annulation(c, etablissement_id, numero, appel_id):
             return etablissement_id
         if etat["statut"] == "terminee":
+            # décision du 03/12 21 h 11 : l'alerte est sur l'appel qui a demandé l'annulation (la marque ne s'est pas posée : cet appel, sauf demande d'un autre appel d'abord)
+            demandeur = etat["annulation_demandee_par"] or appel_id
             await marquer_puis_alerter(
-                c, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, numero, RAISON_PRETE_ANNULEE),
-                lambda: alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_ANNULEE),
-                defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(c, etablissement_id, numero, RAISON_PRETE_ANNULEE), confirmer=lambda: liaison_db.confirmer_l_alerte_de_la_commande(c, etablissement_id, numero, RAISON_PRETE_ANNULEE), quoi=f"Order {numero}: its cancellation, marked too late")
+                c, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, numero, RAISON_PRETE_ANNULEE, demandeur),
+                lambda: alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_ANNULEE, appel_id=demandeur),
+                defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(c, etablissement_id, numero, RAISON_PRETE_ANNULEE, demandeur), confirmer=lambda: liaison_db.confirmer_l_alerte_de_la_commande(c, etablissement_id, numero, RAISON_PRETE_ANNULEE, demandeur), quoi=f"Order {numero}: its cancellation, marked too late")
         return None
     return None
 
@@ -295,7 +297,8 @@ async def la_ligne_de_l_alerte_accord_retire(c: Any, etablissement_id: int, nume
     # R2 (03/12) : le choix est STABLE : une ligne de l'appel qui porte déjà une marque « accord retiré » jamais confirmée (panne entre la marque et l'envoi) est reprise en priorité
     marquees = [r["numero"] for r in await c.fetch(
         "SELECT a.numero::text AS numero FROM mark.resto_alerte a JOIN mark.resto_commande k ON k.numero = a.numero WHERE k.site_id = $1 AND k.appel_id = $2 AND a.raison = $3 "
-        "AND a.reprendre_le IS NOT NULL ORDER BY a.le, a.numero", etablissement_id, appel_id, liaison_db.ALERTE_ACCORD_RETIRE)]
+        "AND a.reprendre_le IS NOT NULL AND a.accord = coalesce(k.derniere_alerte_avant_le_oui, 0) ORDER BY a.le, a.numero",  # 03/12 23 h 05 : l'accord en cours seul
+        etablissement_id, appel_id, liaison_db.ALERTE_ACCORD_RETIRE)]
     if de_la_fiche_alertable and de_la_fiche_alertable in marquees:
         return de_la_fiche_alertable
     candidates = []

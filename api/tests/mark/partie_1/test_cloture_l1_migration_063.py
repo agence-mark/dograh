@@ -63,7 +63,9 @@ async def test_la_063_se_monte_se_descend_et_se_remonte_sans_perdre_une_marque(b
         assert marques == {str(neuve): (False, True), str(allergie): (True, False)}, marques
         assert set(NEUVES) <= await _colonnes(c) and not set(ANCIENNES) & await _colonnes(c)
         raisons = {(str(r["numero"]), r["raison"], r["appel_id"]) for r in await c.fetch("SELECT numero, raison, appel_id FROM mark.resto_alerte")}
-        assert (str(retenue), "filet", None) in raisons and (str(partie), "restee_nouvelle", None) in raisons and (str(partie), "allergie_non_transmise", "appel-9") in raisons, raisons
+        # Règle 2, décision du coordinateur du 03/12 (A-1, 068 remontée avec la 063) : une marque sans appel prend l'appel de sa commande (la retenue est de l'appel « 1 ») ;
+        # la commande sans appel (``partie``) garde sa marque sans appel
+        assert (str(retenue), "filet", "1") in raisons and (str(partie), "restee_nouvelle", None) in raisons and (str(partie), "allergie_non_transmise", "appel-9") in raisons, raisons
         assert await c.fetchval("SELECT accord_donne_le IS NOT NULL FROM mark.resto_commande WHERE numero = $1", retenue)  # l'âge revient de ``maj_le``
     finally:
         await c.close()

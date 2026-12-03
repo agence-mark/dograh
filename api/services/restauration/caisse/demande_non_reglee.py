@@ -138,7 +138,7 @@ async def _alerter_sur_la_base(c: Any, organization_id: int, run_id: Any, demand
         return True
     if raison in RAISONS_SANS_COMMANDE:
         return await alerter_sans_commande(c, organization_id, etablissement_id, raison, secours_par_defaut, telephone=str(demande.get("telephone") or ""),
-                                    cle=f"alerte:{etablissement_id}:{run_id}:{raison}", avant_l_envoi=avant_l_envoi)
+                                    cle=f"alerte:{etablissement_id}:{run_id}:{raison}", avant_l_envoi=avant_l_envoi, appel_id=str(run_id))
     numero = str(demande.get("numero") or "")
     commande = await commande_complete(c, etablissement_id, numero) if numero else None
     if commande is None:

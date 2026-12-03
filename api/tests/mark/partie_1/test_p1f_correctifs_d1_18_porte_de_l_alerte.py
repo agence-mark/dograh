@@ -90,11 +90,13 @@ async def test_restee_nouvelle_rien_ne_part_au_premier_passage_l_alerte_part_au_
             await rat.alerte_des_commandes_sans_reponse(None, bases=[(cas.a, cas.base_a)], secours=secours)
 
     await passer(6)
-    assert secours.messages == [] and await _valeur(cas.base_a, "SELECT (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison = 'restee_nouvelle') FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) is None
+    # Règle 2, décision du coordinateur du 03/12 (R-G de la fiche 6, A-1 ; 03-envoi-et-alertes § B : « parti » = au moins écrite au portail) :
+    # le courriel tombe mais l'alerte est écrite au portail : partie, sa marque confirmée, le courriel raté lisible ; le passage suivant ne la redit pas
+    assert secours.messages == [] and await _valeur(cas.base_a, "SELECT count(*) FROM mark.resto_alerte WHERE numero = $1 AND raison = $2 AND reprendre_le IS NULL AND courriel = 'rate'", uuid.UUID(numero), "restee_nouvelle") == 1
     await passer(7)
-    assert len(secours.messages) == 1, "le second passage alerte"
+    assert secours.messages == [], "écrite au portail = partie : pas de rejeu"
     await passer(8)
-    assert len(secours.messages) == 1, "témoin : une fois partie, jamais deux fois"
+    assert secours.messages == [], "témoin : une fois partie, jamais deux fois"
 
 
 async def test_ticket_non_imprime_rien_ne_part_au_premier_passage_l_alerte_part_au_second(db_session, seconde_base, sans_preparation_des_organisations):
@@ -103,11 +105,14 @@ async def test_ticket_non_imprime_rien_ne_part_au_premier_passage_l_alerte_part_
     await _vieillir_le_ticket(cas.base_a, numero, 10)
     secours = SecoursEnPanne(1)
     await tk.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=secours)
-    assert secours.messages == [] and await _valeur(cas.base_a, "SELECT alerte_le FROM mark.resto_ticket WHERE numero = $1", uuid.UUID(numero)) is None
+    # Règle 2, décision du coordinateur du 03/12 (R-G de la fiche 6, A-1 ; 03-envoi-et-alertes § B : « parti » = au moins écrite au portail) :
+    # le ticket non imprimé est au portail (sa ligne, courriel raté), la marque du ticket tient et confirmée ; pas de rejeu
+    assert secours.messages == [] and await _valeur(cas.base_a, "SELECT count(*) FROM mark.resto_alerte WHERE numero = $1 AND raison = $2 AND reprendre_le IS NULL AND courriel = 'rate'", uuid.UUID(numero), EC.RAISON_TICKET_NON_IMPRIME) == 1
+    assert await _valeur(cas.base_a, "SELECT alerte_le IS NOT NULL AND alerte_reprendre_le IS NULL FROM mark.resto_ticket WHERE numero = $1", uuid.UUID(numero))
     await tk.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=secours)
-    assert len(secours.messages) == 1
+    assert secours.messages == []
     await tk.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=secours)
-    assert len(secours.messages) == 1
+    assert secours.messages == []
 
 
 async def test_filet_d_une_retenue_sans_accord_rien_ne_part_la_ligne_reste_retenue_puis_alerte(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
@@ -117,11 +122,13 @@ async def test_filet_d_une_retenue_sans_accord_rien_ne_part_la_ligne_reste_reten
     try:
         secours = SecoursEnPanne(1)
         await FIN.ne_pas_envoyer_une_retenue_sans_accord(c, cas.a, etab, numero, secours)
-        ligne = await c.fetchrow("SELECT statut, (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison IN ('filet', 'accord_retire', 'prete_annulee', 'retirer_l_ancien_ticket')) AS filet_alerte_le FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero))
-        assert secours.messages == [] and (ligne["statut"], ligne["filet_alerte_le"]) == ("retenue", None), dict(ligne)
+        # Règle 2, décision du coordinateur du 03/12 (R-G de la fiche 6, A-1 ; 03-envoi-et-alertes § B : « parti » = au moins écrite au portail) :
+        # au premier passage l'alerte « accord retiré » est au portail (courriel raté) : partie, la ligne est annulée ; le second passage ne redit rien
+        ligne = await c.fetchrow("SELECT statut FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero))
+        assert secours.messages == [] and ligne["statut"] == "annulee", dict(ligne)
+        assert await c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE numero = $1 AND raison = $2 AND reprendre_le IS NULL AND courriel = 'rate'", uuid.UUID(numero), "accord_retire") == 1
         await FIN.ne_pas_envoyer_une_retenue_sans_accord(c, cas.a, etab, numero, secours)
-        ligne = await c.fetchrow("SELECT statut, (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison IN ('filet', 'accord_retire', 'prete_annulee', 'retirer_l_ancien_ticket')) IS NOT NULL AS alertee FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero))
-        assert len(secours.messages) == 1 and (ligne["statut"], ligne["alertee"]) == ("annulee", True), dict(ligne)
+        assert secours.messages == []
     finally:
         await c.close()
 
@@ -135,9 +142,11 @@ async def test_annulation_perdue_rien_ne_part_au_dernier_essai_l_alerte_part_au_
         await c.execute("UPDATE mark.resto_commande SET annulation_a_dire_le = now(), annulation_essais = $2 WHERE numero = $1", uuid.UUID(numero), EC.TENTATIVES_MAX - 1)
         secours = SecoursEnPanne(1)
         await AN.dire_l_annulation(c, cas.a, etab, prise, numero, secours=secours)
-        assert secours.messages == [] and await c.fetchval("SELECT (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison = 'annulation_perdue') FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) is None
+        # Règle 2, décision du coordinateur du 03/12 (R-G de la fiche 6, A-1 ; 03-envoi-et-alertes § B : « parti » = au moins écrite au portail) :
+        # l'annulation perdue est au portail au dernier essai (courriel raté) : partie ; l'essai suivant ne la redit pas
+        assert secours.messages == [] and await c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE numero = $1 AND raison = $2 AND reprendre_le IS NULL AND courriel = 'rate'", uuid.UUID(numero), "annulation_perdue") == 1
         await AN.dire_l_annulation(c, cas.a, etab, prise, numero, secours=secours)
-        assert len(secours.messages) == 1
+        assert secours.messages == []
     finally:
         await c.close()
 
@@ -208,6 +217,8 @@ async def test_un_courriel_qui_pend_est_coupe_la_marque_n_est_pas_posee_le_passa
             await rat.alerte_des_commandes_sans_reponse(None, bases=[(cas.a, cas.base_a)], secours=qui)
 
     await passer(6, courriel_qui_pend)
-    assert pendant == [1] and await _valeur(cas.base_a, "SELECT (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison = 'restee_nouvelle') FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) is None
+    # Règle 2, décision du coordinateur du 03/12 (R-G de la fiche 6, A-1 ; 03-envoi-et-alertes § B : « parti » = au moins écrite au portail) :
+    # le courriel qui pend est coupé (raté) ; l'alerte est déjà écrite au portail : partie, marque confirmée ; le passage suivant ne la redit pas
+    assert pendant == [1] and await _valeur(cas.base_a, "SELECT count(*) FROM mark.resto_alerte WHERE numero = $1 AND raison = $2 AND reprendre_le IS NULL AND courriel = 'rate'", uuid.UUID(numero), "restee_nouvelle") == 1
     await passer(7, secours)
-    assert len(secours.messages) == 1, "le passage suivant alerte"
+    assert secours.messages == [], "écrite au portail = partie : pas de rejeu"
