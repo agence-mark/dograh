@@ -59,8 +59,8 @@ async def process_workflow_completion(
         )
 
     # [.mark] The after-call chain (chantier l-agent-travaille, L4), after everything
-    # above for the same reason as the write-back: the record must have landed. An agent
-    # that did not switch it on is left alone (one read).
+    # above for the same reason as the write-back: the record must have landed. Off: only a minimal line
+    # per call (time, duration, outcome, linked order), without transcript nor record (Q-N3).
     try:
         await demarrer_apres_appel(workflow_run_id)
     except Exception as e:
