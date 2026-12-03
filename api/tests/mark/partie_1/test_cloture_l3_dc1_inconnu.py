@@ -254,6 +254,12 @@ async def test_la_route_de_l_ecran_garde_un_vide_vide_a_l_ecriture_et_a_la_reecr
         # rouverte, réenregistrée telle que rendue : toujours vide
         relue = ecrit.json()["zones"][0]
         assert (await c.put(url, json={"zones": [{**vide, "id": relue["id"]}]}, headers=cas.session)).status_code == 200
+        base_apres = await schema.connecter(cas.base_a)
+        try:
+            apres = await base_apres.fetchrow("SELECT frais, minimum, delai FROM mark.resto_zone WHERE site_id = $1", etab)
+        finally:
+            await base_apres.close()
+        assert (apres["frais"], apres["minimum"], apres["delai"]) == (None, None, None), dict(apres)  # DC-1 (second audit, 03/12) : la zone reste NULL en base après la réécriture
         zeros = {**vide, "id": relue["id"], "frais": 0, "minimum": 0}
         rendu = (await c.put(url, json={"zones": [zeros]}, headers=cas.session)).json()["zones"][0]
         assert (rendu["frais"], rendu["minimum"]) == (0, 0), rendu  # un 0 saisi est un vrai 0 (gratuit, pas de minimum)
@@ -263,3 +269,84 @@ async def test_la_route_de_l_ecran_garde_un_vide_vide_a_l_ecriture_et_a_la_reecr
     finally:
         await base.close()
     assert (ligne["frais"], ligne["minimum"]) == (0, 0)
+
+
+# --------------------------------------------------------------------------- #
+# DC-1, second audit (coordinateur, 03/12 02 h 42, P8) : la MENTION « hors frais de livraison » est portée par le CODE dans les trois phrases verrouillées du total ;
+# les tests vérifient la phrase DITE, pas seulement le fait.
+# --------------------------------------------------------------------------- #
+
+from api.services.commande import porte as PORTE  # noqa: E402
+from api.services.phrases.catalogue import TOTAL_APRES_CORRECTION, TOTAL_RELECTURE  # noqa: E402
+
+_HORS_FRAIS = "hors frais de livraison que le restaurant vous confirmera"
+
+
+def _p_relecture(motif: str, inconnus: bool) -> tuple[dict, dict]:
+    relecture = {"motif_du_total": motif, "total": 2380, "jeton": "j1", **({"frais_inconnus": True} if inconnus else {})}
+    return {"relecture": relecture}, {"type": "relecture", "nee_au_tour": 1}
+
+
+def _dite_par_le_code(p: dict, nee: dict) -> str:
+    phrase = PORTE._phrase_du_total(None, p, nee)
+    assert phrase, "le code doit dire le total"
+    return phrase
+
+
+def test_la_relecture_a_frais_inconnus_dit_hors_frais_avant_la_question():
+    p, nee = _p_relecture(TOTAL_RELECTURE, True)
+    phrase = _dite_par_le_code(p, nee)
+    assert _HORS_FRAIS in phrase and "{total}" not in phrase and phrase.endswith("?"), phrase
+    assert phrase.index(_HORS_FRAIS) < phrase.index("?"), phrase  # la mention est dite AVANT la question « c'est bon ? »
+
+
+def test_le_total_apres_ajout_a_frais_inconnus_dit_hors_frais():
+    p, nee = _p_relecture(TOTAL_APRES_CORRECTION, True)
+    phrase = _dite_par_le_code(p, nee)
+    assert "maintenant" in phrase and _HORS_FRAIS in phrase and phrase.endswith("?"), phrase
+
+
+def test_temoin_des_frais_saisis_gardent_la_phrase_du_total_inchangee():
+    for motif in (TOTAL_RELECTURE, TOTAL_APRES_CORRECTION):
+        p, nee = _p_relecture(motif, False)
+        phrase = _dite_par_le_code(p, nee)
+        assert "hors frais" not in phrase and "c'est bon" in phrase and phrase.count("?") == 1, phrase  # phrase du catalogue, inchangée
+
+
+def test_la_phrase_dite_est_celle_que_l_accord_controle():
+    """Le jeton de la relecture et le texte à dire sont notés à l'état du tour : la phrase avec la mention est celle qu'il faut DIRE pour que le « oui » vaille."""
+    from api.services.actions_communes import parole as PAROLE
+
+    p, nee = _p_relecture(TOTAL_RELECTURE, True)
+    fiche: dict = {}
+    ctx = type("Ctx", (), {"fiche": fiche})()
+    phrase = PORTE._phrase_du_total(ctx, p, nee)
+    assert PAROLE.etat_du_tour(fiche).total_a_dire == {"jeton": "j1", "texte": phrase} and _HORS_FRAIS in phrase
+
+
+def test_une_commande_enregistree_a_frais_inconnus_puis_changee_dit_hors_frais_au_nouveau_total():
+    p = {"enregistree": {"total": 2380}, "version": 3}
+    dernier = Resultat("ENREGISTREE", {"remplace": "L11", "numero_court": "L11", "total": 2380, "frais_inconnus": True}, "")
+    phrase = PORTE._phrase_du_changement(None, p, dernier)
+    assert phrase and "maintenant" in phrase and _HORS_FRAIS in phrase and "{total}" not in phrase, phrase
+
+
+def test_temoin_une_commande_changee_a_frais_saisis_garde_sa_phrase():
+    p = {"enregistree": {"total": 2380}, "version": 3}
+    dernier = Resultat("ENREGISTREE", {"remplace": "L11", "numero_court": "L11", "total": 2380}, "")
+    phrase = PORTE._phrase_du_changement(None, p, dernier)
+    assert phrase and "hors frais" not in phrase and phrase in {"Votre commande fait maintenant vingt-trois euros quatre-vingts.", "Elle fait maintenant vingt-trois euros quatre-vingts."}, phrase
+
+
+async def test_la_relecture_pose_le_fait_dans_la_relecture_pour_que_le_code_dise_la_mention(kebab):
+    """De bout en bout : une relecture née de frais vides porte ``frais_inconnus`` dans l'état de la relecture (lu par ``_phrase_du_total``) ; frais saisis : rien."""
+    a, _ = await _livraison_prete(kebab, frais=None)
+    assert (await a.ajouter("tiramisu")).statut == "OK"
+    chiffre = await _moteur.chiffrer_le_panier(a.source, a.p, a.regles)
+    _moteur.poser_la_relecture(a.source, a.p, chiffre)
+    assert a.p["relecture"].get("frais_inconnus") is True, a.p["relecture"]
+    assert _HORS_FRAIS in _dite_par_le_code(a.p, {"type": "relecture", "nee_au_tour": 1})
+    b, _ = await _livraison_prete(kebab, frais=300)
+    assert (await b.ajouter("tiramisu")).statut == "OK"
+    _moteur.poser_la_relecture(b.source, b.p, await _moteur.chiffrer_le_panier(b.source, b.p, b.regles))
+    assert not b.p["relecture"].get("frais_inconnus"), b.p["relecture"]
