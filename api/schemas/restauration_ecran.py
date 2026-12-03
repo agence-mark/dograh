@@ -289,6 +289,14 @@ class ReglageChange(BaseModel):
     quantite_max: int | None = Field(default=None, ge=1, le=99)  # les bornes de la migration 066 (clôture lot 3, DC-2)
     nombre_de_propositions: int | None = Field(default=None, ge=1, le=5)  # idem (RE-9)
 
+    @model_validator(mode="after")
+    def _pas_de_null_sur_une_colonne_non_nulle(self):
+        """Un champ absent ne change rien ; un ``null`` EXPLICITE écrirait NULL dans une colonne NOT NULL (erreur 500). Seul ``plafond_titre_restaurant`` est nullable (« aucun plafond »)."""
+        nuls = sorted(n for n in self.model_fields_set if n != "plafond_titre_restaurant" and getattr(self, n) is None)
+        if nuls:
+            raise ValueError(f"null is not allowed for: {', '.join(nuls)}")
+        return self
+
 
 class TempsRecurrent(BaseModel):
     """Un soir toujours chargé : des minutes ajoutées par-dessus le délai d'un type, ces jours (1 = lundi), dans cette plage (heure locale)."""
