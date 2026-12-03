@@ -345,9 +345,9 @@ async def test_l3_m_le_oui_avec_une_autre_heure_rend_la_mise_de_cote_avec_la_nou
     heure par-dessus (le reste dit n'est pas perdu) ; Agent « Samedi est annulé. Je réserve dimanche à 21 h pour deux, au nom de Bob ? »"""
     essai = await _alice_samedi(salle, monkeypatch)
     r = await essai.tour(PHRASE_ANNULER_ET_EN_PLUS, **CASES_ANNULER_ET_EN_PLUS)
-    r = await essai.tour("Oui, mais plutôt à 21 heures.", reponse={"question_id": r["question"]["id"], "sens": "accepte"}, heure="21 heures")
-    assert r["faits"].get("reservation_mise_de_cote") == {**LA_MISE_DE_COTE, "heure": "21 heures"}, r["faits"]
-    r = await essai.tour("", personnes=2, jour="dimanche", heure="21 heures", nom="Bob", telephone="06 12 34 56 78")
+    r = await essai.tour("Oui, mais plutôt à vingt et une heures.", reponse={"question_id": r["question"]["id"], "sens": "accepte"}, heure="vingt et une heures")
+    assert r["faits"].get("reservation_mise_de_cote") == {**LA_MISE_DE_COTE, "heure": "vingt et une heures"}, r["faits"]
+    r = await essai.tour("", personnes=2, jour="dimanche", heure="vingt et une heures", nom="Bob", telephone="06 12 34 56 78")
     assert (r.get("question") or {}).get("type") == "recapitulatif", r
     r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
     assert r["statut"] == "ENREGISTREE", r
