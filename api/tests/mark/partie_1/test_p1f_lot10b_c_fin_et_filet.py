@@ -129,13 +129,16 @@ async def test_changement_rejoue_sans_double(essai_de, monkeypatch):
     from api.services.restauration.caisse.prises.prise import poser_prise_de_test
 
     poser_prise_de_test(prise)
+    from api.tests.mark.partie_1.porte_essai import ORGANISATION_D_ESSAI
+
+    # Décor (A-3 suite, décision du 03/12 13 h 07) : un appel d'une organisation ; sans elle, l'alerte du restaurant n'a pas de destinataire et reste au journal
     try:
         for _ in range(2):  # la reprise de l'envoi, rejouée : un seul envoi, une seule annulation demandée
-            await envoyer_la_commande(None, e2.monde.base, e2.monde.a, numero, connexion=e2.monde.c)
+            await envoyer_la_commande(ORGANISATION_D_ESSAI, e2.monde.base, e2.monde.a, numero, connexion=e2.monde.c)
         assert len(_recues(e2, numero)) == 1 and essais_d_annulation == [ancienne], essais_d_annulation
         assert (await ligne(e2, ancienne))["statut"] == "annulee" and (await ligne(e2, ancienne))["annulation_a_dire_le"] is not None
         for _ in range(5):  # la reprise espacée de l'annulation à dire (K5) : alerte au 5e essai raté, une fois
-            await dire_l_annulation(e2.monde.c, None, e2.monde.a, prise, ancienne)
+            await dire_l_annulation(e2.monde.c, ORGANISATION_D_ESSAI, e2.monde.a, prise, ancienne)
     finally:
         poser_prise_de_test(None)
     assert len(essais_d_annulation) == 6
