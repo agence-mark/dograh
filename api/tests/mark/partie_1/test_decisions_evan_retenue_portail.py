@@ -38,7 +38,8 @@ sans_preparation_des_organisations = _equipe.sans_preparation_des_organisations
 client_http = _equipe.client_http
 
 MOT_DE_PASSE_PORTAIL = "essai-retenue-" + uuid.uuid4().hex[:8]
-AJOUT = ("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut) VALUES ($1, $2, $3, 'emporter', 1500, $4)")
+AJOUT = ("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, accord_donne_le, dernier_essai_le) "  # décor (clôture lot 1) : les horloges que le statut exige (063)
+            "VALUES ($1, $2, $3, 'emporter', 1500, $4, CASE WHEN $4 = 'retenue' THEN now() END, CASE WHEN $4 IN ('nouvelle', 'envoyee') THEN now() END)")
 LIGNE = ("INSERT INTO mark.resto_commande_ligne (numero, site_id, rang, code_caisse, nom, quantite, prix_unitaire) VALUES ($1, $2, 1, 'P', 'Pizza', 1, 1500)")
 
 
@@ -169,7 +170,7 @@ async def test_journal_portail_sans_retenue(base_prete):
     proprietaire = await schema.connecter_proprietaire(base_prete)
     try:
         # La retenue part (retenue -> nouvelle) : ses lignes d'avant, comme celle du passage, restent cachées ; ce que la ``nouvelle`` écrit ensuite, non.
-        await proprietaire.execute("UPDATE mark.resto_commande SET statut = 'nouvelle' WHERE numero = $1", ids["retenue"])
+        await proprietaire.execute("UPDATE mark.resto_commande SET statut = 'nouvelle', dernier_essai_le = now() WHERE numero = $1", ids["retenue"])  # décor (clôture lot 1) : l'horloge d'essai que « nouvelle » exige (063)
         await proprietaire.execute("UPDATE mark.resto_commande SET statut = 'envoyee' WHERE numero = $1", ids["retenue"])
         vues = await proprietaire.fetch("SELECT ligne_id, avant ->> 'statut' AS avant, apres ->> 'statut' AS apres FROM mark.resto_journal WHERE objet = 'resto_commande'")
         assert any(v["apres"] == "retenue" for v in vues), vues  # le journal du fork garde tout

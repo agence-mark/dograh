@@ -96,7 +96,7 @@ def resume_du_rappel(entree: dict) -> str:
         morceaux.append("la reprendre avec lui, rien ne lui a été confirmé")
         return " ; ".join(morceaux) + "."
     if origine(entree) == ORIGINE_RESERVATION:
-        morceaux = ["Rappel à faire : l'appelant veut une nouvelle réservation après avoir annulé celle de cet appel (une seule réservation par appel)"]
+        morceaux = ["Rappel à faire : l'appelant veut une réservation de plus ; la première est gardée (une seule réservation par appel)"]
         if entree.get("numero"):
             morceaux.append(f"numéro de l'appelant : {entree['numero']}")
         if entree.get("objet"):

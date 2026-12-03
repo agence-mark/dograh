@@ -44,11 +44,12 @@ def test_un_refus_et_un_introuvable_sont_a_dire():
     assert refuse_a_dire(r("REFUSEE", {"detail": "complet"}, ""))
 
 
-def test_une_seule_par_appel_est_a_dire_seulement_quand_la_reservation_de_l_appel_est_annulee():
-    dernier = moteur._une_seule_par_appel_annulee("R1")
-    assert dernier.suggestion == "", "le texte vit dans la feuille de secours, plus dans le moteur"
-    assert refuse_a_dire(dernier)
+def test_une_seule_par_appel_n_est_plus_a_dire_la_nouvelle_se_prend_apres_l_annulation():
+    """R-2 (02/12, case 17), attendu changé : avant, le refus « une seule par appel » de la réservation annulée était à dire ; il n'existe plus (la nouvelle se prend).
+    Reste : le refus d'une seconde réservation vivante n'est pas un refus dit à part, c'est un changement (consigne de la porte)."""
+    assert not hasattr(moteur, "_une_seule_par_appel_annulee")
     assert not refuse_a_dire(r("DEJA_FAIT", {"raison": "deja_une_reservation_dans_cet_appel"}))
+    assert not refuse_a_dire(r("DEJA_FAIT", {"raison": "deja_une_reservation_dans_cet_appel", "deja_annulee": True}))
 
 
 def test_la_capacite_non_reglee_est_a_dire():
@@ -72,17 +73,17 @@ async def test_mini_dialogue_complet_le_fait_bloquant_porte_les_faits_du_refus(s
     assert _consigne(essai)["a_dire"] == faits  # le modèle muet est relancé avec le refus et les horaires libres, jamais avec « Nous ne pouvons pas… »
 
 
-async def test_mini_dialogue_une_seule_par_appel_dit_la_transmission_faite(salle, monkeypatch):
+async def test_mini_dialogue_apres_l_annulation_la_nouvelle_reservation_ne_pose_aucun_fait_bloquant(salle, monkeypatch):
+    """R-2 (02/12, case 17), attendu changé : avant, le fait bloquant portait « transmise à l'équipe » ; maintenant la nouvelle réservation est relue puis enregistrée, rien ne bloque."""
     essai = EssaiReservation(salle, monkeypatch)
     r = await essai.tour(MOTS, personnes=4, jour="samedi", heure="vingt heures", nom="Alice")
     r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
     r = await essai.tour("j'annule", annuler_une_reservation_enregistree=True)
     r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
     r = await essai.tour("plutôt dimanche à vingt heures pour deux au nom de Bob", personnes=2, jour="dimanche", heure="vingt heures", nom="Bob")
-    assert r["faits"].get("transmise_a_l_equipe") is True, r["faits"]
-    faits = faits_du_fait_bloquant(essai.fiche_de_l_appel)
-    assert [f["statut_du_module"] for f in faits] == ["DEJA_FAIT"] and faits[0]["faits"]["transmise_a_l_equipe"] is True, faits
-    assert faits[0]["raison"] == "deja_une_reservation_dans_cet_appel" and _consigne(essai)["a_dire"] == faits, faits  # reprise R2
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ENREGISTREE" and "transmise_a_l_equipe" not in r["faits"], r
+    assert not faits_du_fait_bloquant(essai.fiche_de_l_appel), faits_du_fait_bloquant(essai.fiche_de_l_appel)
 
 
 async def test_une_lecture_de_reservation_ne_touche_pas_au_fait_bloquant_d_une_commande_refusee(salle, monkeypatch):

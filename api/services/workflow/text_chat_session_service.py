@@ -1,5 +1,6 @@
 """Service helpers for text-chat session lifecycle orchestration."""
 
+import json
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -13,6 +14,7 @@ from api.db.workflow_run_text_session_client import (
     WorkflowRunTextSessionRevisionConflictError,
 )
 from api.enums import WorkflowRunState
+from api.services.apres_appel.rappels import CLE_RAPPEL, rappels_de
 from api.services.modules import crochets
 from api.services.workflow.disposition_mapping import map_disposition
 from api.services.workflow.text_chat_logs import (
@@ -197,6 +199,7 @@ def _build_text_chat_completion_write(
     extracted: dict[str, Any],
     issue: str | None = None,
     mapped_issue: str | None = None,
+    rappels_de_la_fin: list[dict] | None = None,
 ) -> dict[str, Any]:
     """Project one session snapshot into the completion write's arguments.
 
@@ -230,11 +233,17 @@ def _build_text_chat_completion_write(
         completed_at=completed_at,
     )
 
+    # [.mark] 03/12 03 h 06 (o) : la transmission faite à la fin de la partie (``crochets.fin_de_l_appel`` / ``issue_de_fin``) l'est dans la COPIE de la fiche du point de reprise ; la base fusionne
+    # ``gathered_context`` sur celui du dernier tour : sans ceci elle n'arrive jamais dans la fiche finale. Seule la clé des rappels est fusionnée, rien d'autre n'est touché.
+    de_la_fin = rappels_de_la_fin if rappels_de_la_fin is not None else rappels_de(_fiche_de_la_partie(text_session))
+    fusion = _rappels_fusionnes(rappels_de(gathered_context), de_la_fin)
+
     return {
         "session_data": completed_session_data,
         "usage_info": usage_info,
         "gathered_context": {
             **extracted,
+            **({CLE_RAPPEL: fusion} if de_la_fin else {}),
             # [.mark] C4: the business outcome when there is one; the status below stays the mechanism.
             "call_disposition": issue or disposition,
             "mapped_call_disposition": (mapped_issue if issue else None) or mapped_disposition,
@@ -250,6 +259,21 @@ def _build_text_chat_completion_write(
         },
         "state": WorkflowRunState.COMPLETED.value,
     }
+
+
+def _rappels_fusionnes(en_base: list[dict], de_la_fin: list[dict]) -> list[dict]:
+    """(o) Les rappels écrits en base (fiche du dernier tour) et ceux de la fiche du point de reprise après la fin de la partie : tous gardés ; une même entrée (le même sans son horodatage) est une seule."""
+    def cle(entree: dict) -> str:
+        return json.dumps({k: v for k, v in entree.items() if k != "le"}, sort_keys=True, default=str)
+
+    fusion = list(en_base)
+    for entree in de_la_fin:
+        pareilles = [i for i, x in enumerate(fusion) if cle(x) == cle(entree)]
+        if pareilles:
+            fusion[pareilles[0]] = entree
+        else:
+            fusion.append(entree)
+    return fusion
 
 
 def _fiche_de_la_partie(text_session: WorkflowRunTextSessionModel) -> dict | None:
@@ -271,6 +295,14 @@ async def _issue_de_la_partie(run_id: int, text_session: WorkflowRunTextSessionM
         session_data=normalize_text_chat_session_data(text_session.session_data),
         extracted=extracted,
     )
+
+
+async def _issue_et_rappels_de_la_fin(run_id: int, text_session: WorkflowRunTextSessionModel, extracted: dict) -> tuple[str | None, str | None, list]:
+    """L'issue de la partie, sa disposition, et les rappels de la fiche (o) : lus UNE fois, après la transmission de fin ; rejoués tels quels si l'écriture est refaite sur un état rechargé."""
+    issue = await _issue_de_la_partie(run_id, text_session, extracted)
+    rappels_de_la_fin = rappels_de(_fiche_de_la_partie(text_session))
+    mapped_issue = await map_disposition(text_session.workflow_run.workflow.organization_id, issue) if issue else None
+    return issue, mapped_issue, rappels_de_la_fin
 
 
 async def _jouer_la_fin_de_la_partie(run_id: int, text_session: WorkflowRunTextSessionModel) -> None:
@@ -335,10 +367,7 @@ async def complete_text_chat_session(
     # [.mark] agent-facon-tala, C4: the business outcome at EVERY ending (hangup, inactivity, end of the
     # keyboard), from the conversation and the record, like a voice call's teardown. ``None``: the list has no
     # outcome to take, the mechanical status stays.
-    issue = await _issue_de_la_partie(run_id, text_session, extracted)
-    mapped_issue = (
-        await map_disposition(workflow_run.workflow.organization_id, issue) if issue else None
-    )
+    issue, mapped_issue, rappels_de_la_fin = await _issue_et_rappels_de_la_fin(run_id, text_session, extracted)
 
     # The snapshot this write is built from was read before the extraction
     # above, which waits on an LLM for a second or more. Guard the write with
@@ -360,6 +389,7 @@ async def complete_text_chat_session(
                 extracted=extracted,
                 issue=issue,
                 mapped_issue=mapped_issue,
+                rappels_de_la_fin=rappels_de_la_fin,
             ),
         )
     except WorkflowRunTextSessionRevisionConflictError as e:
@@ -390,6 +420,7 @@ async def complete_text_chat_session(
                     extracted=extracted,
                     issue=issue,
                     mapped_issue=mapped_issue,
+                    rappels_de_la_fin=rappels_de_la_fin,
                 ),
             )
         except WorkflowRunTextSessionRevisionConflictError as retry_error:

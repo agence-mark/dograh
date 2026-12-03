@@ -105,8 +105,10 @@ def test_14_un_outil_sans_connecteur_d_un_kit_livre_n_est_pas_mort():
     assert outil_mort({"schema_version": 1, "type": "integration", "config": {"connecteur": "commande", "action": "action_disparue"}}) is True
 
 
-async def test_f_e30_une_nouvelle_reservation_apres_une_annulation_est_dite_et_va_a_l_equipe(salle, monkeypatch):
-    """Pierre F : la décision reste (une seule réservation par appel, même après une annulation) ; il lui manquait une phrase du code et une sortie vers l'équipe."""
+async def test_f_e30_une_nouvelle_reservation_apres_une_annulation_est_prise_dans_l_appel(salle, monkeypatch):
+    """Pierre F / E30, défait par R-2 (02/12, 02-reservation case 17) : avant, la nouvelle demande était dite refusée et transmise à l'équipe ; maintenant l'agent la prend
+    (relecture, « oui »), une seule vivante. Plus de fait « transmise à l'équipe » ni de rappel de réservation."""
+    from api.services.apres_appel import rappels
     from api.services.reservation.porte import CLE_TEXTES_DU_CODE
 
     essai = EssaiReservation(salle, monkeypatch)
@@ -117,10 +119,7 @@ async def test_f_e30_une_nouvelle_reservation_apres_une_annulation_est_dite_et_v
     r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
     assert r["statut"] == "ANNULEE", r
     r = await essai.tour("et plutôt dimanche à vingt heures pour deux au nom de Bob", personnes=2, jour="dimanche", heure="vingt heures", nom="Bob")
-    assert await essai.nombre_de_reservations() == 1  # la règle reste : pas de seconde réservation
-    # lot 7b, ligne 67 (fiche relue, Q1) : c'est un refus et une promesse, pas un fait accompli : le code ne le dit plus, le modèle le dit et passe à l'équipe
-    assert not essai.fiche_de_l_appel[CLE_TEXTES_DU_CODE].get("avant"), essai.fiche_de_l_appel.get(CLE_TEXTES_DU_CODE)
-    assert "équipe" in str(r.get("a_faire")), r
-    from api.services.apres_appel import rappels  # reprise 2 de l'audit (lot 7b) : la promesse est tenue, la demande est transmise à l'équipe
-
-    assert r["faits"].get("transmise_a_l_equipe") is True and any(rappels.origine(x) == rappels.ORIGINE_RESERVATION for x in essai.fiche_de_l_appel.get(rappels.CLE_RAPPEL) or []), r["faits"]
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ENREGISTREE" and await essai.nombre_de_reservations() == 2, r
+    assert "transmise_a_l_equipe" not in r["faits"] and not any(rappels.origine(x) == rappels.ORIGINE_RESERVATION for x in essai.fiche_de_l_appel.get(rappels.CLE_RAPPEL) or []), r["faits"]
+    assert "une réservation par appel" not in str(r.get("a_faire")), r

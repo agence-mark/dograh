@@ -26,29 +26,21 @@ async def _annuler_puis_redemander(salle, monkeypatch, appelant):
     return essai, await essai.tour("et plutôt dimanche à vingt heures pour deux au nom de Bob", personnes=2, jour="dimanche", heure="vingt heures", nom="Bob")
 
 
-async def test_numero_masque_mais_dicte_le_fait_de_rappel_est_rendu_au_numero_dicte(salle, monkeypatch):
-    """I1 (audit D2) : ligne masquée, numéro DICTÉ et validé : le rappel est possible à ce numéro (modifié le 02/12 : ce test figeait l'absence de rappel avec un numéro dicté)."""
+async def test_numero_masque_mais_dicte_la_nouvelle_reservation_apres_l_annulation_est_prise_sans_promesse_de_rappel(salle, monkeypatch):
+    """R-2 (02/12, case 17), attendu changé : avant, la demande d'après l'annulation était transmise à l'équipe avec un fait de rappel au numéro dicté ; maintenant la nouvelle réservation est prise
+    dans l'appel, et rien n'est promis ni écrit pour l'équipe (RI7 reste vrai pour la commande en panne, testée plus bas)."""
     essai, r = await _annuler_puis_redemander(salle, monkeypatch, None)
-    assert r["faits"].get("transmise_a_l_equipe") is True, r["faits"]
-    assert "rappelle" in str(r.get("a_faire")).lower()
-    assert [x.get("numero") for x in essai.fiche_de_l_appel.get(CLE_RAPPEL) or []] == ["+33698765432"]
+    assert "transmise_a_l_equipe" not in r["faits"], r["faits"]
+    assert "rappelle" not in str(r.get("a_faire")).lower()
+    assert not essai.fiche_de_l_appel.get(CLE_RAPPEL)
 
 
-def test_ni_ligne_ni_numero_dicte_aucun_fait_de_rappel():
-    from types import SimpleNamespace
-
-    from api.services.reservation import porte as PORTE
-
-    ctx = SimpleNamespace(fiche={}, appel={}, organization_id=None, etat={})
-    assert PORTE._transmettre_la_demande_a_l_equipe(ctx, {"personnes": 2, "jour": "dimanche"}) is False
-    assert PORTE._transmettre_la_demande_a_l_equipe(SimpleNamespace(fiche={}, appel={}, organization_id=None, etat={"brouillon": {"telephone_dit": "0698765432"}}), {"personnes": 2}) is True
-
-
-async def test_temoin_numero_ecrit_le_fait_de_rappel_est_rendu(salle, monkeypatch):
+async def test_temoin_numero_affiche_la_nouvelle_reservation_apres_l_annulation_est_prise_sans_rappel(salle, monkeypatch):
+    """R-2 (02/12, case 17), attendu changé : même avec le numéro qui s'affiche, plus de transmission à l'équipe pour une nouvelle réservation après annulation."""
     essai, r = await _annuler_puis_redemander(salle, monkeypatch, "+33612345678")
-    assert r["faits"].get("transmise_a_l_equipe") is True, r["faits"]
-    assert "rappelle" in str(r.get("a_faire")).lower()
-    assert any(x.get("numero") for x in essai.fiche_de_l_appel.get(CLE_RAPPEL) or [])
+    assert "transmise_a_l_equipe" not in r["faits"], r["faits"]
+    assert "rappelle" not in str(r.get("a_faire")).lower()
+    assert not essai.fiche_de_l_appel.get(CLE_RAPPEL)
 
 
 def _commande(monkeypatch, appel, client):

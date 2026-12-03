@@ -686,6 +686,20 @@ MOTIFS: dict[str, Motif] = {
 
 # Les motifs d'un problème (déclenchés par un fait) : un compteur dans l'appel, jamais de délai.
 # C6 : la liste FERMÉE des phrases que le code dit encore mot pour mot (les autres sont dites par le modèle d'après les faits). Complétée par chaque commit de C6 qui rend un motif neuf.
+# DC-1 (second audit, 03/12 02 h 42, P8 « vide = inconnu ») : quand les frais de livraison ne sont pas saisis, les trois phrases verrouillées du total ont une variante PORTÉE PAR LE CODE
+# (la mention « hors frais de livraison » n'est pas réglable : un total hors frais n'est jamais dit comme un total complet). Elles ne servent que si le motif est allumé ; ``{total}`` est
+# remplacé comme pour la phrase réglée ; elles tournent par rang comme les variantes réglées.
+VARIANTES_FRAIS_INCONNUS: dict[str, tuple[str, ...]] = {
+    TOTAL_RELECTURE: ("Cela fait {total}, hors frais de livraison que le restaurant vous confirmera. C'est bon pour vous ?",
+                      "Ça fait {total}, hors frais de livraison que le restaurant vous confirmera. C'est bon ?"),
+    TOTAL_APRES_CORRECTION: ("Ça fait maintenant {total}, hors frais de livraison que le restaurant vous confirmera. C'est bon ?",
+                             "Cela fait maintenant {total}, hors frais de livraison que le restaurant vous confirmera. C'est bon pour vous ?"),
+    TOTAL_APRES_CHANGEMENT: ("Votre commande fait maintenant {total}, hors frais de livraison que le restaurant vous confirmera.",
+                             "Elle fait maintenant {total}, hors frais de livraison que le restaurant vous confirmera."),
+    RENDU_DE_MONNAIE: ("Sur votre billet de {billet}, on vous rend {monnaie}, avant les frais de livraison.",  # DC-1 (03/12) : la monnaie se dit avant les frais, que le restaurant confirmera
+                       "Sur votre billet de {billet}, on vous rendra {monnaie}, avant les frais de livraison."),
+}
+
 PHRASES_DU_CODE = frozenset({TOTAL_RELECTURE, TOTAL_APRES_CORRECTION, TOTAL_APRES_CHANGEMENT, NUMERO_DE_COMMANDE_CHANGE, RENDU_DE_MONNAIE, NUMERO_RETENU, NUMERO_DICTE_RELU, NUMERO_AFFICHE_GARDE,
                              APRES_ENREGISTREMENT, CONFIRMATION_REGLEE})
 

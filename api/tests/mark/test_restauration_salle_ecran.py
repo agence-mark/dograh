@@ -113,6 +113,14 @@ async def test_le_plan_s_ecrit_se_relit_et_refuse_ce_qui_est_tenu(db_session, se
         assert (await c.put(f"{RACINE}/{etab}/salle/plan", json=PLAN, headers=_cle(cas.cle_a))).status_code == 403
         # le statut « arrivée »
         numero = resa[0]["numero"]
+        # attendu changé par décision (02-reservation case 23, INV-34) : la réservation est dans deux jours, « arrivée » est refusé ; elle se pointe le jour même.
+        # Attendu changé par le choix du coordinateur du 02/12 (case 23) : le refus dit sa raison, 409 au lieu de 404 (remplacement : test_pointer_trop_tot_est_un_refus_qui_dit_sa_raison)
+        assert (await c.post(f"{RACINE}/{etab}/reservations/{numero}/statut", json={"statut": "honoree"}, headers=cas.session)).status_code == 409
+        base = await schema.connecter(cas.base_a)
+        try:
+            await base.execute("UPDATE mark.resto_reservation SET debut = $2 WHERE numero = $1::uuid", numero, horloge(cas.base_a).maintenant())
+        finally:
+            await base.close()
         assert (await c.post(f"{RACINE}/{etab}/reservations/{numero}/statut", json={"statut": "honoree"}, headers=cas.session)).status_code == 200
         assert (await c.get(f"{RACINE}/{etab}/salle", headers=cas.session)).json()["reservations"][0]["statut"] == "honoree"
         assert (await c.post(f"{RACINE}/{etab}/reservations/{numero}/statut", json={"statut": "annulee"}, headers=cas.session)).status_code == 422
@@ -122,6 +130,22 @@ async def test_le_plan_s_ecrit_se_relit_et_refuse_ce_qui_est_tenu(db_session, se
         finally:
             await base.close()
         assert (await c.post(f"{RACINE}/{etab}/reservations/{numero}/statut", json={"statut": "absente"}, headers=cas.session)).status_code == 404
+
+
+async def test_pointer_trop_tot_est_un_refus_qui_dit_sa_raison(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+    """02-reservation case 23 (INV-34), choix du coordinateur du 02/12 : l'équipe pointe « arrivée » une réservation d'après-demain : refusé avec sa raison (409, « pas encore
+    le jour »), jamais « introuvable » ; une réservation inconnue ou annulée reste 404."""
+    cas = await _cas(db_session, seconde_base)
+    etab = cas.sites_a[0]
+    numero = uuid.uuid4()
+    await _sql(cas.base_a, "INSERT INTO mark.resto_reservation (numero, site_id, debut, duree_minutes, couverts, prenom, table_ids, statut, cree_par) "
+               "VALUES ($1, $2, $3, 90, 2, 'Leroy', '{}', 'confirmee', 'portail')", numero, etab, horloge(cas.base_a).maintenant() + timedelta(days=2))
+    async with client_http() as c:
+        r = await c.post(f"{RACINE}/{etab}/reservations/{numero}/statut", json={"statut": "honoree"}, headers=cas.session)
+        assert r.status_code == 409 and "day" in r.json()["detail"], r.text
+        assert (await c.post(f"{RACINE}/{etab}/reservations/{uuid.uuid4()}/statut", json={"statut": "honoree"}, headers=cas.session)).status_code == 404
+        await _sql(cas.base_a, "UPDATE mark.resto_reservation SET statut = 'annulee' WHERE numero = $1", numero)
+        assert (await c.post(f"{RACINE}/{etab}/reservations/{numero}/statut", json={"statut": "honoree"}, headers=cas.session)).status_code == 404
 
 
 async def test_les_creneaux_les_durees_et_les_regles_s_ecrivent(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811

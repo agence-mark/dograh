@@ -169,10 +169,10 @@ export interface Zone {
     cercle_km: number | null;
     communes: string[];
     exclues: string[];
-    frais: number;
-    minimum: number;
+    frais: number | null; // DC-1 : vide = non saisi (inconnu), jamais 0
+    minimum: number | null;
     gratuite_des: number | null;
-    delai: number;
+    delai: number | null;
 }
 export interface CommuneTrouvee {
     insee: string;

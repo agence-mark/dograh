@@ -137,9 +137,9 @@ async def test_a3_sans_numero_d_appelant_le_restaurant_lit_numero_masque(monkeyp
     """Commande sans téléphone (appel en numéro masqué) : le courriel et le SMS disent « numéro masqué », jamais « Client - » ; la raison sans commande aussi."""
     from api.services.apres_appel import sms as sms_modele
     from api.services.restauration.caisse import envoi_caisse as EC
-    from api.tests.mark.partie_1.test_p1f_lot10b_d_alerte import _alerter, _commande, _echelle
+    from api.tests.mark.partie_1.test_p1f_lot10b_d_alerte import _alerter, commande_d_essai, _echelle
 
-    commande = _commande(client={"telephone": None})
+    commande = commande_d_essai(client={"telephone": None})
     vu = _echelle(monkeypatch, commande)
     await _alerter(vu, "prete_annulation_demandee")
     sujet_et_corps = " ".join(vu["courriels"][0])

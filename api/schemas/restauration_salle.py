@@ -170,6 +170,7 @@ class CommandeDeLAppel(BaseModel):
     note: str | None
     sous_total: int
     frais: int
+    frais_inconnus: bool = False  # DC-1 : des frais non saisis sont inconnus (« à confirmer »), jamais 0
     total: int
     telephone: str | None
     prenom: str | None

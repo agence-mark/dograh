@@ -12,12 +12,20 @@ from api.services.commande.briques.registre import Brique, enregistrer
 
 
 def brique_off4_frais_retires(zone: dict[str, Any], sous_total: int) -> dict[str, Any]:
-    """``{"frais", "livraison_offerte"}`` : les frais de la zone pour ce sous-total ; ``livraison_offerte`` quand le seuil est atteint ET que la zone avait des frais à retirer."""
+    """``{"frais", "livraison_offerte"}`` : les frais de la zone pour ce sous-total ; ``livraison_offerte`` quand le seuil est atteint ET que la zone avait des frais à retirer
+    (des frais non saisis, ``None``, comptent 0 dans le montant : voir ``frais_inconnus``, DC-1)."""
     seuil = zone.get("gratuite_des")
     frais = int(zone.get("frais") or 0)
     if seuil is not None and sous_total >= seuil:
-        return {"frais": 0, "livraison_offerte": frais > 0}
+        return {"frais": 0, "livraison_offerte": zone.get("frais") is None or frais > 0}
     return {"frais": frais, "livraison_offerte": False}
+
+
+def frais_inconnus(zone: dict[str, Any], sous_total: int) -> bool:
+    """Clôture lot 3 (DC-1, P8 « vide = inconnu, jamais 0 ») : des frais non saisis (``None``) sont INCONNUS, pas gratuits ; sauf au seuil de gratuité atteint, où la livraison
+    est offerte quoi que valent les frais. Le modèle dit alors que les frais seront confirmés."""
+    seuil = zone.get("gratuite_des")
+    return zone.get("frais") is None and not (seuil is not None and sous_total >= seuil)
 
 
 enregistrer(Brique(

@@ -348,6 +348,25 @@ def fin_du_jour_du_type(reglage: Any, local: datetime, debut_du_jour: time | Non
     return instant_de_la_fin(heure, local, local.tzinfo, debut_du_jour) if heure is not None else None
 
 
+async def _delai_annonce(connexion: asyncpg.Connection, etablissement_id: int, type_: str, moment: datetime, reglage, caisse) -> tuple[int, bool]:
+    """Le délai annoncé d'un type (réglage, puis la caisse qui prime pour ce qu'elle porte, minutes ajoutées, caisse débordée, soirs chargés) et s'il est connu ; tiré de ``etat_combine``."""
+    delai = 0
+    delai_connu = False  # DC-1 (P8) : un temps de préparation non saisi est INCONNU ; ``delai`` reste 0 pour le calcul, ``delai_inconnu`` le dit
+    if reglage is not None and reglage["delai_annonce"] is not None and type_ != "livraison":
+        delai = reglage["delai_annonce"]
+        delai_connu = True
+    if caisse is not None and caisse["temps_preparation"] is not None and type_ not in ("livraison", "reservation"):
+        delai = caisse["temps_preparation"]  # la caisse prime pour ce qu'elle porte
+        delai_connu = True
+    if reglage is not None and reglage["minutes_ajoutees"] and (reglage["ajout_jusqu_a"] is None or reglage["ajout_jusqu_a"] > moment):
+        delai += reglage["minutes_ajoutees"]
+    if caisse is not None and caisse["mode"] == "deborde" and (caisse["reprise"] is None or caisse["reprise"] > moment):
+        delai += caisse["minutes_en_plus"]
+    if type_ not in ("reservation",):
+        delai += await minutes_recurrentes(connexion, etablissement_id, type_, moment)  # un soir toujours chargé (lot 12)
+    return delai, delai_connu
+
+
 async def etat_combine(connexion: asyncpg.Connection, etablissement_id: int, type_: str, moment: datetime) -> dict:
     """``{ouvert, raison, reprise, delai_minutes, prochaine_ouverture}`` pour un type (emporter, livraison, sur_place,
     reservation). Le plus prudent gagne ; la caisse prime pour ce qu'elle porte (E-49). ``delai_minutes`` : le délai
@@ -403,26 +422,17 @@ async def etat_combine(connexion: asyncpg.Connection, etablissement_id: int, typ
     if module["pause_caisse_pause_telephone"] and caisse is not None and caisse["mode"] == "pause" and (caisse["reprise"] is None or caisse["reprise"] > moment):
         fermes["caisse_pause"] = caisse["reprise"]
 
-    delai = 0
-    if reglage is not None and reglage["delai_annonce"] is not None and type_ != "livraison":
-        delai = reglage["delai_annonce"]
-    if caisse is not None and caisse["temps_preparation"] is not None and type_ not in ("livraison", "reservation"):
-        delai = caisse["temps_preparation"]  # la caisse prime pour ce qu'elle porte
-    if reglage is not None and reglage["minutes_ajoutees"] and (reglage["ajout_jusqu_a"] is None or reglage["ajout_jusqu_a"] > moment):
-        delai += reglage["minutes_ajoutees"]
-    if caisse is not None and caisse["mode"] == "deborde" and (caisse["reprise"] is None or caisse["reprise"] > moment):
-        delai += caisse["minutes_en_plus"]
-    if type_ not in ("reservation",):
-        delai += await minutes_recurrentes(connexion, etablissement_id, type_, moment)  # un soir toujours chargé (lot 12)
+    delai, delai_connu = await _delai_annonce(connexion, etablissement_id, type_, moment, reglage, caisse)
 
+    delai_inconnu = type_ == "emporter" and not delai_connu  # le délai du retrait ; la livraison porte le sien par zone (``delai_zone_inconnu``), le sur place et la réservation n'en annoncent pas
     if not fermes:
-        return {"ouvert": True, "raison": None, "reprise": None, "delai_minutes": delai, "prochaine_ouverture": None}
+        return {"ouvert": True, "raison": None, "reprise": None, "delai_minutes": delai, "delai_inconnu": delai_inconnu, "prochaine_ouverture": None}
     raison = next(r for r in _PRIORITE_RAISONS if r in fermes)
     reprises = list(fermes.values())
     reprise = None if any(r is None for r in reprises) else max(reprises)
     base = max(moment, reprise) if reprise else moment
     return {
-        "ouvert": False, "raison": raison, "reprise": reprise, "delai_minutes": delai,
+        "ouvert": False, "raison": raison, "reprise": reprise, "delai_minutes": delai, "delai_inconnu": delai_inconnu,
         "prochaine_ouverture": _prochaine_ouverture(horaires, base, fuseau) if horaires else None,
     }
 

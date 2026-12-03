@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from datetime import UTC, datetime
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field, is_dataclass, replace
@@ -153,6 +152,9 @@ A_FAIRE_DES_FAITS = {  # second audit de Pierre (point 14) : un fait de 10B-c qu
     "remise_ne_s_applique_plus": "dis-lui avec tes mots que la remise citée ne s'applique plus à sa commande changée ; le nouveau total est dit par le code",
     "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée, et demande-lui ce qu'elle veut",
     "heure_sans_le_trajet": "dis-lui avec tes mots que cette heure est celle où la commande est prête, sans le trajet du livreur que le restaurant ne connaît pas pour sa zone : ne la donne pas comme une heure d'arrivée",
+    "frais_inconnus": "dis-lui avec tes mots que les frais de livraison lui seront confirmés par le restaurant (le code dit lui-même la mention des frais dans la phrase du total et du rendu de monnaie : ne la redis pas) : ne dis jamais qu'ils sont gratuits ni qu'il n'y en a pas, et ne donne aucun montant de frais",
+    "minimum_inconnu": "si le client te demande le minimum de commande, dis-lui avec tes mots que le restaurant le lui confirmera : ne dis jamais qu'il n'y en a pas, et n'en donne aucun montant",
+    "heure_sans_le_delai": "dis-lui avec tes mots que le restaurant n'a pas indiqué son temps de préparation : cette heure n'est qu'une estimation et sera confirmée, ne la donne pas comme une promesse ferme",
     "changement_annule": "dis-lui avec tes mots que le changement est annulé : sa commande reste comme avant",
     "commande_rechargee": "dis-lui avec tes mots que sa commande ne peut plus être rechargée : ne dis pas qu'elle peut encore changer",
 }
@@ -1453,7 +1455,7 @@ def _noter_la_demande_non_reglee(f: LaFiche, raison: str, cases: Iterable[str] =
     demande = {**(avant.get("demande") or {} if avant.get("raison") == raison else {}), **{c: copy.deepcopy(f.fiche[c]) for c in cases if c in contrat.CASES_QUI_CHANGENT_LA_COMMANDE and c in f.fiche}}
     f.ctx.fiche[contrat.CLE_DEMANDE_NON_REGLEE] = {
         "raison": raison,
-        "le": datetime.now(UTC).isoformat(),  # DS-5 : l'heure de la DERNIÈRE fois notée ; seul un transfert décroché après elle fait taire l'alerte
+        "le": horloge(getattr(f.ctx, "organization_id", None)).maintenant().isoformat(),  # DS-5 : l'heure de la DERNIÈRE fois notée ; seul un transfert décroché après elle fait taire l'alerte
         **({"etablissement_id": lieu.etablissement_id} if lieu is not None else {}),
         **({"telephone": telephone} if (telephone := contexte_appelant_affiche(f.ctx)) else {}),  # le téléphone du client : l'alerte d'une commande introuvable ne connaît que lui
         **({"numero": visee["numero"]} if isinstance(visee, dict) and raison in RAISONS_D_UNE_COMMANDE_PRETE else {}),
@@ -1835,7 +1837,7 @@ def _phrase_du_total(ctx: Any, p: dict[str, Any], nee: dict[str, Any] | None) ->
         return None
     # 7c : le rang compte les relectures (une par tour), jamais la parité de la version du panier (un remplacement en ajoute deux : la même variante revenait)
     rang = J.noter(p, CLE_RELECTURES_DU_TOTAL, nee.get("nee_au_tour")) - 1
-    phrase = phrase_du_code(ctx, motif, rang, total=montant_en_lettres(relecture["total"]))
+    phrase = phrase_du_code(ctx, motif, rang, total=montant_en_lettres(relecture["total"]), frais_inconnus=bool(relecture.get("frais_inconnus")))
     fiche = getattr(ctx, "fiche", None)
     if phrase and isinstance(fiche, dict):
         etat = PAROLE.etat_du_tour(fiche)
@@ -1850,7 +1852,7 @@ def _phrase_du_rendu(ctx: Any, p: dict[str, Any], dernier: Resultat | None) -> s
     rendu = (dernier.faits or {}).get("rendu") if dernier is not None and dernier.statut in STATUTS_ENREGISTRES else None
     if not isinstance(rendu, dict) or not rendu.get("monnaie"):
         return None
-    return phrase_du_code(ctx, RENDU_DE_MONNAIE, int(p.get("version") or 0), billet=montant_en_lettres(int(rendu["billet"])), monnaie=montant_en_lettres(int(rendu["monnaie"])))
+    return phrase_du_code(ctx, RENDU_DE_MONNAIE, int(p.get("version") or 0), frais_inconnus=bool((dernier.faits or {}).get("frais_inconnus")), billet=montant_en_lettres(int(rendu["billet"])), monnaie=montant_en_lettres(int(rendu["monnaie"])))
 
 
 def _phrase_de_confirmation(ctx: Any, p: dict[str, Any]) -> str | None:
@@ -1864,7 +1866,7 @@ def _phrase_du_changement(ctx: Any, p: dict[str, Any], dernier: Resultat | None)
     total = (p.get("enregistree") or {}).get("total")
     if dernier is None or dernier.statut not in STATUTS_ENREGISTRES or not dernier.faits.get("remplace") or total in (None, ""):
         return None
-    return phrase_du_code(ctx, TOTAL_APRES_CHANGEMENT, int(p.get("version") or 0), total=montant_en_lettres(int(total)))
+    return phrase_du_code(ctx, TOTAL_APRES_CHANGEMENT, int(p.get("version") or 0), frais_inconnus=bool(dernier.faits.get("frais_inconnus")), total=montant_en_lettres(int(total)))  # DC-1 : frais inconnus, le total est dit hors frais
 
 
 def _phrase_du_numero_de_commande(ctx: Any, p: dict[str, Any], dernier: Resultat | None) -> str | None:

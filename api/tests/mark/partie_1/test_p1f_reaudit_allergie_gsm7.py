@@ -2,14 +2,14 @@
 import pytest
 from api.services.apres_appel import sms as SMS
 from api.tests.mark.partie_1.test_p1f_correctifs_d1_24_sms_de_secours_numero_en_tete import QUATRE_LIGNES, _texte
-from api.tests.mark.partie_1.test_p1f_lot10b_d_alerte import _alerter, _commande, _echelle
+from api.tests.mark.partie_1.test_p1f_lot10b_d_alerte import _alerter, commande_d_essai, _echelle
 from api.services.restauration.envois_et_sms.secours import allergie_du_sms
 
 
 @pytest.mark.parametrize("dite", ["œufs, crustacés, fruits à coque, céleri, moutarde, lupin, mollusques, sésame",
                                   "allergique aux œufs", "intolérant au gluten et aux crustacés"])
 async def test_allergie_francaise_reelle_reste_en_gsm7(monkeypatch, dite):
-    vu = _echelle(monkeypatch, _commande(lignes=QUATRE_LIGNES))
+    vu = _echelle(monkeypatch, commande_d_essai(lignes=QUATRE_LIGNES))
     await _alerter(vu, "accord_retire", allergie=dite)
     modele, fiche, _ = vu["sms"][0]
     texte = _texte(modele, fiche)

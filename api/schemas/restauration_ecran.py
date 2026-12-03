@@ -176,8 +176,8 @@ class ZoneDite(BaseModel):
     cercle_km: float | None = Field(default=None, gt=0, le=200, description="Le cercle du schéma ; pour une zone par rayons, c'est le rayon.")
     communes: list[str] = Field(default_factory=list, max_length=400, description="Codes INSEE (zone par communes).")
     exclues: list[str] = Field(default_factory=list, max_length=400, description="Codes INSEE refusés : jamais livrés, même dans la zone.")
-    frais: int = Field(default=0, ge=0, le=100_000)
-    minimum: int = Field(default=0, ge=0, le=1_000_000)
+    frais: int | None = Field(default=None, ge=0, le=100_000, description="Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « gratuit » (DC-1).")
+    minimum: int | None = Field(default=None, ge=0, le=1_000_000, description="Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « pas de minimum » (DC-1).")
     gratuite_des: int | None = Field(default=None, ge=0, le=1_000_000)
     delai: int | None = Field(default=None, ge=0, le=600, description="Minutes entières annoncées pour cette zone ; vide ou 0 : non renseigné (jamais écrit 0).")
 

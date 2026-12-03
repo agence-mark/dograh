@@ -86,7 +86,8 @@ async def donner_le_ticket(connexion: Connexion, organization_id: int, imprimant
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None or commande["statut"] == "annulee":  # audit de Pierre, point 9 : le ticket d'une commande annulée ne s'imprime pas (celui d'un échec ou d'un refus, si : c'est le ticket de secours)
         return None
-    corps = ticket.rendre(commande, media, fuseau=await fuseau_de(connexion, etablissement_id), programmee=ligne["programmee"])
+    corps = ticket.rendre(commande, media, fuseau=await fuseau_de(connexion, etablissement_id), programmee=ligne["programmee"],
+                         double_possible=(ligne["tentatives"] or 0) >= 1)  # V-4 : déjà donné au moins une fois
     await liaison_db.marquer_le_ticket(connexion, etablissement_id, numero, "recupere")
     if commande["statut"] == "envoyee":
         pas = await restauration.changer_statut(connexion, etablissement_id, numero, "envoyee", "recue", "caisse")

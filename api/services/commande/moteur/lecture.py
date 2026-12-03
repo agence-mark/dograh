@@ -71,6 +71,7 @@ async def voir_commande(source: Source, p: dict[str, Any], regles: Reglages) -> 
         "remises": [{"nom": r["nom"], "montant": r["montant"]} for r in remises], "total_remises": chiffre.faits.get("total_remises", 0),
         "offerts": chiffre.faits.get("offerts") or [], **({"livraison_offerte": True} if offerte else {}),
         **({"minimum_non_atteint": minimum} if minimum is not None else {}),
+        **({"frais_inconnus": True} if chiffre.faits.get("frais_inconnus") else {}),  # DC-1 : des frais non saisis sont inconnus, le total est hors frais (jamais « gratuits »)
     }
     return avec_le_panier(_r("OK", faits, ""), p, total=total)
 

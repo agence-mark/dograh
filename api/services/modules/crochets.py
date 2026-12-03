@@ -148,7 +148,9 @@ def issue_de_fin(fiche: Any) -> str | None:
     from api.services.integrations.connectors.catalogue import connecteurs
 
     rang = {nom: i for i, nom in enumerate(ORDRE_DES_ISSUES)}
+    premiere = None
     for connecteur in sorted(connecteurs(), key=lambda c: (rang.get(c.nom, len(rang)), c.nom)):
-        if connecteur.issue_de_fin is not None and (issue := connecteur.issue_de_fin(fiche)):
-            return issue
-    return None
+        # tous les connecteurs sont lus, pas seulement jusqu'à la première issue : la réservation y joue aussi son geste de fin d'appel (03/12 02 h 36 (k)), même quand la commande a déjà une issue
+        if connecteur.issue_de_fin is not None and (issue := connecteur.issue_de_fin(fiche)) and premiere is None:
+            premiere = issue
+    return premiere
