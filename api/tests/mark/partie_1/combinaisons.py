@@ -882,7 +882,22 @@ def _annule_la_commande_rouverte(o: Observation) -> bool:
 # CMD-11 : la consigne du fait ``version_d_avant_reste`` (``porte.A_FAIRE_DES_FAITS``), écrite ici à la main
 A_FAIRE_DE_LA_VERSION_D_AVANT = "dis-lui avec tes mots que sa commande reste comme avant"
 A_FAIRE_DE_LA_CHANGEE = "sa commande est changée"  # le fait accompli « changée » (``porte.A_FAIRE_DU_CHANGEMENT`` et ses variantes), écrit ici à la main
-QUESTION_DE_LA_VERSION_D_AVANT = "demande-lui ce qu'elle veut"  # la question que « reste comme avant » porte seul (coordinateur 03/12 22 h 58), écrite ici à la main
+QUESTION_DANS_UNE_CONSIGNE = "demande-lui"  # coordinateur 03/12 23 h 05 bis : la marque d'une question dans une consigne, écrite ici à la main
+
+
+def _consigne_de_la_version_d_avant(a_faire: str) -> list[Faute]:
+    """Coordinateur 03/12 23 h 05 bis (4e refus du juge E18 : on simplifie ; attendu changé par décision) : au « non » à « c'est bon ? », seul ou suivi d'un changement, le fait
+    « reste comme avant » est DIT (sa consigne est là), il ne porte AUCUNE question (la seule du tour est celle de l'outil, sinon le modèle enchaîne, Q-N4), et il vient AVANT
+    « changée » (coordinateur 03/12 22 h 58)."""
+    if A_FAIRE_DE_LA_VERSION_D_AVANT not in a_faire:
+        return [("RC4", f"la version d'avant est remise et le modèle n'a pas la consigne de le dire (a_faire : « {a_faire} »)")]
+    f: list[Faute] = []
+    morceau = next(m for m in a_faire.split(" ; ") if A_FAIRE_DE_LA_VERSION_D_AVANT in m)
+    if QUESTION_DANS_UNE_CONSIGNE in morceau:
+        f.append(("RC4", f"« reste comme avant » porte une question (« {morceau} ») : le fait se dit seul, la question est celle de l'outil"))
+    if A_FAIRE_DE_LA_CHANGEE in a_faire and a_faire.index(A_FAIRE_DE_LA_VERSION_D_AVANT) > a_faire.index(A_FAIRE_DE_LA_CHANGEE):
+        f.append(("RC4", f"« non » puis un changement : « changée » est donné avant « reste comme avant » (a_faire : « {a_faire} »)"))
+    return f
 
 
 def _est_un_non(o: Observation) -> bool:
@@ -938,23 +953,14 @@ def rc4(o: Observation) -> list[Faute]:
         fait = (("changee", "enregistree"), "changée")
         if not _version_d_avant_remise(o):
             f.append(("RC4", "un « non » à « c'est bon ? » : le retour ne porte pas le fait « version_d_avant_reste » (la version revenue n'est pas dite)"))
-        a_faire = str(r.get("a_faire") or "")
-        if A_FAIRE_DE_LA_VERSION_D_AVANT not in a_faire:
-            f.append(("RC4", f"la version d'avant est remise puis un changement est fait : le modèle n'a pas la consigne de dire que la commande reste comme avant (a_faire : « {a_faire} »)"))
-        # Coordinateur 03/12 22 h 58 (attendu durci par décision) : l'ordre est fixe, « reste comme avant » PUIS « changée » ; une seule question dans le tour (« c'est bon ? », ou la
-        # question née avec le changement) : « reste comme avant » ne demande rien
-        elif A_FAIRE_DE_LA_CHANGEE in a_faire and a_faire.index(A_FAIRE_DE_LA_VERSION_D_AVANT) > a_faire.index(A_FAIRE_DE_LA_CHANGEE):
-            f.append(("RC4", f"« non » puis un changement : « changée » est donné avant « reste comme avant » (a_faire : « {a_faire} »)"))
-        if QUESTION_DE_LA_VERSION_D_AVANT in a_faire:
-            f.append(("RC4", f"« non » puis un changement : « reste comme avant » pose une question en plus de la seule du tour (a_faire : « {a_faire} »)"))
+        f += _consigne_de_la_version_d_avant(str(r.get("a_faire") or ""))  # le fait dit, sans question, avant « changée » (coordinateur 03/12 22 h 58 et 23 h 05 bis)
     elif o.fiche is not None and apres_e and _non_seul(o):
         # CMD-11 (coordinateur 03/12 12 h 18 et 13 h 12, grave : « un seul fait juste ») : au « non » SEUL à « c'est bon ? », la commande revient à la version accordée ; ce retour se dit par
         # UN seul fait au modèle, ``version_d_avant_reste``, avec sa consigne (« Je garde votre margherita. »), jamais par un fait accompli « changée » en plus.
         # Juge E18 (21 h 58) : jugé dès que le « non » est seul, même quand le total et le numéro d'avant sont ceux d'après (avant : seulement quand « changée » était attendu)
         if dit_fait := (o.textes or {}).get("fait_accompli"):
             f.append(("RC4", f"la version d'avant est remise : un fait accompli « {dit_fait} » est donné en plus de « version_d_avant_reste » (un seul fait)"))
-        if A_FAIRE_DE_LA_VERSION_D_AVANT not in str(r.get("a_faire") or ""):
-            f.append(("RC4", f"la version d'avant est remise et le modèle n'a pas la consigne de le dire (a_faire : « {r.get('a_faire')} »)"))
+        f += _consigne_de_la_version_d_avant(str(r.get("a_faire") or ""))  # le fait dit, sans question (coordinateur 03/12 23 h 05 bis : « Très bien, je garde votre margherita. »)
         fait = None
     if fait:
         dit = (o.textes or {}).get("fait_accompli") or {}  # C6 n° 5 : le modèle dit le fait accompli ; le code en garde les faits au journal (B9)

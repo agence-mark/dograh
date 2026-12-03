@@ -168,23 +168,18 @@ A_FAIRE_DES_FAITS = {  # second audit de Pierre (point 14) : un fait de 10B-c qu
     "annulation_retiree": "dis-lui avec tes mots que sa commande est gardée : l'annulation est retirée",
     "annulation_deja_demandee": "dis-lui avec tes mots que l'annulation de cette commande a déjà été demandée : rien de plus à faire de sa part",
     "remise_ne_s_applique_plus": "dis-lui avec tes mots que la remise citée ne s'applique plus à sa commande changée ; le nouveau total est dit par le code",
-    "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée, et demande-lui ce qu'elle veut",
+    "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée",  # coordinateur 03/12 23 h 05 bis : le fait seul, sans question
     "heure_sans_le_trajet": "dis-lui avec tes mots que cette heure est celle où la commande est prête, sans le trajet du livreur que le restaurant ne connaît pas pour sa zone : ne la donne pas comme une heure d'arrivée",
     "frais_inconnus": "dis-lui avec tes mots que les frais de livraison lui seront confirmés par le restaurant (le code dit lui-même la mention des frais dans la phrase du total et du rendu de monnaie : ne la redis pas) : ne dis jamais qu'ils sont gratuits ni qu'il n'y en a pas, et ne donne aucun montant de frais",
     "minimum_inconnu": "si le client te demande le minimum de commande, dis-lui avec tes mots que le restaurant le lui confirmera : ne dis jamais qu'il n'y en a pas, et n'en donne aucun montant",
     "heure_sans_le_delai": "dis-lui avec tes mots que le restaurant n'a pas indiqué son temps de préparation : cette heure n'est qu'une estimation et sera confirmée, ne la donne pas comme une promesse ferme",
     "changement_annule": "dis-lui avec tes mots que le changement est annulé : sa commande reste comme avant",
-    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), sans prix, puis demande-lui ce qu'elle veut",
-    "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste, puis demande-lui ce qu'elle veut",
+    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), sans prix",  # 23 h 05 bis : le fait seul
+    "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste",  # 23 h 05 bis : le fait seul
     "commande_rechargee": "dis-lui avec tes mots que sa commande ne peut plus être rechargée : ne dis pas qu'elle peut encore changer",
 }
-# Coordinateur 03/12 22 h 58 (CMD-11, Q-N4) : une seule question dans le tour. Quand une question naît dans ce tour (« c'est bon ? » d'un changement qui suit le « non », la taille
-# d'un article, l'annulation à confirmer), le fait qui portait sa propre question (« puis demande-lui ce qu'elle veut ») la laisse : le modèle dit le fait, sans question
-A_FAIRE_DES_FAITS_SANS_QUESTION = {
-    "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée, sans question",
-    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), sans prix et sans question",
-    "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste, sans question",
-}
+# Coordinateur 03/12 23 h 05 bis (4e refus du juge E18 : on simplifie) : ces faits disent seulement le fait ; la seule question du tour est celle de l'outil (« c'est bon ? »,
+# la confirmation, la taille…), sinon le modèle enchaîne avec ses mots (Q-N4)
 # Coordinateur 03/12 22 h 58 : ce que le « non » a fait se dit AVANT ce que la même fiche change ensuite (« Je garde votre margherita… et j'ajoute une regina, 24,70 €, c'est bon ? »)
 FAITS_DITS_D_ABORD = ("version_d_avant_reste", "version_d_avant_non_remise")
 FAITS_DITS_QUAND_FAUX = frozenset({"commande_rechargee"})  # son fait est « faux » : il dit que la commande n'a pas pu être rechargée
@@ -2016,8 +2011,8 @@ def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[in
                             phrase_de_confirmation=_phrase_de_confirmation(ctx, p), phrase_du_numero_de_commande=_phrase_du_numero_de_commande(ctx, p, dernier),
                             phrase_du_changement_relu=_phrase_du_changement_relu(ctx, p, dernier, nee))
     refusants = refusants_de_la_fiche(f)
-    faits = consignes_des_faits([*f.bruts, *([f.dernier] if f.dernier is not None else [])], question_nee=nee is not None)  # point 14 : un fait de 10B-c n'est jamais sans consigne
-    d_abord = [x for x in faits if x[1] in {*(A_FAIRE_DES_FAITS[k] for k in FAITS_DITS_D_ABORD), *(A_FAIRE_DES_FAITS_SANS_QUESTION[k] for k in FAITS_DITS_D_ABORD)}]
+    faits = consignes_des_faits([*f.bruts, *([f.dernier] if f.dernier is not None else [])])  # point 14 : un fait de 10B-c n'est jamais sans consigne
+    d_abord = [x for x in faits if x[1] in {A_FAIRE_DES_FAITS[k] for k in FAITS_DITS_D_ABORD}]
     consignes: list[tuple[int, str]] = list(d_abord)  # coordinateur 03/12 22 h 58 : « reste comme avant » d'abord, puis « changée » avec son total
     if heures_a_dire(f) and nee is None:
         consignes.append((C.QUESTION, A_FAIRE_DE_L_HEURE))
@@ -2059,13 +2054,12 @@ async def _dire(f: LaFiche) -> dict[str, Any]:
     return retour
 
 
-def consignes_des_faits(resultats: list[Resultat], question_nee: bool = False) -> list[tuple[int, str]]:
+def consignes_des_faits(resultats: list[Resultat]) -> list[tuple[int, str]]:
     """Second audit de Pierre (point 14) : la consigne de chaque fait de ``A_FAIRE_DES_FAITS`` que ces résultats portent, une fois chacune, dans l'ordre des faits ; ceux de
-    ``FAITS_DITS_D_ABORD`` en tête. ``question_nee`` (coordinateur 03/12 22 h 58) : une question naît dans ce tour, c'est la seule : un fait qui portait sa question la laisse
-    (``A_FAIRE_DES_FAITS_SANS_QUESTION``)."""
+    ``FAITS_DITS_D_ABORD`` en tête (coordinateur 03/12 22 h 58)."""
     consignes: list[tuple[int, str]] = []
     for fait in sorted(A_FAIRE_DES_FAITS, key=lambda x: x not in FAITS_DITS_D_ABORD):
-        texte = A_FAIRE_DES_FAITS_SANS_QUESTION.get(fait, A_FAIRE_DES_FAITS[fait]) if question_nee else A_FAIRE_DES_FAITS[fait]
+        texte = A_FAIRE_DES_FAITS[fait]
         for r in resultats:
             valeur = r.faits.get(fait)
             a_dire = valeur is False if fait in FAITS_DITS_QUAND_FAUX else bool(valeur)

@@ -322,7 +322,6 @@ async def test_cmd11_tout_retirer_d_une_commande_enregistree_une_seule_consigne_
     assert C.question(partie.p).get("type") == "annulation_enregistree", C.question(partie.p)
     vu = json.dumps(o.retour, ensure_ascii=False)
     assert PORTE.A_FAIRE_DES_FAITS["version_d_avant_reste"] not in vu, vu
-    assert PORTE.A_FAIRE_DES_FAITS_SANS_QUESTION["version_d_avant_reste"] not in vu, vu  # coordinateur 03/12 22 h 58 : ni sa forme sans question (une question née dans le tour)
 
 
 async def test_cmd11_la_base_refuse_de_remettre_la_version_d_avant_un_seul_fait(faire_monde, monkeypatch):
@@ -483,12 +482,14 @@ async def test_cmd11_non_et_une_question_nee_reste_comme_avant_sans_question(fai
     assert C.question(partie.p).get("id"), CONV.question_de(partie.p)
 
 
-async def test_cmd11_temoin_le_non_seul_garde_sa_question(faire_monde, monkeypatch):
-    """Témoin (même décision) : « Non. » seul : « reste comme avant… puis demande-lui ce qu'elle veut », sa question actuelle."""
+async def test_cmd11_temoin_le_non_seul_dit_seulement_le_fait(faire_monde, monkeypatch):
+    """Témoin. Attendu changé par décision (coordinateur 03/12 23 h 05 bis, 4e refus du juge E18 : on simplifie) : le « non » seul ne garde plus sa question (« puis demande-lui
+    ce qu'elle veut ») ; il dit « reste comme avant », jamais « changée ». Vérification de remplacement : ``test_cmd11_le_non_seul_dit_le_fait_sans_question`` (ci-dessous) et
+    ``test_cmd11_le_fait_de_la_version_d_avant_ne_porte_aucune_question_vu_rouge`` (``test_combinaisons_regles.py``)."""
     partie, _, _ = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
     o = await partie.geste("G24")
     a_faire = str((o.retour or {}).get("a_faire") or "")
-    assert RESTE_COMME_AVANT in a_faire and QUESTION_EN_PLUS in a_faire and CHANGEE not in a_faire, a_faire
+    assert RESTE_COMME_AVANT in a_faire and QUESTION_EN_PLUS not in a_faire and CHANGEE not in a_faire, a_faire
 
 # --------------------------------------------------------------------------- juge E18, coordinateur 03/12 23 h 05 bis : on simplifie, ces faits ne portent plus de question
 

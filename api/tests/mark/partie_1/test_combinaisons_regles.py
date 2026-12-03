@@ -209,7 +209,7 @@ def test_cmd11_le_non_au_changement_se_juge_par_son_fait_et_par_la_base_vu_rouge
     ``changer_la_commande_enregistree`` seule). Le « non » remet la version accordée : RC4 exige le fait ``version_d_avant_reste`` et sa consigne, un seul fait ; RC8 exige la base
     revenue ; RC2 attend la version accordée tenue par le juge ; le « oui » ne change rien."""
     monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
-    consigne = C.A_FAIRE_DE_LA_VERSION_D_AVANT + " (la version d'avant est gardée), sans prix, puis demande-lui ce qu'elle veut"
+    consigne = CONSIGNE_DU_NON_SEUL  # décor : la consigne du moteur (coordinateur 03/12 23 h 05 bis : le fait seul, sans question)
     juste = _non_au_changement({"version_d_avant_reste": True}, consigne)
     assert not C.rc4(juste) and not C.rc8(juste), (C.rc4(juste), C.rc8(juste))
     assert C.rc4(_non_au_changement({}, consigne)), "sans le fait, la commande changée n'est pas dite"
@@ -224,15 +224,16 @@ def test_cmd11_le_non_au_changement_se_juge_par_son_fait_et_par_la_base_vu_rouge
     assert C._non(C.Counter({C.MARGHERITA: 2}), {}) == C.Counter({C.MARGHERITA: 2}), "« non » sans question de changement : rien ne change"
 
 
-# Décor (coordinateur 03/12 22 h 58) : les consignes que le moteur donne après « non » puis un changement : « reste comme avant », sans question, PUIS « changée » ; le « c'est bon ? »
-# est la seule question du tour
-CONSIGNES_DU_NON_PUIS_CHANGEMENT = (C.A_FAIRE_DE_LA_VERSION_D_AVANT + " (la version d'avant est gardée), sans prix et sans question ; dis-lui avec tes mots que "
+# Décor (coordinateur 03/12 22 h 58 et 23 h 05 bis) : les consignes que le moteur donne au « non » : « reste comme avant », le fait seul, sans question ; suivi d'un changement,
+# PUIS « changée » ; la seule question du tour est celle de l'outil (« c'est bon ? »)
+CONSIGNE_DU_NON_SEUL = C.A_FAIRE_DE_LA_VERSION_D_AVANT + " (la version d'avant est gardée), sans prix"
+CONSIGNES_DU_NON_PUIS_CHANGEMENT = (CONSIGNE_DU_NON_SEUL + " ; dis-lui avec tes mots que "
                                     + C.A_FAIRE_DE_LA_CHANGEE + ", sans prix et sans question : le code dit le nouveau total et la question juste après ta phrase")
 
 
 def _non_et_ajout(avec_changee: bool, avec_version: bool = True, ajout: bool = True):
     """E18 + « non, et une regina » (G24+G5) : la version accordée revient (une margherita), puis la regina entre (20,00 € ici) ; ``ajout=False`` : le « non » est seul."""
-    consigne = CONSIGNES_DU_NON_PUIS_CHANGEMENT if ajout else C.A_FAIRE_DE_LA_VERSION_D_AVANT + " (la version d'avant est gardée), sans prix, puis demande-lui ce qu'elle veut"
+    consigne = CONSIGNES_DU_NON_PUIS_CHANGEMENT if ajout else CONSIGNE_DU_NON_SEUL
     o = _non_au_changement({"version_d_avant_reste": True} if avec_version else {}, consigne)
     margherita = o.apres["lignes"][0]
     lignes = [margherita, {**margherita, "ref": C.REGINA, "code": "PIZ-REGINA-NORMALE"}] if ajout else [margherita]
@@ -285,6 +286,19 @@ def test_cmd11_non_puis_changement_l_ordre_et_la_question_unique_vu_rouge(monkey
     assert C.rc4(inverse), "« changée » avant « reste comme avant » : rouge (ordre inversé)"
     question_en_plus = dataclasses.replace(juste, retour={**juste.retour, "a_faire": f"{reste}, puis demande-lui ce qu'elle veut ; {changee}"})
     assert C.rc4(question_en_plus), "« reste comme avant… puis demande-lui ce qu'elle veut » avec le « c'est bon ? » : rouge (une question en plus)"
+
+
+def test_cmd11_le_fait_de_la_version_d_avant_ne_porte_aucune_question_vu_rouge(monkeypatch):
+    """Vérification qui remplace, par décision (coordinateur 03/12 23 h 05 bis, 4e refus du juge E18 : on simplifie), l'attendu « au « non » seul, la consigne de
+    ``version_d_avant_reste`` est là » (présence seule, avec sa question « puis demande-lui ce qu'elle veut ») : le fait est dit, il ne porte AUCUNE question, seul ou suivi d'un
+    changement. Client « Non. » → Agent « Très bien, je garde votre margherita. »."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    seul = _non_et_ajout(avec_changee=False, ajout=False)
+    assert not C.rc4(seul), C.rc4(seul)
+    avec_question = dataclasses.replace(seul, retour={**seul.retour, "a_faire": CONSIGNE_DU_NON_SEUL + ", puis demande-lui ce qu'elle veut"})
+    assert C.rc4(avec_question), "« non » seul : « reste comme avant… puis demande-lui ce qu'elle veut » : rouge (le fait porte une question)"
+    sans_le_fait = dataclasses.replace(seul, retour={**seul.retour, "a_faire": "demande-lui ce qu'elle veut"})
+    assert C.rc4(sans_le_fait), "« non » seul sans la consigne du fait : rouge (le fait n'est pas dit)"
 
 
 def test_rc8_et_rc4_jugent_la_version_entiere_vu_rouge():
