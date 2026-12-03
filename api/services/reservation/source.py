@@ -39,6 +39,10 @@ class Source(Protocol):
     async def apres_le_geste(self, geste: str, r: Resultat, ctx: Any) -> None:
         """Ce que le portail apprend en direct après un geste réussi (facultatif)."""
 
+    async def grand_groupe(self, personnes: int) -> dict[str, Any] | None:
+        """V-7 : ``{seuil, passer_d_abord}`` quand ``personnes`` dépasse le seuil réglé du grand groupe ; ``None`` : un groupe comme les autres (facultatif : une source qui ne le porte pas
+        n'a pas de grand groupe, le moteur le lit par ``getattr``)."""
+
 
 FabriqueDeSource = Callable[..., AbstractAsyncContextManager[Source]]
 # Point de contrôle du lot 7 : pour CET appel, la source n'écrit dans le système d'aucun client (``Connecteur.sans_tiers``, lu au seul essai au
