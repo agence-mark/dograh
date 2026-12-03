@@ -110,6 +110,7 @@ async def test_une_fiche_vide_rejouee_sans_rien_de_du_dit_la_phrase_du_modele(fa
     reste sur P3 (``CAS_APRES_LA_RELANCE``), la question qui attend aussi (``test_cloture_b2_du``)."""
     partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
     assert await partie.recette("E18")
+    assert await partie.geste("G23")  # décor seul (CMD-11, décision du coordinateur du 03/12) : le changement de E18 pose « c'est bon ? » ; le « oui » la ferme, rien n'attend plus
     premiere = await partie.geste("G30")
     seconde = await partie.geste("G31")
     assert (premiere.decision.mode, premiere.decision.motif) == (PAROLE.SECOND_PASSAGE, RIEN_CHANGE), premiere.decision  # la relance du tour

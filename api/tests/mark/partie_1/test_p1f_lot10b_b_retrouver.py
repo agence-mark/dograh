@@ -227,7 +227,9 @@ async def test_plusieurs_commandes_candidats_sans_effet(monde):
     assert [tuple(x) for x in avant] == [tuple(x) for x in await monde.c.fetch("SELECT numero, statut, maj_le FROM mark.resto_commande ORDER BY numero")]
     # d'un autre téléphone : deux commandes aussi concordantes l'une que l'autre ne donnent jamais de candidats
     autre = await retrouver(monde, {"prenom": "Karim", "adresse": VOIE})
-    assert autre.statut == "INTROUVABLE" and "candidats" not in autre.faits and sans_panier(autre) == {"il_manque": "une_donnee"}, autre
+    # DS-9 (20-decisions-sensibles ; coordinateur 03/12) : avant, « introuvable » et un essai compté ; maintenant la donnée qui départage est demandée (AMBIGU, sans candidats, sans essai)
+    assert autre.statut == "AMBIGU" and "candidats" not in autre.faits and sans_panier(autre) == {"trouvee_par": "deux_donnees", "il_manque": "une_donnee_qui_departage"}, autre
+    assert "L12" not in faits_du_modele(autre) and "L14" not in faits_du_modele(autre)
 
 
 async def test_le_numero_dit_depart_age_les_commandes_du_numero_qui_appelle(monde):

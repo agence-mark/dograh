@@ -68,8 +68,11 @@ async def _retrouver_par_le_moteur_unique(ctx: Any, fiche: dict[str, Any], deman
     appelant = moteur.Appelant(affiche, str(ctx.run_id) if getattr(ctx, "run_id", None) else None)
     async with ouvrir_la_source(ctx) as source:
         r = await moteur.retrouver_commande(source, P.du_dossier(ctx.fiche), regles_de_la_commande(ctx), appelant, demande={c: v for c, v in demande.items() if v not in (None, "", [])},
-                                            essais=essais, transfert_regle=_transfert_de_l_appel(ctx) == "possible")
+                                            essais=essais, transfert_regle=_transfert_de_l_appel(ctx) == "possible",
+                                            departages=int(fiche.get(contrat.CLE_DEPARTAGES_DE_RETROUVER) or 0))
     resultats.append({"operation": "retrouver_une_commande_enregistree", "statut_du_module": r.statut, "faits": faits_publics_de_la_commande(r)})
+    if r.statut == "AMBIGU" and r.faits.get("il_manque") == "une_donnee_qui_departage":
+        fiche[contrat.CLE_DEPARTAGES_DE_RETROUVER] = int(fiche.get(contrat.CLE_DEPARTAGES_DE_RETROUVER) or 0) + 1  # DS-9 : compteur à part, jamais un essai
     if r.statut == "INTROUVABLE":
         fiche[contrat.CLE_ESSAIS_DE_RETROUVER] = essais + 1
     if r.statut == "OK" and r.faits.get(CLE_STATUT_LU):

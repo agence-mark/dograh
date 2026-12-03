@@ -66,14 +66,18 @@ async def test_confirmation_relance_ratee_seule_la_suite_reglee_part(essai_de):
     assert dit == f"C'est enregistré. {suite}", (dit, suite)  # PE-2 Q4 (BILAN:270) : la confirmation réglée précède la suite ; avant : la suite seule
 
 
-async def test_changement_relance_ratee_le_total_n_est_dit_qu_une_fois(essai_de):
-    """Client « Mettez-en deux. » / modèle « C'est changé, ça fait {total}. » (le total est au code), relance en 429 / code « Elle fait maintenant … Puis-je … ? », le total une seule fois."""
+async def test_changement_relance_ratee_le_total_et_la_question_ne_sont_dits_qu_une_fois(essai_de):
+    """Attendu changé par décision (règle 2) : décision du coordinateur du 03/12 13 h 12 (« qui dit le total » : C6 n° 6, décision d'Evan du 25/11 9 h 30, ``30-contrats.md``), qui
+    retire l'attendu de la reprise 1 de CMD-11 (le modèle disait le total, P3 après une relance ratée). Client « Mettez-en deux. » / modèle « C'est changé, ça fait {total}. » (le total
+    est au code), relance en 429 / code « Ça fait maintenant …, c'est bon ? » (le nouveau total et la question du changement), le total une seule fois. Avant CMD-11 : « Elle fait
+    maintenant … Puis-je … ? ». Vérification de remplacement : la suite réglée part seule, une fois, et finit par la question."""
     e, _ = await _enregistree(essai_de)
     r = await e.tour("finalement mettez-en deux", changer_quantite=[{"ligne": e.p["lignes"][0]["n"], "quantite": 2}])
     total = montant_en_lettres(e.p["enregistree"]["total"])
     dit, suite = await _voix_apres_la_fiche(e, r, f"C'est changé, ça fait {total}.")
     assert (J.fait_accompli(e.p) or {}).get("fait") == "changee" and "C'est changé" not in dit, dit  # le fait gardé au journal en faits (B9), jamais redit par le code (reprise R1 de C6)
-    assert suite and dit == suite and dit.count(total) == 1, (dit, suite)
+    assert suite and dit == suite and dit.count(total) == 1 and dit.rstrip().endswith("?"), (dit, suite)
+    assert (CONV.question_de(e.p) or {}).get("type") == "changement_a_relire", CONV.question_de(e.p)
 
 
 async def test_annulation_relance_ratee_la_phrase_reglee_pas_compris(essai_de):

@@ -53,6 +53,7 @@ TYPE_RECAPITULATIF = "relecture"
 TYPE_PROPOSITION = "proposition"
 TYPE_ETAPE = "etape"
 CASE_CONFIRME = "confirme"  # T80 : version 7 ; le client a confirmé l'annulation ou le vidage du panier en cours (``annuler_la_commande``, ``vider_le_panier``), après la question que le modèle lui a posée
+CLE_VERSION_A_RELIRE = "version_d_avant_a_relire"  # CMD-11 : dans le panier, ce que la base avait reçu avant le dernier changement de la commande enregistrée (remis au « non » à « c'est bon ? »)
 CLE_ANNULATION_A_CONFIRMER = "annulation_a_confirmer_lignes"  # T80 : dans le panier : le nombre de lignes, leur signature et le tour du refus de la porte (effacé au premier changement du panier ou quand une autre case est jouée)
 CASES_A_CONFIRMER = ("vider_le_panier", "annuler_la_commande")  # T80 : les deux gestes qui défont un panier qui a des lignes ; une seule porte (``porte._refuse_faute_de_confirmation``)
 TYPE_QUELLE_COMMANDE = "quelle_commande"  # Pierre 1 : plusieurs commandes du même téléphone ; la réponse (numéro, contenu) passe par la case de recherche, jamais par ``reponse``
@@ -94,6 +95,8 @@ CLE_DEMANDE_NON_REGLEE = "demande_non_reglee"
 # relâchée par « laissez » : une allergie dite pendant l'appel arrive à la cuisine même quand la demande est retirée.
 CLE_PRETE_RETROUVEE = "prete_retrouvee"
 CLE_ESSAIS_DE_RETROUVER = "retrouver_essais"  # dans la fiche de l'appel : combien de recherches d'une commande déjà passée n'ont rien retrouvé (la base qui tombe ne compte pas)
+CLE_DEPARTAGES_DE_RETROUVER = "retrouver_departages"  # dans la fiche de l'appel : combien de fois le code a demandé la donnée qui départage deux commandes concordantes (DS-9, compteur à part des essais)
+DEPARTAGES_MAX = 2  # DS-9 (décision du coordinateur, 03/12) : deux demandes au plus, puis la suite d'« introuvable »
 CLE_RETROUVEE_NON_RECHARGEE = "commande_retrouvee_non_rechargee"  # dans la fiche de l'appel : le numéro d'une commande retrouvée dont le rechargement a échoué (base coupée) ; tant qu'elle est là, le panier ne s'ouvre pas à côté
 CASE_RETROUVER = "retrouver_une_commande_enregistree"
 CASE_GARDER = "garder_la_commande"  # 10B-c (audit de Pierre, point 12) : « finalement, gardez-la », offerte seulement tant que la demande d'annulation tient
