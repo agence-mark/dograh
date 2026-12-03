@@ -240,3 +240,39 @@ def test_l3_suites_audit_4_l_heure_dite_est_acceptee(phrase, heure):
 @pytest.mark.parametrize("phrase, heure", SUITES_4_JAMAIS_DITES, ids=[f"{p} -> {h}" for p, h in SUITES_4_JAMAIS_DITES])
 def test_l3_suites_audit_4_l_heure_jamais_dite_est_refusee(phrase, heure):
     assert not valeur_dite_par_elle(heure, "heure", [phrase]), f"{heure} ne vaut pas « {phrase} »"
+
+
+# Cinquième audit de la réservation, suites (decisions-du-coordinateur.md, 03/12 02 h 11) : (g) « en plus » n'est pas un délai ; (j) « midi » ne se contredit avec « soir » que s'ils visent le
+# même jour (un « soir » nié ou d'un autre jour ne compte pas) ; « places » et « tables » comptent des personnes, avec ou sans virgule.
+SUITES_5_DITES = [
+    ("Et en plus à vingt heures pour deux", "20:00"),
+    ("Et en plus à vingt heures", "20:00"),
+    ("Pas ce soir, plutôt ce midi", "12:00"),
+    ("aujourd'hui midi", "12:00"),
+    ("Ce soir c'est complet ? Alors demain midi.", "12:00"),
+    ("vingt heures, trois places", "20:00"),
+    ("vingt heures trois tables", "20:00"),
+]
+SUITES_5_JAMAIS_DITES = [
+    ("Et en plus à vingt heures pour deux", "20:02"),
+    ("Samedi soir vers midi", "12:00"),
+    ("Samedi soir vers midi", "00:00"),
+    ("vers midi et demi ce soir", "12:30"),
+    ("midi ce soir", "12:00"),
+    ("dans deux heures", "14:00"),
+    ("en deux heures", "14:00"),
+    ("vingt heures, trois places", "20:03"),
+    ("vingt heures trois places", "20:03"),
+    ("vingt heures, trois tables", "20:03"),
+    ("vingt heures trois tables", "20:03"),
+]
+
+
+@pytest.mark.parametrize("phrase, heure", SUITES_5_DITES, ids=[f"{p} -> {h}" for p, h in SUITES_5_DITES])
+def test_l3_suites_audit_5_l_heure_dite_est_acceptee(phrase, heure):
+    assert valeur_dite_par_elle(heure, "heure", [phrase]), f"{heure} dite par « {phrase} »"
+
+
+@pytest.mark.parametrize("phrase, heure", SUITES_5_JAMAIS_DITES, ids=[f"{p} -> {h}" for p, h in SUITES_5_JAMAIS_DITES])
+def test_l3_suites_audit_5_l_heure_jamais_dite_est_refusee(phrase, heure):
+    assert not valeur_dite_par_elle(heure, "heure", [phrase]), f"{heure} ne vaut pas « {phrase} »"

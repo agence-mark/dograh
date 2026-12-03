@@ -103,3 +103,66 @@ async def test_l3_et_aussi_sans_jour_ni_heure_est_un_changement_de_la_premiere(s
     assert r["question"]["type"] == "recap_modif", r
     r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
     assert [x["couverts"] for x in await _les_reservations(salle)] == [5], r
+
+
+# Cinquième audit de la réservation, suites (decisions-du-coordinateur.md, 03/12 02 h 03 et 02 h 11, points (f), (h), (i)).
+async def test_l3_annuler_et_reserver_sans_la_case_en_plus_est_un_deplacement_relu(salle, monkeypatch):
+    """(f) Client « Annulez samedi et réservez dimanche à vingt heures pour deux. » (SANS la case « en plus ») : un déplacement, relu avec « oui » (case 13 de 02-reservation) ;
+    Agent « Je déplace votre table de samedi à dimanche 20 h, pour deux ? » ; pas de question d'annulation, rien de transmis ; après le « oui », la réservation est déplacée."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    r = await essai.tour("Annulez samedi et réservez dimanche à vingt heures pour deux.", annuler_une_reservation_enregistree=True, personnes=2, jour="dimanche", heure="vingt heures")
+    assert (r.get("question") or {}).get("type") == "recap_modif", r
+    assert "transmise_a_l_equipe" not in r["faits"] and not _demandes_pour_l_equipe(essai), r["faits"]
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    lignes = await _les_reservations(salle)
+    assert [x["couverts"] for x in lignes] == [2], (r, lignes)
+
+
+async def test_l3_annuler_seul_ne_rend_aucune_reservation_mise_de_cote(salle, monkeypatch):
+    """Témoin de (h) : Client « Annulez samedi. » … « Oui. » : rien n'est mis de côté, donc rien n'est rendu au modèle."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    r = await essai.tour("Annulez samedi.", annuler_une_reservation_enregistree=True)
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ANNULEE" and "reservation_mise_de_cote" not in r["faits"], r
+
+
+async def test_l3_apres_le_oui_a_l_annulation_la_reservation_mise_de_cote_est_rendue_au_modele(salle, monkeypatch):
+    """(h) Client « Annulez samedi et réservez-moi aussi dimanche à vingt heures pour deux, au nom de Bob, mon numéro est le 06 12 34 56 78. » … « Oui. » : samedi est annulé et le moteur rend au
+    modèle ce qui était mis de côté (jour, heure, nombre, nom, numéro dits) ; Agent « Samedi est annulé. Je réserve dimanche à 20 h pour deux, au nom de Bob ? » ; la fiche du tour suivant
+    (les mêmes valeurs, sans que le client les redise) ouvre la relecture, puis le « oui » l'enregistre."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    r = await essai.tour("Annulez samedi et réservez-moi aussi dimanche à vingt heures pour deux, au nom de Bob, mon numéro est le 06 12 34 56 78.", annuler_une_reservation_enregistree=True,
+                         personnes=2, jour="dimanche", heure="vingt heures", nom="Bob", telephone="06 12 34 56 78", en_plus_de_la_premiere=True)
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ANNULEE", r
+    cote = r["faits"].get("reservation_mise_de_cote") or {}
+    assert cote == {"personnes": 2, "jour": "dimanche", "heure": "vingt heures", "nom": "Bob", "telephone": "06 12 34 56 78"}, r["faits"]
+    assert "mise de côté" in str(r.get("a_faire")), r.get("a_faire")
+    r = await essai.tour("", personnes=2, jour="dimanche", heure="vingt heures", nom="Bob", telephone="06 12 34 56 78")
+    assert (r.get("question") or {}).get("type") == "recapitulatif", r
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ENREGISTREE" and len(await _les_reservations(salle)) == 2, r
+
+
+async def test_l3_au_non_a_l_annulation_samedi_est_garde_et_dimanche_est_transmis(salle, monkeypatch):
+    """(i) Client « Annulez samedi et réservez-moi aussi dimanche à vingt heures pour deux, au nom de Bob. » … « Non. » : samedi est gardé ; dimanche est refusé en le disant et transmis à
+    l'équipe avec ses détails ; Agent « Je garde samedi. Je ne peux prendre qu'une réservation par appel ; je transmets dimanche à l'équipe, qui vous rappelle. »"""
+    essai = await _alice_samedi(salle, monkeypatch)
+    avant = await _les_reservations(salle)
+    r = await essai.tour("Annulez samedi et réservez-moi aussi dimanche à vingt heures pour deux, au nom de Bob, mon numéro est le 06 12 34 56 78.", annuler_une_reservation_enregistree=True,
+                         personnes=2, jour="dimanche", heure="vingt heures", nom="Bob", telephone="06 12 34 56 78", en_plus_de_la_premiere=True)
+    r = await essai.tour("non", reponse={"question_id": r["question"]["id"], "sens": "refuse"})
+    assert await _les_reservations(salle) == avant, r  # samedi gardé, aucune seconde
+    assert r["faits"].get("transmise_a_l_equipe") is True, r
+    (transmise,) = _demandes_pour_l_equipe(essai)
+    assert "dimanche" in transmise["objet"] and "Bob" in transmise["objet"] and "2 personnes" in transmise["objet"], transmise
+    assert transmise["numero"] == "+33612345678", transmise
+
+
+async def test_l3_au_non_a_une_annulation_seule_rien_n_est_transmis(salle, monkeypatch):
+    """Témoin de (i) : Client « Annulez samedi. » … « Non. » : samedi est gardé et rien n'est transmis (aucune valeur mise de côté)."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    avant = await _les_reservations(salle)
+    r = await essai.tour("Annulez samedi.", annuler_une_reservation_enregistree=True)
+    r = await essai.tour("non", reponse={"question_id": r["question"]["id"], "sens": "refuse"})
+    assert await _les_reservations(salle) == avant and not _demandes_pour_l_equipe(essai) and "transmise_a_l_equipe" not in r["faits"], r
