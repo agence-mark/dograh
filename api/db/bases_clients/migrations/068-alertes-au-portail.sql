@@ -9,6 +9,9 @@
 --    écrite au portail est « partie », même si courriel et SMS tombent ; le courriel raté se lit au portail.
 --  - ``appel_id`` : l'appel qui a causé l'alerte ; une marque d'avant sans appel prend celui de sa commande (le code écrit désormais l'appel de la commande quand l'appelant
 --    n'en donne pas d'autre). Index par appel (la ligne de l'appel au portail lit ses alertes).
+--  - ``resto_commande.derniere_alerte_avant_le_oui`` : décision du coordinateur (03/12 21 h 33, INV-23, P3) : un nouveau « oui » n'efface plus les alertes du filet et
+--    « accord retiré » (la ligne du portail reste, avec son « vu ») ; il note ici la plus haute alerte de la ligne posée avant lui : le filet ne compte plus que les alertes
+--    d'après (``restauration_liaison.commandes_retenues_a_reprendre``) et relit la commande réaccordée.
 --  Idempotente, descente ``descentes/068-descente.sql``.
 -- =====================================================================
 SET search_path = mark;
@@ -23,6 +26,8 @@ ALTER TABLE resto_alerte ADD CONSTRAINT resto_alerte_detail_check CHECK (detail 
 ALTER TABLE resto_alerte ADD COLUMN IF NOT EXISTS courriel text;
 ALTER TABLE resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_courriel_check;
 ALTER TABLE resto_alerte ADD CONSTRAINT resto_alerte_courriel_check CHECK (courriel IS NULL OR courriel IN ('parti', 'rate'));
+
+ALTER TABLE resto_commande ADD COLUMN IF NOT EXISTS derniere_alerte_avant_le_oui bigint;
 
 ALTER TABLE resto_alerte ALTER COLUMN numero DROP NOT NULL;
 ALTER TABLE resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_rattachee_check;

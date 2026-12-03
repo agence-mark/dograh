@@ -511,11 +511,13 @@ async def defaire_l_alerte(connexion: asyncpg.Connection, etablissement_id: int,
                             etablissement_id, uuid.UUID(str(numero)), raison, appel_id, allergie)
 
 
-def _sans_l_alerte(raisons: tuple[str, ...], maintenant_: str, table: str = "resto_commande") -> str:
+def _sans_l_alerte(raisons: tuple[str, ...], maintenant_: str, table: str = "resto_commande", *, depuis_le_dernier_oui: bool = False) -> str:
     """Le filtre SQL « aucune de ces marques sur la commande » (raisons écrites ici, jamais reçues de dehors). R2 (clôture lot 3) : une marque jamais confirmée dont l'heure
-    de reprise est passée ne compte plus (``maintenant_`` : le paramètre de la requête qui porte l'heure)."""
+    de reprise est passée ne compte plus (``maintenant_`` : le paramètre de la requête qui porte l'heure). ``depuis_le_dernier_oui`` (décision du 03/12 21 h 33, 068) : une
+    alerte posée avant le dernier nouveau « oui » (``derniere_alerte_avant_le_oui`` de la commande) reste au portail mais ne compte plus."""
+    apres_le_oui = f"AND al.id > coalesce({table}.derniere_alerte_avant_le_oui, 0) " if depuis_le_dernier_oui else ""
     return (f"NOT EXISTS (SELECT 1 FROM mark.resto_alerte al WHERE al.numero = {table}.numero AND al.raison IN ({', '.join(repr(r) for r in raisons)}) "
-            f"AND (al.reprendre_le IS NULL OR al.reprendre_le > {maintenant_}::timestamptz))")
+            f"{apres_le_oui}AND (al.reprendre_le IS NULL OR al.reprendre_le > {maintenant_}::timestamptz))")
 
 
 async def marquer_l_alerte_d_annulation(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> bool | None:
@@ -533,7 +535,7 @@ async def commandes_retenues_a_reprendre(
     de_maj, de_numero = apres if apres is not None else (None, None)
     lignes = await connexion.fetch(
         "SELECT numero, appel_id, accord_donne_le AS age FROM mark.resto_commande WHERE site_id = $1 AND statut = 'retenue' AND appel_id IS NOT NULL "
-        f"AND {_sans_l_alerte((ALERTE_DU_FILET, ALERTE_ACCORD_RETIRE), '$6')} AND accord_donne_le <= $2 "
+        f"AND {_sans_l_alerte((ALERTE_DU_FILET, ALERTE_ACCORD_RETIRE), '$6', depuis_le_dernier_oui=True)} AND accord_donne_le <= $2 "
         "AND ($4::timestamptz IS NULL OR (accord_donne_le, numero) > ($4::timestamptz, $5::uuid)) ORDER BY 3, numero LIMIT $3",
         etablissement_id, jusqu_a, limite, de_maj, de_numero, await maintenant(connexion),
     )

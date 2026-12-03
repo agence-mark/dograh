@@ -11,6 +11,7 @@ from __future__ import annotations
 from api.db.bases_clients.restauration_commun import maintenant
 from api.tests.mark.partie_1.test_p1f_lot8_a1_allergie_apres_le_oui import _enregistree, _greffier_qui_note_l_allergie, _lignes
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
+from api.tests.mark.test_base_client import _serveur, base_essai, base_prete  # noqa: F401
 
 
 async def _alertes_vues_au_portail(e, numero: str) -> None:
@@ -81,3 +82,35 @@ async def test_temoin_sans_nouveau_oui_une_alerte_du_filet_retient_la_ligne(essa
     await e.monde.c.execute("DELETE FROM mark.resto_alerte WHERE numero = $1::uuid AND raison = 'accord_retire'", numero)  # décor : seule l'alerte du filet
     await _le_filet_une_heure_plus_tard_appel_termine(e)
     assert e.source.prise.recues == [] and await _lignes(e) == [(numero, "retenue")], (e.source.prise.recues, await _lignes(e))
+
+
+async def test_la_marque_du_oui_monte_avec_la_068_et_sa_descente_rend_le_comportement_d_avant(base_prete):  # noqa: F811
+    """Bonnes pratiques du serveur : la colonne ``derniere_alerte_avant_le_oui`` (068) monte et descend ; descendue, les alertes qu'un « oui » avait mises de côté sont effacées
+    comme le code d'avant l'aurait fait (il les effaçait au « oui ») ; une alerte d'après le « oui » reste ; remontée, la colonne revient ; la descente se rejoue."""
+    from api.db.bases_clients import connexion as schema
+    from api.tests.mark.test_cloture_descentes_migrations_clientes import _jouer
+
+    c = await schema.connecter_proprietaire(base_prete)
+    try:
+        async def colonne() -> bool:
+            return bool(await c.fetchval("SELECT 1 FROM information_schema.columns WHERE table_schema = 'mark' AND table_name = 'resto_commande' "
+                                         "AND column_name = 'derniere_alerte_avant_le_oui'"))
+
+        site = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 's68b', 's68b', 'Europe/Paris' FROM mark.entreprise LIMIT 1 RETURNING id") \
+            or await c.fetchval("WITH e AS (INSERT INTO mark.entreprise (raison_sociale) VALUES ('E') RETURNING id) "
+                                "INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 's68b', 's68b', 'Europe/Paris' FROM e RETURNING id")
+        numero = await c.fetchval("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, maj_le, accord_donne_le) "
+                                  "VALUES (gen_random_uuid(), 'L1', $1, 'emporter', 0, 'retenue', 'appel-68b', now(), now()) RETURNING numero", site)
+        avant = await c.fetchval("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, le) VALUES ($1, $2, 'filet', 'appel-68b', now()) RETURNING id", site, numero)
+        await c.execute("UPDATE mark.resto_commande SET derniere_alerte_avant_le_oui = $2 WHERE numero = $1", numero, avant)  # le nouveau « oui »
+        apres = await c.fetchval("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, le) VALUES ($1, $2, 'accord_retire', 'appel-68b', now()) RETURNING id",
+                                 site, numero)
+        assert await colonne()
+        for _ in range(2):  # rejouable
+            await _jouer(c, "068-descente.sql")
+        assert not await colonne()
+        assert [r["id"] for r in await c.fetch("SELECT id FROM mark.resto_alerte WHERE numero = $1", numero)] == [apres]
+        await schema.appliquer_migrations(c)
+        assert await colonne()
+    finally:
+        await c.close()

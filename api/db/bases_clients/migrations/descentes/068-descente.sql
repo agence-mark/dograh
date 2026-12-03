@@ -1,7 +1,7 @@
 -- =====================================================================
 --  Descente de la 068 (clôture du moteur, lot 3, A-1). Idempotente, rejouable sur une base dont les tables du module sont déjà descendues.
 --  Le portail perd la lecture (droits « aucun » de la 063, son droit sur « vu » et sa politique retirés) ; les alertes sans commande (que la 063 ne sait pas tenir) partent ;
---  ``vu_le``, ``telephone``, ``detail``, ``courriel`` et l'index par appel partent ; la clé redevient celle de la 067. Les appels recopiés sur les marques d'avant restent (une marque de la
+--  ``vu_le``, ``telephone``, ``detail``, ``courriel``, l'index par appel et la marque ``derniere_alerte_avant_le_oui`` partent ; la clé redevient celle de la 067. Les appels recopiés sur les marques d'avant restent (une marque de la
 --  063 sait porter un appel) : une marque d'une raison sans appel dans le code d'avant que celui-ci ne retrouve plus est, au pire, redite une fois.
 -- =====================================================================
 SET search_path = mark;
@@ -21,6 +21,13 @@ BEGIN
     END LOOP;
     PERFORM mark.resto_droits('resto_alerte', 'aucun');
     DROP INDEX IF EXISTS mark.resto_alerte_appel_idx;
+    -- le nouveau « oui » d'avant la 068 effaçait les alertes filet et accord_retire de la ligne : celles que la 068 a gardées (au plus la marque notée sur la commande)
+    -- sont effacées comme le code d'avant l'aurait fait, sinon il ne relirait plus la commande réaccordée ; puis la marque part
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'mark' AND table_name = 'resto_commande' AND column_name = 'derniere_alerte_avant_le_oui') THEN
+        DELETE FROM mark.resto_alerte a USING mark.resto_commande k
+            WHERE k.numero = a.numero AND a.raison IN ('filet', 'accord_retire') AND a.id <= k.derniere_alerte_avant_le_oui;
+        ALTER TABLE mark.resto_commande DROP COLUMN derniere_alerte_avant_le_oui;
+    END IF;
     DELETE FROM mark.resto_alerte WHERE numero IS NULL;
     ALTER TABLE mark.resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_rattachee_check;
     ALTER TABLE mark.resto_alerte ALTER COLUMN numero SET NOT NULL;
