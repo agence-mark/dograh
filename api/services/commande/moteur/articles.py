@@ -922,7 +922,8 @@ async def etat_apres_ajout(source: Source, p: dict[str, Any], regles: Reglages, 
     minimum = _minimum_non_atteint(chiffre)
     if minimum is not None:
         return _r("OK", {**faits, "minimum_non_atteint": minimum}, "")
-    return _r("OK", {**faits, "total": chiffre.faits.get("total"), "sous_total": chiffre.faits.get("sous_total"), "frais": chiffre.faits.get("frais")}, "")
+    inconnus = {"frais_inconnus": True} if chiffre.faits.get("frais_inconnus") else {}  # DC-1 : des frais non saisis sont inconnus, le total est hors frais (jamais « gratuits »)
+    return _r("OK", {**faits, "total": chiffre.faits.get("total"), "sous_total": chiffre.faits.get("sous_total"), "frais": chiffre.faits.get("frais"), **inconnus}, "")
 
 
 async def repondre_a_un_choix(source: Source, p: dict[str, Any], regles: Reglages, *, choix: str | None, sans: str | None, note: str | None, moities: str | None) -> Resultat:

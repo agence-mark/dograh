@@ -615,6 +615,8 @@ def _notes_de_livraison(commande: dict, consigne: str | None) -> str | None:
     HubRise n'a pas de champ pour le rendu de monnaie : il part ici (dit au journal du lot 16)."""
     paiement = commande.get("paiement") or {}
     morceaux = [str(consigne).strip()] if consigne else []
+    if commande.get("frais_inconnus"):
+        morceaux.append("Frais de livraison : à confirmer")  # DC-1 : aucun frais n'est envoyé à 0 ; la caisse le lit ici (champ existant, format inchangé)
     moyens = [m for m in paiement.get("moyens") or [] if not m.get("recu")]
     if moyens:
         reglement = "Règlement à la remise : " + ", ".join(f"{LIBELLE_MOYEN.get(m['moyen'], m['moyen'])} {euros(m['montant'])}" for m in moyens)
