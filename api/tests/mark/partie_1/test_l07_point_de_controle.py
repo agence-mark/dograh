@@ -246,12 +246,17 @@ async def test_pc7h_n3_douze_presents_sur_seize_le_groupe_de_quatre_tient_pile(s
 
 async def test_pc7h_cap_dix_un_grand_groupe_n_est_plus_refuse_des_que_le_nombre_est_dit(salle, monkeypatch):
     """V-7 (remplace RE-5, décision d'Evan 02/12 ; avant : « groupe trop grand » tombait dès que le nombre était dit). Dix personnes dépassent le seuil (huit) : le nombre dit ne ferme plus rien, l'heure
-    se demande comme pour tout groupe et la lecture des places donne les horaires libres (le restaurant décide seulement s'il n'y a pas de place, ``test_cloture_l3_v7_grands_groupes``)."""
+    se demande comme pour tout groupe (« avant l'heure, comme au clavier ») ; la scène d'avant revient (« samedi midi », la salle d'essai ne sert que le soir) avec l'attendu V-7 (second audit, règle 1
+    de Pierre) : aucune place à midi, donc le restaurant décide (``grand_groupe_sans_place``, sans numéro réglé : un message à l'équipe), jamais « groupe trop grand » ni des horaires pour dix."""
     await _capacite_seule(salle)                                                                         # couverts_max_groupe = 8
     essai = EssaiReservation(salle, monkeypatch)
-    r = await essai.tour("une table pour dix personnes samedi soir", personnes=10, jour="samedi soir")
-    assert r["manque"] == "heure" and r.get("raison") is None, r
+    r = await essai.tour("une table pour dix personnes samedi midi", personnes=10, jour="samedi midi")
+    assert r["manque"] == "heure" and r.get("raison") is None, r                                         # avant l'heure, comme au clavier
     lu = await essai.lecture(sujet="places_libres", jour=SAMEDI, personnes=10)
+    assert lu["raison"] == "grand_groupe_sans_place" and "message" in lu["a_faire"] and not lu["faits"].get("horaires_libres"), lu   # jamais « À quelle heure » ni des horaires pour dix
+    assert "groupe_trop_grand" not in str(lu)
+    soir = EssaiReservation(salle, monkeypatch)
+    lu = await soir.lecture(sujet="places_libres", jour=SAMEDI, personnes=10)                            # le soir, la place existe : les horaires libres
     assert lu["statut"] == "LU" and lu["faits"]["horaires_libres"] and "raison" not in lu, lu
 
 

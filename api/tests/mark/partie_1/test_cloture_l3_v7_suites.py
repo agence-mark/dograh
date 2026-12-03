@@ -80,7 +80,9 @@ async def test_ab_par_l_outil_de_transfert_personne_ne_repond_le_modele_entend_u
     assert "personne n'est disponible" in message and "réservation" in message and "rappel" not in message, entendu
     assert not essai.fiche_de_l_appel.get(CLE_RAPPEL), essai.fiche_de_l_appel.get(CLE_RAPPEL)
     r = await essai.tour("prenez ma réservation", **QUATORZE)
-    assert r["question"]["type"] == "recapitulatif" and r["faits"].get("transfert_sans_reponse") is True, r
+    # Attendu changé par décision (« troisième audit des suites V-7, on simplifie », coordinateur 03/12 14 h 37) : plus de reprise annoncée (ni fait ``transfert_sans_reponse``), la relecture seule ;
+    # vérification qui remplace : ``test_cloture_l3_v7_suites_f.py::test_bout_en_bout_personne_ne_decroche_la_reservation_se_prend_sans_consigne_de_reprise``.
+    assert r["question"]["type"] == "recapitulatif" and "transfert_sans_reponse" not in r["faits"] and "prends toi-même" not in r["a_faire"], r
     assert "dis-lui que personne" not in r["a_faire"], r["a_faire"]   # la consigne de l'outil l'a déjà dit : une seule fois
     r = await _jusqu_a_la_reservation(essai, r)
     assert r["statut"] == "ENREGISTREE" and not essai.fiche_de_l_appel.get(CLE_RAPPEL), r
@@ -116,7 +118,9 @@ async def test_c_vingt_cinq_apres_un_transfert_sans_reponse_reglage_allume_est_u
     assert r["raison"] == "transfert_d_abord", r
     await _transfert_par_l_outil(essai, monkeypatch)
     r = await essai.tour("prenez ma réservation", **VINGT_CINQ)
-    assert r["raison"] == "grand_groupe_sans_place" and "manque" not in r and "message" in r["a_faire"] and "transf" not in r["a_faire"], r
+    # Attendu changé par décision (coordinateur 03/12, P8 et V-7 11 h 40 (1)) : place inconnue après un transfert raté = la demande à rappeler (écrite une fois, avec le numéro), plus « un message à l'équipe »
+    # précédé de la reprise ; la vérification qui remplace est dans ``test_cloture_l3_v7_suites_d.py`` (cas 1).
+    assert r["raison"] == "grand_groupe_sans_place" and "manque" not in r and "rappelle" in r["a_faire"] and "transf" not in r["a_faire"] and "prends toi-même" not in r["a_faire"], r
 
 
 # --------------------------------------------------------------------------- (d) modifier suit la règle de créer
@@ -207,6 +211,8 @@ async def test_f_une_lecture_des_places_apres_l_echec_du_grand_groupe_dit_la_rep
     await essai.tour(MOTS, **QUATORZE)
     await _transfert_par_l_outil(essai, monkeypatch)
     lu = await essai.lecture(sujet="places_libres", jour="samedi", personnes=14)
-    assert lu["faits"].get("transfert_sans_reponse") is True and "personne" in lu["a_faire"], lu
-    r = await essai.tour("prenez ma réservation", **QUATORZE)   # dite une seule fois
+    # Attendu changé par décision (« troisième audit des suites V-7, on simplifie », coordinateur 03/12 14 h 37) : la lecture ne dit plus de reprise, elle dit les places ; vérification qui
+    # remplace : ``test_cloture_l3_v7_suites_f.py::test_une_lecture_des_places_apres_le_transfert_rate_ne_dit_aucune_reprise``.
+    assert lu["statut"] == "LU" and lu["faits"]["horaires_libres"] and "transfert_sans_reponse" not in lu["faits"] and "a_faire" not in lu, lu
+    r = await essai.tour("prenez ma réservation", **QUATORZE)
     assert "transfert_sans_reponse" not in r["faits"], r

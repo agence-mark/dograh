@@ -190,10 +190,12 @@ async def test_de_bout_en_bout_personne_ne_decroche_l_agent_reprend_l_appel_et_l
     # 2. le transfert part, personne ne décroche
     await _transfert_sans_reponse(essai, monkeypatch)
     assert await essai.nombre_de_reservations() == 0
-    # 3. l'agent reprend l'appel : même demande, la réservation avance (relecture) et le modèle sait qu'il doit dire que personne n'était disponible
+    # 3. l'agent reprend l'appel : même demande, la réservation avance (relecture)
     r = await essai.tour("personne ne répond ? alors prenez ma réservation", **QUATORZE)
     assert r["question"]["type"] == "recapitulatif" and r.get("raison") is None, r
-    assert r["faits"].get("transfert_sans_reponse") is True and "personne" in r["a_faire"] and "réservation" in r["a_faire"], r
+    # Attendu changé par décision (« troisième audit des suites V-7, on simplifie », coordinateur 03/12 14 h 37) : plus de consigne de reprise annoncée (ni fait ``transfert_sans_reponse``) ;
+    # l'échec est dit par l'outil de transfert, la réservation reprend comme toute demande. Vérification qui remplace : ``test_cloture_l3_v7_suites_f.py`` (bout en bout, par l'outil de transfert).
+    assert "transfert_sans_reponse" not in r["faits"] and "prends toi-même" not in r["a_faire"], r
     # 4. le client confirme : la ligne est en base, le transfert n'est pas reproposé
     r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
     assert r["statut"] == "ENREGISTREE", r
