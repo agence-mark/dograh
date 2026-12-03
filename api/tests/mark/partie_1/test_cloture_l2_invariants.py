@@ -209,7 +209,6 @@ async def test_inv10_l_allergie_qui_n_est_pas_sur_le_ticket_arrive_au_portail(es
     assert droits == 1
 
 
-@pytest.mark.xfail(strict=True, reason="DS-3 (20-decisions-sensibles) : une alerte d'allergie par appel et par commande, la seconde allergie de l'appel est perdue (lot 3)")
 async def test_inv11_une_seconde_allergie_du_meme_appel_part_aussi(essai_de):
     """Client « Ah, allergique aux noix. » (alerte) / puis « Et au sésame aussi. » dans le même appel : chaque allergie nouvelle part ; aujourd'hui la seconde est tue."""
     from api.services.restauration.caisse.envoi_a_la_fin import alerter_l_allergie_de_l_appel
@@ -220,6 +219,66 @@ async def test_inv11_une_seconde_allergie_du_meme_appel_part_aussi(essai_de):
     assert len(vus) == 1, vus  # témoin : la première part
     await alerter_l_allergie_de_l_appel(e.monde.c, None, str(e.ctx.run_id), numero, "sésame", _secours_qui_note(vus))
     assert len(vus) == 2 and "sésame" in vus[1], vus
+
+async def test_inv11_la_seconde_alerte_dit_la_nouvelle_et_rappelle_les_autres(essai_de):
+    """Client « allergique aux noix » (alerte), puis « et au sésame aussi » : la seconde alerte dit « sésame » et rappelle « déjà signalé : noix » (DS-3, décision du 03/12)."""
+    from api.services.restauration.caisse.envoi_a_la_fin import alerter_l_allergie_de_l_appel
+
+    vus: list[str] = []
+    e, numero = await _enregistree(essai_de)
+    await alerter_l_allergie_de_l_appel(e.monde.c, None, str(e.ctx.run_id), numero, 'noix', _secours_qui_note(vus))
+    await alerter_l_allergie_de_l_appel(e.monde.c, None, str(e.ctx.run_id), numero, 'sésame', _secours_qui_note(vus))
+    assert len(vus) == 2, vus
+    assert "déjà signalé" not in vus[0], vus[0]  # la première ne rappelle rien
+    assert "sésame (déjà signalé : noix)" in vus[1], vus[1]
+
+
+async def test_inv11_la_meme_allergie_rejouee_n_alerte_qu_une_fois(essai_de):
+    """Client « allergique aux noix » : la fin de l'appel est rejouée, avec la même allergie dite autrement (« Noix ») : une seule alerte."""
+    from api.services.restauration.caisse.envoi_a_la_fin import alerter_l_allergie_de_l_appel
+
+    vus: list[str] = []
+    e, numero = await _enregistree(essai_de)
+    for dite in ("noix", "noix", "Noix", " noix "):
+        await alerter_l_allergie_de_l_appel(e.monde.c, None, str(e.ctx.run_id), numero, dite, _secours_qui_note(vus))
+    assert len(vus) == 1, vus
+
+
+async def test_inv11_un_texte_qui_reunit_l_ancienne_et_la_nouvelle_ne_dit_que_la_nouvelle(essai_de):
+    """Le greffier réécrit l'allergie de l'appel en la réunissant (« noix, sésame ») : l'alerte du sésame dit « sésame » seul et rappelle « noix » ; rejoué, rien de plus."""
+    from api.services.restauration.caisse.envoi_a_la_fin import alerter_l_allergie_de_l_appel
+
+    vus: list[str] = []
+    e, numero = await _enregistree(essai_de)
+    await alerter_l_allergie_de_l_appel(e.monde.c, None, str(e.ctx.run_id), numero, 'noix', _secours_qui_note(vus))
+    for dite in ("noix, sésame", "noix, sésame", "sésame"):
+        await alerter_l_allergie_de_l_appel(e.monde.c, None, str(e.ctx.run_id), numero, dite, _secours_qui_note(vus))
+    assert len(vus) == 2 and "sésame (déjà signalé : noix)" in vus[1], vus
+
+
+async def test_inv11_fruits_a_coque_apres_noix_est_nouvelle_selon_deja_dit(essai_de):
+    """« noix » puis « fruits à coque » : ``deja_dit`` ne les tient pas pour la même allergie (mots entiers) : la seconde part (la nouveauté ne se juge qu'avec ``deja_dit``)."""
+    from api.services.restauration.caisse.envoi_a_la_fin import alerter_l_allergie_de_l_appel
+
+    vus: list[str] = []
+    e, numero = await _enregistree(essai_de)
+    from api.services.commande.note import deja_dit
+
+    assert not deja_dit("fruits à coque", "noix")
+    await alerter_l_allergie_de_l_appel(e.monde.c, None, str(e.ctx.run_id), numero, 'noix', _secours_qui_note(vus))
+    await alerter_l_allergie_de_l_appel(e.monde.c, None, str(e.ctx.run_id), numero, 'fruits à coque', _secours_qui_note(vus))
+    assert len(vus) == 2 and "fruits à coque (déjà signalé : noix)" in vus[1], vus
+
+
+async def test_inv11_la_meme_allergie_d_un_autre_appel_alerte_aussi(essai_de):
+    """Deux appels, la même allergie sur la même commande : chaque appel alerte (la marque reste par appel), le rappel ne cite que ce que CET appel a déjà signalé."""
+    from api.services.restauration.caisse.envoi_a_la_fin import alerter_l_allergie_de_l_appel
+
+    vus: list[str] = []
+    e, numero = await _enregistree(essai_de)
+    await alerter_l_allergie_de_l_appel(e.monde.c, None, str(e.ctx.run_id), numero, 'noix', _secours_qui_note(vus))
+    await alerter_l_allergie_de_l_appel(e.monde.c, None, "un-autre-appel", numero, 'noix', _secours_qui_note(vus))
+    assert len(vus) == 2 and "déjà signalé" not in vus[1], vus
 
 
 @pytest.mark.xfail(strict=True, reason="DS-2 (20-decisions-sensibles) : l'alerte « accord retiré » ne porte pas l'allergie qui l'a causée (lot 3)")
