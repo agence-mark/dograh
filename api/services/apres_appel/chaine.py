@@ -283,6 +283,20 @@ async def _ecriture_minimale(ctx: ContexteModule) -> dict:
     connexion = await _base(ctx.organization_id)
     try:
         resultat = await sql.recevoir_appel(connexion, ligne_minimale(ctx.envoi))
+        appel_id = resultat.get("appel_id")
+        # Q-N3 (décision du 03/12 07 h 4x) : restent aussi les liens vers ce que l'agent a fait (rendez-vous posés)
+        # et les incidents techniques ; partent la transcription, les tours, la fiche, le contact, le numéro de
+        # l'appelant, l'avis du widget et les gestes de l'équipe. Idempotents (rejouables).
+        if appel_id and (ctx.envoi.get("hub") or {}).get("rendez_vous"):
+            from api.db.bases_clients.hub import ecrire_rendez_vous
+
+            await ecrire_rendez_vous(
+                connexion, appel_id, resultat.get("demande_id"), None, ctx.envoi["hub"]["rendez_vous"]
+            )
+        if appel_id and ctx.envoi.get("incidents"):
+            from api.db.bases_clients import traces
+
+            await traces.ecrire_incidents(connexion, appel_id, ctx.envoi["incidents"])
     except Exception as erreur:  # noqa: BLE001
         raise EtapeEnEchec(
             f"The client's database refused the call ({type(erreur).__name__}: {erreur})."
@@ -379,18 +393,8 @@ async def _ecriture(ctx: ContexteModule, bloc: dict) -> dict:
         racine["synthese_ecrite"] = True
     if ctx.envoi.get("qualite_fiche"):
         racine["qualite_fiche"] = ctx.envoi["qualite_fiche"]
-    detail = (
-        "already written (replay)"
-        if resultat.get("doublon")
-        else (
-            f"call {resultat.get('appel_id')}"
-            + (
-                f", request {resultat['demande_id']}"
-                if resultat.get("demande_id")
-                else ", no request"
-            )
-        )
-    )
+    demande = f", request {resultat['demande_id']}" if resultat.get("demande_id") else ", no request"
+    detail = "already written (replay)" if resultat.get("doublon") else f"call {resultat.get('appel_id')}{demande}"
     return {"racine": racine, "detail": detail}
 
 

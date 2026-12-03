@@ -142,8 +142,29 @@ async def test_apres_appel_eteint_la_ligne_ecrite_est_minimale(base_espionne):
     assert (ecrit["debut"], ecrit["duree_s"], ecrit["issue"], ecrit["dograh_run_id"]) == (
         "2026-12-03T12:00:00+00:00", 94, "commande_prise", 7,
     )
-    # ni les traces, ni les mentions, ni la qualité de la fiche : rien d'autre que la ligne.
+    # ni les traces de transferts, ni les mentions, ni la qualité de la fiche, ni les gestes de l'équipe, ni l'avis.
     assert base_espionne["appeles"] == [] and base_espionne["connexion"].requetes == []
+
+
+@pytest.mark.asyncio
+async def test_apres_appel_eteint_les_rendez_vous_poses_et_les_incidents_restent(base_espionne, monkeypatch):
+    """Décision du 03/12 : restent les liens vers ce que l'agent a fait (rendez-vous posés) et les incidents techniques."""
+    from api.db.bases_clients import hub, traces
+
+    vu = []
+
+    async def rdv(connexion, appel_id, demande_id, contact_id, rendez_vous):
+        vu.append(("rdv", appel_id, contact_id, rendez_vous))
+
+    async def incidents(connexion, appel_id, liste):
+        vu.append(("incidents", appel_id, liste))
+
+    monkeypatch.setattr(hub, "ecrire_rendez_vous", rdv)
+    monkeypatch.setattr(traces, "ecrire_incidents", incidents)
+    contexte = _contexte(actif=False)
+    contexte.envoi["incidents"] = [{"cause": "caisse_muette"}]
+    await chaine._ecriture(contexte, {})
+    assert vu == [("rdv", 11, None, [{"x": 1}]), ("incidents", 11, [{"cause": "caisse_muette"}])]
 
 
 @pytest.mark.asyncio
