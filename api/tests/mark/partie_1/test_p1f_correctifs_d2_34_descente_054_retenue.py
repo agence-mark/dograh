@@ -12,9 +12,12 @@ from datetime import UTC, datetime
 from api.db.bases_clients import connexion as schema
 from api.tests.mark import test_base_client as _base
 from api.tests.mark.partie_1.aides_briques import descendre_jusqu_a
-from api.tests.mark.partie_1.test_p1f_lot8_retenue_migration import AJOUT, AJOUT_063, _site
+from api.tests.mark.partie_1.test_p1f_lot8_retenue_migration import AJOUT_063, _site
 
 base_prete = _base.base_prete
+
+AJOUT_NOUVELLE_063 = ("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, dernier_essai_le) "  # décor (clôture lot 3) : la 063 exige la date du dernier essai pour « nouvelle »
+                      "VALUES ($1, 'C1', $2, 'emporter', 1000, $3, now())")
 
 
 async def test_une_retenue_marquee_ne_part_pas_a_la_descente(base_prete):
@@ -23,7 +26,7 @@ async def test_une_retenue_marquee_ne_part_pas_a_la_descente(base_prete):
         site = await _site(c)
         retenue, ordinaire = uuid.uuid4(), uuid.uuid4()
         await c.execute(AJOUT_063, retenue, site, "retenue")  # décor (clôture lot 3) : la 063 exige l'heure d'accord pour « retenue »
-        await c.execute(AJOUT, ordinaire, site, "nouvelle")
+        await c.execute(AJOUT_NOUVELLE_063, ordinaire, site, "nouvelle")
         for _ in range(2):
             await descendre_jusqu_a(c, 54)
         assert await c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1", retenue) == "annulee"
