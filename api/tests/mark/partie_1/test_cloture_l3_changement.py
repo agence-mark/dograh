@@ -322,6 +322,7 @@ async def test_cmd11_tout_retirer_d_une_commande_enregistree_une_seule_consigne_
     assert C.question(partie.p).get("type") == "annulation_enregistree", C.question(partie.p)
     vu = json.dumps(o.retour, ensure_ascii=False)
     assert PORTE.A_FAIRE_DES_FAITS["version_d_avant_reste"] not in vu, vu
+    assert PORTE.A_FAIRE_DES_FAITS_SANS_QUESTION["version_d_avant_reste"] not in vu, vu  # coordinateur 03/12 22 h 58 : ni sa forme sans question (une question née dans le tour)
 
 
 async def test_cmd11_la_base_refuse_de_remettre_la_version_d_avant_un_seul_fait(faire_monde, monkeypatch):

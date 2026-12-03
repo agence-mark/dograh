@@ -224,9 +224,15 @@ def test_cmd11_le_non_au_changement_se_juge_par_son_fait_et_par_la_base_vu_rouge
     assert C._non(C.Counter({C.MARGHERITA: 2}), {}) == C.Counter({C.MARGHERITA: 2}), "« non » sans question de changement : rien ne change"
 
 
+# Décor (coordinateur 03/12 22 h 58) : les consignes que le moteur donne après « non » puis un changement : « reste comme avant », sans question, PUIS « changée » ; le « c'est bon ? »
+# est la seule question du tour
+CONSIGNES_DU_NON_PUIS_CHANGEMENT = (C.A_FAIRE_DE_LA_VERSION_D_AVANT + " (la version d'avant est gardée), sans prix et sans question ; dis-lui avec tes mots que "
+                                    + C.A_FAIRE_DE_LA_CHANGEE + ", sans prix et sans question : le code dit le nouveau total et la question juste après ta phrase")
+
+
 def _non_et_ajout(avec_changee: bool, avec_version: bool = True, ajout: bool = True):
     """E18 + « non, et une regina » (G24+G5) : la version accordée revient (une margherita), puis la regina entre (20,00 € ici) ; ``ajout=False`` : le « non » est seul."""
-    consigne = C.A_FAIRE_DE_LA_VERSION_D_AVANT + " (la version d'avant est gardée), sans prix, puis demande-lui ce qu'elle veut"
+    consigne = CONSIGNES_DU_NON_PUIS_CHANGEMENT if ajout else C.A_FAIRE_DE_LA_VERSION_D_AVANT + " (la version d'avant est gardée), sans prix, puis demande-lui ce qu'elle veut"
     o = _non_au_changement({"version_d_avant_reste": True} if avec_version else {}, consigne)
     margherita = o.apres["lignes"][0]
     lignes = [margherita, {**margherita, "ref": C.REGINA, "code": "PIZ-REGINA-NORMALE"}] if ajout else [margherita]
@@ -238,8 +244,7 @@ def _non_et_ajout(avec_changee: bool, avec_version: bool = True, ajout: bool = T
 def _non_et(changement: str, avec_changee: bool):
     """E18 + « Non, et en mega. » (G24+G9) ou « Non, et en livraison. » (G24+G15+G16) : la version accordée revient (une margherita normale, à emporter, T1, 10,90 €), puis le
     changement s'y applique : les ARTICLES restent une margherita, mais la taille, le total, le mode ou le numéro changent."""
-    consigne = C.A_FAIRE_DE_LA_VERSION_D_AVANT + " (la version d'avant est gardée), sans prix, puis demande-lui ce qu'elle veut"
-    o = _non_au_changement({"version_d_avant_reste": True}, consigne)
+    o = _non_au_changement({"version_d_avant_reste": True}, CONSIGNES_DU_NON_PUIS_CHANGEMENT)
     margherita = o.apres["lignes"][0]
     if changement == "mega":
         apres, changee = {**o.apres, "lignes": [{**margherita, "code": "PIZ-MARGHERITA-MEGA"}], "enregistree": {"numero": "n1", "numero_court": "T1", "total": 1690}}, {"fait": "changee", "total": 1690}
@@ -266,6 +271,20 @@ def test_cmd11_le_non_seul_se_juge_sur_la_version_entiere_vu_rouge(monkeypatch):
     assert C.rc4(dataclasses.replace(seul, version_accordee_entiere=None)), "P8 : version accordée inconnue, le « non » n'est jamais jugé seul"
     sans_numero = {**seul.apres, "enregistree": {"numero": "n1", "total": 1090}}
     assert C.rc4(dataclasses.replace(seul, apres=sans_numero)), "P8 : numéro court vide = inconnu, le « non » n'est jamais jugé seul"
+
+
+def test_cmd11_non_puis_changement_l_ordre_et_la_question_unique_vu_rouge(monkeypatch):
+    """Vérification qui remplace, par décision (coordinateur 03/12 22 h 58), l'attendu « après « non » + changement, la consigne « reste comme avant » est là » (RC4, présence
+    seule) : l'ordre est fixe, « reste comme avant » PUIS « changée » ; « reste comme avant » ne pose aucune question, le « c'est bon ? » est la seule du tour.
+    Client « Non, et ajoutez une regina. » → Agent « Je garde votre margherita… et j'ajoute une regina, 24,70 €, c'est bon ? »."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    juste = _non_et_ajout(avec_changee=True)
+    assert not C.rc4(juste), C.rc4(juste)
+    reste, changee = CONSIGNES_DU_NON_PUIS_CHANGEMENT.split(" ; ")
+    inverse = dataclasses.replace(juste, retour={**juste.retour, "a_faire": f"{changee} ; {reste}"})
+    assert C.rc4(inverse), "« changée » avant « reste comme avant » : rouge (ordre inversé)"
+    question_en_plus = dataclasses.replace(juste, retour={**juste.retour, "a_faire": f"{reste}, puis demande-lui ce qu'elle veut ; {changee}"})
+    assert C.rc4(question_en_plus), "« reste comme avant… puis demande-lui ce qu'elle veut » avec le « c'est bon ? » : rouge (une question en plus)"
 
 
 def test_rc8_et_rc4_jugent_la_version_entiere_vu_rouge():

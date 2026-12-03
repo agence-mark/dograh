@@ -178,6 +178,15 @@ A_FAIRE_DES_FAITS = {  # second audit de Pierre (point 14) : un fait de 10B-c qu
     "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste, puis demande-lui ce qu'elle veut",
     "commande_rechargee": "dis-lui avec tes mots que sa commande ne peut plus être rechargée : ne dis pas qu'elle peut encore changer",
 }
+# Coordinateur 03/12 22 h 58 (CMD-11, Q-N4) : une seule question dans le tour. Quand une question naît dans ce tour (« c'est bon ? » d'un changement qui suit le « non », la taille
+# d'un article, l'annulation à confirmer), le fait qui portait sa propre question (« puis demande-lui ce qu'elle veut ») la laisse : le modèle dit le fait, sans question
+A_FAIRE_DES_FAITS_SANS_QUESTION = {
+    "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée, sans question",
+    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), sans prix et sans question",
+    "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste, sans question",
+}
+# Coordinateur 03/12 22 h 58 : ce que le « non » a fait se dit AVANT ce que la même fiche change ensuite (« Je garde votre margherita… et j'ajoute une regina, 24,70 €, c'est bon ? »)
+FAITS_DITS_D_ABORD = ("version_d_avant_reste", "version_d_avant_non_remise")
 FAITS_DITS_QUAND_FAUX = frozenset({"commande_rechargee"})  # son fait est « faux » : il dit que la commande n'a pas pu être rechargée
 A_FAIRE_DE_LA_QUESTION = "puis pose la question, dans une même phrase naturelle"  # la question née dans ce tour se pose quel que soit le refus dit avant
 
@@ -2007,14 +2016,16 @@ def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[in
                             phrase_de_confirmation=_phrase_de_confirmation(ctx, p), phrase_du_numero_de_commande=_phrase_du_numero_de_commande(ctx, p, dernier),
                             phrase_du_changement_relu=_phrase_du_changement_relu(ctx, p, dernier, nee))
     refusants = refusants_de_la_fiche(f)
-    consignes: list[tuple[int, str]] = []
+    faits = consignes_des_faits([*f.bruts, *([f.dernier] if f.dernier is not None else [])], question_nee=nee is not None)  # point 14 : un fait de 10B-c n'est jamais sans consigne
+    d_abord = [x for x in faits if x[1] in {*(A_FAIRE_DES_FAITS[k] for k in FAITS_DITS_D_ABORD), *(A_FAIRE_DES_FAITS_SANS_QUESTION[k] for k in FAITS_DITS_D_ABORD)}]
+    consignes: list[tuple[int, str]] = list(d_abord)  # coordinateur 03/12 22 h 58 : « reste comme avant » d'abord, puis « changée » avec son total
     if heures_a_dire(f) and nee is None:
         consignes.append((C.QUESTION, A_FAIRE_DE_L_HEURE))
     if textes.get("a_faire"):
         consignes.append((C.RESTE, str(textes["a_faire"])))  # C6 n° 5 et 6 : le modèle dit le fait accompli, le code la suite
     if textes.get("a_faire_du_numero"):
         consignes.append((C.RESTE, str(textes["a_faire_du_numero"])))  # 8b-2 : le numéro change, le code le dit après la phrase du modèle ; sa consigne est rangée à part, ``une_consigne`` les met dans l'ordre
-    consignes.extend(consignes_des_faits([*f.bruts, *([f.dernier] if f.dernier is not None else [])]))  # point 14 : un fait de 10B-c n'est jamais sans consigne
+    consignes.extend(x for x in faits if x not in d_abord)
     if refusants:  # C5 : le refus se lit sur les refusants, plus sur le texte de secours (une suggestion vide garde sa consigne)
         # Le refus se dit une fois comme un fait (B3, M5, C7, DF7) ; redit, le journal donne l'issue, puis la sortie. Une question née avec le refus se dit d'une seule voix avec lui.
         etape = J.fait_redit(p, " ".join(J.identite_du_refus(r) for r in refusants), tour, _seuil_de_sortie(ctx))
@@ -2048,10 +2059,13 @@ async def _dire(f: LaFiche) -> dict[str, Any]:
     return retour
 
 
-def consignes_des_faits(resultats: list[Resultat]) -> list[tuple[int, str]]:
-    """Second audit de Pierre (point 14) : la consigne de chaque fait de ``A_FAIRE_DES_FAITS`` que ces résultats portent, une fois chacune, dans l'ordre des faits."""
+def consignes_des_faits(resultats: list[Resultat], question_nee: bool = False) -> list[tuple[int, str]]:
+    """Second audit de Pierre (point 14) : la consigne de chaque fait de ``A_FAIRE_DES_FAITS`` que ces résultats portent, une fois chacune, dans l'ordre des faits ; ceux de
+    ``FAITS_DITS_D_ABORD`` en tête. ``question_nee`` (coordinateur 03/12 22 h 58) : une question naît dans ce tour, c'est la seule : un fait qui portait sa question la laisse
+    (``A_FAIRE_DES_FAITS_SANS_QUESTION``)."""
     consignes: list[tuple[int, str]] = []
-    for fait, texte in A_FAIRE_DES_FAITS.items():
+    for fait in sorted(A_FAIRE_DES_FAITS, key=lambda x: x not in FAITS_DITS_D_ABORD):
+        texte = A_FAIRE_DES_FAITS_SANS_QUESTION.get(fait, A_FAIRE_DES_FAITS[fait]) if question_nee else A_FAIRE_DES_FAITS[fait]
         for r in resultats:
             valeur = r.faits.get(fait)
             a_dire = valeur is False if fait in FAITS_DITS_QUAND_FAUX else bool(valeur)
