@@ -153,3 +153,44 @@ def test_l3_reservation_huit_heures_du_matin_refuse_vingt_heures():
 
     assert valeur_pas_dans_ses_mots({"heure": "20:00"}, ["Pour huit heures du matin."], cases=CASES_LIBRES) is not None
     assert valeur_pas_dans_ses_mots({"heure": "08:00"}, ["Pour huit heures du matin."], cases=CASES_LIBRES) is None
+
+
+# Cas fins de la lecture des heures (decisions-du-coordinateur.md, 02/12 23 h 51) : « midi » avec « ce soir » se contredit ; « douze heures du matin / du soir » est ambigu ;
+# la précision matin / soir se lit dans toute la parole, virgule comprise ; « nuit », « matinée » = matin, « soirée » = soir ; « d'ici une heure » = « dans une heure ».
+# (phrase, heure dite "HH:MM") : les témoins verts, l'heure juste reste acceptée
+CAS_FINS_DITES = [
+    ("ce soir vers huit heures", "20:00"),
+    ("Ce soir, vers huit heures", "20:00"),
+    ("deux heures de l'après-midi", "14:00"),
+    ("midi et demi", "12:30"),
+    ("vers midi et demi", "12:30"),
+    ("deux heures de la nuit", "02:00"),
+    ("huit heures dans la matinée", "08:00"),
+    ("huit heures dans la soirée", "20:00"),
+]
+
+# (phrase, heure jamais dite "HH:MM")
+CAS_FINS_JAMAIS_DITES = [
+    ("vers midi et demi ce soir", "12:30"),
+    ("midi ce soir", "12:00"),
+    ("douze heures du matin", "12:00"),
+    ("douze heures du matin", "00:00"),
+    ("douze heures du soir", "12:00"),
+    ("douze heures du soir", "00:00"),
+    ("Ce soir, vers huit heures", "08:00"),
+    ("Deux heures… de la nuit", "14:00"),
+    ("huit heures dans la matinée", "20:00"),
+    ("huit heures dans la soirée", "08:00"),
+    ("d'ici une heure", "13:00"),
+    ("d'ici une heure", "01:00"),
+]
+
+
+@pytest.mark.parametrize("phrase, heure", CAS_FINS_DITES, ids=[f"{p} -> {h}" for p, h in CAS_FINS_DITES])
+def test_l3_cas_fins_l_heure_juste_reste_acceptee(phrase, heure):
+    assert valeur_dite_par_elle(heure, "heure", [phrase]), f"{heure} dite par « {phrase} »"
+
+
+@pytest.mark.parametrize("phrase, heure", CAS_FINS_JAMAIS_DITES, ids=[f"{p} -> {h}" for p, h in CAS_FINS_JAMAIS_DITES])
+def test_l3_cas_fins_l_heure_contradictoire_ou_ambigue_est_refusee(phrase, heure):
+    assert not valeur_dite_par_elle(heure, "heure", [phrase]), f"{heure} ne vaut pas « {phrase} »"
