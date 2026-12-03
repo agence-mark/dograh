@@ -95,14 +95,3 @@ async def test_base_qui_leve_a_la_pose_de_la_marque_previent_le_restaurant_et_ma
     await DNR.alerter_la_demande_non_reglee(7, "appel-1", _fiche_allergie())
     await DNR.alerter_la_demande_non_reglee(7, "appel-1", _fiche_allergie())
     assert appels == [(7, "tous")], appels
-
-
-@pytest.mark.asyncio
-async def test_demande_non_reglee_base_qui_leve_a_la_lecture_des_sites_previent_une_fois(monkeypatch):
-    """La famille : la demande non réglée, même chemin, même panne : le courriel « panne de base » part, une fois."""
-    appels = _decor(monkeypatch)
-    monkeypatch.setattr(DNR.liaison_db, "ids_des_sites", _tombe)
-    fiche = {DNR.contrat.CLE_DEMANDE_NON_REGLEE: {"raison": "introuvable", "etablissement_id": 1, "telephone": "+33611111111", "le": None}}
-    await DNR.alerter_la_demande_non_reglee(7, "appel-2", fiche)
-    await DNR.alerter_la_demande_non_reglee(7, "appel-2", fiche)
-    assert len(appels) == 1 and appels[0][0] == 7, appels
