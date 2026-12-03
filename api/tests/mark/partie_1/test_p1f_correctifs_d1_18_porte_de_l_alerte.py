@@ -185,7 +185,9 @@ def test_inventaire_la_porte_est_utilisee_aux_dix_endroits():
             if isinstance(noeud, ast.Call) and _nom(noeud) == "marquer_puis_alerter":
                 utilises.append(chemin.name)
     # Clôture lot 3, CMD-12 (99-a-valider.md) : un onzième endroit, l'alerte « annulation perdue » quand la caisse tient une annulée (``alerter_si_la_caisse_tient_une_annulee``, seconde porte de ``annulation_caisse.py``)
-    assert sorted(utilises) == sorted(["rattrapage.py"] * 2 + ["annulation_caisse.py"] * 2 + ["envoi_caisse.py"] + ["envoi_a_la_fin.py"] * 5 + ["tickets.py"]), utilises
+    # Suite de CMD-12 (décision du coordinateur, 03/12, bloc « CMD-12/13 rendus » de decisions-du-coordinateur.md) : un douzième, l'alerte « la caisse tient une commande échouée »
+    # (``alerter_si_la_caisse_tient_une_echouee``, troisième porte de ``annulation_caisse.py``), vérifiée par ``test_cloture_l3_cmd12_suite_reception_caisse.py``
+    assert sorted(utilises) ==sorted(["rattrapage.py"] * 2 + ["annulation_caisse.py"] * 3 + ["envoi_caisse.py"] + ["envoi_a_la_fin.py"] * 5 + ["tickets.py"]), utilises
 
 
 async def test_un_courriel_qui_pend_est_coupe_la_marque_n_est_pas_posee_le_passage_suivant_alerte(db_session, seconde_base, sans_preparation_des_organisations, application_configuree, monkeypatch):
