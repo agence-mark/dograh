@@ -390,7 +390,10 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
               await moteur.retrouver_une_reservation(ctx.source, e, ctx.appelant, nom=lire_un_texte(retrouver, "nom"), jour=lire_un_texte(retrouver, "jour")), "retrouver")
         executees.append("retrouver_une_reservation_enregistree")
     if e.get("mise_de_cote") and question_avant is not None and question_avant.get("type") != "annulation":
-        e.pop("mise_de_cote", None)  # une AUTRE question a pris la place (le client est passé à autre chose) : ce qui était mis de côté ne revient pas plus tard
+        # 03/12 02 h 48 (1) : une AUTRE question a pris la place (le client est passé à autre chose) : ce qui était mis de côté ne revient pas plus tard, mais n'est pas perdu : il est transmis
+        # à l'équipe, par la même écriture que le « non » (une seule entrée par appel ; la mise de côté est retirée par ce geste)
+        transmettre_la_mise_de_cote_gardee(ctx.fiche)
+        e.pop("mise_de_cote", None)
     # 03/12 02 h 36 (k) : sans aucune question posée (la panne ou la réponse « autre » ont fermé celle de l'annulation), elle reste gardée : rendue à l'annulation faite, transmise à la fin
     if reponse and _accord_avec_une_valeur_nouvelle(e, question_avant, reponse, fiche, ecartees, ctx.appelant.telephone_affiche):
         # Pierre 14 : « oui, mais prenez plutôt le 06… » : un accord qui porte une valeur NOUVELLE n'enregistre pas l'ancienne relecture (la réservation partait avec le numéro affiché,
