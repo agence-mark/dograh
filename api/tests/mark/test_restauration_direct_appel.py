@@ -96,7 +96,7 @@ async def _ligne(base: str, requete: str, *args):
 async def test_le_motif_se_lit_dans_le_classeur_pour_cet_appel_seulement(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
     cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
     etab = cas.sites_a[0]
-    await _ligne(cas.base_a, "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id) VALUES ($1, 'C1', $2, 'emporter', 1000, 'nouvelle', '501')", uuid.uuid4(), etab)
+    await _ligne(cas.base_a, "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, dernier_essai_le) VALUES ($1, 'C1', $2, 'emporter', 1000, 'nouvelle', '501', now())", uuid.uuid4(), etab)  # décor (clôture lot 1) : les horloges que le statut exige (063)
     await _ligne(cas.base_a, "INSERT INTO mark.resto_reservation (numero, site_id, debut, duree_minutes, couverts, appel_id) VALUES (gen_random_uuid(), $1, now(), 60, 2, '502')", etab)
     attendu = {501: "Commande", 502: "Réservation", 503: "Question", 504: "Abandonné"}
     for run, motif in attendu.items():
