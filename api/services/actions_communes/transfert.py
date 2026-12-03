@@ -67,3 +67,26 @@ def l_echec_est_celui_d_un_grand_groupe(fiche: Any) -> bool:
     except Exception as erreur:  # noqa: BLE001
         logger.warning(f"[.mark] Large-group transfer failure not read: {erreur!r}")
         return False
+
+
+# DS-4 (P7, comme R-3) : le renvoi qui n'a pas abouti pour une demande NON RÉGLÉE déjà notée dans la fiche (commande introuvable, commande prête, base en panne) : le restaurant est alerté
+# à la fin de l'appel ; ni demande à rappeler en plus (une seule alerte pour la même chose), ni promesse de rappel faite à l'appelant.
+CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE = (
+    "Le transfert n'a pas abouti : personne n'est disponible au restaurant. Dis-le à l'appelant ; sa demande est notée et le restaurant en sera prévenu ; ne promets rien de plus (ni heure, ni suite précise)."
+)
+CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT = (
+    "Le transfert n'a pas abouti : personne n'est disponible au restaurant, et l'appelant en a déjà été informé. Ne le redis pas ; sa demande est notée et le restaurant en sera prévenu ; ne promets rien de plus (ni heure, ni suite précise)."
+)
+
+
+def l_echec_laisse_une_demande_non_reglee(fiche: Any) -> bool:
+    """Le renvoi qui vient d'échouer laisse-t-il une demande non réglée déjà notée dans la fiche (``demande_non_reglee`` : l'alerte au restaurant part à la fin, aucun transfert n'ayant décroché) ?
+    Si oui, le renvoi raté n'écrit pas aussi une demande à rappeler. ⛔ Ne lève jamais."""
+    try:
+        from api.services.commande.contrat import CLE_DEMANDE_NON_REGLEE
+
+        demande = fiche.get(CLE_DEMANDE_NON_REGLEE) if isinstance(fiche, dict) else None
+        return isinstance(demande, dict) and bool(demande.get("raison"))
+    except Exception as erreur:  # noqa: BLE001
+        logger.warning(f"[.mark] Unsettled request not read at a transfer failure: {erreur!r}")
+        return False
