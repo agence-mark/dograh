@@ -34,7 +34,7 @@ async def test_1_reglage_allume_aucune_place_de_la_journee_le_chemin_pas_de_plac
     essai = _essai(salle, monkeypatch)
     r = await essai.tour(MOTS, **QUATORZE)
     assert r["raison"] == "grand_groupe_sans_place" and "pas de place" in r["a_faire"] and "tu ne réserves rien toi-même avant" not in r["a_faire"], r
-    assert (essai.fiche_de_l_appel.get("reservation_etat") or {}).get("transfert_d_abord_demande") is not True
+    assert (essai.fiche_de_l_appel.get("reservation_etat") or {}).get("transfert_d_abord_demande") is None   # marque absente (c'est un numéro de ligne quand elle est posée, jamais True)
 
 
 async def test_1_la_lecture_des_places_suit_la_meme_regle(salle, monkeypatch):

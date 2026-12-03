@@ -75,7 +75,7 @@ async def test_3_reglage_allume_pas_de_place_a_l_heure_l_heure_libre_la_plus_pro
     r = await essai.tour(MOTS, **QUATORZE)
     assert r["raison"] == "complet_a_cette_heure" and r["faits"]["horaires_libres"], r
     assert "propose" in r["a_faire"] and "s'il refuse" in r["a_faire"] and "tu ne réserves rien toi-même avant" not in r["a_faire"], r["a_faire"]
-    assert (essai.fiche_de_l_appel.get("reservation_etat") or {}).get("transfert_d_abord_demande") is not True
+    assert (essai.fiche_de_l_appel.get("reservation_etat") or {}).get("transfert_d_abord_demande") is None   # marque absente (c'est un numéro de ligne quand elle est posée, jamais True)
 
 
 async def test_3_le_client_accepte_une_heure_qui_a_de_la_place_le_transfert_d_abord_part_avec_cette_heure(salle, monkeypatch):

@@ -34,6 +34,11 @@ A_FAIRE_AUTRE_HORAIRE_PUIS_MESSAGE = ("dis-lui qu'il n'y a plus de place à cett
                                       "s'il refuse, dis-lui que tu ne peux pas lui passer le restaurant et propose de laisser un message à l'équipe")
 # La consigne de l'OUTIL de transfert (``CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE``) a déjà dit au modèle que personne n'était disponible : la reprise ne le redit pas (audit V-7 (a), « une seule fois »).
 A_FAIRE_DE_LA_REPRISE = "personne n'était disponible au restaurant et tu l'as déjà dit à l'appelant : ne le redis pas, prends toi-même sa réservation et continue la réservation"
+# Suites V-7 (deuxième reprise, décision du coordinateur 03/12 13 h 02, P8 et V-7 11 h 40 (1)) : après un transfert d'abord raté, la réservation ne peut pas se prendre (place inconnue ou pas de
+# place) : la reprise « prends toi-même sa réservation » n'est PAS donnée ; la demande à rappeler est écrite (une fois, avec le numéro) et c'est elle que le modèle dit. L'échec a déjà été dit par la
+# consigne de l'outil de transfert : il n'est pas redit (une seule fois, comme la reprise).
+A_FAIRE_DE_LA_DEMANDE_A_RAPPELER = ("personne n'est disponible au restaurant et tu l'as déjà dit à l'appelant : ne le redis pas ; dis-lui que tu notes sa demande et que le restaurant "
+                                    "le rappelle ; tu ne réserves rien toi-même")
 
 
 def a_faire_du_refus(faits: dict[str, Any] | None) -> str | None:

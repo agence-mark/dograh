@@ -116,7 +116,9 @@ async def test_c_vingt_cinq_apres_un_transfert_sans_reponse_reglage_allume_est_u
     assert r["raison"] == "transfert_d_abord", r
     await _transfert_par_l_outil(essai, monkeypatch)
     r = await essai.tour("prenez ma réservation", **VINGT_CINQ)
-    assert r["raison"] == "grand_groupe_sans_place" and "manque" not in r and "message" in r["a_faire"] and "transf" not in r["a_faire"], r
+    # Attendu changé par décision (coordinateur 03/12, P8 et V-7 11 h 40 (1)) : place inconnue après un transfert raté = la demande à rappeler (écrite une fois, avec le numéro), plus « un message à l'équipe »
+    # précédé de la reprise ; la vérification qui remplace est dans ``test_cloture_l3_v7_suites_d.py`` (cas 1).
+    assert r["raison"] == "grand_groupe_sans_place" and "manque" not in r and "rappelle" in r["a_faire"] and "transf" not in r["a_faire"] and "prends toi-même" not in r["a_faire"], r
 
 
 # --------------------------------------------------------------------------- (d) modifier suit la règle de créer

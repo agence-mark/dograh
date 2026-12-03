@@ -48,7 +48,7 @@ from api.services.phrases.catalogue import NUMERO_DICTE_RELU
 from api.services.reservation import etat_pour_le_modele, moteur
 from api.services.reservation import source as registre_des_sources
 from api.services.actions_communes.transfert import etat_du_transfert
-from api.services.reservation.lire import A_FAIRE_DE_LA_REPRISE, a_faire_du_refus, lire
+from api.services.reservation.lire import A_FAIRE_DE_LA_DEMANDE_A_RAPPELER, A_FAIRE_DE_LA_REPRISE, a_faire_du_refus, lire
 from api.services.actions_communes import du as DU
 from api.services.reservation.phrases_du_manque import valeur_du_manque
 from api.services.restauration.mesures import mesures as mesures_du_module
@@ -701,13 +701,34 @@ def _enveloppe(ctx: Any, resultats: list[dict], executees: list[str], refus: lis
     return retour
 
 
-def _avec_la_reprise(retour: dict[str, Any], e: dict[str, Any]) -> dict[str, Any]:
+def _avec_la_reprise(retour: dict[str, Any], e: dict[str, Any], ctx: Any = None) -> dict[str, Any]:
     """V-7 : personne n'a décroché au transfert d'un grand groupe (réglage « passer d'abord par une personne ») et l'agent reprend l'appel : le premier retour de la reprise le dit au modèle, UNE fois
-    (``reprise_a_dire``, posée par le moteur et retirée ici) : le fait ``transfert_sans_reponse`` et sa consigne, avant celle du geste."""
-    if not e.pop("reprise_a_dire", None):
+    (``reprise_a_dire``, posée par le moteur) : le fait ``transfert_sans_reponse`` et sa consigne, avant celle du geste. Suites V-7 (deuxième reprise, coordinateur 03/12 13 h 02) : la reprise n'est
+    donnée QUE si la réservation peut se prendre, jamais devant un refus. Pas de place (ou place inconnue, P8) après CE transfert raté : la consigne de la demande à rappeler SEULE, la demande écrite
+    une fois avec le numéro ; tout autre refus (l'heure est prise et une heure libre est proposée, une valeur à redire…) : sa consigne seule. Dans les deux cas la reprise reste à dire au premier
+    retour qui permet de réserver (le client qui accepte l'heure libre, ou un plus petit groupe)."""
+    refus = retour.get("raison")
+    if refus == "grand_groupe_sans_place" and e.get(moteur.GRAND_GROUPE_SANS_REPONSE):
+        return _avec_la_demande_a_rappeler(retour, e, ctx)
+    if refus or not e.get("reprise_a_dire"):
         return retour
+    e.pop("reprise_a_dire", None)
     a_faire = retour.get("a_faire")
     return {**retour, "faits": {**(retour.get("faits") or {}), "transfert_sans_reponse": True}, "a_faire": f"{A_FAIRE_DE_LA_REPRISE}. {a_faire}" if a_faire else A_FAIRE_DE_LA_REPRISE}
+
+
+def _avec_la_demande_a_rappeler(retour: dict[str, Any], e: dict[str, Any], ctx: Any) -> dict[str, Any]:
+    """Après un transfert d'abord raté, sans place : la demande à rappeler est écrite (la même écriture que la fin d'appel, une entrée par demande distincte) ; avec un numéro, le modèle dit qu'elle est
+    notée et que le restaurant rappelle ; sans numéro, la consigne du refus reste (un message à l'équipe), « le restaurant rappelle » n'étant pas un fait (D2-36)."""
+    try:
+        b = e.get("brouillon") or {}
+        demande = SimpleNamespace(fiche=getattr(ctx, "fiche", None), appel=getattr(ctx, "appel", None) or {}, etat=e, organization_id=getattr(ctx, "organization_id", None))
+        ecrite = _transmettre_la_demande_a_l_equipe(demande, {"jour": b.get("jour"), "heure": b.get("heure"), "personnes": lire_un_entier(b.get("personnes")), "prenom": b.get("prenom"),
+                                                              "telephone": b.get("telephone_dit"), "precision": "personne n'a décroché au transfert"})
+    except Exception as erreur:  # noqa: BLE001 -- une trace n'est jamais une raison de couper l'appel
+        logger.error(f"[.mark] Reservation: callback request after the failed transfer not written: {erreur!r}")
+        return retour
+    return {**retour, "a_faire": A_FAIRE_DE_LA_DEMANDE_A_RAPPELER} if ecrite else retour
 
 
 def refuse_a_dire(dernier: Any) -> bool:
@@ -825,7 +846,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
     try:
         async with registre_des_sources.ouvrir((ctx.reglages or {}).get(SOURCE_DE_L_OUTIL), ctx) as source:
             if action.nom == "lire":
-                return _avec_la_reprise(await lire(source, e, dict(arguments or {})), e)   # audit V-7 (f) : une lecture des places après l'échec dit aussi la reprise
+                return _avec_la_reprise(await lire(source, e, dict(arguments or {})), e, ctx)   # audit V-7 (f) : une lecture des places après l'échec dit aussi la reprise
             if action.nom == "fiche":
                 if isinstance(ctx.fiche, dict) and isinstance((ctx.reglages or {}).get(REGLAGE_DES_ISSUES), dict):
                     ctx.fiche[CLE_ISSUES_REGLEES] = dict(ctx.reglages[REGLAGE_DES_ISSUES])
@@ -834,7 +855,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
                                            reglages=getattr(ctx, "reglages", None), configurations=getattr(ctx, "configurations", None),
                                            phrase_du_code=getattr(ctx, "phrase_du_code", None))
                 vu_avant = DU.ce_qui_se_voit(e)
-                retour = _avec_la_reprise(await executer_la_fiche_de_reservation(dict(arguments or {}), contexte), e)
+                retour = _avec_la_reprise(await executer_la_fiche_de_reservation(dict(arguments or {}), contexte), e, ctx)
                 retour = DU.constater(retour, vu_avant, e, valeur_du_manque, seuil_de_sortie(contexte.configurations, CLE_RESERVATION_BOUCLE, DEFAULT_RESERVATION_BOUCLE_FOIS_AVANT_LA_SORTIE))  # B2 : ce qui est dû, comme la commande (même faute, même traitement)
                 _poser_l_issue_de_la_fiche(ctx, contexte.operations)
                 await _dire_au_flux(ctx, source, contexte.operations)
