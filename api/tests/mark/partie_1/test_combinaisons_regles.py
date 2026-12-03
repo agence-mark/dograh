@@ -13,6 +13,7 @@ Lot 0 des trois modules : la profondeur 1 vit dans ``test_combinaisons_profondeu
 from __future__ import annotations
 
 import contextlib
+import copy
 import dataclasses
 import json
 from types import SimpleNamespace
@@ -320,6 +321,40 @@ def test_cmd11_non_vider_et_une_ligne_qui_attend_sa_taille_vu_rouge(monkeypatch)
     assert C._la_base_n_a_pas_bouge(pas_revenue), "la base n'est pas la version accordée : rouge"
     assert C.rc4(pas_revenue), "la base n'est pas la version accordée : le « non » n'est pas « sans rien après », « changée » reste exigé"
     assert C.rc4(dataclasses.replace(juste, version_accordee_entiere=None)), "P8 : version accordée inconnue, « changée » reste exigé"
+
+
+@pytest.mark.parametrize("cle,valeur", [("heure_voulue", "20:00"), ("paiement", {"moyens": [{"moyen": "especes", "montant": 2180}]}), ("note", "sans oignons"),
+                                        ("zone_id", 3), ("remises", [{"code": "R10"}]), ("client", {"telephone": "+33600000000", "prenom": "Léo"})])
+def test_rc4_une_ligne_attend_mais_la_base_a_change_exige_changee_vu_rouge(monkeypatch, cle, valeur):
+    """Coordinateur 04/12 00 h 41 (« rien n'est écrit » se juge sur la base ENTIÈRE) : une ligne attend sa taille, mais la base a changé ailleurs que dans les lignes, le total et
+    le mode (heure, paiement, note, zone, remises, client) : le changement est écrit, « changée » est exigé. Client « Videz tout, une regina, et pour vingt heures. » → l'heure est
+    écrite : Agent « C'est changé pour vingt heures… Quelle taille pour la regina ? »."""
+    monkeypatch.setattr(C, "question", lambda p: {})
+    o = _vider_et_une_regina()
+    o = dataclasses.replace(o, base={**o.base, cle: valeur})
+    assert C.rc4(o), f"{cle} écrit en base pendant que la regina attend : « changée » tu"
+
+
+def _non_vider_et_une_regina_base_accordee(cle: str | None = None, valeur=None):
+    """« Non, videz, et une regina. » ; la base telle qu'elle était à l'accord (une margherita, 10,90 €) est tenue par le juge (``base_accordee``, décor posé à la main) ;
+    ``cle`` : une donnée de la base d'après qui diffère de la version accordée (écrite après le « non »)."""
+    o = _non_vider_et_une_regina()
+    accordee = {**o.base, "heure_voulue": None, "note": None, "adresse": None, "paiement": {"moyens": [{"moyen": "carte", "montant": 1090}]}}
+    o = dataclasses.replace(o, base={**accordee, **({cle: valeur} if cle else {})})
+    o.base_accordee = copy.deepcopy(accordee)  # décor : la base de la version accordée, lue par le juge au moment de l'accord
+    return o
+
+
+@pytest.mark.parametrize("cle,valeur", [("note", "sans oignons"), ("heure_voulue", "20:00"), ("adresse", {"voie": "12 rue de la République"})])
+def test_cmd11_non_vider_puis_une_donnee_ecrite_exige_changee_vu_rouge(monkeypatch, cle, valeur):
+    """Coordinateur 04/12 00 h 41 (après un « non », la base se compare à la version accordée ENTIÈRE) : « Non, videz, et une regina. », mais la note, l'heure ou l'adresse
+    écrites en base après le « non » : ce n'est plus la version accordée, le changement est écrit, « changée » est exigé et la base est jugée fausse face à la version accordée."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    o = _non_vider_et_une_regina_base_accordee(cle, valeur)
+    o = dataclasses.replace(o, apres={**o.apres, cle: valeur})  # le panier d'après porte la même donnée (aucune différence panier / base à voir)
+    o.base_accordee = _non_vider_et_une_regina_base_accordee().base_accordee
+    assert C.rc4(o), f"{cle} écrite après le « non » : « changée » tu"
+    assert C._la_base_n_a_pas_bouge(o), f"{cle} écrite après le « non » : la base n'est pas la version accordée"
 
 
 def test_cmd11_non_puis_changement_l_ordre_et_la_question_unique_vu_rouge(monkeypatch):
