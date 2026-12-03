@@ -23,9 +23,10 @@ CLES_ECRITES_PAR_L_ETAPE = {"etape", "enregistree", "annulee", "numero_de_la_com
 
 
 def test_la_table_est_fermee_chaque_etape_connait_chaque_evenement():
-    # CMD-8 (décision, 99-a-valider) : « l'enregistrement défait » est retiré, il n'est plus un évènement. CMD-7 (décision) : un « oui » est impossible en cours et à clore (pas de relecture posée)
+    # CMD-8 (décision, 99-a-valider) : « l'enregistrement défait » est retiré, il n'est plus un évènement. CMD-7 (décision) : un « oui » est impossible en cours et à clore (pas de relecture posée) ;
+    # CMD-7 (03/12 11 h 06) : « enregistrée en base » est impossible depuis à clore, permis depuis en cours (reprise d'une commande d'un autre appel)
     # « c'est tout dit » (n° 45) ne se dit que pendant la prise : une commande déjà relue, enregistrée ou annulée n'a plus à clore
-    permis = {(e, ev) for e in E.ETAPES for ev in E.EVENEMENTS if not (ev == E.ACCORD_DONNE and e in (E.EN_COURS, E.A_CLORE))
+    permis = {(e, ev) for e in E.ETAPES for ev in E.EVENEMENTS if not (ev == E.ACCORD_DONNE and e in (E.EN_COURS, E.A_CLORE)) and not (ev == E.ENREGISTREE_EN_BASE and e == E.A_CLORE)
               and not (ev == E.C_EST_TOUT_DIT and e in (E.A_RELIRE, E.ACCORDEE, E.ENREGISTREE, E.ANNULEE))}
     permis |= {(E.ANNULEE, E.C_EST_TOUT_DIT)}  # annulée : rien n'y revient, tout évènement y reste annulée
     assert permis == set(E._ARRIVEE)
@@ -88,7 +89,7 @@ def test_un_panier_change_efface_la_relecture_et_l_accord():
     assert p["etape"] == E.EN_COURS and p["relecture"] is None and not E.accord(p)
 
 
-def test_changer_une_commande_enregistree_la_defait_puis_revient_a_ce_que_disent_les_faits():
+def test_une_commande_enregistree_touchee_reste_enregistree_puis_revient_a_ce_que_disent_les_faits():
     # CMD-7 (décision) : le « oui » vient après une relecture posée ; CMD-8 (décision) : l'enregistrement défait n'existe plus, un panier touché laisse la commande enregistrée (A.3 case 9)
     p = P.nouveau()
     E.transition(p, E.RELECTURE_POSEE, relecture={"empreinte": "x"}, l_accord_vaut=False)
@@ -382,7 +383,7 @@ def test_a_clore_n_est_admis_que_si_c_est_tout_figure_dans_les_gestes_joues():
 
 # CMD-7 (99-a-valider, 01-commande A.3 cases 1 et 3, Pierre/Evan : « une règle à un seul endroit ») : un « oui » et un enregistrement sans relecture posée sont « impossible » dans la table,
 # comme la porte ne les laisse déjà pas passer.
-# L'enregistrement depuis « en cours » reste permis : la reprise d'une commande d'un autre appel (``changement.reprendre_la_commande_visee``) l'émet sans relecture (question R-G rendue).
+# Un « oui » sans relecture est impossible. (L'enregistrement depuis « en cours » est permis : reprise d'une commande d'un autre appel, ``changement.reprendre_la_commande_visee`` ; depuis « à clore » il est impossible, CMD-7 du 03/12 11 h 06.)
 @pytest.mark.parametrize("avant", [E.EN_COURS, E.A_CLORE])
 def test_cmd7_un_oui_sans_relecture_est_impossible_dans_la_table(avant):
     assert (avant, E.ACCORD_DONNE) not in E._ARRIVEE

@@ -49,8 +49,8 @@ for _avant in (EN_COURS, A_CLORE):
     _ARRIVEE[(_avant, C_EST_TOUT_DIT)] = A_CLORE
 for _avant in (A_RELIRE, ACCORDEE):  # CMD-7 : un « oui » ne vient qu'après une relecture posée ; en cours ou à clore il est impossible (absent de la table, ``transition`` lève), comme la porte
     _ARRIVEE[(_avant, ACCORD_DONNE)] = ACCORDEE
-for _avant in (EN_COURS, A_CLORE, A_RELIRE, ACCORDEE):
-    _ARRIVEE[(_avant, ENREGISTREE_EN_BASE)] = ENREGISTREE  # reste permis de en_cours : la reprise d'une commande d'un autre appel s'enregistre sans relecture (``changement.reprendre_la_commande_visee``), cas que la table ne dit pas (question rendue)
+for _avant in (EN_COURS, A_RELIRE, ACCORDEE):
+    _ARRIVEE[(_avant, ENREGISTREE_EN_BASE)] = ENREGISTREE  # CMD-7 (03/12 11 h 06) : permis de en_cours (reprise d'une commande d'un autre appel, ``changement.reprendre_la_commande_visee``), impossible de a_clore
 for _ev in (PANIER_TOUCHE, RELECTURE_POSEE, ACCORD_DONNE, ACCORD_RETIRE, ENREGISTREE_EN_BASE):
     _ARRIVEE[(ENREGISTREE, _ev)] = ENREGISTREE  # enregistrée : ses faits peuvent encore se poser (l'accord, la relecture d'un changement), l'étape reste
 _ARRIVEE[(ENREGISTREE, ALLERGIE_A_DONNER)] = None  # 8b-3 (Evan 24/11 17 h 45) : une allergie dite après le « oui » retire l'accord : la relecture repart, la ligne gardée (même numéro)
