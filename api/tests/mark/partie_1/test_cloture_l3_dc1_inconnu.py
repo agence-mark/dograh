@@ -139,3 +139,127 @@ async def test_la_reecriture_met_la_marque_a_jour_dans_les_deux_sens(commerce):
     vers_saisis = CLASSEUR.brouillon(mode="livraison", adresse={"commune": "Senlis"}, zone_id=commerce.zones["Proches"], paiement=_paiement(2380))
     assert (await reecrire_la_commande(commerce.c, commerce.a, numero, vers_saisis, "relu-3")).statut == "ENREGISTREE"
     assert await _colonne(commerce, numero) is False
+
+
+# --------------------------------------------------------------------------- #
+# DC-1, suites de l'audit (coordinateur, 03/12 02 h 22, applique P8) : le total est dit « hors frais » AVANT le « oui » ; le minimum vide ne refuse jamais et est un fait ;
+# le banc rend aussi frais_inconnus.
+# --------------------------------------------------------------------------- #
+
+from api.services.commande import moteur as _moteur  # noqa: E402
+from api.tests.mark.test_commande_kebab_sa52 import ADRESSE, Appel, kebab  # noqa: E402, F401
+
+
+async def _livraison_prete(kebab, *, frais, minimum=None, gratuite_des=None):
+    await kebab.c.execute("UPDATE mark.resto_zone SET frais = $2, minimum = $3, gratuite_des = $4 WHERE site_id = $1", kebab.a, frais, minimum, gratuite_des)
+    a = await Appel(kebab).charger()
+    await _moteur.choisir_mode(a.source, a.p, a.regles, "livraison")
+    adresse = await _moteur.verifier_adresse(a.source, a.p, a.regles, ADRESSE)
+    assert adresse.statut == "RETENU", adresse
+    return a, adresse
+
+
+async def test_la_relecture_dit_les_frais_inconnus_avant_le_oui(kebab):
+    """Client « Un tiramisu en livraison. » (frais non saisis) : la relecture porte frais_inconnus ; le modèle dit « hors frais de livraison, que le restaurant vous confirmera »."""
+    a, _ = await _livraison_prete(kebab, frais=None)
+    assert (await a.ajouter("tiramisu")).statut == "OK"
+    chiffre = await _moteur.chiffrer_le_panier(a.source, a.p, a.regles)
+    r = _moteur.poser_la_relecture(a.source, a.p, chiffre)
+    assert r.faits.get("frais_inconnus") is True, r.faits
+
+
+async def test_voir_commande_dit_les_frais_inconnus(kebab):
+    a, _ = await _livraison_prete(kebab, frais=None)
+    await a.ajouter("tiramisu")
+    r = await _moteur.voir_commande(a.source, a.p, a.regles)
+    assert r.statut == "OK" and r.faits.get("frais_inconnus") is True, r.faits
+
+
+async def test_l_etat_apres_un_ajout_dit_les_frais_inconnus(kebab):
+    a, _ = await _livraison_prete(kebab, frais=None)
+    r = await a.ajouter("tiramisu")
+    assert r.faits.get("frais_inconnus") is True, r.faits
+
+
+async def test_un_seuil_de_gratuite_atteint_avec_des_frais_vides_dit_livraison_offerte_sans_frais_inconnus(kebab):
+    a, _ = await _livraison_prete(kebab, frais=None, gratuite_des=1)
+    await a.ajouter("tiramisu")
+    chiffre = await _moteur.chiffrer_le_panier(a.source, a.p, a.regles)
+    r = _moteur.poser_la_relecture(a.source, a.p, chiffre)
+    assert "frais_inconnus" not in r.faits, r.faits
+    assert (await _moteur.voir_commande(a.source, a.p, a.regles)).faits.get("livraison_offerte") is True
+
+
+async def test_temoin_des_frais_saisis_a_3_euros_ne_portent_pas_la_marque(kebab):
+    a, _ = await _livraison_prete(kebab, frais=300)
+    r = await a.ajouter("tiramisu")
+    assert "frais_inconnus" not in r.faits and r.faits["frais"] == 300, r.faits
+    chiffre = await _moteur.chiffrer_le_panier(a.source, a.p, a.regles)
+    assert "frais_inconnus" not in _moteur.poser_la_relecture(a.source, a.p, chiffre).faits
+    assert "frais_inconnus" not in (await _moteur.voir_commande(a.source, a.p, a.regles)).faits
+
+
+async def test_un_minimum_vide_ne_refuse_jamais_et_le_fait_minimum_inconnu_est_donne(kebab):
+    """Client « C'est au 5 rue Louis Boilet. » (minimum non saisi) : l'adresse est retenue, aucun refus ; le fait minimum_inconnu est donné au modèle."""
+    a, adresse = await _livraison_prete(kebab, frais=300, minimum=None)
+    assert adresse.faits.get("minimum_inconnu") is True and "minimum_dit" not in adresse.faits, adresse.faits
+    r = await a.ajouter("tiramisu")
+    assert r.statut == "OK" and "minimum_non_atteint" not in r.faits, r
+    assert len(consignes_des_faits([Resultat("OK", {"minimum_inconnu": True}, "")])) == 1  # le fait a sa consigne : « le restaurant vous le confirmera »
+
+
+async def test_temoin_un_minimum_saisi_se_dit_comme_avant(kebab):
+    _, adresse = await _livraison_prete(kebab, frais=300, minimum=1500)
+    assert adresse.faits.get("minimum_dit") == "quinze euros" and "minimum_inconnu" not in adresse.faits, adresse.faits
+
+
+async def test_un_minimum_a_zero_saisi_n_est_pas_inconnu(kebab):
+    _, adresse = await _livraison_prete(kebab, frais=300, minimum=0)
+    assert "minimum_inconnu" not in adresse.faits and "minimum_dit" not in adresse.faits, adresse.faits
+
+
+async def test_le_banc_rend_aussi_frais_inconnus(commerce):
+    from api.db.bases_clients.restauration_salle_ecran import commandes_de_l_appel
+    from api.schemas.restauration_salle import CommandesDeLAppel
+
+    await commerce.c.execute("UPDATE mark.resto_zone SET frais = NULL, minimum = NULL WHERE id = $1", commerce.zones["Senlis"])
+    b = CLASSEUR.brouillon(mode="livraison", adresse={"commune": "Senlis"}, zone_id=commerce.zones["Senlis"], paiement=_paiement(2380))
+    assert (await CLASSEUR.enregistrer(commerce, b)).statut == "ENREGISTREE"
+    lues = await commandes_de_l_appel(commerce.c, commerce.a, b["appel_id"])
+    assert lues and lues[0]["frais_inconnus"] is True, lues
+    assert CommandesDeLAppel(appel_id=b["appel_id"], commandes=lues).commandes[0].frais_inconnus is True
+    e = await CLASSEUR.enregistrer(commerce, CLASSEUR.brouillon(appel_id="appel-2", client={"telephone": "+33600000002", "prenom": "Bob"}))
+    assert (await commandes_de_l_appel(commerce.c, commerce.a, "appel-2"))[0]["frais_inconnus"] is False and e.statut == "ENREGISTREE"
+
+
+from api.tests.mark.equipe_commun import client_http, sans_preparation_des_organisations  # noqa: E402, F401
+from api.tests.mark.test_contacts_portail import seconde_base  # noqa: E402, F401
+from api.tests.mark.test_restauration_ecran_routes import RACINE, _cas  # noqa: E402
+
+
+async def test_la_route_de_l_ecran_garde_un_vide_vide_a_l_ecriture_et_a_la_reecriture(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+    """Écran Livraison : une zone enregistrée sans frais ni minimum (champ laissé vide, ``null``) reste NULL en base, rouverte puis réenregistrée comme rendue elle reste NULL ;
+    un 0 saisi reste un vrai 0 et des frais saisis restent saisis."""
+    from api.db.bases_clients import connexion as schema
+
+    cas = await _cas(db_session, seconde_base)
+    etab = cas.sites_a[0]
+    url = f"{RACINE}/etablissements/{etab}/livraison/zones"
+    vide = {"nom": "Zone 1", "forme": "rayon", "cercle_km": 5, "frais": None, "minimum": None, "delai": None}
+    async with client_http() as c:
+        ecrit = await c.put(url, json={"zones": [vide]}, headers=cas.session)
+        assert ecrit.status_code == 200, ecrit.text
+        zone = ecrit.json()["zones"][0]
+        assert (zone["frais"], zone["minimum"], zone["delai"]) == (None, None, None), zone
+        # rouverte, réenregistrée telle que rendue : toujours vide
+        relue = ecrit.json()["zones"][0]
+        assert (await c.put(url, json={"zones": [{**vide, "id": relue["id"]}]}, headers=cas.session)).status_code == 200
+        zeros = {**vide, "id": relue["id"], "frais": 0, "minimum": 0}
+        rendu = (await c.put(url, json={"zones": [zeros]}, headers=cas.session)).json()["zones"][0]
+        assert (rendu["frais"], rendu["minimum"]) == (0, 0), rendu  # un 0 saisi est un vrai 0 (gratuit, pas de minimum)
+    base = await schema.connecter(cas.base_a)
+    try:
+        ligne = await base.fetchrow("SELECT frais, minimum FROM mark.resto_zone WHERE site_id = $1", etab)
+    finally:
+        await base.close()
+    assert (ligne["frais"], ligne["minimum"]) == (0, 0)
