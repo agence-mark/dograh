@@ -274,7 +274,8 @@ def ligne_minimale(envoi: dict) -> dict:
     # alors indispensable (le choix du code à confirmer par le coordinateur, voir le rapport du lot).
     demande = envoi.get("demande")
     if isinstance(demande, dict) and demande.get("nee_d_une_panne"):
-        ligne["demande"] = demande
+        # Second audit : le numéro, « à rappeler » (priorité 1) et l'heure ; ni résumé, ni sujet, ni urgence, ni assigné.
+        ligne["demande"] = {"type": "autre", "priorite": 1, "nee_d_une_panne": True}
         ligne["numero_appelant"] = envoi.get("numero_appelant")
     return ligne
 
@@ -290,9 +291,14 @@ async def _ecriture_minimale(ctx: ContexteModule) -> dict:
         if appel_id and (ctx.envoi.get("hub") or {}).get("rendez_vous"):
             from api.db.bases_clients.hub import ecrire_rendez_vous
 
-            await ecrire_rendez_vous(
-                connexion, appel_id, resultat.get("demande_id"), None, ctx.envoi["hub"]["rendez_vous"]
-            )
+            # Sans adresse, sans motif ni titre (donnée personnelle) : le créneau, l'intervenant, le lien externe.
+            poses = [
+                {k: e[k] for k in ("systeme", "agenda", "id_externe", "debut", "fin", "type") if k in e}
+                for e in ctx.envoi["hub"]["rendez_vous"]
+                if isinstance(e, dict)
+            ]
+            demande_id = resultat.get("demande_id") or await sql.demande_vide_de_l_appel(connexion, appel_id)
+            await ecrire_rendez_vous(connexion, appel_id, demande_id, None, poses)
         if appel_id and ctx.envoi.get("incidents"):
             from api.db.bases_clients import traces
 

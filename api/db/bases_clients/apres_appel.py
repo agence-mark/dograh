@@ -58,6 +58,25 @@ async def demande_de_rappel_ecriture_perdue(connexion: asyncpg.Connection, appel
         return demande_id
 
 
+async def demande_vide_de_l_appel(connexion: asyncpg.Connection, appel_id: int) -> int | None:
+    """[.mark] Q-N3, second audit RE-10 : après-appel éteint, un rendez-vous posé tient à une demande (``rendez_vous.demande_id``
+    est exigé). La demande de l'appel si elle existe ; sinon une demande VIDE (type « autre », ni contact, ni résumé), rattachée
+    à l'appel. Idempotente."""
+    async with connexion.transaction():
+        appel = await connexion.fetchrow("SELECT demande_id, site_id, debut FROM mark.appel WHERE id = $1 FOR UPDATE", appel_id)
+        if appel is None:
+            return None
+        if appel["demande_id"]:
+            return appel["demande_id"]
+        demande_id = await connexion.fetchval(
+            "INSERT INTO mark.demande (site_id, type, priorite, creee_le) VALUES ($1, 'autre', 2, $2) RETURNING id",
+            appel["site_id"],
+            appel["debut"],
+        )
+        await connexion.execute("UPDATE mark.appel SET demande_id = $2 WHERE id = $1", appel_id, demande_id)
+        return demande_id
+
+
 async def ecrire_synthese(
     connexion: asyncpg.Connection, appel_id: int, texte: str
 ) -> None:

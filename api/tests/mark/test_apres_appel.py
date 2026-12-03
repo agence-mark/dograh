@@ -724,7 +724,9 @@ async def test_panne_agent_eteint_la_demande_a_rappeler_est_ecrite(
         )
     finally:
         await connexion.close()
-    assert demande["priorite"] == 1 and "panne" in demande["resume"]
+    # [.mark] Attendu changé par décision (second audit RE-10, 03/12 08 h 18) : après-appel éteint, la demande de la panne est
+    # « à rappeler » (priorité 1) sans résumé : ni texte, ni sujet, ni urgence.
+    assert demande["priorite"] == 1 and demande["resume"] is None
 
 
 async def test_mail_dune_demande_nee_dune_panne_a_son_objet(
