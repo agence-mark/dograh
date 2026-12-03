@@ -428,12 +428,19 @@ _SANS_AUTRE_ACCORD_RETIRE_DE_L_APPEL = (
 # Décision du coordinateur (03/12 21 h 11) : une alerte née d'une annulation (annulation perdue, ``prete_annulee``, « retirez le ticket » d'une annulation) est rattachée à l'appel
 # qui a demandé l'annulation (``annulation_demandee_par``) quand il existe, sinon à l'appel de la commande. Une seule règle, lue par la pose, la reprise, la confirmation et le retrait.
 RAISONS_D_UNE_ANNULATION = (ALERTE_ANNULATION_PERDUE, "prete_annulee", "annulee_retirer_le_ticket")
+# R-G 2 du coordinateur (03/12 22 h 13, même règle) : l'alerte d'une ANCIENNE version remplacée par une neuve (son annulation perdue, « retirez l'ancien ticket ») est rattachée
+# à l'appel qui a écrit la neuve (la plus récente qui la remplace, une neuve encore valable d'abord), après la demande d'annulation s'il y en a une, sinon l'appel de la commande.
+RAISONS_D_UNE_ANCIENNE_VERSION = (ALERTE_ANNULATION_PERDUE, "retirer_l_ancien_ticket")
 
 
-def _appel_par_defaut(k: str = "") -> str:
-    """L'expression SQL de l'appel d'une alerte sur la commande ``k`` (alias, ou rien) quand l'appelant n'en donne pas : la règle ci-dessus."""
-    raisons = ", ".join(repr(r) for r in RAISONS_D_UNE_ANNULATION)
-    return f"coalesce($4::text, CASE WHEN $3::text IN ({raisons}) THEN {k}annulation_demandee_par END, {k}appel_id)"
+def _appel_par_defaut(k: str = "resto_commande.") -> str:
+    """L'expression SQL de l'appel d'une alerte sur la commande ``k`` (préfixe de la table ou de son alias) quand l'appelant n'en donne pas : les règles ci-dessus."""
+    demandee = ", ".join(repr(r) for r in RAISONS_D_UNE_ANNULATION)
+    ancienne = ", ".join(repr(r) for r in RAISONS_D_UNE_ANCIENNE_VERSION)
+    neuve = (f"(SELECT n.appel_id FROM mark.resto_commande n WHERE n.site_id = {k}site_id AND n.remplace = {k}numero AND n.appel_id IS NOT NULL "
+             "ORDER BY n.statut IN ('annulee', 'refusee', 'echec'), n.cree_le DESC LIMIT 1)")
+    return (f"coalesce($4::text, CASE WHEN $3::text IN ({demandee}) THEN {k}annulation_demandee_par END, CASE WHEN $3::text IN ({ancienne}) THEN {neuve} END, "
+            f"{k}appel_id)")
 
 
 _APPEL_DE_LA_MARQUE = f"coalesce($4::text, (SELECT {_appel_par_defaut('k.')} FROM mark.resto_commande k WHERE k.site_id = $1 AND k.numero = $2))"

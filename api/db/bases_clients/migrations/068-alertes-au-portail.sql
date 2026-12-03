@@ -37,8 +37,13 @@ ALTER TABLE resto_alerte ADD CONSTRAINT resto_alerte_rattachee_check CHECK (nume
 -- Décision du coordinateur (03/12 21 h 11) : une alerte née d'une annulation prend l'appel qui a demandé l'annulation quand il existe (la règle de
 -- ``restauration_liaison._appel_par_defaut``, la même ici)
 UPDATE resto_alerte a SET appel_id = d.appel FROM (
-        SELECT b.id, CASE WHEN b.raison IN ('annulation_perdue', 'prete_annulee', 'annulee_retirer_le_ticket') THEN coalesce(k.annulation_demandee_par, k.appel_id)
-                          ELSE k.appel_id END AS appel
+        -- R-G 2 du 03/12 22 h 13 : l'annulation perdue et « retirez l'ancien ticket » d'une ancienne version prennent ensuite l'appel de la neuve qui la remplace
+        SELECT b.id, coalesce(
+                   CASE WHEN b.raison IN ('annulation_perdue', 'prete_annulee', 'annulee_retirer_le_ticket') THEN k.annulation_demandee_par END,
+                   CASE WHEN b.raison IN ('annulation_perdue', 'retirer_l_ancien_ticket') THEN
+                       (SELECT n.appel_id FROM resto_commande n WHERE n.site_id = k.site_id AND n.remplace = k.numero AND n.appel_id IS NOT NULL
+                        ORDER BY n.statut IN ('annulee', 'refusee', 'echec'), n.cree_le DESC LIMIT 1) END,
+                   k.appel_id) AS appel
         FROM resto_alerte b JOIN resto_commande k ON k.numero = b.numero WHERE b.appel_id IS NULL) d
     WHERE a.id = d.id AND d.appel IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM resto_alerte b WHERE b.numero = a.numero AND b.raison = a.raison AND b.appel_id = d.appel
