@@ -209,7 +209,7 @@ async def test_filet_sans_fiche_une_seconde_allergie_apres_le_retrait_est_dans_l
     e, numero = await _enregistree(essai_de)
     _greffier_qui_note(e, "sésame")
     await e.tour("ah, et je suis allergique au sésame", note_generale="allergique au sésame")
-    _greffier_qui_note(e, "sésame, noix")
+    e.fiche_de_l_appel["allergie"] = "sésame, noix"  # décor : le greffier écrit la fiche de l'appel à chaque tour (comme en production)
     await e.tour("et aux noix aussi", note_generale="allergique au sésame et aux noix")
     note = await e.monde.c.fetchval("SELECT note FROM mark.resto_commande WHERE numero = $1::uuid", numero)
     assert all(a in (separer_l_allergie(note)[0] or "") for a in ("sésame", "noix")), note
