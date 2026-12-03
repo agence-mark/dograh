@@ -41,6 +41,20 @@ CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE = "cause_de_l_annulation_a_refaire"
 CLE_ANNULATION_DEMANDEE_A_REFAIRE = "annulation_demandee_a_refaire"
 
 
+CLE_VERSION_D_AVANT_RESTE = "version_d_avant_reste"  # CMD-11 : le fait rendu au modèle quand le changement n'a pas abouti ou est refusé : la version accordée (en base) reste
+
+
+def revenir_a_la_version_d_avant(p: dict[str, Any]) -> dict[str, Any]:
+    """CMD-11 (décision du coordinateur, 03/12 11 h 44) : « non » à la relecture d'un changement de la commande enregistrée de cet appel : le panier REVIENT à la version accordée (celle
+    de la base, qui partira) et le modèle reçoit ``version_d_avant_reste``. Rend ces faits, ou ``{}`` quand le panier n'a rien changé (ou qu'il n'y a pas de commande enregistrée)."""
+    commande = commande_de_l_appel(p)
+    if commande is None or not P.commande_changee(p):
+        return {}
+    P.revenir_a_la_commande_enregistree(p, copy.deepcopy(p))
+    p["relecture"] = None  # la relecture du changement refusé ne vaut plus
+    return {CLE_VERSION_D_AVANT_RESTE: True, "numero_court": commande.get("numero_court")}
+
+
 async def tenter_la_demande_d_annulation(source: Source, p: dict[str, Any], numero: str, appel_id: str) -> bool | None:
     """10B-c (C3) : la marque « annulation demandée par cet appel » sur la commande ``numero`` d'un autre appel ; rien n'est dit à la caisse (la fin de l'appel ou le filet
     la règle). ``True`` : la marque de cet appel est posée, le numéro sort de ``CLE_ANNULATION_DEMANDEE_A_REFAIRE`` ; ``False`` : la base la refuse (commande déjà remise,
@@ -301,6 +315,7 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
         retirees = P.revenir_apres_un_refus(p, avant)  # T16, option C
         if retirees:
             r = Resultat(r.statut, {**(r.faits or {}), "lignes_en_attente_retirees": retirees}, r.suggestion, r.manque)
+        r = Resultat(r.statut, {**(r.faits or {}), CLE_VERSION_D_AVANT_RESTE: True}, r.suggestion, r.manque)  # CMD-11 : la version accordée reste, le modèle le sait
         return avec_le_panier(r, p)
 
     manque = _manque_pour_remplacer(source, p)
@@ -327,7 +342,7 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
     if r.statut != "ENREGISTREE":
         logger.error(f"[.mark] commande {commande.get('numero_court')} : la nouvelle version n'est pas écrite ({r.statut}), la commande d'avant est gardée")
         # la commande d'avant reste celle de l'appel, telle quelle (étape, empreinte et accord d'avant, sans nouvelle relecture) ; le modèle reçoit le fait et le dit
-        return remettre(Resultat(r.statut, {**(r.faits or {}), "raison": "changement_refuse", "commande_d_avant_gardee": True, "numero_court": commande.get("numero_court")},
+        return remettre(Resultat(r.statut, {**(r.faits or {}), "raison": "changement_refuse", "commande_d_avant_gardee": True, CLE_VERSION_D_AVANT_RESTE: True, "numero_court": commande.get("numero_court")},
                                  r.suggestion, r.manque))
     return Resultat(r.statut, _faits_de_la_nouvelle_version(p, avant, r, chiffre, commande, visee), r.suggestion, r.manque)
 

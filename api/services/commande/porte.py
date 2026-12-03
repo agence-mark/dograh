@@ -451,11 +451,12 @@ async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: mote
                 return Resultat("OK", {"recapitulatif": "pas_entendue", RELECTURE_PAS_ENTENDUE: True}, "")
             ETAPE.transition(p, ETAPE.ACCORD_DONNE)
             return Resultat("OK", {"recapitulatif": "accepte"}, "")
+        faits_d_avant = moteur.revenir_a_la_version_d_avant(p) if sens == "refuse" else {}  # CMD-11 : « non » à un changement : le panier revient à la version accordée
         ETAPE.transition(p, ETAPE.ACCORD_RETIRE)
         # B1 (C3 a) : « autre » à la relecture ne la ferme pas, elle reste posée.
         # B4 (M4, C3, RC1 E11 → G24) : « non » non plus : fermée, plus rien n'était demandé (cases de fin cachées, rien qui manque) ; elle reste
         # posée et le modèle demande ce qu'elle veut changer (comme la réservation)
-        faits = {"recapitulatif": sens or "autre"}
+        faits = {"recapitulatif": sens or "autre", **faits_d_avant}
         if sens == "refuse":
             faits["a_faire"] = "demande-lui ce qu'elle veut changer"
         return Resultat("OK", faits, "")
@@ -1516,7 +1517,8 @@ async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
     demande = {k: v for k, v in f.fiche[contrat.CASE_RETROUVER].items() if v not in (None, "", [])}
     essais = int(fiche_de_l_appel.get(contrat.CLE_ESSAIS_DE_RETROUVER) or 0)
     transfert_regle = _transfert_de_l_appel(f.ctx) == "possible"
-    r = await moteur.retrouver_commande(f.source, f.p, f.regles, f.appelant, demande=demande, essais=essais, transfert_regle=transfert_regle)
+    departages = int(fiche_de_l_appel.get(contrat.CLE_DEPARTAGES_DE_RETROUVER) or 0)
+    r = await moteur.retrouver_commande(f.source, f.p, f.regles, f.appelant, demande=demande, essais=essais, transfert_regle=transfert_regle, departages=departages)
     if r.statut != "AMBIGU" and (f.question_avant or {}).get("type") == contrat.TYPE_QUELLE_COMMANDE:
         RQ.fermer(f.p, f.question_avant)  # Pierre 1 : la question « quelle commande » est close par la recherche qui y répond (retrouvée, introuvable ou base en panne)
     if r.statut == "OK":
@@ -1536,6 +1538,8 @@ async def _case_retrouver(f: LaFiche) -> tuple[Resultat, str]:
         _noter_la_prete_retrouvee(f, numero, str(r.faits["commande"]["numero_court"]), str(r.faits["ou_en_est"]))
         if reprise:
             f.avant_enregistree, f.phase_d_avant = copy.deepcopy(f.p), ETAPE.courante(f.p)
+    elif r.statut == "AMBIGU" and r.faits.get("il_manque") == "une_donnee_qui_departage":
+        fiche_de_l_appel[contrat.CLE_DEPARTAGES_DE_RETROUVER] = departages + 1  # DS-9 : la demande qui départage ne compte pas d'essai, son compteur est à part (borné)
     elif r.statut == "INTROUVABLE":
         fiche_de_l_appel[contrat.CLE_ESSAIS_DE_RETROUVER] = essais + 1
         if r.faits.get("il_manque") == "rien":

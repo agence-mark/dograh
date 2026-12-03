@@ -94,6 +94,8 @@ CLE_DEMANDE_NON_REGLEE = "demande_non_reglee"
 # relâchée par « laissez » : une allergie dite pendant l'appel arrive à la cuisine même quand la demande est retirée.
 CLE_PRETE_RETROUVEE = "prete_retrouvee"
 CLE_ESSAIS_DE_RETROUVER = "retrouver_essais"  # dans la fiche de l'appel : combien de recherches d'une commande déjà passée n'ont rien retrouvé (la base qui tombe ne compte pas)
+CLE_DEPARTAGES_DE_RETROUVER = "retrouver_departages"  # dans la fiche de l'appel : combien de fois le code a demandé la donnée qui départage deux commandes concordantes (DS-9, compteur à part des essais)
+DEPARTAGES_MAX = 2  # DS-9 (décision du coordinateur, 03/12) : deux demandes au plus, puis la suite d'« introuvable »
 CLE_RETROUVEE_NON_RECHARGEE = "commande_retrouvee_non_rechargee"  # dans la fiche de l'appel : le numéro d'une commande retrouvée dont le rechargement a échoué (base coupée) ; tant qu'elle est là, le panier ne s'ouvre pas à côté
 CASE_RETROUVER = "retrouver_une_commande_enregistree"
 CASE_GARDER = "garder_la_commande"  # 10B-c (audit de Pierre, point 12) : « finalement, gardez-la », offerte seulement tant que la demande d'annulation tient
