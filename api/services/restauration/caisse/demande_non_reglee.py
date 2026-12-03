@@ -170,7 +170,7 @@ def _la_prete_dont_l_allergie_reste_a_dire(fiche: dict | None, demande: dict | N
 
 
 async def _alerter_l_allergie_de_la_prete(c: Any, organization_id: int, run_id: Any, prete: dict, allergie: str, telephone: str, cle: _CleDeFin) -> None:
-    """L'allergie dite sur une commande prête : alerte ``allergie_non_transmise`` (courriel ET SMS), une fois par appel et par commande (la marque ``allergies_alertees_par`` : la fin rejouée
+    """L'allergie dite sur une commande prête : alerte ``allergie_non_transmise`` (courriel ET SMS), une fois par appel, par commande et par allergie (DS-3 : la marque ``resto_alerte``, 067 : la fin rejouée
     n'alerte pas deux fois). Base qui ne répond pas : le courriel part seul, sans la commande jointe, sous la clé de la fin."""
     if c is None:
         if await cle.prendre() and not await alerter_l_allergie_sans_base(organization_id, secours_par_defaut, court=str(prete.get("numero_court") or ""), allergie=allergie, telephone=telephone):

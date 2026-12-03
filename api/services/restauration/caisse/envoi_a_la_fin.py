@@ -32,7 +32,7 @@ from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
 from api.services.commande.moteur.changement import CLE_ANNULATION_A_REFAIRE, CLE_ANNULATION_DEMANDEE_A_REFAIRE, CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE
 from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, allergie_de_la_commande
-from api.services.commande.note import deja_dit, note_avec_l_allergie, reunir_les_allergies, separer_l_allergie
+from api.services.commande.note import deja_dit, elements_nouveaux, note_avec_l_allergie, reunir_les_allergies, separer_l_allergie
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.qui_prevenir import (
     ALERTER_PUIS_ANNULER, ANNULER_SANS_ALERTE, RetenueLue, Sort, la_retenue_part, le_restaurant_l_a_recue, ligne_de_l_alerte_unique, sort_d_une_retenue_qui_ne_part_pas,
@@ -98,13 +98,22 @@ def allergie_non_transmise(fiche: dict | None) -> tuple[str, str] | None:
 
 
 async def alerter_l_allergie_de_l_appel(c: Any, organization_id: int | None, appel_id: str, numero: str, allergie: str, secours: Secours = secours_par_defaut) -> None:
-    """Second audit de Pierre (point 2) : le restaurant est alerté UNE fois par appel et par commande (``allergies_alertees_par``, posée avec l'alerte dans une transaction), que la
-    fin de l'appel ou le filet la joue. R2 : si aucun canal n'est parti (la panne est avalée plus bas), la marque est défaite avec la transaction : la fin rejouée alerte."""
+    """Second audit de Pierre (point 2) ; DS-3 (INV-11) : le restaurant est alerté UNE fois par appel, par commande et par allergie, que la fin de l'appel ou le filet la joue. Une allergie
+    est nouvelle selon ``deja_dit`` (``elements_nouveaux``) face à ce que l'appel a déjà signalé ; l'alerte dit la nouvelle et rappelle les autres : « sésame (déjà signalé : noix) ».
+    La même allergie rejouée n'alerte pas deux fois. R2 : si aucun canal n'est parti (la panne est avalée plus bas), la marque de CETTE allergie est défaite : la fin rejouée alerte."""
     for etablissement_id in await liaison_db.ids_des_sites(c):
         if await liaison_db.etat_de_la_commande(c, etablissement_id, numero) is not None:
+            connues = await liaison_db.allergies_deja_alertees(c, etablissement_id, numero, appel_id) if appel_id else []
+            if None in connues:
+                return  # une marque d'avant la 067 : l'allergie qu'elle a dite n'est pas écrite ; l'appel est tenu pour alerté (jamais une alerte en double à la bascule)
+            dites = [a for a in connues if a]
+            nouvelle = elements_nouveaux(allergie, *dites)
+            if not nouvelle:
+                return
+            detail = f"{nouvelle} (déjà signalé : {', '.join(dites)})" if dites else nouvelle
             await marquer_puis_alerter(  # D1-18 : la porte unique ; rien de parti = la marque est défaite, la fin rejouée alerte
-                c, lambda: liaison_db.marquer_l_allergie_alertee(c, etablissement_id, numero, appel_id),
-                lambda: alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, allergie), defaire=lambda: liaison_db.defaire_l_allergie_alertee(c, etablissement_id, numero, appel_id), confirmer=lambda: liaison_db.confirmer_l_allergie_alertee(c, etablissement_id, numero, appel_id), quoi=f"Call {appel_id}: the allergy alert of order {numero}")
+                c, lambda: liaison_db.marquer_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle),
+                lambda: alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, detail), defaire=lambda: liaison_db.defaire_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle), confirmer=lambda: liaison_db.confirmer_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle), quoi=f"Call {appel_id}: the allergy alert of order {numero}")
             return
 
 

@@ -49,6 +49,21 @@ def deja_dit(candidat: Any, *textes: Any) -> bool:
     return bool(voulus) and all(mots in connus for mots in voulus)
 
 
+def elements_nouveaux(candidat: Any, *textes: Any) -> str:
+    """DS-3 (INV-11) : les éléments du ``candidat`` que AUCUN des ``textes`` ne dit déjà (mots entiers, comme ``deja_dit`` : « noix » ne dit pas « fruits à coque »), en minuscules (accents et mots gardés tels que dits),
+    réunis par « , » ; jamais coupés (aucune borne de longueur : la marque d'alerte en garde le texte entier). Vide : tout est déjà dit (ou le candidat est « aucune »). ``deja_dit(candidat, *textes)`` est vrai exactement quand ceci est vide."""
+    if est_aucune(candidat):
+        return ""
+    connus = {mots for texte in textes for _, mots in _morceaux(texte)}
+    vus: set[tuple[str, ...]] = set()
+    neufs = []
+    for dit, mots in _morceaux(candidat):
+        if mots not in connus and mots not in vus:
+            vus.add(mots)
+            neufs.append(dit)
+    return ", ".join(neufs)
+
+
 def ajouter_une_fois(ligne: dict[str, Any], note: str, taille: int) -> None:
     """La note d'une ligne reçoit ``note`` une fois (``deja_dit``), à la suite de ce qu'elle porte, bornée à ``taille``."""
     if note and not deja_dit(note, ligne.get("note")):
