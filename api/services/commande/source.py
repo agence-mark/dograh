@@ -120,6 +120,11 @@ class Source(Protocol):
     async def reglages(self) -> dict[str, Any]:
         """``{moyens_paiement: [...], plafond_titre: int | None, titre_alcool_exclu, titre_sans_rendu, notes_libres}`` : ce que l'établissement accepte (clés absentes : permis, valeurs de la 030)."""
 
+    async def reglages_du_metier(self) -> dict[str, int]:
+        """DC-2, RE-9 (clôture lot 3, écart 9) : les chiffres du métier que le restaurant a réglés (``quantite_max``, ``nombre_de_propositions``), posés par la porte sur les règles de
+        l'appel. Une source sans site rend ``{}`` : les règles gardent les défauts du module (P8 : vide = inconnu, les défauts sont les valeurs d'aujourd'hui). La porte lit ce nom
+        par ``getattr`` : une source de catalogue d'essai qui ne le définit pas est lue comme ``{}``."""
+
     async def client(self, telephone: str) -> dict[str, Any] | None: ...
 
     async def consigne(self, telephone: str, texte: str) -> Resultat:
