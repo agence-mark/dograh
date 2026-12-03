@@ -39,8 +39,12 @@ async def test_accord_retire_sans_annulation_confirmee_personne_prevenu_la_ligne
 
     monkeypatch.setattr(notification, "notifier", notifier)
     await e.finir_l_appel()
-    assert [s for _, s in await _lignes(e)] == ["retenue"], await _lignes(e)  # personne n'est prévenu : la ligne reste, jamais envoyée
+    # Règle 2, décision du coordinateur du 03/12 (R-G de la fiche 6, A-1 ; 03-envoi-et-alertes § B : « parti » = au moins écrite au portail) : sans adresse, l'alerte
+    # « accord retiré » est écrite au portail (courriel raté lisible) : partie ; la ligne est annulée (jamais envoyée) et la fin rejouée ne la redit pas
+    assert [s for _, s in await _lignes(e)] == ["annulee"] and e.source.prise.recues == [], (await _lignes(e), e.source.prise.recues)
+    assert await e.monde.c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE raison = 'accord_retire' AND appel_id = $1 AND courriel = 'rate' AND reprendre_le IS NULL",
+                                    str(e.ctx.run_id)) == 1
     destinataires[0] = ["restaurant@essai.test"]
     await e.finir_l_appel()
     assert [s for _, s in await _lignes(e)] == ["annulee"] and e.source.prise.recues == [], (await _lignes(e), e.source.prise.recues)
-    assert len(vues) == 2 and "accord" in vues[-1][0].lower(), vues
+    assert len(vues) == 1 and "accord" in vues[-1][0].lower(), vues
