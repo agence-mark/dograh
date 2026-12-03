@@ -213,7 +213,9 @@ async def test_l3_k_panne_a_l_annulation_puis_oui_la_mise_de_cote_est_gardee_pui
     assert r["statut"] != "ANNULEE" and "reservation_mise_de_cote" not in r["faits"], r
     assert essai.etat.get("mise_de_cote"), r  # gardée
     monkeypatch.setattr(essai.source, "annuler", vraie)
-    r = await essai.tour("oui", reponse={"question_id": (r.get("question") or {"id": 0})["id"], "sens": "accepte"})
+    r = await essai.tour("Oui, annulez samedi.", annuler_une_reservation_enregistree=True)  # la panne a fermé la question : le client redemande, la source répond
+    assert (r.get("question") or {}).get("type") == "annulation", r
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
     assert r["statut"] == "ANNULEE" and r["faits"].get("reservation_mise_de_cote") == LA_MISE_DE_COTE, r
 
 
@@ -225,6 +227,9 @@ async def test_l3_k_reponse_autre_la_mise_de_cote_reste_gardee(salle, monkeypatc
     r = await essai.tour("Attendez, c'est possible dimanche au moins ?", reponse={"question_id": r["question"]["id"], "sens": "autre"})
     assert essai.etat.get("mise_de_cote"), r  # gardée
     assert "reservation_mise_de_cote" not in r["faits"] and not _demandes_pour_l_equipe(essai), r["faits"]
+    r = await essai.tour("Bon, annulez samedi alors.", annuler_une_reservation_enregistree=True)  # le client revient à l'annulation : dimanche n'a pas été perdu
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ANNULEE" and r["faits"].get("reservation_mise_de_cote") == LA_MISE_DE_COTE, r
 
 
 async def test_l3_k_fin_d_appel_avec_la_mise_de_cote_gardee_elle_est_transmise_a_l_equipe(salle, monkeypatch):
@@ -278,7 +283,7 @@ async def test_l3_l_le_oui_avec_un_autre_jour_ou_une_autre_heure_ne_rend_pas_la_
                          jour="lundi", personnes=2, heure="vingt heures")
     assert "reservation_mise_de_cote" not in r["faits"], r["faits"]
     assert "mise_de_cote" not in essai.etat
-    assert (r.get("question") or {}).get("type") == "recapitulatif", r
+    assert (essai.etat.get("brouillon") or {}).get("jour") == "lundi", essai.etat  # lundi est la demande en cours (il manque le nom : le client ne l'a pas redit)
     assert not _demandes_pour_l_equipe(essai)
 
 
