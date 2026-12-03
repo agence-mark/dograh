@@ -180,6 +180,39 @@ def _sans_place(etat: dict[str, Any], grand: dict[str, Any] | None) -> Resultat 
     return _refus_du_grand_groupe("grand_groupe_sans_place", etat) if grand is not None else None
 
 
+def _transfert_a_proposer(etat: dict[str, Any], grand: dict[str, Any] | None) -> bool:
+    """Second audit V-7 (1) : le « transfert d'abord » est à proposer (grand groupe, réglage allumé, transfert possible) ; il ne se dit qu'APRÈS les places (``_transfert_apres_les_places``)."""
+    return grand is not None and bool(grand["passer_d_abord"]) and etat.get("transfert") == "possible"
+
+
+async def _aucune_place_du_jour(source: Source, resolu: Resultat, personnes: int, *textes: str | None) -> bool:
+    """Second audit V-7 (1) : la journée visée n'a AUCUN créneau pour ``personnes`` (ou aucun dans la partie du jour dite, « samedi soir »). Faux quand le jour n'est pas lu ou que la base ne répond pas
+    « OK » (durée non réglée : on ne sait pas, le transfert d'abord reste)."""
+    if resolu.statut not in ("RETENU", "INCOMPLETE") or (resolu.statut == "INCOMPLETE" and resolu.manque != "heure"):
+        return False
+    le_jour = _jour_de(resolu)
+    if le_jour is None:
+        return False
+    libres = await source.disponibilites(le_jour, personnes)
+    if libres.statut != "OK":
+        return False
+    creneaux = libres.faits.get("creneaux") or []
+    partie = _partie_du_jour(*textes) if "heure_voulue" not in resolu.faits else None
+    if partie is not None:
+        de, a = partie[1]
+        creneaux = [c for c in creneaux if de <= c["debut"].hour < a]
+    return not creneaux
+
+
+async def _transfert_apres_les_places(source: Source, etat: dict[str, Any], grand: dict[str, Any] | None, resolu: Resultat | None, personnes: int, *textes: str | None) -> Resultat:
+    """Second audit V-7 (1) : le transfert d'abord, SAUF s'il n'y a aucune place dans la journée : le chemin « pas de place » (le transfert qui suit est alors un transfert ordinaire : raté, il laisse
+    sa demande à rappeler, jamais « je prends votre réservation » ensuite). Jour pas encore lu : le transfert d'abord, comme avant."""
+    if resolu is not None and await _aucune_place_du_jour(source, resolu, personnes, *textes):
+        etat.pop(TRANSFERT_D_ABORD_DEMANDE, None)
+        return _refus_du_grand_groupe("grand_groupe_sans_place", etat)
+    return _a_passer_d_abord(etat, grand) or _r("INCOMPLETE", manque="jour")
+
+
 def _complet(creneaux: list[dict], debut: datetime, etat: dict[str, Any] | None = None, grand: dict[str, Any] | None = None) -> Resultat:
     """Le créneau demandé n'est pas libre : les plus proches, jamais un créneau inventé ; aucun libre ce jour-là : ``propositions`` vide. Un grand groupe (V-7 (2), Pierre 03/12) : l'horaire libre le plus
     proche est proposé d'abord, comme à tout groupe ; ``grand_groupe`` et ``transfert`` disent à la porte la suite si le client refuse (le transfert, sinon un message à l'équipe)."""
@@ -244,12 +277,15 @@ async def disponibilites(source: Source, etat: dict[str, Any], jour: str | None,
     if not isinstance(personnes, int) or isinstance(personnes, bool) or personnes < 1:
         return _r("INCOMPLETE", manque="personnes")
     grand = await _grand_groupe(source, personnes)
-    if (refus := _a_passer_d_abord(etat, grand)) is not None:
+    differe = _transfert_a_proposer(etat, grand)   # second audit V-7 (1) : le transfert d'abord se dit après les places
+    if not differe and (refus := _a_passer_d_abord(etat, grand)) is not None:
         return refus
     if not jour:
-        return _r("INCOMPLETE", manque="jour")
+        return await _transfert_apres_les_places(source, etat, grand, None, personnes) if differe else _r("INCOMPLETE", manque="jour")
     dates_futures.retenir_le_moment(etat, jour)
     resolu = await source.resoudre_une_date(jour, dates_futures.heure_avec_le_moment(etat, heure))
+    if differe:
+        return await _transfert_apres_les_places(source, etat, grand, resolu, personnes, jour, heure)
     if resolu.statut not in ("RETENU", "INCOMPLETE") or (resolu.statut == "INCOMPLETE" and resolu.manque != "heure"):
         return _le_doute(resolu)
     le_jour = _jour_de(resolu)
@@ -338,15 +374,18 @@ async def _reserver(
     if not isinstance(b.get("personnes"), int) or b["personnes"] < 1:
         return _r("INCOMPLETE", manque="personnes")
     grand = await _grand_groupe(source, b["personnes"])
-    if (refus := _a_passer_d_abord(etat, grand)) is not None:
+    differe = _transfert_a_proposer(etat, grand)   # second audit V-7 (1) : le transfert d'abord se dit après les places
+    if not differe and (refus := _a_passer_d_abord(etat, grand)) is not None:
         return refus
     if not b.get("jour"):
-        return _r("INCOMPLETE", manque="jour")
+        return await _transfert_apres_les_places(source, etat, grand, None, b["personnes"]) if differe else _r("INCOMPLETE", manque="jour")
     resolu = await source.resoudre_une_date(b["jour"], dates_futures.heure_avec_le_moment(etat, b.get("heure")))
     if resolu.faits.get("jour_dit"):
         b["jour_dit"] = resolu.faits["jour_dit"]  # l'état le montre sans requête (``etat_pour_le_modele``)
     else:
         b.pop("jour_dit", None)
+    if differe:
+        return await _transfert_apres_les_places(source, etat, grand, resolu, b["personnes"], b["jour"], b.get("heure"))
     if resolu.statut != "RETENU":
         doute_leve_sur(b, resolu)
         return _le_doute(resolu)

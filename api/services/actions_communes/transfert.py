@@ -43,6 +43,12 @@ CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE = (
     "avec ce qu'il t'a déjà dit."
 )
 
+# Second audit V-7 (3) : la phrase réglable « le transfert échoue » (allumée) a déjà dit l'échec à l'appelant : le modèle ne reçoit pas « dis-le » en plus, il reprend la réservation.
+CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT = (
+    "Le transfert n'a pas abouti : personne n'est disponible au restaurant, et l'appelant en a déjà été informé. Ne le redis pas ; reprends toi-même sa réservation avec l'outil de réservation, "
+    "avec ce qu'il t'a déjà dit."
+)
+
 
 def l_echec_est_celui_d_un_grand_groupe(fiche: Any) -> bool:
     """Le renvoi qui vient d'échouer est-il celui d'un grand groupe que la réservation a demandé (``transfert_d_abord_demande``) ? Si oui, la marque est consommée et ``grand_groupe_sans_reponse`` posée

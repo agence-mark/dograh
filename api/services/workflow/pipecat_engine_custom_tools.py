@@ -48,6 +48,7 @@ from api.services.pipecat.speech_playback import PlaybackOutcome, SpeechPlayback
 from api.services.telephony.call_transfer_manager import get_call_transfer_manager
 from api.services.actions_communes.transfert import (
     CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE,
+    CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT,
     l_echec_est_celui_d_un_grand_groupe,
 )
 from api.services.equipe.transferts_humains import (
@@ -1687,7 +1688,7 @@ class CustomToolManager:
                 if self._renvoi_deja_echoue():
                     interdits.append("transférer")
                 if probleme.dit:
-                    echec["said_to_caller"] = probleme.dit
+                    echec.update(said_to_caller=probleme.dit, **({"message": CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT} if grand_groupe else {}))  # V-7 (3) : déjà dit, pas de « dis-le »
                 compte = compte_rendu(
                     MOTIFS[TRANSFERT_ECHOUE].fait_fr,
                     dit=probleme.dit,

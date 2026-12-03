@@ -28,6 +28,7 @@ from api.db.bases_clients.horloge import horloge
 from api.schemas.apres_appel import numero_e164
 from api.services.actions_communes import issues as ISSUES
 from api.services.apres_appel.rappels import CLE_RAPPEL, ORIGINE_RESERVATION
+from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
 from api.services.actions_communes import barrieres as B
 from api.services.actions_communes import porte_commune as PC
 from api.services.actions_communes.consignes import en_une_phrase
@@ -728,7 +729,33 @@ poser_l_issue = ISSUES.poser_l_issue
 def issue_de_fin_d_appel(fiche_de_l_appel: Any) -> str | None:
     """L'appel finit avec une réservation commencée, ni enregistrée ni retrouvée, et aucune issue posée : ``reservation_abandonnee`` (son code réglé)."""
     transmettre_la_mise_de_cote_gardee(fiche_de_l_appel)  # 03/12 02 h 36 (k) : le geste de fin d'appel de la réservation, joué par le même crochet que l'issue (jamais l'issue elle-même)
-    return ISSUES.issue_de_fin_d_appel(fiche_de_l_appel, CLE_ISSUES_REGLEES, "reservation_abandonnee", lambda f: moteur.reservation_commencee(f.get(moteur.CLE) or {}))
+    transmettre_le_transfert_d_abord_sans_suite(fiche_de_l_appel)  # second audit V-7 (2) : le client a raccroché pendant l'attente du transfert
+    # second audit V-7 (2) : un transfert qui a abouti (une personne a décroché) n'est jamais un abandon : l'appel finit « transféré » (la raison de fin du moteur), aucune issue d'abandon
+    return ISSUES.issue_de_fin_d_appel(fiche_de_l_appel, CLE_ISSUES_REGLEES, "reservation_abandonnee",
+                                       lambda f: moteur.reservation_commencee(f.get(moteur.CLE) or {}) and not _un_transfert_a_decroche(f))
+
+
+def _un_transfert_a_decroche(fiche_de_l_appel: Any) -> bool:
+    """Une personne a décroché à un transfert de cet appel (``transferts_humains``, issue ``decroche``)."""
+    entrees = fiche_de_l_appel.get(CLE_TRANSFERTS) if isinstance(fiche_de_l_appel, dict) else None
+    return isinstance(entrees, list) and any(isinstance(e, dict) and e.get("issue") == "decroche" for e in entrees)
+
+
+def transmettre_le_transfert_d_abord_sans_suite(fiche_de_l_appel: Any) -> bool:
+    """Second audit V-7 (2), à la fin de l'appel : le transfert d'un grand groupe a été demandé (``transfert_d_abord_demande``) et ne s'est ni terminé en échec (la marque est alors consommée, la
+    reprise a pris la suite) ni abouti : le client a raccroché pendant l'attente. Rien n'est réservé : la demande est écrite pour l'équipe (la liste des rappels, avec ce qui a été dit), une seule
+    fois (la marque est retirée). ⛔ Ne lève jamais. ``True`` si elle a été écrite."""
+    try:
+        e = fiche_de_l_appel.get(moteur.CLE) if isinstance(fiche_de_l_appel, dict) else None
+        if not isinstance(e, dict) or not e.pop(moteur.TRANSFERT_D_ABORD_DEMANDE, None) or _un_transfert_a_decroche(fiche_de_l_appel):
+            return False
+        b = e.get("brouillon") or {}
+        ctx = SimpleNamespace(fiche=fiche_de_l_appel, appel={}, etat=e, organization_id=None)
+        return _transmettre_la_demande_a_l_equipe(ctx, {"jour": b.get("jour"), "heure": b.get("heure"), "personnes": lire_un_entier(b.get("personnes")), "prenom": b.get("prenom"),
+                                                        "telephone": b.get("telephone_dit"), "precision": "a raccroché pendant l'attente du transfert"})
+    except Exception as erreur:  # noqa: BLE001 -- la fin de l'appel ne casse jamais
+        logger.error(f"[.mark] Reservation: waiting-for-transfer request not passed to the team: {erreur!r}")
+        return False
 
 
 def _poser_l_issue_de_la_fiche(ctx: Any, operations: list[tuple[str, Resultat]]) -> None:
