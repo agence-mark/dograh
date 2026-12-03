@@ -48,7 +48,7 @@ from api.services.etablissements.appel import CLE_NUMERO_TRANSFERT
 from api.services.commande import contrat, etat_pour_le_modele, moteur
 from api.services.commande.moteur.socle import prealable_du_metier
 from api.services.commande.moteur.socle import CLE_STATUT_LU
-from api.services.commande.moteur.changement import CLE_NUMERO_REFUSE, CLE_VERSION_D_AVANT_RESTE, reprendre_la_commande_visee
+from api.services.commande.moteur.changement import CLE_NUMERO_REFUSE, reprendre_la_commande_visee
 from api.services.commande.moteur.lecture import CLE_NUMERO_RETROUVE
 from api.services.commande.briques import formule_a_etapes, ligne_de_formule_limitee
 from api.services.commande.briques import formule as FO
@@ -321,8 +321,9 @@ def textes_du_code(p: dict[str, Any], dernier: Resultat | None, nee: dict[str, A
         return {"suffixe": "", "chiffres_exiges": {}, "fait_accompli": {"fait": "annulee"}, "a_faire": A_FAIRE_DE_L_ANNULATION_FAITE}
     if dernier.faits.get("annulee"):
         return {"suffixe": "", "chiffres_exiges": {}, "fait_accompli": {"fait": "annulee_en_cours"}, "a_faire": A_FAIRE_DE_L_ANNULATION_EN_COURS}
-    if dernier.faits.get(CLE_VERSION_D_AVANT_RESTE) and phrase_du_numero_de_commande:
-        return _avec_le_nouveau_numero({}, phrase_du_numero_de_commande)  # CMD-11 reprise 3 (moyen 2) : le « non » ramène un autre numéro : le code dit sa phrase
+    if dernier.faits.get(CLE_NUMERO_REFUSE) and phrase_du_numero_de_commande:
+        # CMD-11 reprise 3 (moyen 2) : le « non », ou le retour à la commande d'origine, ramène un autre numéro : le code dit sa phrase
+        return _avec_le_nouveau_numero({}, phrase_du_numero_de_commande)
     if nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE:
         # Q-N4 (Pierre 03/12 14 h 56) : la question du changement reposée hors du tour du changement (son « oui » n'a pas valu, ou elle revient après un « non » à l'annulation) :
         # le modèle la pose avec ses mots ; sa phrase doit poser une question (la clé vide, comme DC4)

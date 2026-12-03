@@ -401,7 +401,12 @@ async def _revenir_a_la_commande_d_origine(source: Source, p: dict[str, Any], co
     origine = p[ETAPE.CLE_ORIGINE_DE_LA_REPRISE]
     await tenter_l_annulation(source, p, str(commande["numero"]), cause="changement_non_fait")  # CMD-16
     ETAPE.transition(p, ETAPE.ENREGISTREE_EN_BASE, faits=copy.deepcopy(origine["enregistree"]), empreinte=origine["empreinte"], commande=copy.deepcopy(origine["commande"]))
-    return avec_le_panier(_r("OK", {"changement_annule": True, "numero_court": commande.get("numero_court")}, ""), p)
+    # CMD-11 reprise 3 (famille du moyen 2) : le numéro est celui de la commande d'origine, qui revient ; autre que celui de la neuve (le mode d'avant, son préfixe), le code le dit
+    revenu = (commande_de_l_appel(p) or {}).get("numero_court") or commande.get("numero_court")
+    faits = {"changement_annule": True, "numero_court": revenu}
+    if revenu and commande.get("numero_court") and revenu != commande.get("numero_court"):
+        faits[CLE_NUMERO_REFUSE] = commande.get("numero_court")
+    return avec_le_panier(_r("OK", faits, ""), p)
 
 
 def _faits_de_la_nouvelle_version(
