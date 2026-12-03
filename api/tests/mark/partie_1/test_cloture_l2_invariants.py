@@ -290,7 +290,19 @@ async def test_inv25_un_transfert_decroche_apres_la_demande_la_fait_taire(essai_
     assert courriels == [], courriels
 
 
-@pytest.mark.xfail(strict=True, reason="V-4 / RE-6 : un ticket remis en file ressort sans la marque « DOUBLE POSSIBLE » (lot 3)")
+async def test_inv26_temoin_le_premier_passage_d_un_ticket_n_est_pas_marque(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+    """Témoin (V-4) : l'imprimante reçoit le ticket pour la première fois : pas de « DOUBLE POSSIBLE »."""
+    from api.tests.mark.equipe_commun import client_http
+    from api.tests.mark.test_restauration_imprimante import _avec_imprimante
+    from api.tests.mark.test_restauration_tickets import _ticket
+
+    cas, etab, chemin = await _avec_imprimante(db_session, seconde_base)
+    numero = await _ticket(cas.base_a, cas.a, etab)
+    async with client_http() as c:
+        r = await c.get(chemin, params={"type": "text/plain", "token": numero})
+        assert r.status_code == 200 and "DOUBLE POSSIBLE" not in r.text, r.text[:200]
+
+
 async def test_inv26_un_ticket_remis_en_file_sort_marque_double_possible(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
     """L'imprimante récupère le ticket, la confirmation se perd / 5 minutes après, il est remis en file : le second passage porte « DOUBLE POSSIBLE »."""
     from api.services.restauration.caisse import tickets as tk
@@ -308,6 +320,25 @@ async def test_inv26_un_ticket_remis_en_file_sort_marque_double_possible(db_sess
         assert (await tk.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=Secours()))[str(cas.a)]["remis_en_file"] == 1
         second = await c.get(chemin, params={"type": "text/plain", "token": numero})
         assert "DOUBLE POSSIBLE" in second.text, second.text[:300]
+
+
+def _commande_de_ticket():
+    return {"numero": "E12", "numero_court": "E12", "mode": "emporter", "total": 1000, "lignes": [], "paiement": {}}
+
+
+def test_inv26_la_mention_double_possible_tient_sur_une_ligne_en_largeur_normale_texte_et_balisage():
+    """V-4 (decisions-du-coordinateur, 03/12 02 h 02) : l'imprimante redemande le ticket E12 : le second papier porte, sur UNE ligne, « DOUBLE POSSIBLE, VÉRIFIER »
+    (25 signes, majuscules, largeur normale), en texte simple comme en balisage Star."""
+    from api.services.restauration.caisse.prises import ticket as t
+
+    mention = "DOUBLE POSSIBLE, VÉRIFIER"
+    assert len(mention) == 25 <= t.LARGEUR
+    texte = t.rendre(_commande_de_ticket(), t.MEDIA_TEXTE, double_possible=True).decode("utf-8").splitlines()
+    assert texte.count(mention) == 1 and not any("DOUBLE" in x and x != mention for x in texte), texte
+    balisage = t.rendre(_commande_de_ticket(), t.MEDIA_MARKUP, double_possible=True).decode("utf-8").splitlines()
+    lignes = [x for x in balisage if "DOUBLE" in x or "VÉRIFIER" in x or "érifier" in x]
+    assert len(lignes) == 1, lignes
+    assert "magnify" not in lignes[0] and mention in lignes[0] and "vérifier" not in lignes[0], lignes[0]
 
 
 # ------------------------------------------------------------------------------------------------------------------- D. la réservation
