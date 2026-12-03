@@ -4082,6 +4082,12 @@ export type CommandeDeLAppel = {
      */
     frais: number;
     /**
+     * Frais Inconnus
+     *
+     * DC-1 : des frais non saisis sont inconnus (« à confirmer »), jamais 0
+     */
+    frais_inconnus?: boolean;
+    /**
      * Total
      */
     total: number;

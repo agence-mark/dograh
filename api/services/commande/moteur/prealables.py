@@ -372,6 +372,12 @@ def _minimum_de_l_adresse(faits: dict[str, Any], p: dict[str, Any]) -> str | Non
     return montant_en_lettres(minimum)
 
 
+def _minimum_inconnu_de_l_adresse(faits: dict[str, Any]) -> bool:
+    """DC-1 (P8, audit 03/12) : le minimum de la zone retenue n'est pas saisi (``None``) : un fait INCONNU, jamais un refus ni « pas de minimum ». Un 0 saisi est un vrai 0 : pas inconnu."""
+    zone = faits.get("zone") or {}
+    return "minimum" in zone and zone["minimum"] is None
+
+
 async def resoudre_une_date(source: Source, p: dict[str, Any], regles: Reglages, texte: str | None, heure: str | None = None) -> Resultat:
     """La date (et l'heure) dites, résolues par le code vers l'avenir, au jour et au fuseau du lieu. Sûres : ``RETENU`` avec ``faits.heure_voulue`` (ISO,
     à donner à ``finaliser``). Un doute est rendu en candidats à confirmer ; rien n'est jamais choisi en silence. Ne change pas la commande."""

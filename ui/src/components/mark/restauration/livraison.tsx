@@ -26,7 +26,7 @@ import { ECHECS } from "../notifications/phrases-echec";
 import { Champs, FenetreOnglets, LigneChamp as Ligne, Section } from "../studio/fenetre-onglets";
 import { Info, Marque } from "../studio/marques";
 import { Cellule, Ligne as LigneT, Tableau, TitreTableau } from "../studio/tableau";
-import { AUCUN_ETABLISSEMENT,centimes, Confirmer, EcranDonnees, euros, Nombre, Segment3, SelecteurEtab, useTexte } from "./commun";
+import { AUCUN_ETABLISSEMENT,centimes, centimesOuVide, Confirmer, EcranDonnees, euros, Nombre, saisieDeCentimes, Segment3, SelecteurEtab, useTexte } from "./commun";
 import { useCharge, useModuleRestauration } from "./contexte";
 import { type CommuneTrouvee, ecrireLesZones, lireLaLivraison, type LivraisonRendue, type Zone } from "./donnees";
 import { BadgeZone, couleurZone, SchemaZones, texteZone } from "./zones-visuel";
@@ -158,9 +158,9 @@ export function OngletLivraison() {
                     <LigneT key={z.id} onClick={() => setZone(z.id)}>
                         <Cellule principale><span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-full" style={{ background: couleurZone(i) }} />{z.nom}</span></Cellule>
                         <Cellule droite>{z.cercle_km} km</Cellule>
-                        <Cellule droite>{z.frais ? euros(z.frais) : t("Gratuit", "Free")}</Cellule>
-                        <Cellule droite>{euros(z.minimum)}</Cellule>
-                        <Cellule droite>{z.delai} min</Cellule>
+                        <Cellule droite>{z.frais === null ? t("Non saisi", "Not set") : z.frais ? euros(z.frais) : t("Gratuit", "Free")}</Cellule>
+                        <Cellule droite>{z.minimum === null ? t("Non saisi", "Not set") : euros(z.minimum)}</Cellule>
+                        <Cellule droite>{z.delai === null ? t("Non saisi", "Not set") : `${z.delai} min`}</Cellule>
                         <Cellule droite>{z.gratuite_des ? euros(z.gratuite_des) : "–"}</Cellule>
                     </LigneT>
                 ))}
@@ -214,11 +214,11 @@ export function OngletLivraison() {
 
 function PanneauZone({ z, fermer, enregistrer, retirer }: { z: ZoneL; fermer: () => void; enregistrer: (z: ZoneL) => void; retirer: () => void }) {
     const t = useTexte();
-    const [initial] = useState(() => ({ nom: z.nom, km: String(z.cercle_km ?? ""), frais: String(z.frais / 100), min: String(z.minimum / 100), delai: String(z.delai), offre: z.gratuite_des !== null, seuil: z.gratuite_des !== null ? String(z.gratuite_des / 100) : "" }));
+    const [initial] = useState(() => ({ nom: z.nom, km: String(z.cercle_km ?? ""), frais: saisieDeCentimes(z.frais), min: saisieDeCentimes(z.minimum), delai: z.delai === null ? "" : String(z.delai), offre: z.gratuite_des !== null, seuil: z.gratuite_des !== null ? String(z.gratuite_des / 100) : "" }));
     const [v, setV] = useState(initial);
     const champ = (k: keyof typeof v) => (x: string) => setV({ ...v, [k]: x });
     const km = Number(v.km);
-    const valide = v.nom.trim().length > 0 && km > 0 && km <= RAYON_LU_KM && Number(v.delai) >= 0;
+    const valide = v.nom.trim().length > 0 && km > 0 && km <= RAYON_LU_KM && Number(v.delai) >= 0; // un délai vide vaut 0 ici : « non saisi »
     return (
         <FenetreOnglets
             fermer={fermer}
@@ -229,7 +229,7 @@ function PanneauZone({ z, fermer, enregistrer, retirer }: { z: ZoneL; fermer: ()
             modifie={JSON.stringify(v) !== JSON.stringify(initial)}
             pied={<Button variant="ghost" size="sm" className="cursor-pointer text-destructive" onClick={retirer}><Trash2 className="size-3.5" /> {t("Retirer le cercle", "Remove circle")}</Button>}
             onValider={() =>
-                enregistrer({ ...z, nom: v.nom.trim(), cercle_km: km, frais: centimes(v.frais), minimum: centimes(v.min), delai: Math.round(Number(v.delai)) || 0, gratuite_des: v.offre ? centimes(v.seuil || "0") : null })
+                enregistrer({ ...z, nom: v.nom.trim(), cercle_km: km, frais: centimesOuVide(v.frais), minimum: centimesOuVide(v.min), delai: v.delai.trim() === "" ? null : Math.round(Number(v.delai)) || null, gratuite_des: v.offre ? centimes(v.seuil || "0") : null })
             }
         >
             <Section titre={t("Règles du cercle", "Circle rules")}>

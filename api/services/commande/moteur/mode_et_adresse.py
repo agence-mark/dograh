@@ -15,6 +15,7 @@ from api.services.commande.moteur.articles import _reprendre_les_dits
 from api.services.commande.moteur.prealables import (
     CLES_DE_L_ETAT,
     _minimum_de_l_adresse,
+    _minimum_inconnu_de_l_adresse,
     _mode_dit,
     _rien_n_est_pris,
     _valider,
@@ -121,6 +122,8 @@ async def _poser_le_mode(source: Source, p: dict[str, Any], regles: Reglages, ch
 def _avec_le_minimum(r: Resultat, faits: dict[str, Any], p: dict[str, Any], manque: str | None) -> Resultat:
     """L'adresse retenue, rien de pris : le minimum de la zone est le fait ``minimum_dit`` (la copie du modèle n'a pas le montant en centimes de la zone) ; le code ne l'écrit plus en phrase."""
     minimum_dit = _minimum_de_l_adresse(faits, p)
+    if minimum_dit is None and _minimum_inconnu_de_l_adresse(faits):
+        faits = {**faits, "minimum_inconnu": True}  # DC-1 : le modèle dit « le restaurant vous le confirmera » si la personne le demande
     return Resultat(r.statut, {**faits, "minimum_dit": minimum_dit} if minimum_dit is not None else faits, "", manque)
 
 

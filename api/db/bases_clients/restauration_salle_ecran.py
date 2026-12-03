@@ -225,7 +225,7 @@ async def commandes_de_l_appel(connexion: asyncpg.Connection, etablissement_id: 
     ce que le banc C compare à l'attendu. Lecture seule ; ``resto_commande`` et ``resto_commande_ligne``, jamais le panier en mémoire."""
     fuseau = ZoneInfo(await fuseau_de(connexion, etablissement_id))
     lues = await connexion.fetch(
-        "SELECT numero, numero_court, statut, mode, heure_voulue, heure_annoncee, adresse, consigne_livreur, paiement, note, sous_total, frais, total, telephone, prenom "
+        "SELECT numero, numero_court, statut, mode, heure_voulue, heure_annoncee, adresse, consigne_livreur, paiement, note, sous_total, frais, frais_inconnus, total, telephone, prenom "
         "FROM mark.resto_commande WHERE site_id = $1 AND appel_id = $2 ORDER BY cree_le, numero", etablissement_id, appel_id,
     )
     lignes_par_commande: dict[Any, list[Any]] = {r["numero"]: [] for r in lues}
@@ -243,7 +243,7 @@ async def commandes_de_l_appel(connexion: asyncpg.Connection, etablissement_id: 
             "heure_voulue": r["heure_voulue"].astimezone(fuseau).isoformat() if r["heure_voulue"] else None,
             "heure_annoncee": r["heure_annoncee"].astimezone(fuseau).isoformat() if r["heure_annoncee"] else None,
             "adresse": json_lu(r["adresse"]), "consigne_livreur": r["consigne_livreur"], "paiement": json_lu(r["paiement"]) or {}, "note": r["note"],
-            "sous_total": r["sous_total"], "frais": r["frais"], "total": r["total"], "telephone": r["telephone"], "prenom": r["prenom"],
+            "sous_total": r["sous_total"], "frais": r["frais"], "frais_inconnus": r["frais_inconnus"], "total": r["total"], "telephone": r["telephone"], "prenom": r["prenom"],
             "lignes": [
                 {"rang": l["rang"], "code_caisse": l["code_caisse"], "nom": l["nom"], "quantite": l["quantite"], "prix_unitaire": l["prix_unitaire"], "note": l["note"],
                  "choix": json_lu(l["choix"]) or [], "retires": list(l["retires"] or []), "formule_ref": l["formule_ref"]}

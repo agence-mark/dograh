@@ -16,6 +16,7 @@ export function texteZone(z: { frais_centimes: number | null; minimum_centimes: 
   const parts: string[] = [];
   if (z.frais_centimes !== null) parts.push(z.frais_centimes === 0 ? t("Gratuit", "Free") : euros(z.frais_centimes));
   if (z.minimum_centimes) parts.push(`min ${euros(z.minimum_centimes)}`);
+  if (z.frais_centimes === null && z.minimum_centimes === null) return t("Non saisi", "Not set"); // DC-1 (P8) : un vide est inconnu, jamais « sans condition »
   return parts.join(" · ") || t("Sans condition", "No condition");
 }
 

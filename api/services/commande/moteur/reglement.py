@@ -203,6 +203,8 @@ def poser_la_relecture(source: Source, p: dict[str, Any], chiffre: Resultat) -> 
     avant, maintenant = p.get("derniere_lecture"), _instantane(p)
     total = chiffre.faits["total"]
     faits: dict[str, Any] = {"total": total, "a_confirmer": True}
+    if chiffre.faits.get("frais_inconnus"):
+        faits["frais_inconnus"] = True  # DC-1 (P8, audit 03/12) : le total est hors frais, que le restaurant confirmera ; le modèle le dit AVANT le « oui », jamais un total présenté comme complet
     tombees = remises_tombees((p.get(ETAPE.CLE_DE_LA_REPRISE) or {}).get("remises"), chiffre)
     if tombees:
         faits["remise_ne_s_applique_plus"] = tombees
