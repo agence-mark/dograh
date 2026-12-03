@@ -29,6 +29,10 @@ from api.services.reservation.source import Source
 
 CLE = "reservation_etat"
 NOTE_MAX = 200
+# V-7 (audit, 03/12) : les deux marques du transfert d'un grand groupe dans l'état de la réservation. La première est posée quand le transfert d'abord est demandé ; le gestionnaire de transfert la
+# lit à l'échec, ne pose ni rappel ni consigne de rappel, et pose la seconde (« personne n'a décroché à ce transfert »), que la reprise lit.
+TRANSFERT_D_ABORD_DEMANDE = "transfert_d_abord_demande"
+GRAND_GROUPE_SANS_REPONSE = "grand_groupe_sans_reponse"
 
 
 @dataclass(frozen=True)
@@ -157,13 +161,16 @@ def _refus_du_grand_groupe(detail: str, etat: dict[str, Any]) -> Resultat:
 
 
 def _a_passer_d_abord(etat: dict[str, Any], grand: dict[str, Any] | None) -> Resultat | None:
-    """V-7 : un grand groupe, réglage « passer d'abord par une personne » allumé : le transfert d'abord, rien n'est réservé. Personne n'a décroché (``echoue``) ou rien à transférer
-    (``impossible`` : ni numéro réglé, ni ouverture) : l'agent REPREND l'appel et réserve ; la reprise est dite UNE fois (``reprise_a_dire``, lue par la porte)."""
+    """V-7 : un grand groupe, réglage « passer d'abord par une personne » allumé : le transfert d'abord, rien n'est réservé (``transfert_d_abord_demande`` : le transfert qui suit est celui de CE
+    grand groupe, lu par le gestionnaire de transfert). Personne n'a décroché à CE transfert (``grand_groupe_sans_reponse``, posé par le gestionnaire) ou rien à transférer (``impossible`` : ni numéro
+    réglé, ni ouverture) : l'agent REPREND l'appel et réserve ; la reprise est dite UNE fois (``reprise_a_dire``, lue par la porte). Un renvoi raté pour un autre sujet ne reprend rien (audit V-7 (f))."""
     if grand is None or not grand["passer_d_abord"]:
+        etat.pop(TRANSFERT_D_ABORD_DEMANDE, None)   # plus un grand groupe à passer : le prochain renvoi raté n'est pas le sien
         return None
     if etat.get("transfert") == "possible":
+        etat[TRANSFERT_D_ABORD_DEMANDE] = True
         return _refus_du_grand_groupe("transfert_d_abord", etat)
-    if etat.get("transfert") == "echoue" and not etat.get("reprise_dite"):
+    if etat.get("transfert") == "echoue" and etat.get(GRAND_GROUPE_SANS_REPONSE) and not etat.get("reprise_dite"):
         etat["reprise_a_dire"] = etat["reprise_dite"] = True
     return None
 
@@ -173,17 +180,28 @@ def _sans_place(etat: dict[str, Any], grand: dict[str, Any] | None) -> Resultat 
     return _refus_du_grand_groupe("grand_groupe_sans_place", etat) if grand is not None else None
 
 
-def _complet(creneaux: list[dict], debut: datetime) -> Resultat:
-    """Le créneau demandé n'est pas libre : les plus proches, jamais un créneau inventé ; aucun libre ce jour-là : ``propositions`` vide."""
+def _complet(creneaux: list[dict], debut: datetime, etat: dict[str, Any] | None = None, grand: dict[str, Any] | None = None) -> Resultat:
+    """Le créneau demandé n'est pas libre : les plus proches, jamais un créneau inventé ; aucun libre ce jour-là : ``propositions`` vide. Un grand groupe (V-7 (2), Pierre 03/12) : l'horaire libre le plus
+    proche est proposé d'abord, comme à tout groupe ; ``grand_groupe`` et ``transfert`` disent à la porte la suite si le client refuse (le transfert, sinon un message à l'équipe)."""
     choisis = _creneaux_choisis(creneaux, debut) if creneaux else []
     faits = {"raison": "autre", "detail": "complet", "propositions": [{"debut": c["debut"], "heure_dite": _heure_dite(c["debut"])} for c in choisis]}
+    if grand is not None and choisis:
+        faits.update(grand_groupe=True, transfert="possible" if (etat or {}).get("transfert") == "possible" else "impossible")
     return _r("REFUSEE", faits)
 
 
-def _sans_place_a_l_enregistrement(etat: dict[str, Any], grand: dict[str, Any] | None, r: Resultat) -> Resultat:
-    """La place a été prise entre la relecture et l'enregistrement : pour un grand groupe, même suite que sans place."""
-    prise = r.statut == "REFUSEE" and (r.faits or {}).get("detail") in ("complet", "hors_service")
-    return _sans_place(etat, grand) or r if prise else r
+def _suite_du_grand_groupe(etat: dict[str, Any], grand: dict[str, Any] | None, r: Resultat) -> Resultat:
+    """V-7 : ce que la base rend pour un grand groupe quand la place manque ou que sa durée n'est pas réglée (vingt-cinq : au-delà des durées, jamais « durée manquante »). Des horaires libres :
+    ils sont proposés d'abord (``_complet``) ; aucun : l'établissement décide tout de suite (``_sans_place``). Un groupe ordinaire, ou tout autre retour : inchangé."""
+    if grand is None:
+        return r
+    if r.statut == "INCOMPLETE" and r.manque == "duree":
+        return _sans_place(etat, grand) or r
+    if r.statut == "REFUSEE" and (r.faits or {}).get("detail") in ("complet", "hors_service"):
+        if not (r.faits or {}).get("propositions"):
+            return _sans_place(etat, grand) or r
+        return _r("REFUSEE", {**r.faits, "grand_groupe": True, "transfert": "possible" if etat.get("transfert") == "possible" else "impossible"})
+    return r
 
 
 def doute_leve_sur(brouillon: dict[str, Any], resolu: Resultat) -> None:
@@ -239,7 +257,7 @@ async def disponibilites(source: Source, etat: dict[str, Any], jour: str | None,
         return _r("INTROUVABLE", manque="jour")
     libres = await source.disponibilites(le_jour, personnes)
     if libres.statut != "OK":
-        return libres
+        return _suite_du_grand_groupe(etat, grand, libres)
     creneaux = libres.faits.get("creneaux") or []
     if not creneaux:
         return _sans_place(etat, grand) or _r("OK", {"jour": le_jour.isoformat(), "creneaux": [], "complet": True})
@@ -346,10 +364,10 @@ async def _reserver(
     # le créneau demandé est-il libre ? sinon les plus proches, jamais un créneau inventé
     libres = await source.disponibilites(debut.date(), b["personnes"])
     if libres.statut != "OK":
-        return libres
+        return _suite_du_grand_groupe(etat, grand, libres)
     creneaux = libres.faits.get("creneaux") or []
     if not any(c["debut"] == debut for c in creneaux):
-        return _sans_place(etat, grand) or _complet(creneaux, debut)
+        return _sans_place(etat, grand) if grand is not None and not creneaux else _complet(creneaux, debut, etat, grand)
     empreinte = _empreinte(b["personnes"], debut.isoformat(), b["prenom"], numero_e164, b.get("note"))
     relue = etat.get("lecture")
     if not confirmer and relue and relue.get("empreinte") == empreinte:
@@ -366,7 +384,7 @@ async def _reserver(
     r = await source.creer(
         {"debut": debut, "personnes": b["personnes"], "prenom": b["prenom"], "telephone": numero_e164, "note": b.get("note"), "appel_id": appelant.appel_id}
     )
-    r = _sans_place_a_l_enregistrement(etat, grand, r)
+    r = _suite_du_grand_groupe(etat, grand, r)
     if r.statut in ("ENREGISTREE", "DEJA_FAIT"):
         etat.update(derniere=(num := r.faits.get("numero")), cible=num, numero_de_rappel=numero_e164)  # D2-36 (I1) : le numéro validé reste quand le brouillon s'efface
         etat.pop("brouillon", None)
@@ -558,12 +576,18 @@ async def modifier(
         return _r("DEJA_FAIT", faits)
     if not changements:
         return _r("INCOMPLETE", {"reservation": r["quand_dit"]}, manque="changement")
+    grand = None
+    if "debut" in changements or "personnes" in changements:
+        # V-7 (audit, 03/12 (d)) : modifier suit la règle de créer : un grand groupe, réglage allumé : le transfert d'abord, avant toute relecture
+        grand = await _grand_groupe(source, changements.get("personnes", r.get("personnes")))
+        if (refus := _a_passer_d_abord(etat, grand)) is not None:
+            return refus
     empreinte = _empreinte(r["numero"], {k: str(v) for k, v in changements.items()})
     relue = etat.get("lecture_modification")
     if not (confirmer and relue and relue.get("empreinte") == empreinte):
         etat["lecture_modification"] = {"empreinte": empreinte, "jeton": uuid.uuid4().hex}
         return _r("INCOMPLETE", {"a_confirmer": True, "reservation": r["numero"], "ce_qui_change": ce_qui_change}, "relecture")
-    ecrit = await source.modifier(r["numero"], changements)
+    ecrit = _suite_du_grand_groupe(etat, grand, await source.modifier(r["numero"], changements))
     if ecrit.statut in ("OK", "DEJA_FAIT"):
         etat.pop("lecture_modification", None)
         etat.pop("modification", None)

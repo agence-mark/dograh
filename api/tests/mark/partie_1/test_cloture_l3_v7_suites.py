@@ -197,7 +197,7 @@ async def test_f_un_transfert_rate_pour_un_autre_sujet_ne_declenche_pas_la_repri
     essai = _essai(salle, monkeypatch)
     await _transfert_par_l_outil(essai, monkeypatch)
     r = await essai.tour(MOTS, **QUATORZE)
-    assert r["question"]["type"] == "recapitulatif" and "transfert_sans_reponse" not in r["faits"] and "personne" not in r["a_faire"], r
+    assert r["question"]["type"] == "recapitulatif" and "transfert_sans_reponse" not in r["faits"] and "personne n'" not in r["a_faire"], r
 
 
 async def test_f_une_lecture_des_places_apres_l_echec_du_grand_groupe_dit_la_reprise(salle, monkeypatch):

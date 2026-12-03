@@ -26,10 +26,11 @@ def _passer(fiche, de, vers, raison):
 
 
 async def test_un_groupe_refuse_le_oui_au_message_rend_la_main_et_le_service_laisse_le_message(salle, monkeypatch):
-    """Client « On sera huit. » (plus que le seuil, aucune table de huit, aucun numéro de transfert) / la réservation n'a pas de place et le modèle offre le message (``a_faire``) / Client « Oui. » / la main passe au service / le message part pour de bon."""
+    """Client « On sera vingt-cinq. » (plus que le seuil, aucun numéro de transfert) / la réservation n'a pas de place et le modèle offre le message (``a_faire``) / Client « Oui. » / la main passe au service / le message part pour de bon."""
     essai = EssaiReservation(salle, monkeypatch)
-    refus = await essai.tour(MOTS, personnes=8, jour="samedi", heure="vingt heures", nom="Alice")
+    refus = await essai.tour(MOTS, personnes=25, jour="samedi", heure="vingt heures", nom="Alice")
     assert refus["raison"] == "grand_groupe_sans_place" and refus["a_faire"] == A_FAIRE_SANS_PLACE_SANS_TRANSFERT and "message" in refus["a_faire"], refus
+    assert "manque" not in refus, refus   # vérification de remplacement (V-7, audit (c) et (g)) : vingt-cinq est un grand groupe sans place, jamais « durée manquante »
     assert await essai.nombre_de_reservations() == 0
 
     fiche = essai.fiche_de_l_appel
@@ -37,10 +38,10 @@ async def test_un_groupe_refuse_le_oui_au_message_rend_la_main_et_le_service_lai
     _passer(fiche, RESERVATION, ACCUEIL, PASSATIONS.RAISON_RETOUR)               # rendre_la_main : la réservation rend l'appel
     _passer(fiche, ACCUEIL, SERVICE, "passer_a_l_agent_service")                 # l'accueil confie la personne au service
     ctx = SimpleNamespace(fiche=fiche, appel={"caller_number": "+33612345678"}, reglages={}, organization_id=None, run_id=None)
-    laisse = await service.laisser_un_message({"objet": "groupe de huit samedi à vingt heures", "prenom": "Alice", "nom": "Martin"}, ctx)
+    laisse = await service.laisser_un_message({"objet": "groupe de vingt-cinq samedi à vingt heures", "prenom": "Alice", "nom": "Martin"}, ctx)
 
     assert laisse["statut"] == "OK", laisse
     demandes = fiche[CLE_RAPPEL]
-    assert len(demandes) == 1 and demandes[0]["objet"] == "groupe de huit samedi à vingt heures" and demandes[0]["mode"] == "rappel", demandes
+    assert len(demandes) == 1 and demandes[0]["objet"] == "groupe de vingt-cinq samedi à vingt heures" and demandes[0]["mode"] == "rappel", demandes
     assert await essai.nombre_de_reservations() == 0, "rien n'a été réservé"
     assert [p["vers"] for p in PASSATIONS.passations_de(fiche)] == [ACCUEIL, SERVICE]

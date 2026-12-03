@@ -226,13 +226,17 @@ async def grand_groupe(connexion: asyncpg.Connection, etablissement_id: int, cou
     """V-7 (remplace RE-5) : plus aucun refus. Dit si ``couverts`` est un grand groupe, c'est-à-dire plus que le seuil réglé (``couverts_max_groupe``) : ``{seuil, passer_d_abord}``
     (``passer_d_abord`` : le réglage « passer d'abord par une personne », éteint par défaut). ``None`` : un groupe comme les autres (ou aucun seuil réglé). Lu une fois par appel (``stable``)."""
 
-    async def lire() -> tuple[int | None, bool]:
+    async def lire() -> tuple[int | None, bool, int | None]:
         r = await connexion.fetchrow(
             "SELECT couverts_max_groupe, passer_d_abord_par_une_personne FROM mark.resto_regle_reservation WHERE site_id = $1", etablissement_id)
-        return (r["couverts_max_groupe"], bool(r["passer_d_abord_par_une_personne"])) if r else (None, False)
+        plus_grande_duree = await connexion.fetchval("SELECT max(couverts_max) FROM mark.resto_duree_groupe WHERE site_id = $1", etablissement_id)
+        return (r["couverts_max_groupe"], bool(r["passer_d_abord_par_une_personne"]), plus_grande_duree) if r else (None, False, plus_grande_duree)
 
-    seuil, passer_d_abord = await stable(connexion, ("grand_groupe", etablissement_id), lire)
-    if seuil is None or not isinstance(couverts, int) or couverts <= seuil:
+    seuil, passer_d_abord, plus_grande_duree = await stable(connexion, ("grand_groupe", etablissement_id), lire)
+    if not isinstance(couverts, int):
+        return None
+    # V-7 (audit, 03/12 (c)) : plus que le seuil réglé, ou au-delà de toutes les durées de repas réglées (vingt-cinq) : un grand groupe, jamais « durée manquante »
+    if not ((seuil is not None and couverts > seuil) or (plus_grande_duree is not None and couverts > plus_grande_duree)):
         return None
     return {"seuil": seuil, "passer_d_abord": passer_d_abord}
 

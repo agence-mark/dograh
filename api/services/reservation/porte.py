@@ -784,7 +784,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
     try:
         async with registre_des_sources.ouvrir((ctx.reglages or {}).get(SOURCE_DE_L_OUTIL), ctx) as source:
             if action.nom == "lire":
-                return await lire(source, e, dict(arguments or {}))
+                return _avec_la_reprise(await lire(source, e, dict(arguments or {})), e)   # audit V-7 (f) : une lecture des places après l'échec dit aussi la reprise
             if action.nom == "fiche":
                 if isinstance(ctx.fiche, dict) and isinstance((ctx.reglages or {}).get(REGLAGE_DES_ISSUES), dict):
                     ctx.fiche[CLE_ISSUES_REGLEES] = dict(ctx.reglages[REGLAGE_DES_ISSUES])

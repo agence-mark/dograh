@@ -353,8 +353,14 @@ def _propositions(r) -> list[tuple[str, str]]:
     return pareilles(*[p["quand_dit"] for p in r.faits.get("propositions") or []])
 
 
-# V-7 (remplace RE-5, décision d'Evan 02/12) : le refus « groupe trop grand » n'existe plus (ni sa consigne d'offre de message, F6), donc plus de cas de signal pour lui ;
-# les deux refus du grand groupe (``transfert_d_abord``, ``grand_groupe_sans_place``) ne portent aucun texte à vider et ont leurs tests (``test_cloture_l3_v7_grands_groupes``).
+# V-7 (remplace RE-5, décision d'Evan 02/12) : le refus « groupe trop grand » n'existe plus (ni sa consigne d'offre de message, F6) ; les deux refus du grand groupe (``transfert_d_abord``,
+# ``grand_groupe_sans_place``) ne portent aucun texte à vider et ont leurs tests (``test_cloture_l3_v7_grands_groupes``). Audit V-7 (g), règle 1 de Pierre : le cas « au changement » revient,
+# avec l'attendu V-7 (aucune table de sept : ce n'est plus le refus de la taille, c'est la place qui manque, ``complet``).
+
+
+async def _grand_groupe_au_changement(salle_, _mp):
+    n = (await _RESA.creer(salle_)).faits["numero"]
+    return await RR.modifier_reservation(salle_.c, salle_.a, n, {"couverts": 7})
 
 CAS_DE_LA_SALLE: list[Cas] = [
     Cas("passe", _creer(debut=datetime(2026, 11, 12, 11, 0, tzinfo=PARIS)), "Rv", [], "passe"),
@@ -364,6 +370,7 @@ CAS_DE_LA_SALLE: list[Cas] = [
     Cas("type_ferme", _type_ferme, "Rv", [], "type_ferme"),
     Cas("ferme", lambda _s, _m: RR._refus("ferme"), "Rv", [], "ferme"),
     Cas("complet", _complet, "Rv", _propositions, "complet"),
+    Cas("grand_groupe_au_changement", _grand_groupe_au_changement, "Rv", _propositions, "complet"),  # V-7 (g) : le voisin (refus 11), attendu V-7
     Cas("passee", _passee, "Rv", [], "passee"),
     Cas("plus_modifiable", _plus_modifiable, "Rv", [], "plus_modifiable"),
     Cas("combien_de_personnes_a_la_base", _creer("couverts"), "Rv", [], "couverts"),

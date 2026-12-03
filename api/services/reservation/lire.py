@@ -27,14 +27,22 @@ A_FAIRE_SANS_PLACE_AVEC_TRANSFERT = ("dis-lui qu'il n'y a pas de place pour un g
                                      "puis passe-le avec l'outil de transfert")
 A_FAIRE_SANS_PLACE_SANS_TRANSFERT = ("dis-lui qu'il n'y a pas de place pour un groupe de cette taille à cette heure, que tu ne peux pas lui passer le restaurant, "
                                      "et propose de laisser un message à l'équipe")
-A_FAIRE_DE_LA_REPRISE = "personne n'était disponible au restaurant : dis-lui que tu prends toi-même sa réservation, puis continue la réservation"
+# V-7 (2), Pierre 03/12 : pas de place à l'heure demandée : l'horaire libre le plus proche est proposé d'abord ; le transfert seulement si le client refuse.
+A_FAIRE_AUTRE_HORAIRE_PUIS_TRANSFERT = ("dis-lui qu'il n'y a plus de place à cette heure et propose-lui l'horaire libre le plus proche des faits ; "
+                                        "s'il refuse, dis-lui que tu lui passes le restaurant, puis passe-le avec l'outil de transfert")
+A_FAIRE_AUTRE_HORAIRE_PUIS_MESSAGE = ("dis-lui qu'il n'y a plus de place à cette heure et propose-lui l'horaire libre le plus proche des faits ; "
+                                      "s'il refuse, dis-lui que tu ne peux pas lui passer le restaurant et propose de laisser un message à l'équipe")
+# La consigne de l'OUTIL de transfert (``CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE``) a déjà dit au modèle que personne n'était disponible : la reprise ne le redit pas (audit V-7 (a), « une seule fois »).
+A_FAIRE_DE_LA_REPRISE = "personne n'était disponible au restaurant et tu l'as déjà dit à l'appelant : ne le redis pas, prends toi-même sa réservation et continue la réservation"
 
 
 def a_faire_du_refus(faits: dict[str, Any] | None) -> str | None:
-    """La consigne que la porte pose sur un refus du moteur, lue de son ``detail`` (liste fermée) : seuls les deux refus d'un grand groupe en ont une. Le transfert se dit ``possible`` ou non."""
+    """La consigne que la porte pose sur un refus du moteur, lue de son ``detail`` (liste fermée) : seuls les refus d'un grand groupe en ont une (transfert d'abord, sans place, ou un autre horaire d'abord). Le transfert se dit ``possible`` ou non."""
     faits = faits or {}
     if faits.get("detail") == "transfert_d_abord":
         return A_FAIRE_DU_TRANSFERT
+    if faits.get("detail") == "complet" and faits.get("grand_groupe"):
+        return A_FAIRE_AUTRE_HORAIRE_PUIS_TRANSFERT if faits.get("transfert") == "possible" else A_FAIRE_AUTRE_HORAIRE_PUIS_MESSAGE
     if faits.get("detail") == "grand_groupe_sans_place":
         return A_FAIRE_SANS_PLACE_AVEC_TRANSFERT if faits.get("transfert") == "possible" else A_FAIRE_SANS_PLACE_SANS_TRANSFERT
     return None
@@ -75,7 +83,10 @@ async def lire(source: Any, etat: dict[str, Any], arguments: dict[str, Any]) -> 
     sujet = str(arguments.get("sujet") or "").strip()
     copie = lecture_sur_une_copie(etat)
     if sujet == "places_libres":
-        return (await _places_libres(source, copie, arguments)).vers_json()
+        retour = (await _places_libres(source, copie, arguments)).vers_json()
+        # Une lecture ne change rien à l'appel, sauf ce qui se dit UNE fois du transfert d'un grand groupe : la reprise à dire et le transfert demandé (audit V-7 (f))
+        etat.update({cle: copie[cle] for cle in (moteur.TRANSFERT_D_ABORD_DEMANDE, "reprise_a_dire", "reprise_dite") if cle in copie})
+        return retour
     if sujet == "horaires":
         return (await _horaires(source)).vers_json()
     return Enveloppe(

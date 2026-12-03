@@ -35,3 +35,26 @@ def etat_du_transfert(ctx: Any) -> str:
     except Exception as erreur:  # ⛔ ne lève jamais : sans réponse sûre, le transfert est dit impossible (jamais promis)
         logger.warning(f"[.mark] Transfer state not read, taken as impossible: {erreur!r}")
         return "impossible"
+
+
+# V-7 (audit, 03/12 (a)) : ce que le modèle entend quand le transfert d'un grand groupe (réglage « passer d'abord par une personne ») n'a pas abouti : UNE consigne, jamais « prends la demande pour un rappel ».
+CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE = (
+    "Le transfert n'a pas abouti : personne n'est disponible au restaurant. Dis-le à l'appelant, puis reprends toi-même sa réservation avec l'outil de réservation, "
+    "avec ce qu'il t'a déjà dit."
+)
+
+
+def l_echec_est_celui_d_un_grand_groupe(fiche: Any) -> bool:
+    """Le renvoi qui vient d'échouer est-il celui d'un grand groupe que la réservation a demandé (``transfert_d_abord_demande``) ? Si oui, la marque est consommée et ``grand_groupe_sans_reponse`` posée
+    (la reprise la lit) ; sinon rien ne change : un renvoi raté pour un autre sujet ne déclenche pas la reprise. ⛔ Ne lève jamais."""
+    try:
+        from api.services.reservation.moteur import CLE, GRAND_GROUPE_SANS_REPONSE, TRANSFERT_D_ABORD_DEMANDE
+
+        etat = fiche.get(CLE) if isinstance(fiche, dict) else None
+        if not isinstance(etat, dict) or not etat.pop(TRANSFERT_D_ABORD_DEMANDE, None):
+            return False
+        etat[GRAND_GROUPE_SANS_REPONSE] = True
+        return True
+    except Exception as erreur:  # noqa: BLE001
+        logger.warning(f"[.mark] Large-group transfer failure not read: {erreur!r}")
+        return False
