@@ -253,6 +253,7 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
                 prefixe_mixte: reglage.prefixe_mixte, prefixe_numero_court: reglage.prefixe_numero_court, notes_libres: reglage.notes_libres, titre_alcool_exclu: reglage.titre_alcool_exclu, titre_sans_rendu: reglage.titre_sans_rendu, pause_caisse_pause_telephone: reglage.pause_caisse_pause_telephone,
                 conservation_client_mois: reglage.conservation_client_mois, filet_retenue_min: reglage.filet_retenue_min, reprise_de_l_alerte_min: reglage.reprise_de_l_alerte_min,
                 quantite_max: reglage.quantite_max, nombre_de_propositions: reglage.nombre_de_propositions,
+                tolerance_heure_voulue_min: reglage.tolerance_heure_voulue_min, communes_livrees_max: reglage.communes_livrees_max,
             },
             ...(seuils ? { seuils: { alerte_sans_reponse_min: seuils.alerte_sans_reponse_min, releve_messages_min: seuils.releve_messages_min } } : {}),
             ...(imprimante ? { imprimante } : {}),
@@ -406,6 +407,17 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
                     </Ligne>
                     <Ligne libelle={t("Nombre de propositions", "Number of suggestions")}>
                         <Nombre valeur={String(reglage.nombre_de_propositions)} changer={(v) => setReglage({ ...reglage, nombre_de_propositions: Math.min(5, Math.max(1, Math.round(Number(v)) || 1)) })} min={1} max={5} libelle={t("Nombre de propositions", "Number of suggestions")} />
+                    </Ligne>
+                </Champs>
+            </Section>
+
+            <Section titre={t("Heure demandée et zone", "Requested time and area")} info={t("Jusqu'à combien de minutes après maintenant une heure demandée vaut « tout de suite » (au-delà, c'est une commande pour plus tard), et combien de communes livrées l'agent peut citer au plus quand une adresse est hors zone. Réglable : tolérance de 1 à 15 minutes, communes de 1 à 20.", "How many minutes from now a requested time still counts as \"right away\" (beyond it, it is an order for later), and the most delivered towns the agent may name when an address is outside the area. Adjustable: tolerance from 1 to 15 minutes, towns from 1 to 20.")}>
+                <Champs>
+                    <Ligne libelle={t("Tolérance de l'heure demandée (min)", "Requested time tolerance (min)")}>
+                        <Nombre valeur={String(reglage.tolerance_heure_voulue_min)} changer={(v) => setReglage({ ...reglage, tolerance_heure_voulue_min: Math.min(15, Math.max(1, Math.round(Number(v)) || 1)) })} min={1} max={15} libelle={t("Tolérance de l'heure demandée (min)", "Requested time tolerance (min)")} />
+                    </Ligne>
+                    <Ligne libelle={t("Communes livrées citées au plus", "Most delivered towns named")}>
+                        <Nombre valeur={String(reglage.communes_livrees_max)} changer={(v) => setReglage({ ...reglage, communes_livrees_max: Math.min(20, Math.max(1, Math.round(Number(v)) || 1)) })} min={1} max={20} libelle={t("Communes livrées citées au plus", "Most delivered towns named")} />
                     </Ligne>
                 </Champs>
             </Section>

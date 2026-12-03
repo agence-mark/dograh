@@ -230,6 +230,10 @@ export interface ReglageDuModule {
     quantite_max: number;
     /** Combien d'articles l'agent propose au plus : les plus proches d'un mot pas trouvé, les choix d'une vente en plus (1 à 5). */
     nombre_de_propositions: number;
+    /** Jusqu'à combien de minutes après maintenant une heure demandée vaut « tout de suite » ; au-delà, une commande pour plus tard (1 à 15). */
+    tolerance_heure_voulue_min: number;
+    /** Combien de communes livrées l'agent peut citer au plus quand l'adresse est hors de la zone de livraison (1 à 20). */
+    communes_livrees_max: number;
 }
 export interface TempsRecurrent {
     id?: number | null;

@@ -116,6 +116,7 @@ INVENTAIRE: dict[str, dict[str, tuple[str, str]]] = {
         "pause_caisse_pause_telephone": (C, "reglages_du_module"), "sources": (C, "reglages_du_module"), "moities_prix": (C, "reglages_du_module"),
         "filet_retenue_min": (C, "reglages_du_module"), "reprise_de_l_alerte_min": (C, "reglages_du_module"),
         "quantite_max": (C, "reglages_du_module"), "nombre_de_propositions": (C, "reglages_du_module"),  # migration 066 (DC-2, RE-9)
+        "tolerance_heure_voulue_min": (C, "reglages_du_module"), "communes_livrees_max": (C, "reglages_du_module"),  # migration 070 (DC-2, deuxième tranche)
         # Tranche 10B-c (migration 058) : les textes du ticket d'une commande modifiée, le changement d'un appel à l'autre
         "marque_modification": (C, "reglages_du_module"), "aucun_article_change": (C, "reglages_du_module"), "mot_du_retrait": (C, "reglages_du_module"),
         "changer_d_un_appel_a_l_autre": (C, "reglages_du_module"), "mot_du_remplacement": (C, "reglages_du_module"),

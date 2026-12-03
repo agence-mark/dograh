@@ -79,6 +79,9 @@ PAR_DEFAUT_DU_MODULE: dict = {
     "reprise_de_l_alerte_min": 5,
     # Clôture lot 3, écart 9 (DC-2, RE-9) : la quantité maximale d'un article et le nombre de propositions ; les valeurs d'avant (migration 066), écrites une seule fois dans ``plafonds``
     "quantite_max": QTE_MAX, "nombre_de_propositions": PROPOSITIONS_MAX,
+    # Clôture lot 3, écart 9, deuxième tranche (DC-2) : la tolérance de l'heure voulue (minutes) et le nombre de communes livrées citées hors zone ; les valeurs d'avant
+    # (migration 070), écrites ici seulement
+    "tolerance_heure_voulue_min": 1, "communes_livrees_max": 8,
     # Tranche 10B-c : les textes du ticket d'une commande modifiée (la marque en tête de la note, le mot du remplacement devant le numéro remplacé, le texte quand
     # aucun article ne change, le mot d'un ingrédient retiré), et le changement d'une commande d'un autre appel ; les mêmes défauts que la migration 058
     "marque_modification": "MODIFICATION COMMANDE EN COURS", "mot_du_remplacement": "remplace", "aucun_article_change": "aucun article changé", "mot_du_retrait": "sans",
