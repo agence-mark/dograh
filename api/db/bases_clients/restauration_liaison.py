@@ -424,22 +424,27 @@ _SANS_AUTRE_ACCORD_RETIRE_DE_L_APPEL = (
 )
 
 
-async def _poser_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, condition: str, appel_id: str | None = None) -> bool | None:
+async def _poser_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, condition: str, appel_id: str | None = None,
+                          allergie: str | None = None) -> bool | None:
     """Pose la marque ``raison`` sur la commande de CET établissement qui remplit ``condition`` (SQL sur ``resto_commande``, écrit ici, jamais reçu de dehors) : ``True`` pour la
-    SEULE requête qui la pose (la contrainte ``resto_alerte_une_par_cause`` tranche entre deux processus). La marque ne touche plus la commande : son âge ne bouge pas."""
+    SEULE requête qui la pose (la contrainte ``resto_alerte_une_par_cause`` tranche entre deux processus). La marque ne touche plus la commande : son âge ne bouge pas.
+    DS-3 (067) : ``allergie`` (l'allergie que l'alerte dit, texte entier, jamais coupé) fait partie de la clé par son empreinte : une marque par allergie ; ``None`` pour toutes les
+    autres raisons ; pour ``allergie_non_transmise``, un texte vide ou ``None`` lève ``ValueError`` (une marque d'allergie sans allergie n'a rien à garder)."""
+    if raison == ALERTE_ALLERGIE and not (allergie or "").strip():
+        raise ValueError("allergie_non_transmise : la marque dit l'allergie, sans texte d'allergie elle n'est pas posée (INV-11)")
     # R2 (clôture lot 3) : la marque attend sa confirmation jusqu'à ``reprendre_le`` ; une marque jamais confirmée dont l'heure est passée (le processus s'est arrêté entre la
     # marque et l'envoi) est reprise par la seule requête qui la repose
     maintenant_ = await maintenant(connexion)
     pose = bool(await connexion.fetchval(
-        "INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, le, reprendre_le) SELECT site_id, numero, $3, $4, $5, $6 FROM mark.resto_commande "
+        "INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, le, reprendre_le, allergie) SELECT site_id, numero, $3, $4, $5, $6, $7 FROM mark.resto_commande "
         f"WHERE site_id = $1 AND numero = $2 AND ({condition}) ON CONFLICT ON CONSTRAINT resto_alerte_une_par_cause DO UPDATE SET le = EXCLUDED.le, "
         "reprendre_le = EXCLUDED.reprendre_le WHERE resto_alerte.reprendre_le IS NOT NULL AND resto_alerte.reprendre_le <= EXCLUDED.le RETURNING 1",
-        etablissement_id, uuid.UUID(str(numero)), raison, appel_id, maintenant_, await _heure_de_reprise(connexion, etablissement_id, maintenant_)))
+        etablissement_id, uuid.UUID(str(numero)), raison, appel_id, maintenant_, await _heure_de_reprise(connexion, etablissement_id, maintenant_), allergie))
     if pose:
         return True
     en_cours = await connexion.fetchval(  # ``None`` : une marque jamais confirmée attend sa reprise (l'alerte n'est peut-être jamais partie) ; ``False`` : déjà partie
-        "SELECT 1 FROM mark.resto_alerte WHERE site_id = $1 AND numero = $2 AND raison = $3 AND appel_id IS NOT DISTINCT FROM $4 AND reprendre_le IS NOT NULL",
-        etablissement_id, uuid.UUID(str(numero)), raison, appel_id)
+        "SELECT 1 FROM mark.resto_alerte WHERE site_id = $1 AND numero = $2 AND raison = $3 AND appel_id IS NOT DISTINCT FROM $4 AND allergie_empreinte IS NOT DISTINCT FROM md5(lower(btrim($5::text))) AND reprendre_le IS NOT NULL",
+        etablissement_id, uuid.UUID(str(numero)), raison, appel_id, allergie)
     return None if en_cours else False
 
 
@@ -448,21 +453,22 @@ async def _heure_de_reprise(connexion: asyncpg.Connection, etablissement_id: int
     return maintenant_ + timedelta(minutes=(await reglages_du_module(connexion, etablissement_id))["reprise_de_l_alerte_min"])
 
 
-async def marquer_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, appel_id: str | None = None) -> bool | None:
-    """Pose la marque d'une alerte ``raison`` sur la commande (une par cause et par appel ; sans appel, une seule) : ``True`` pour la seule requête qui la pose."""
-    return await _poser_l_alerte(connexion, etablissement_id, numero, raison, "true", appel_id)
+async def marquer_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, appel_id: str | None = None,
+                           allergie: str | None = None) -> bool | None:
+    """Pose la marque d'une alerte ``raison`` sur la commande (une par cause et par appel ; sans appel, une seule ; DS-3 : une par allergie dite) : ``True`` pour la seule requête qui la pose."""
+    return await _poser_l_alerte(connexion, etablissement_id, numero, raison, "true", appel_id, allergie)
 
 
-async def confirmer_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, appel_id: str | None = None) -> None:
+async def confirmer_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, appel_id: str | None = None, allergie: str | None = None) -> None:
     """R2 (clôture lot 3) : l'alerte est partie ; sa marque n'est plus jamais reprise."""
-    await connexion.execute("UPDATE mark.resto_alerte SET reprendre_le = NULL WHERE site_id = $1 AND numero = $2 AND raison = $3 AND appel_id IS NOT DISTINCT FROM $4",
-                            etablissement_id, uuid.UUID(str(numero)), raison, appel_id)
+    await connexion.execute("UPDATE mark.resto_alerte SET reprendre_le = NULL WHERE site_id = $1 AND numero = $2 AND raison = $3 AND appel_id IS NOT DISTINCT FROM $4 "
+                            "AND allergie_empreinte IS NOT DISTINCT FROM md5(lower(btrim($5::text)))", etablissement_id, uuid.UUID(str(numero)), raison, appel_id, allergie)
 
 
-async def defaire_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, appel_id: str | None = None) -> None:
+async def defaire_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, appel_id: str | None = None, allergie: str | None = None) -> None:
     """Audit final (F4) : défait une marque quand l'alerte posée n'est partie par aucun canal ; le passage suivant la repose. L'âge de la commande n'a jamais bougé."""
-    await connexion.execute("DELETE FROM mark.resto_alerte WHERE site_id = $1 AND numero = $2 AND raison = $3 AND appel_id IS NOT DISTINCT FROM $4",
-                            etablissement_id, uuid.UUID(str(numero)), raison, appel_id)
+    await connexion.execute("DELETE FROM mark.resto_alerte WHERE site_id = $1 AND numero = $2 AND raison = $3 AND appel_id IS NOT DISTINCT FROM $4 AND allergie_empreinte IS NOT DISTINCT FROM md5(lower(btrim($5::text)))",
+                            etablissement_id, uuid.UUID(str(numero)), raison, appel_id, allergie)
 
 
 def _sans_l_alerte(raisons: tuple[str, ...], maintenant_: str, table: str = "resto_commande") -> str:
@@ -547,12 +553,22 @@ async def completer_la_note_de_la_retenue(connexion: asyncpg.Connection, etablis
     return bool(pose)
 
 
-async def marquer_l_allergie_alertee(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str) -> bool | None:
+async def allergies_deja_alertees(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str) -> list[str | None]:
+    """DS-3 (INV-11) : les allergies que l'appel ``appel_id`` a DÉJÀ signalées au restaurant sur cette commande (marques confirmées : une marque jamais confirmée n'a peut-être rien dit,
+    elle se reprend par sa propre clé), la plus ancienne d'abord. ``None`` : une marque d'avant la 067, dont l'allergie n'a jamais été écrite."""
+    lignes = await connexion.fetch(
+        "SELECT allergie FROM mark.resto_alerte WHERE site_id = $1 AND numero = $2 AND raison = $3 AND appel_id = $4 AND reprendre_le IS NULL ORDER BY le, id",
+        etablissement_id, uuid.UUID(str(numero)), ALERTE_ALLERGIE, appel_id)
+    return [r["allergie"] for r in lignes]
+
+
+async def marquer_l_allergie_alertee(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str, allergie: str | None = None) -> bool | None:
     """Second audit de Pierre (point 2, reprise 5) : note que l'appel ``appel_id`` a alerté le restaurant d'une allergie dite au rappel sur cette commande ; ``True`` pour la SEULE
-    requête qui la pose (une alerte par appel et par commande, que la fin de l'appel ou le filet la joue). Sans identifiant d'appel : ``False``, rien n'est noté."""
+    requête qui la pose (une alerte par appel, par commande et par allergie dite, DS-3 : ``allergie`` est ce que l'alerte dit, que la fin de l'appel ou le filet la joue).
+    Sans identifiant d'appel : ``False``, rien n'est noté."""
     if not appel_id:
         return False
-    return await marquer_l_alerte(connexion, etablissement_id, numero, ALERTE_ALLERGIE, appel_id)
+    return await marquer_l_alerte(connexion, etablissement_id, numero, ALERTE_ALLERGIE, appel_id, allergie)
 
 
 # 10B-c (C3) : les statuts où une annulation demandée n'a plus rien à régler (déjà finie, ou jamais passée)
@@ -859,9 +875,9 @@ async def defaire_l_alerte_de_la_commande(connexion: asyncpg.Connection, etablis
     await defaire_l_alerte(connexion, etablissement_id, numero, raison)
 
 
-async def defaire_l_allergie_alertee(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str) -> None:
+async def defaire_l_allergie_alertee(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str, allergie: str | None = None) -> None:
     """Audit final (F4) : défait ``marquer_l_allergie_alertee``."""
-    await defaire_l_alerte(connexion, etablissement_id, numero, ALERTE_ALLERGIE, appel_id)
+    await defaire_l_alerte(connexion, etablissement_id, numero, ALERTE_ALLERGIE, appel_id, allergie)
 
 
 async def defaire_l_alerte_nouvelle(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> None:
@@ -884,8 +900,8 @@ async def confirmer_l_alerte_de_la_commande(connexion: asyncpg.Connection, etabl
     await confirmer_l_alerte(connexion, etablissement_id, numero, raison)
 
 
-async def confirmer_l_allergie_alertee(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str) -> None:
-    await confirmer_l_alerte(connexion, etablissement_id, numero, ALERTE_ALLERGIE, appel_id)
+async def confirmer_l_allergie_alertee(connexion: asyncpg.Connection, etablissement_id: int, numero: str, appel_id: str, allergie: str | None = None) -> None:
+    await confirmer_l_alerte(connexion, etablissement_id, numero, ALERTE_ALLERGIE, appel_id, allergie)
 
 
 async def confirmer_l_alerte_nouvelle(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> None:
