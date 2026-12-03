@@ -28,7 +28,7 @@ async def _retenue(faire_monde, monkeypatch) -> C.Partie:
 
 
 async def _vieillir(partie: C.Partie, minutes: int) -> None:
-    await partie.e.monde.c.execute("UPDATE mark.resto_commande SET maj_le = maj_le - make_interval(mins => $2) WHERE appel_id = $1", str(partie.e.ctx.run_id), minutes)
+    await partie.e.monde.c.execute("UPDATE mark.resto_commande SET maj_le = maj_le - make_interval(mins => $2), accord_donne_le = accord_donne_le - make_interval(mins => $2) WHERE appel_id = $1", str(partie.e.ctx.run_id), minutes)  # décor (clôture lot 1) : le filet lit l'âge de l'accord (063), on vieillit les deux horloges
 
 
 async def _rattraper(partie: C.Partie, *, termine: bool) -> None:
@@ -71,8 +71,8 @@ async def test_des_retenues_plus_anciennes_d_appels_en_cours_ou_sans_appel_ne_bl
     partie = await _retenue(faire_monde, monkeypatch)
     await _vieillir(partie, 60)
     await partie.e.monde.c.execute(
-        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, maj_le) "
-        "SELECT gen_random_uuid(), 'B' || g, $1, 'emporter', 0, 'retenue', CASE WHEN g <= 51 THEN 'en-cours-' || g END, (SELECT maj_le FROM mark.resto_commande WHERE appel_id = $2) - interval '1 hour' "
+        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, maj_le, accord_donne_le) "  # décor (clôture lot 1) : l'heure de l'accord que « retenue » exige (063), alignée sur maj_le
+        "SELECT gen_random_uuid(), 'B' || g, $1, 'emporter', 0, 'retenue', CASE WHEN g <= 51 THEN 'en-cours-' || g END, (SELECT maj_le FROM mark.resto_commande WHERE appel_id = $2) - interval '1 hour', (SELECT maj_le FROM mark.resto_commande WHERE appel_id = $2) - interval '1 hour' "
         "FROM generate_series(1, 102) g", partie.e.monde.a, str(partie.e.ctx.run_id),
     )
     await _rattraper(partie, termine=True)
