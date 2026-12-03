@@ -179,6 +179,22 @@ async def _alerter_l_allergie_de_la_prete(c: Any, organization_id: int, run_id: 
     await alerter_l_allergie_de_l_appel(c, organization_id, str(run_id), str(prete["numero"]), allergie)
 
 
+async def _prevenir_mark_d_une_fin_sans_organisation(run_id: Any, demande: dict | None, prete: dict | None) -> None:
+    """A-3 suite (03-envoi-et-alertes § A et B, décision du 03/12) : l'appel a fini sans organisation (ou sans identifiant) alors qu'il laissait une demande ou une allergie à dire : le
+    restaurant ne peut pas être prévenu, c'est une panne de notre code : .mark seul, UNE fois (clé par appel ; sans identifiant, aucune clé : une fois par fin). Ne lève jamais."""
+    from api.services.apres_appel import notification
+
+    cle = _CleDeFin({"raison": "sans_organisation", "etablissement_id": "-"}, run_id) if run_id else None
+    if cle is not None and not await cle.prendre():
+        return
+    quoi = (demande or {}).get("raison") or "allergie_non_transmise"
+    sujet = "Fin d'appel sans organisation : une demande n'a pas pu être dite au restaurant / call ended without its organization"
+    texte = (f"Un appel ({run_id or 'sans identifiant'}) a fini sans organisation : sa demande non réglée ({quoi}) n'a pas pu être dite au restaurant. C'est une erreur de .mark.\n"
+             f"A call ({run_id or 'no id'}) ended without its organization: its unsettled request ({quoi}) could not be told to the restaurant. This is a .mark error.\n")
+    if not await sans_lever(notification.notifier(None, sujet, texte, portee="mark"), f"Call {run_id}: telling .mark about a call without organization") and cle is not None:
+        await cle.rendre()  # R2 : rien n'est parti : la fin rejouée prévient
+
+
 async def _alerter(organization_id: int | None, run_id: Any, fiche: dict | None) -> None:
     demande = _la_demande(fiche)
     allergie = allergie_dite(fiche)
@@ -186,7 +202,8 @@ async def _alerter(organization_id: int | None, run_id: Any, fiche: dict | None)
     if demande is None and prete is None:
         return  # rien à dire (aucune base ouverte), ou le restaurant a décroché
     if not organization_id or not run_id:
-        logger.error(f"[.mark] Call {run_id} ended without its organization or id: its unsettled request is not alerted")
+        logger.error(f"[.mark] Call {run_id} ended without its organization or id: its unsettled request is not alerted to the restaurant")
+        await _prevenir_mark_d_une_fin_sans_organisation(run_id, demande, prete)  # A-3 suite : une vraie fin d'appel sans organisation est une panne de notre code : .mark, une fois
         return
     c = await _se_connecter(organization_id, run_id)
     try:

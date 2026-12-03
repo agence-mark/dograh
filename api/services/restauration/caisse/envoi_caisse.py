@@ -150,6 +150,11 @@ TEXTES_D_ALERTE: dict[str, TexteDAlerte] = {
         "Commande {court} : allergie dite au rappel, {detail}. La commande est déjà en caisse sans elle : prévenez la cuisine. Rien à ressaisir.",
         "Order {court}: allergy said on the call back, {detail}. The order is already in the till without it: tell the kitchen. Nothing to enter again.",
         "Client {{telephone}} : ALLERGIE {{detail}}, prévenez la cuisine. Commande {{numero_court}} déjà en caisse sans elle."),
+    "echouee_tenue_par_la_caisse": TexteDAlerte(  # CMD-12 (décision « suite CMD-12 rendue », 03/12) : la caisse tient une commande que nous avons marquée échouée
+        "Commande {court} tenue par la caisse : à ne pas saisir deux fois / held by the till",
+        "La caisse tient la commande {court}, que nous avons marquée échouée : vérifiez qu'elle n'est pas saisie deux fois.",
+        "The till holds order {court}, which we marked as failed: check it is not entered twice.",
+        "Client {{telephone}} : commande {{numero_court}} marquée échouée chez nous mais la caisse la tient, vérifiez qu'elle n'est pas saisie deux fois."),
     "annulation_perdue": TexteDAlerte(  # le courriel garde son texte (``texte_de_l_annulation_perdue``) ; le SMS dit l'essentiel
         "", "", "",
         "Client {{telephone}} : commande {{numero_court}} annulée chez nous, la caisse ne l'a pas reçue, annulez-la en caisse."),
@@ -226,10 +231,15 @@ def portee_du_secours(panne_de_mark: bool):
 
 
 async def secours_par_defaut(organization_id: int | None, sujet: str, texte: str) -> Any:
-    """Le courriel : au restaurant seul (A-3), sauf une panne de .mark (``portee_du_secours``) qui part aussi à .mark."""
+    """Le courriel : au restaurant seul (A-3), sauf une panne de .mark (``portee_du_secours``) qui part aussi à .mark. Sans organisation (un essai), une alerte du restaurant seul n'a
+    aucun destinataire : elle reste au journal, compte comme dite (la marque n'est PAS défaite : aucun rejeu sans fin ; A-3 suite, décision du 03/12)."""
     from api.services.apres_appel import notification
 
-    return await notification.notifier(organization_id, sujet, texte, portee=_PORTEE_DU_SECOURS.get())
+    portee = _PORTEE_DU_SECOURS.get()
+    if organization_id is None and portee == "organisation":
+        logger.error(f"[.mark] Alert without an organization, kept in the log only: {sujet}")
+        return ["journal"]
+    return await notification.notifier(organization_id, sujet, texte, portee=portee)
 
 
 async def _dire(connexion, organization_id: int | None, etablissement_id: int, numero: str, avant: str | None, apres: str | None) -> None:
@@ -488,7 +498,8 @@ async def alerter_l_allergie_non_transmise(connexion, organization_id: int | Non
 async def alerter_l_allergie_sans_base(organization_id: int | None, secours: Secours, *, court: str, allergie: str, telephone: str) -> bool:
     """10B-d (A1) : l'allergie dite sur une commande prête quand la base ne répond pas : le courriel part seul (sans SMS ni commande jointe), jamais perdu. Ne lève jamais."""
     sujet, texte = texte_du_secours(None, RAISON_ALLERGIE_NON_TRANSMISE, detail=allergie, telephone=telephone, court=court)
-    return await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"The allergy message of order {court}")
+    with portee_du_secours(True):  # A-3 suite : une allergie que la base illisible a empêché de lire ou d'écrire est une panne de .mark : le restaurant ET .mark
+        return await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"The allergy message of order {court}")
 
 
 async def alerter_sans_commande(
