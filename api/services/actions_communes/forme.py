@@ -134,22 +134,27 @@ def _est_apres_midi(mots: list[str], k: int) -> bool:
     return mots[k] == "midi" and k > 0 and mots[k - 1] == "apres"
 
 
-def _moitie_du_jour(mots: list[str], i: int) -> str | None:
-    """« matin » ou « soir » (« soir », « après-midi ») dit pour l'heure à la place ``i`` : le plus proche après elle, sinon avant elle, dans sa proposition
-    (jamais au-delà d'une ponctuation ni d'une autre heure) ; ``None`` si rien ne le précise (décision du coordinateur, 02/12 23 h 38)."""
+def _moitie_du_jour(mots: list[str], i: int, debut: int) -> str | None:
+    """« matin » (aussi « matinée », « nuit »), « soir » (aussi « soirée ») ou « apm » (« après-midi », une heure du soir) dit pour l'heure à la place ``i`` (``debut`` : le premier mot après elle) :
+    le plus proche après elle, sinon avant elle, dans sa proposition (jamais au-delà d'une ponctuation ni d'une autre heure) ; à défaut, si la parole ne dit qu'une seule heure, la précision
+    se lit dans toute la parole, virgule comprise (« Ce soir, vers huit heures ») ; ``None`` si rien ne le précise (décisions du coordinateur, 02/12 23 h 38 et 23 h 51)."""
     def moitie(k: int) -> str | None:
-        if mots[k] == "matin":
+        if mots[k] in ("matin", "matinee", "nuit"):
             return "matin"
-        return "soir" if mots[k] == "soir" or _est_apres_midi(mots, k) else None
+        if _est_apres_midi(mots, k):
+            return "apm"
+        return "soir" if mots[k] in ("soir", "soiree") else None
 
-    for pas, k in ((1, i + 2), (-1, i - 1)):  # après l'heure (son « h » passé), puis avant elle
+    for pas, k in ((1, debut), (-1, i - 1)):  # après l'heure (son « h » passé), puis avant elle
         while 0 <= k < len(mots) and mots[k] != SEPARATEUR and not (pas < 0 and mots[k] == "h"):
             if moitie(k):
                 return moitie(k)
             if pas > 0 and (mots[k] == "h" or (mots[k] in ("midi", "minuit") and not _est_apres_midi(mots, k))):
                 break
             k += pas
-    return None
+    dites = sum(1 for j, m in enumerate(mots) if (m.isdigit() and mots[j + 1:j + 2] == ["h"]) or (m in ("midi", "minuit") and not _est_apres_midi(mots, j)))
+    precisions = {moitie(k) for k in range(len(mots)) if moitie(k)}
+    return precisions.pop() if dites == 1 and len(precisions) == 1 else None
 
 
 def heures(mots: list[str], large: bool = True) -> set[tuple[int, int]]:
@@ -161,22 +166,26 @@ def heures(mots: list[str], large: bool = True) -> set[tuple[int, int]]:
     out: set[tuple[int, int]] = set()
     for i, m in enumerate(mots):
         if m.isdigit() and i + 1 < len(mots) and mots[i + 1] == "h" and int(m) <= 24:
-            if i > 0 and mots[i - 1] == "dans":
-                continue  # « dans une heure » : un délai, pas une heure
+            if (i > 0 and mots[i - 1] == "dans") or (i > 1 and mots[i - 2:i] == ["d", "ici"]):
+                continue  # « dans une heure », « d'ici une heure » : un délai, pas une heure
             dite, suite = int(m), i + 2
             if not 1 <= dite <= 12:
                 base = {dite % 24}
             else:
-                moitie = _moitie_du_jour(mots, i)
+                moitie = _moitie_du_jour(mots, i, i + 2)
                 if dite == 12:
+                    if moitie in ("matin", "soir"):
+                        continue  # « douze heures du matin / du soir » est ambigu : aucune heure (02/12 23 h 51)
                     base = {12, 0} if large else {12}
                 elif moitie == "matin":
                     base = {dite}
-                elif moitie == "soir":
+                elif moitie in ("soir", "apm"):
                     base = {dite + 12}
                 else:
                     base = {dite, dite + 12} if large else {dite}
         elif m in ("midi", "minuit") and not _est_apres_midi(mots, i):
+            if m == "midi" and _moitie_du_jour(mots, i, i + 1) == "soir":
+                continue  # « midi ce soir » se contredit : aucune heure (02/12 23 h 51)
             base, suite = {12 if m == "midi" else 0}, i + 1
         else:
             continue
