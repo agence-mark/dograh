@@ -216,10 +216,12 @@ async def poser_l_annulation_restee(c: Any, organization_id: int | None, appel_i
         if etat["annulation_demandee_par"] == appel_id or await liaison_db.demander_l_annulation(c, etablissement_id, numero, appel_id):
             return etablissement_id
         if etat["statut"] == "terminee":
+            # décision du 03/12 21 h 11 : l'alerte est sur l'appel qui a demandé l'annulation (la marque ne s'est pas posée : cet appel, sauf demande d'un autre appel d'abord)
+            demandeur = etat["annulation_demandee_par"] or appel_id
             await marquer_puis_alerter(
-                c, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, numero, RAISON_PRETE_ANNULEE),
-                lambda: alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_ANNULEE),
-                defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(c, etablissement_id, numero, RAISON_PRETE_ANNULEE), confirmer=lambda: liaison_db.confirmer_l_alerte_de_la_commande(c, etablissement_id, numero, RAISON_PRETE_ANNULEE), quoi=f"Order {numero}: its cancellation, marked too late")
+                c, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, numero, RAISON_PRETE_ANNULEE, demandeur),
+                lambda: alerter(c, organization_id, etablissement_id, numero, secours, RAISON_PRETE_ANNULEE, appel_id=demandeur),
+                defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(c, etablissement_id, numero, RAISON_PRETE_ANNULEE, demandeur), confirmer=lambda: liaison_db.confirmer_l_alerte_de_la_commande(c, etablissement_id, numero, RAISON_PRETE_ANNULEE, demandeur), quoi=f"Order {numero}: its cancellation, marked too late")
         return None
     return None
 
