@@ -89,12 +89,12 @@ def l_echec_laisse_une_demande_non_reglee(fiche: Any) -> bool:
     rappel et sa consigne. ⛔ Ne lève jamais."""
     try:
         from api.services.commande.contrat import CLE_DEMANDE_NON_REGLEE, CLE_TRANSFERT_PROPOSE
-        from api.services.restauration.caisse import demande_non_reglee  # la même règle « à alerter » que la fin de l'appel (``_la_demande``), jamais une seconde écrite ici
+        from api.services.restauration.caisse.demande_non_reglee import la_demande_a_alerter  # la même règle « à alerter » que la fin de l'appel, jamais une seconde écrite ici
 
         demande = fiche.get(CLE_DEMANDE_NON_REGLEE) if isinstance(fiche, dict) else None
         if not isinstance(demande, dict) or not demande.pop(CLE_TRANSFERT_PROPOSE, None):
             return False
-        return demande_non_reglee._la_demande(fiche) is not None
+        return la_demande_a_alerter(fiche) is not None
     except Exception as erreur:  # noqa: BLE001
         logger.warning(f"[.mark] Unsettled request not read at a transfer failure: {erreur!r}")
         return False

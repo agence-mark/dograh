@@ -149,7 +149,7 @@ async def _alerter_sur_la_base(c: Any, organization_id: int, run_id: Any, demand
                          avant_l_envoi=avant_l_envoi)
 
 
-def _la_demande(fiche: dict | None) -> dict | None:
+def la_demande_a_alerter(fiche: dict | None) -> dict | None:
     """La demande non réglée à alerter : notée dans la fiche, d'une raison connue, et qu'aucun transfert vers le restaurant n'a décrochée après elle. ``None`` sinon."""
     demande = fiche.get(contrat.CLE_DEMANDE_NON_REGLEE) if isinstance(fiche, dict) else None
     if not isinstance(demande, dict) or demande.get("raison") not in RAISONS_DE_LA_DEMANDE or _un_transfert_a_decroche(fiche, demande.get("le")):
@@ -206,7 +206,7 @@ async def _prevenir_mark_d_une_fin_sans_organisation(organization_id: Any, run_i
 
 
 async def _alerter(organization_id: int | None, run_id: Any, fiche: dict | None) -> None:
-    demande = _la_demande(fiche)
+    demande = la_demande_a_alerter(fiche)
     allergie = allergie_dite(fiche)
     prete = _la_prete_dont_l_allergie_reste_a_dire(fiche, demande, allergie)
     if demande is None and prete is None:
