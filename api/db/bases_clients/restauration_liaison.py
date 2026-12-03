@@ -428,7 +428,10 @@ async def _poser_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, 
                           allergie: str | None = None) -> bool | None:
     """Pose la marque ``raison`` sur la commande de CET établissement qui remplit ``condition`` (SQL sur ``resto_commande``, écrit ici, jamais reçu de dehors) : ``True`` pour la
     SEULE requête qui la pose (la contrainte ``resto_alerte_une_par_cause`` tranche entre deux processus). La marque ne touche plus la commande : son âge ne bouge pas.
-    DS-3 (067) : ``allergie`` (l'allergie que l'alerte dit) fait partie de la clé : une marque par allergie ; ``None`` pour toutes les autres raisons."""
+    DS-3 (067) : ``allergie`` (l'allergie que l'alerte dit, texte entier, jamais coupé) fait partie de la clé par son empreinte : une marque par allergie ; ``None`` pour toutes les
+    autres raisons ; pour ``allergie_non_transmise``, un texte vide ou ``None`` lève ``ValueError`` (une marque d'allergie sans allergie n'a rien à garder)."""
+    if raison == ALERTE_ALLERGIE and not (allergie or "").strip():
+        raise ValueError("allergie_non_transmise : la marque dit l'allergie, sans texte d'allergie elle n'est pas posée (INV-11)")
     # R2 (clôture lot 3) : la marque attend sa confirmation jusqu'à ``reprendre_le`` ; une marque jamais confirmée dont l'heure est passée (le processus s'est arrêté entre la
     # marque et l'envoi) est reprise par la seule requête qui la repose
     maintenant_ = await maintenant(connexion)
@@ -440,7 +443,7 @@ async def _poser_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, 
     if pose:
         return True
     en_cours = await connexion.fetchval(  # ``None`` : une marque jamais confirmée attend sa reprise (l'alerte n'est peut-être jamais partie) ; ``False`` : déjà partie
-        "SELECT 1 FROM mark.resto_alerte WHERE site_id = $1 AND numero = $2 AND raison = $3 AND appel_id IS NOT DISTINCT FROM $4 AND allergie IS NOT DISTINCT FROM $5 AND reprendre_le IS NOT NULL",
+        "SELECT 1 FROM mark.resto_alerte WHERE site_id = $1 AND numero = $2 AND raison = $3 AND appel_id IS NOT DISTINCT FROM $4 AND allergie_empreinte IS NOT DISTINCT FROM md5(lower(btrim($5::text))) AND reprendre_le IS NOT NULL",
         etablissement_id, uuid.UUID(str(numero)), raison, appel_id, allergie)
     return None if en_cours else False
 
@@ -459,12 +462,12 @@ async def marquer_l_alerte(connexion: asyncpg.Connection, etablissement_id: int,
 async def confirmer_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, appel_id: str | None = None, allergie: str | None = None) -> None:
     """R2 (clôture lot 3) : l'alerte est partie ; sa marque n'est plus jamais reprise."""
     await connexion.execute("UPDATE mark.resto_alerte SET reprendre_le = NULL WHERE site_id = $1 AND numero = $2 AND raison = $3 AND appel_id IS NOT DISTINCT FROM $4 "
-                            "AND allergie IS NOT DISTINCT FROM $5", etablissement_id, uuid.UUID(str(numero)), raison, appel_id, allergie)
+                            "AND allergie_empreinte IS NOT DISTINCT FROM md5(lower(btrim($5::text)))", etablissement_id, uuid.UUID(str(numero)), raison, appel_id, allergie)
 
 
 async def defaire_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, appel_id: str | None = None, allergie: str | None = None) -> None:
     """Audit final (F4) : défait une marque quand l'alerte posée n'est partie par aucun canal ; le passage suivant la repose. L'âge de la commande n'a jamais bougé."""
-    await connexion.execute("DELETE FROM mark.resto_alerte WHERE site_id = $1 AND numero = $2 AND raison = $3 AND appel_id IS NOT DISTINCT FROM $4 AND allergie IS NOT DISTINCT FROM $5",
+    await connexion.execute("DELETE FROM mark.resto_alerte WHERE site_id = $1 AND numero = $2 AND raison = $3 AND appel_id IS NOT DISTINCT FROM $4 AND allergie_empreinte IS NOT DISTINCT FROM md5(lower(btrim($5::text)))",
                             etablissement_id, uuid.UUID(str(numero)), raison, appel_id, allergie)
 
 
