@@ -1,0 +1,55 @@
+-- =====================================================================
+--  068 (clôture du moteur, lot 3, A-1 / INV-23, INV-10) : toute alerte arrive d'abord au portail, rattachée à l'appel (03-envoi-et-alertes § 0, § A, § F).
+--  - ``resto_alerte`` est lue par le portail, établissement par établissement (RLS : ``resto_droits('resto_alerte', 'lecture')``, une politique par rôle,
+--    ``REVOKE ... FROM PUBLIC``) ; il pose « vu » (``vu_le``) sur les alertes de ses établissements, rien d'autre (GRANT UPDATE sur la seule colonne, sa politique à lui).
+--  - Une alerte sans commande (``introuvable``, ``panne_de_base`` : le client n'a pas retrouvé la sienne) : ``numero`` vide, le téléphone du client dans ``telephone``.
+--    Chaque ligne est rattachée à quelque chose (03 § A : l'appel, sinon la commande, sinon le téléphone). La clé « une par cause » compte le téléphone.
+--  - ``detail`` : ce que la raison seule ne dit pas (le motif d'un refus de la caisse, les deux totaux d'un écart), 500 signes au plus.
+--  - ``courriel`` : ce que le courriel de l'alerte a donné (``parti``, ``rate`` ; vide : pas encore tenté). Décision du coordinateur (03/12, R-G de la fiche 6) : une alerte
+--    écrite au portail est « partie », même si courriel et SMS tombent ; le courriel raté se lit au portail.
+--  - ``appel_id`` : l'appel qui a causé l'alerte ; une marque d'avant sans appel prend celui de sa commande (le code écrit désormais l'appel de la commande quand l'appelant
+--    n'en donne pas d'autre). Index par appel (la ligne de l'appel au portail lit ses alertes).
+--  Idempotente, descente ``descentes/068-descente.sql``.
+-- =====================================================================
+SET search_path = mark;
+
+ALTER TABLE resto_alerte ADD COLUMN IF NOT EXISTS vu_le timestamptz;
+ALTER TABLE resto_alerte ADD COLUMN IF NOT EXISTS telephone text;
+ALTER TABLE resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_telephone_check;
+ALTER TABLE resto_alerte ADD CONSTRAINT resto_alerte_telephone_check CHECK (telephone IS NULL OR (btrim(telephone) <> '' AND char_length(telephone) <= 40));
+ALTER TABLE resto_alerte ADD COLUMN IF NOT EXISTS detail text;
+ALTER TABLE resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_detail_check;
+ALTER TABLE resto_alerte ADD CONSTRAINT resto_alerte_detail_check CHECK (detail IS NULL OR char_length(detail) <= 500);
+ALTER TABLE resto_alerte ADD COLUMN IF NOT EXISTS courriel text;
+ALTER TABLE resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_courriel_check;
+ALTER TABLE resto_alerte ADD CONSTRAINT resto_alerte_courriel_check CHECK (courriel IS NULL OR courriel IN ('parti', 'rate'));
+
+ALTER TABLE resto_alerte ALTER COLUMN numero DROP NOT NULL;
+ALTER TABLE resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_rattachee_check;
+ALTER TABLE resto_alerte ADD CONSTRAINT resto_alerte_rattachee_check CHECK (numero IS NOT NULL OR appel_id IS NOT NULL OR telephone IS NOT NULL);
+
+-- l'appel de la commande, pour les marques posées sans appel (le code les cherche désormais par cet appel) ; jamais une seconde ligne de la même cause
+UPDATE resto_alerte a SET appel_id = k.appel_id FROM resto_commande k
+    WHERE a.numero = k.numero AND a.appel_id IS NULL AND k.appel_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM resto_alerte b WHERE b.numero = a.numero AND b.raison = a.raison AND b.appel_id = k.appel_id
+                      AND b.allergie_empreinte IS NOT DISTINCT FROM a.allergie_empreinte);
+
+ALTER TABLE resto_alerte DROP CONSTRAINT IF EXISTS resto_alerte_une_par_cause;
+ALTER TABLE resto_alerte ADD CONSTRAINT resto_alerte_une_par_cause UNIQUE NULLS NOT DISTINCT (numero, raison, appel_id, allergie_empreinte, telephone);
+CREATE INDEX IF NOT EXISTS resto_alerte_appel_idx ON resto_alerte (site_id, appel_id) WHERE appel_id IS NOT NULL;
+
+-- les droits : le fork lit et écrit ; le portail lit les alertes de ses établissements et y pose « vu » ; PUBLIC rien
+DO $$
+DECLARE
+    portail text := current_database() || '_portail';
+BEGIN
+    PERFORM resto_droits('resto_alerte', 'lecture');
+    EXECUTE format('GRANT UPDATE (vu_le) ON resto_alerte TO %I', portail);
+    DROP POLICY IF EXISTS resto_alerte_portail_vu ON resto_alerte;
+    CREATE POLICY resto_alerte_portail_vu ON resto_alerte FOR UPDATE
+        USING (portail_voit_site(site_id, current_user)) WITH CHECK (portail_voit_site(site_id, current_user));
+END $$;
+
+INSERT INTO schema_version (version, description) VALUES
+    (68, 'Module Restauration : toute alerte au portail (resto_alerte lue par établissement, vu_le, alerte sans commande avec le téléphone, état du courriel, index par appel)')
+ON CONFLICT (version) DO NOTHING;

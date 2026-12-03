@@ -65,8 +65,11 @@ async def test_rien_parti_la_marque_est_defaite_puis_le_passage_suivant_alerte(d
     try:
         secours = SecoursEnPanne(1)
         await FIN.ne_pas_envoyer_une_retenue_sans_accord(c, cas.a, etab, numero, secours)
-        assert await _valeur(cas.base_a, "SELECT (SELECT min(a.le) FROM mark.resto_alerte a WHERE a.numero = resto_commande.numero AND a.raison IN ('filet', 'accord_retire', 'prete_annulee', 'retirer_l_ancien_ticket')) FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) is None
+        # Règle 2, décision du coordinateur du 03/12 (R-G de la fiche 6, A-1 ; 03-envoi-et-alertes § B : « parti » = au moins écrite au portail) :
+        # le courriel tombe, l'alerte est écrite au portail : partie, sa marque reste (confirmée, courriel raté lisible) ; le passage suivant ne la redit pas.
+        # « Rien parti » ne reste vrai que si l'écriture au portail tombe aussi : test_cloture_l3_a1_alerte_au_portail.py::test_portail_et_courriel_tombes_la_marque_est_defaite
+        assert await _valeur(cas.base_a, "SELECT count(*) FROM mark.resto_alerte WHERE numero = $1 AND raison = $2 AND reprendre_le IS NULL AND courriel = 'rate'", uuid.UUID(numero), "accord_retire") == 1
         await FIN.ne_pas_envoyer_une_retenue_sans_accord(c, cas.a, etab, numero, secours)
-        assert len(secours.messages) == 1
+        assert secours.messages == []
     finally:
         await c.close()
