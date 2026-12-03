@@ -19,7 +19,7 @@ def _alertes_recues(monkeypatch) -> list[tuple[str, str]]:
 
     vues: list[tuple[str, str]] = []
 
-    async def notifier(_organisation, sujet, texte):
+    async def notifier(_organisation, sujet, texte, *, portee: str = "tous"):  # A-3 : le secours dit sa portée (décor)
         vues.append((sujet, texte))
         return ["restaurant@essai.test"]
 
@@ -34,8 +34,8 @@ async def test_changer_puis_raccrocher_la_neuve_part_l_ancienne_est_annulee_sans
     await AC.refuser_la_proposition(e)
     await AC.jusqu_a_l_enregistrement(e, prenom="Léa", telephone="0612345678")
     ancienne = await e.monde.c.fetchval(
-        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id) "
-        "VALUES (gen_random_uuid(), 'X1', $1, 'emporter', 0, 'retenue', $2) RETURNING numero::text", e.monde.a, str(e.ctx.run_id))
+        "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, appel_id, accord_donne_le) "
+        "VALUES (gen_random_uuid(), 'X1', $1, 'emporter', 0, 'retenue', $2, now()) RETURNING numero::text", e.monde.a, str(e.ctx.run_id))
     await e.finir_l_appel()
     assert len(e.source.prise.recues) == 1, e.source.prise.recues
     assert await e.monde.c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1::uuid", ancienne) == "annulee"

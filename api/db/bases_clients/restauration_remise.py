@@ -87,7 +87,11 @@ async def nombre_de_commandes_du_client(connexion: asyncpg.Connection, etablisse
 async def rang_de_la_commande_remplacee(connexion: asyncpg.Connection, etablissement_id: int, telephone: str, remplace: Any) -> int:
     """Second audit de Pierre (petits rejoués ; reprise 5) : le rang de fidélité d'une commande REMPLACÉE, qui n'est pas forcément la dernière du client : son nombre de commandes
     moins celles passées APRÈS l'origine de sa chaîne ``remplace`` (la commande d'origine, jamais la version changée : une autre commande passée entre deux versions compte
-    après l'origine). Seules comptent les commandes d'origine du même numéro, jamais annulées. Lu à la base, dans CET établissement."""
+    après l'origine). Seules comptent les commandes d'origine du même numéro, jamais annulées. Lu à la base, dans CET établissement.
+    Clôture lot 3 (CMD-17) : une remplacée déjà ``annulee`` ou ``refusee`` est sortie du compte du client (l'annulation l'a retiré) : la neuve qui la remplace est une commande de plus, son rang est « 1 + compte »."""
+    sortie = await connexion.fetchval("SELECT statut IN ('annulee', 'refusee') FROM mark.resto_commande WHERE site_id = $1 AND numero = $2", etablissement_id, uuid.UUID(str(remplace)))
+    if sortie:
+        return 1 + await nombre_de_commandes_du_client(connexion, etablissement_id, telephone)
     apres = await connexion.fetchval(
         "WITH RECURSIVE chaine AS ("
         "SELECT numero, remplace, cree_le FROM mark.resto_commande WHERE site_id = $1 AND numero = $3 "

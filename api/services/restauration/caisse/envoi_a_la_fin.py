@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 from api.db.bases_clients import connexion as base_client
 from api.db.bases_clients import restauration
 from api.db.bases_clients import restauration_liaison as liaison_db
-from api.db.bases_clients.restauration_commande import accorder_la_retenue, commande_complete
+from api.db.bases_clients.restauration_commande import accorder_la_retenue, commande_complete, remplacee_est_annulee
 from api.db.bases_clients.restauration_commun import PANNES_DE_BASE, fuseau_de
 from api.services.actions_communes.euros import en_euros
 from api.services.base_client import rattachement
@@ -274,7 +274,8 @@ async def envoyer_la_commande_retenue(
     if etat is None or etat["statut"] != "retenue":
         return  # une autre fin l'a déjà fait passer : un seul geste
     ancienne = None
-    if etat["remplace"]:
+    remplace_une_annulee = bool(etat["remplace"]) and remplacee_est_annulee(await liaison_db.etat_de_la_commande(c, etablissement_id, etat["remplace"]))
+    if etat["remplace"] and not remplace_une_annulee:  # INV-4 : une annulée n'est jamais partie : rien à relire en caisse, rien à retirer, aucune souplesse de changement
         permis, ancienne = await _remplacement_permis(c, organization_id, nom_base, etablissement_id, numero, etat["remplace"], secours or secours_par_defaut)
         if not permis:
             return
@@ -291,7 +292,7 @@ async def envoyer_la_commande_retenue(
     if commande is not None and organization_id is not None and not etat["annulation_demandee_par"]:
         # m1 : une commande dont l'annulation est demandée par un autre appel n'est ni « créée » au portail ni confirmée par SMS
         await _dire_au_portail_la_commande_creee(organization_id, etablissement_id, commande)
-        await _dire_la_commande_creee(c, organization_id, etablissement_id, commande)
+        await _dire_la_commande_creee(c, organization_id, etablissement_id, commande, remplace_une_annulee=remplace_une_annulee)
     await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, secours=secours, connexion=c)
 
 
@@ -313,7 +314,7 @@ async def _remplacement_permis(
     suivant. Sinon la neuve part marquée et l'ancienne est retirée après son envoi réussi (``envoi_caisse.envoyer_la_commande``). Rend ``(la neuve part, l'ancienne à annuler
     avec son accord)`` : audit de Pierre (point 3), l'annulation d'une ancienne jamais envoyée et l'accord de la neuve vont dans UNE transaction (``accorder_la_retenue``)."""
     ancienne = await liaison_db.etat_de_la_commande(c, etablissement_id, remplace)
-    if ancienne is None:
+    if ancienne is None or remplacee_est_annulee(ancienne):  # INV-4 : une annulée n'est jamais relue en caisse (la règle de l'appelant, redite ici pour qui l'appelle seule)
         return True, None
     if ancienne["annulation_demandee_par"]:
         await alerter(c, organization_id, etablissement_id, numero, secours, RAISON_ANNULEE_ET_CHANGEE)  # m2 : la neuve part, la demande d'annulation ne disparaît pas sans trace
@@ -413,10 +414,10 @@ async def _dire_au_portail_la_commande_creee(organization_id: int, etablissement
     )
 
 
-async def _dire_la_commande_creee(c: Any, organization_id: int, etablissement_id: int, commande: dict) -> None:
-    """Le client reçoit son SMS de confirmation, seulement si l'établissement l'a allumé (éteint par défaut, lot 7, E-18) ; une neuve qui remplace dit « modifiée ». Aucun ``await`` ici
+async def _dire_la_commande_creee(c: Any, organization_id: int, etablissement_id: int, commande: dict, *, remplace_une_annulee: bool = False) -> None:
+    """Le client reçoit son SMS de confirmation, seulement si l'établissement l'a allumé (éteint par défaut, lot 7, E-18) ; une neuve qui remplace une commande acceptée dit « modifiée » ; celle qui remplace une ANNULÉE (jamais reçue par le restaurant, INV-4) dit « enregistrée ». Aucun ``await`` ici
     hors de la porte : le fuseau se lit dans son composeur (une panne ne coupe jamais l'envoi en caisse)."""
-    if commande.get("remplace"):
+    if commande.get("remplace") and not remplace_une_annulee:
         await _dire_la_commande_modifiee(c, organization_id, etablissement_id, commande)  # 10B-e : une neuve qui remplace dit « modifiée », jamais « enregistrée »
         return
     heure_annoncee = commande.get("heure_annoncee")

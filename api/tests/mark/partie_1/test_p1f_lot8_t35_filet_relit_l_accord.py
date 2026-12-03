@@ -127,8 +127,9 @@ async def test_t35_r_a_le_client_annule_la_base_tombe_l_appel_plante_l_alerte_ne
 
 
 async def test_t35_retente_la_base_tombe_au_tour_de_l_allergie_revient_au_suivant_la_ligne_est_marquee_et_annulee(essai_de, monkeypatch):
-    """Coupure courte : la base tombe au tour de l'allergie (ni marque ni annulation), revient au tour suivant : le code retente tout seul, la ligne est marquée puis ``annulee`` ; si
-    l'appel plante ensuite, le filet n'envoie rien et n'alerte pas (la ligne n'est plus ``retenue``). Le code ne dit rien de plus au client."""
+    """Coupure courte : la base tombe au tour de l'allergie (pas de marque), revient au tour suivant : le code retente tout seul et pose la marque ; si l'appel plante ensuite, le filet
+    n'envoie rien, alerte le restaurant une fois (DS-1) puis annule la ligne. Le code ne dit rien de plus au client.
+    Attendu changé par CMD-2 (« ne pas annuler, suspendre ») : la retente pose la marque et la ligne reste ``retenue`` (avant : annulée par la retente) ; l'alerte « accord retiré » est vérifiée."""
     from api.db.bases_clients import restauration_liaison as liaison_db
 
     e, numero = await _enregistree(essai_de)
@@ -147,11 +148,13 @@ async def test_t35_retente_la_base_tombe_au_tour_de_l_allergie_revient_au_suivan
         monkeypatch.setattr(liaison_db, "marquer_l_accord_retire", original_marque)
     assert await _lignes(e) == [(numero, "retenue")], await _lignes(e)  # la coupure : rien n'a pu être fait
     AC.appel_de_l_essai(e)
-    await AC.tour_de_parole(e, "hum, je réfléchis")  # T38 : la parole suivante, la base est revenue ; la retente de chaque tour (plus la fiche) annule la ligne
-    assert await _lignes(e) == [(numero, "annulee")], await _lignes(e)
+    await AC.tour_de_parole(e, "hum, je réfléchis")  # T38 : la parole suivante, la base est revenue ; la retente de chaque tour (plus la fiche) pose la marque
+    assert await _lignes(e) == [(numero, "retenue")], await _lignes(e)  # CMD-2 : suspendue, jamais annulée par la retente
+    assert await e.monde.c.fetchval("SELECT accord_retire_le FROM mark.resto_commande WHERE numero = $1::uuid", numero) is not None
     alertes: list = []
     await _le_filet(e, alertes)
-    assert e.source.prise.recues == [] and await _lignes(e) == [(numero, "annulee")] and alertes == [], (e.source.prise.recues, await _lignes(e), alertes)
+    assert e.source.prise.recues == [] and await _lignes(e) == [(numero, "annulee")], (e.source.prise.recues, await _lignes(e))
+    assert len(alertes) == 1 and "accord" in alertes[0][0].lower(), alertes  # DS-1 : l'alerte « accord retiré » reste
 
 
 async def test_t35_r1_la_retente_survit_a_une_annulation_du_panier_et_le_filet_n_envoie_rien(essai_de, monkeypatch):

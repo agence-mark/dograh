@@ -8,6 +8,7 @@ Ex. Client « Mettez-la en livraison. » (sa commande L12 est prête) / le code 
 from __future__ import annotations
 
 import ast
+from datetime import UTC, datetime, timedelta
 import json
 import uuid
 import pathlib
@@ -196,7 +197,7 @@ async def test_d5a_decroche_vers_une_autre_cible_alerte(essai_de, monkeypatch, c
     courriels, textos = _enregistreurs(monkeypatch)
     e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
     await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
-    e.fiche_de_l_appel[CLE_TRANSFERTS] = [{"le": "x", "issue": "decroche", **({"cible": cible} if cible else {})}]
+    e.fiche_de_l_appel[CLE_TRANSFERTS] = [{"le": (datetime.now(UTC) + timedelta(minutes=1)).isoformat(), "issue": "decroche", **({"cible": cible} if cible else {})}]
     await e.finir_l_appel()
     assert (len(courriels), len(textos)) == (alertes, alertes), (cible, courriels, textos)
 

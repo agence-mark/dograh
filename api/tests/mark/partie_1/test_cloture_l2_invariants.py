@@ -83,7 +83,6 @@ async def test_inv2_une_commande_part_une_seule_fois(essai_de):
     assert len(e.source.prise.recues) == 1 and INV.inv2_une_seule_fois_en_caisse(e.source.prise.recues) == [], e.source.prise.recues
 
 
-@pytest.mark.xfail(strict=True, reason="CMD-2 (99-a-valider) : un nouveau « oui » après une allergie rouvre une ligne « annulee » (lot 3 : suspendre, ne plus annuler)")
 async def test_inv4_une_annulee_ne_revit_jamais(essai_de):
     """Client « Oui, c'est bon. » / « Ah, mon fils est allergique aux noix. » / Agent relit / Client « Oui. » : aujourd'hui la ligne passe annulee → retenue (journal)."""
     e, numero = await _enregistree(essai_de)
@@ -94,8 +93,6 @@ async def test_inv4_une_annulee_ne_revit_jamais(essai_de):
     assert await INV.inv4_une_annulee_ne_revit_jamais(e.monde.c) == []
 
 
-@pytest.mark.xfail(strict=True, reason="CMD-17 (99-a-valider, à trancher par Pierre ; trouvée par le test au hasard) : annuler puis recommander dans l'appel rouvre la ligne "
-                                       "« annulee » (cause client) au lieu d'écrire une ligne neuve (lot 3)")
 async def test_inv4b_annuler_puis_recommander_ne_rouvre_pas_l_annulee(essai_de):
     """Client « Oui, c'est bon. » / « Annulez. » / « Oui. » / « Finalement, un gâteau aux noix. » / « Oui. » : la ligne annulée reste annulée, la nouvelle commande
     est une ligne neuve (graine 20261202, suite 7 de ``test_cloture_l2_enchainements.py``)."""
@@ -240,7 +237,6 @@ async def test_inv12_toute_alerte_d_une_commande_a_allergie_porte_l_allergie(ess
 
 # ------------------------------------------------------------------------------------------------------------------- C. qui reçoit quoi (suite)
 
-@pytest.mark.xfail(strict=True, reason="A-3 (99-a-valider) : ``notifier`` part par défaut vers l'organisation ET .mark (``portee='tous'``) ; .mark reçoit les alertes du restaurant (lot 3)")
 async def test_inv24_mark_ne_recoit_que_ses_pannes(essai_de, monkeypatch):
     """Client « Oui, c'est bon. » / « Ah, allergique aux noix. » / l'appel coupe : l'alerte « accord retiré » est une affaire du restaurant, jamais envoyée à .mark."""
     from api.services.apres_appel import notification
@@ -260,7 +256,6 @@ async def test_inv24_mark_ne_recoit_que_ses_pannes(essai_de, monkeypatch):
     assert all(p == "organisation" for p in portees), portees
 
 
-@pytest.mark.xfail(strict=True, reason="DS-5 (20-decisions-sensibles) : un transfert décroché AVANT la demande non réglée la fait taire (lot 3)")
 async def test_inv25_un_transfert_decroche_avant_la_demande_ne_la_fait_pas_taire(essai_de, monkeypatch):
     """Agent transfère au restaurant, qui décroche (il y a une heure) / plus tard, Client « Ajoutez une regina. » sur sa commande déjà prête (refus, demande notée) /
     l'appel finit : le restaurant n'a pas entendu cette demande, l'alerte part."""
@@ -276,6 +271,23 @@ async def test_inv25_un_transfert_decroche_avant_la_demande_ne_la_fait_pas_taire
     await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
     await e.finir_l_appel()
     assert len(courriels) == 1, courriels
+
+
+async def test_inv25_un_transfert_decroche_apres_la_demande_la_fait_taire(essai_de, monkeypatch):
+    """Témoin de DS-5 : Client « Ajoutez une regina. » (refus, demande notée) / Agent transfère au restaurant, qui décroche, après la demande / l'appel finit : le restaurant l'a
+    entendue en direct, aucune alerte."""
+    from datetime import UTC, datetime
+
+    from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, retrouver
+    from api.tests.mark.partie_1.test_p1f_lot10b_d_prete import NUMERO_DU_RESTAURANT, _enregistreurs, _prete
+
+    courriels, _ = _enregistreurs(monkeypatch)
+    e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
+    e.fiche_de_l_appel[CLE_TRANSFERTS] = [{"le": (datetime.now(UTC) + timedelta(minutes=1)).isoformat(), "issue": "decroche", "cible": "numero:***"}]
+    await e.finir_l_appel()
+    assert courriels == [], courriels
 
 
 @pytest.mark.xfail(strict=True, reason="V-4 / RE-6 : un ticket remis en file ressort sans la marque « DOUBLE POSSIBLE » (lot 3)")
@@ -467,3 +479,48 @@ async def test_inv54_un_appel_une_ligne_au_portail_meme_apres_l_appel_eteint():
 async def test_inv55_une_proposition_de_vente_est_enregistree_pour_la_mesure(salle):  # noqa: F811
     """Agent « Un dessert pour finir ? » : la proposition est tracée (``resto_vente_proposee``, fiche du module de vente)."""
     assert await salle.c.fetchval("SELECT to_regclass('mark.resto_vente_proposee') IS NOT NULL")
+
+
+@pytest.mark.parametrize("sans_heure", ["transfert", "demande"])
+async def test_inv25_une_heure_manquante_ne_fait_pas_taire_l_alerte(essai_de, monkeypatch, sans_heure):
+    """DS-5, P7 (décision du coordinateur du 02/12) : Agent transfère au restaurant, qui décroche (l'heure du transfert est perdue) / Client « Ajoutez une regina. » sur sa commande
+    prête (refus, demande notée) / l'appel finit : l'alerte part. Même chose si c'est l'heure de la demande qui manque : sans heure lisible des deux côtés, rien ne prouve que le
+    restaurant ait entendu la demande."""
+    from datetime import UTC, datetime
+
+    from api.services.commande import contrat
+    from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
+    from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, retrouver
+    from api.tests.mark.partie_1.test_p1f_lot10b_d_prete import NUMERO_DU_RESTAURANT, _enregistreurs, _prete
+
+    courriels, _ = _enregistreurs(monkeypatch)
+    e, _, _ = await _prete(essai_de, numero_transfert=NUMERO_DU_RESTAURANT)
+    await retrouver(e, ajouter=[REGINA], _parole="ajoutez une regina normale")
+    transfert = {"le": (datetime.now(UTC) + timedelta(minutes=1)).isoformat(), "issue": "decroche", "cible": "numero:***"}
+    if sans_heure == "transfert":
+        del transfert["le"]
+    else:
+        e.fiche_de_l_appel[contrat.CLE_DEMANDE_NON_REGLEE].pop("le")
+    e.fiche_de_l_appel[CLE_TRANSFERTS] = [transfert]
+    await e.finir_l_appel()
+    assert len(courriels) == 1, courriels
+
+
+async def test_inv24_temoin_une_panne_de_caisse_va_aussi_a_mark(monkeypatch):
+    """Témoin de INV-24 (A-3) : Agent « envoi en caisse » / la caisse ne répond pas (5 essais) : c'est une panne de .mark, l'alerte va au restaurant ET à .mark.
+    Une alerte du restaurant (« accord retiré ») ne va qu'au restaurant."""
+    from api.services.apres_appel import notification
+    from api.services.restauration.caisse import envoi_caisse as EC
+    from api.tests.mark.partie_1.test_p1f_lot10b_d_alerte import _Connexion, _commande, _echelle
+
+    portees: list[str] = []
+
+    async def notifier(_organisation, _sujet, _texte, *, portee: str = "tous"):
+        portees.append(portee)
+        return ["quelqu-un@essai.test"]
+
+    monkeypatch.setattr(notification, "notifier", notifier)
+    _echelle(monkeypatch, _commande())
+    await EC.alerter(_Connexion(), 7, 3, _commande()["numero"], EC.secours_par_defaut, "la caisse ne répond pas")
+    assert portees, "témoin : une alerte est partie"
+    assert "tous" in portees or "mark" in portees, portees  # .mark la reçoit (avec le restaurant ou en plus)

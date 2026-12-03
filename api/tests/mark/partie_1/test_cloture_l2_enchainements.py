@@ -24,7 +24,7 @@ SUITES = 10
 PAS_PAR_SUITE = 6
 PAS = ("ajouter", "enregistrer", "allergie", "annuler", "annuler_en_panne", "raccrocher_et_rejouer")
 # Invariants non tenus, écartés ici, chacun vu rouge dans test_cloture_l2_invariants.py (lot 3 : les retirer de cette liste en les rendant tenus)
-ECARTS_CONNUS = ("INV-4", "INV-22b")  # INV-4 : CMD-2 (allergie) et CMD-17 (annuler puis recommander, trouvé ici) ; INV-22b : CMD-5
+ECARTS_CONNUS = ("INV-22b",)  # INV-22b : CMD-5 (INV-4 tenu au lot 3 : CMD-2 suspendre, CMD-17 ligne neuve qui remplace l'annulée)
 
 
 # Version longue (Pierre, 02/12, rattrapage du lot 2 au début du lot 3) : plusieurs centaines de suites, graines variées, suites plus longues ; hors de la liste rapide

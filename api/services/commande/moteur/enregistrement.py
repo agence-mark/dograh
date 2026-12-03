@@ -193,10 +193,14 @@ async def enregistrer(
         brouillon["remplace"] = remplace
     annulee = p.get(ETAPE.CLE_DE_LA_LIGNE_ANNULEE)
     if annulee:
-        # § 17 l.407 : annuler = vider, puis recommander dans le même appel : la ligne que cet appel a annulée est rouverte avec la nouvelle version (même numéro), jamais envoyée annulée
-        r = await source.reecrire_la_commande(str(annulee), brouillon, jeton, rouvrir=True)
+        # CMD-2 : la ligne que l'allergie a SUSPENDUE est encore ``retenue`` : le nouveau « oui » la réécrit à sa place (même numéro) et efface la marque.
+        # CMD-17 / INV-4 : la ligne que le client a ANNULÉE reste annulée (``annulee`` ne revit jamais) : la base la refuse (``INTERDIT``, ``statut_actuel`` ``annulee``) et la nouvelle commande
+        # est une ligne neuve qui la ``remplace`` (comme le changement d'une commande, jamais perdue)
+        r = await source.reecrire_la_commande(str(annulee), brouillon, jeton)
         if r.statut in ("INTROUVABLE", "INTERDIT") and (r.faits or {}).get("numero") == str(annulee):
-            r = await source.enregistrer(brouillon, jeton)  # elle n'est plus rouvrable : la nouvelle commande est écrite à part, jamais perdue
+            if (r.faits or {}).get("statut_actuel") == "annulee" and not brouillon.get("remplace"):
+                brouillon["remplace"] = str(annulee)
+            r = await source.enregistrer(brouillon, jeton)
     else:
         r = await source.enregistrer(brouillon, jeton)
     return _apres_l_ecriture(source, p, r, chiffre, paiement, garder)
