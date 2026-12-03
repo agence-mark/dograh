@@ -223,6 +223,16 @@ def _panier_revenu(p: dict[str, Any], version: Counter) -> dict[str, Any] | None
     return {**p, "lignes": [{**l, "quantite": version[l.get("ref")]} for l in lignes if version[l.get("ref")] > 0]}
 
 
+def _avec_la_reponse_recue_avant(premier: dict[str, Any] | None, confirme: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Coordinateur 03/12 22 h 20 : « Non, enlevez tout. » : la réponse à « c'est bon ? » est reçue AVANT « vider » (qui attend ensuite sa confirmation, T80) ; le geste se juge sur
+    les deux retours : la réponse reçue au premier (son fait, sa consigne), puis la fiche confirmée. Sans réponse reçue au premier, le retour confirmé seul (comme avant)."""
+    recues = [x for x in (premier or {}).get("resultats") or [] if x.get("operation") == "reponse"]
+    if not recues or confirme is None:
+        return confirme
+    return {**confirme, "resultats": [*recues, *(confirme.get("resultats") or [])],
+            "a_faire": " ; ".join(str(x) for x in ((premier or {}).get("a_faire"), confirme.get("a_faire")) if x)}
+
+
 def _changement_a_relire_ouvert(p: dict[str, Any]) -> bool:
     """La question « c'est bon ? » d'un changement attend au registre (sans « oui » ni « non ») : la version accordée ne bouge pas (CMD-11, second audit du 03/12 13 h 12)."""
     return any(isinstance(q, dict) and q.get("type") == TYPE_CHANGEMENT_A_RELIRE for q in (CONV.de(p).get("questions_ouvertes") or {}).values())
@@ -546,7 +556,9 @@ class Partie:
                 e.dit("oui, celle-là")
                 tour_apres = self.fiche_de_l_appel_tour()  # le « oui » a ouvert un tour : la fiche confirmée est appliquée à CE tour, d'où se lit « le tour d'avant » (T45)
                 self.ajoutees = [(tour_apres, x[1], x[2]) if any(x is r for r in rangees_ici) else x for x in self.ajoutees]
+                premier = retour
                 retour = await e.fiche(**fiche, confirme=True)  # T80 : « annulez » ou « videz » devant un panier qui a des lignes : le client confirme, la même fiche est redite avec ``confirme`` (comme ``annuler_en_confirmant``)
+                retour = _avec_la_reponse_recue_avant(premier, retour)
             nombre_de_fins = len(appels_de_la_fin)
             duree = (time.perf_counter() - debut) * 1000
             textes = dict(e.fiche_de_l_appel.get(PAROLE.CLE_TEXTES_DU_CODE) or {})
@@ -695,11 +707,26 @@ class Partie:
             # sur toute la commande) n'est alors pas exécuté ; « annuler » l'est (le refus d'une autre case n'annule pas l'annulation voulue, RC4)
             fin_montree = bool(p.get("relecture")) and p.get("etape") != "accordee" and not accord  # sinon la fin n'est pas montrée : ses cases sont écartées seules (B4), le reste est fait
             vider = "G12" in codes and not ("G19" in codes and fin_montree)
-            if vider or annule_ici:
-                c, vu = Counter(), {**p, "lignes": [], **({"enregistree": None} if annule_ici else {})}
             paires = list(zip(codes, effets))
+            faites: set[str] = set()
+            if question(p).get("type") == TYPE_CHANGEMENT_A_RELIRE:
+                # Coordinateur 03/12 22 h 20 (attendu changé par décision) : la réponse à « c'est bon ? » d'un changement passe AVANT tout, « vider » compris (« Non, enlevez tout. » :
+                # le « non » est reçu, la version accordée revient, puis « vider » s'applique à elle comme sur une commande accordée)
+                for code, ef in paires:
+                    if code in repond:
+                        c = ef(c, vu)
+                        if c is None:
+                            return None
+                        if ef is _non and c != lignes_de(vu):
+                            vu = _panier_revenu(vu, c)
+                            if vu is None:
+                                return None
+                        faites.add(code)
+            avant_le_vidage = Counter(c)
+            if vider or annule_ici:
+                c, vu = Counter(), {**vu, "lignes": [], **({"enregistree": None} if annule_ici else {})}
             for code, ef in [x for x in paires if x[0] in repond] + [x for x in paires if x[0] not in repond]:  # juge E18 : la réponse d'abord (ordre du code)
-                if code in ("G12", "G13", "G14"):
+                if code in ("G12", "G13", "G14") or code in faites:
                     continue
                 if code in repond and (vider or annule_ici):
                     # la question en attente portait sur le panier que cette même fiche vient de vider : la réponse n'a plus d'objet (``porte``, refus « question_inconnue ») ;
@@ -714,7 +741,7 @@ class Partie:
                     if vu is None:
                         return None
             if vider and not annule_ici and p.get("enregistree") and not +c:
-                return Counter(avant)  # DC4 + M2 : tout retirer d'une commande enregistrée, c'est l'annuler (la confirmation d'abord) : rien ne change
+                return avant_le_vidage  # DC4 + M2 : tout retirer d'une commande enregistrée, c'est l'annuler (la confirmation d'abord) : rien ne change (après le « non » reçu d'abord)
             return c - _ajouts_deja_repondus(fiche, p)
 
         return await self._executer("+".join(codes), ", ".join(dits), fiche, effet)

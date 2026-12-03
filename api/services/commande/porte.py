@@ -922,6 +922,7 @@ class LaFiche:
     phase_d_avant: str = ""
     etat_avant: str = ""
     avant_enregistree: dict | None = None
+    version_revenue: dict | None = None  # CMD-11, coordinateur 03/12 22 h 20 : le panier juste après le « non » de CETTE fiche (la version accordée, en base et au panier) ; un changement refusé ensuite y revient
     garde_en_question: dict | None = None
     d01: tuple[dict | None, set[int]] | None = None  # ``garde_article_deja_en_question`` calculée une fois dans ``_lire`` (T34 R1), relue par ``_lire_ce_qui_est_deja_pose``
     reponse_sans_objet: bool = False
@@ -1156,10 +1157,26 @@ async def _lire_ce_qui_est_deja_pose(f: LaFiche) -> None:
         f.fiche = {**fiche, "ajouter": [a for i, a in enumerate(fiche["ajouter"]) if i not in doubles]}
         f.garde_en_question = None
     # n° 42 : la question en attente portait sur le panier que cette même fiche vide ou annule : la réponse n'a plus d'objet. Lu dans la fiche, avant d'exécuter.
-    f.reponse_sans_objet = bool(f.reponse and "reponse" not in f.ecartees and "*" not in f.ecartees and any(
+    # Coordinateur 03/12 22 h 20 : la réponse dite à « c'est bon ? » d'un changement passe d'abord (``_reponse_au_changement_d_abord``) : elle a toujours son objet
+    f.reponse_sans_objet = bool(f.reponse and not _reponse_au_changement_d_abord(f) and "reponse" not in f.ecartees and "*" not in f.ecartees and any(
         f.fiche.get(c) not in (None, "", [], False) and c not in f.ecartees and c not in f.deja_faites for c in ("vider_le_panier", "annuler_la_commande")))
     if f.reponse_sans_objet:
         f.refus.append(B.refus("question_inconnue", ["reponse"], pour=True, reste="reponse : la question en attente a disparu avec le panier"))
+
+
+def _reponse_au_changement_d_abord(f: LaFiche) -> bool:
+    """CMD-11, coordinateur 03/12 22 h 20 : la fiche répond (une réponse dite, jamais celle que le registre pose) à « c'est bon ? » après le changement d'une commande enregistrée :
+    sa réponse passe AVANT toute autre case (« Non, enlevez tout. » : le « non » est reçu, la version accordée revient en base, puis « vider » s'applique comme d'habitude)."""
+    return (isinstance(f.reponse, dict) and not f.reponse.get("implicite") and (f.question_avant or {}).get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE
+            and "reponse" not in f.ecartees and "*" not in f.ecartees)
+
+
+def _ordre_de_la_fiche(f: LaFiche) -> list[str]:
+    """L'ordre du code (``ordre_des_cases``), la réponse à « c'est bon ? » d'un changement en tête (``_reponse_au_changement_d_abord``)."""
+    ordre = ordre_des_cases(f.fiche)
+    if "reponse" in ordre and _reponse_au_changement_d_abord(f):
+        ordre = ["reponse", *(c for c in ordre if c != "reponse")]
+    return ordre
 
 
 def _cle_de_la_fiche(tour: Any, fiche: dict[str, Any]) -> str:
@@ -1330,6 +1347,8 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
 
 async def _case_reponse(f: LaFiche) -> tuple[Resultat, str | None]:
     r = await repondre_a_la_question(f.source, f.p, f.regles, f.appelant, f.question_avant or {}, f.reponse.get("sens"), f.reponse.get("valeurs"), f.ex)
+    if (f.question_avant or {}).get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE and (r.faits or {}).get("version_d_avant_reste") is True:
+        f.version_revenue = copy.deepcopy(f.p)  # coordinateur 03/12 22 h 20 : le « non » a remis la version accordée ; un changement refusé dans la même fiche y revient
     if not RC.repondu(RQ.TABLE, f.p, f.question_avant, f.reponse.get("sens"), r, f.reponse.get("valeurs")):  # n° 7 : la table du métier dit si cette réponse ferme la question (son numéro reste à son objet)
         r = replace(r, faits={**(r.faits or {}), "question_gardee": True})  # ce que le modèle recevait avant 7a : la question reste posée ; tiré du registre, jamais posé par la réponse
     if (f.question_avant or {}).get("type") in ("variante", "ambiguite", formule_a_etapes.TYPE_DE_LA_QUESTION):
@@ -1675,7 +1694,7 @@ def _refuse_faute_de_confirmation(f: LaFiche, case: str) -> bool:
         f.p.pop(contrat.CLE_ANNULATION_A_CONFIRMER, None)
         return False
     f.p[contrat.CLE_ANNULATION_A_CONFIRMER] = {"lignes": lignes, "panier": _signature_du_panier(f.p), "tour": f.tour}
-    suite = [c for c in ordre_des_cases(f.fiche) if c != case and c not in f.ecartees and c not in f.deja_faites]
+    suite = [c for c in _ordre_de_la_fiche(f) if c != case and c not in f.ecartees and c not in f.deja_faites and c not in f.ex.executees]  # la réponse déjà reçue n'est pas refusée
     f.ecartees |= set(suite)  # piège n° 35 : la fiche d'un vidage non confirmé est refusée EN ENTIER (« on recommence tout, c'est au 12 rue de la République ») : rien n'est écrit, aucun fait de réussite, la confirmation rejoue la fiche
     f.refus.append(B.refus("confirmation_necessaire", [case, *suite], lignes=lignes, a_faire=A_FAIRE_DE_L_ANNULATION_DU_PANIER))
     return True
@@ -1702,7 +1721,7 @@ async def _appliquer(f: LaFiche) -> None:
         _ranger_la_fiche_refaite(f)
     if f.sous_condition and (contrat.CASE_RETROUVER in f.ecartees or contrat.CASE_RETROUVER in f.deja_faites or contrat.CASE_RETROUVER not in f.fiche):
         _ecarter_les_cases_sous_condition(f)  # la recherche ne se joue pas dans cette fiche : rien ne dit que la commande est prête
-    for case in ordre_des_cases(f.fiche):
+    for case in _ordre_de_la_fiche(f):
         if _case_passee(f, case):
             continue
         sortie = await _appliquer_la_case(f, case)
@@ -1758,7 +1777,9 @@ async def _proposition_apres_les_cases(f: LaFiche) -> None:
 
 
 async def _changement_apres_l_enregistrement(f: LaFiche) -> None:
-    p, avant = f.p, f.avant_enregistree
+    # CMD-11, coordinateur 03/12 22 h 20 : un « non » de la même fiche a remis la version accordée : un changement incomplet ou refusé ensuite revient à ELLE, jamais au panier
+    # d'avant la fiche (qui défaisait le « non » dans le panier, la base gardant la version accordée) ; après, panier, base et version accordée sont égaux
+    p, avant = f.p, (f.version_revenue if f.version_revenue is not None else f.avant_enregistree)
     if (avant is None or moteur.commande_de_l_appel(p) is None or not P.commande_changee(p)
             or (P.a_completer(p) and moteur.manque_pour_remplacer(f.source, p) is None)):
         # une ligne qui attend sa réponse (sa taille) ne part pas : elle part avec sa réponse ; le panier redevenu la commande enregistrée ne change rien ; un panier vidé en diffère (RC8).
