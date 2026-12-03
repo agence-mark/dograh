@@ -278,15 +278,26 @@ async def la_ligne_de_l_alerte_accord_retire(c: Any, etablissement_id: int, nume
     p = P.du_dossier(fiche) if fiche_lue else {}
     accordee = numero_accorde(fiche) if fiche_lue else None
     de_la_fiche = str(p.get(ETAPE.CLE_DE_LA_LIGNE_ANNULEE) or "") or None
+    de_la_fiche_alertable = None
     if de_la_fiche and not p.get("annulee") and not accordee:
         etat = await liaison_db.etat_de_la_commande(c, etablissement_id, de_la_fiche)
         if etat is not None and etat["statut"] == "annulee" and etat.get("cause_annulation") not in CAUSES_SANS_ALERTE:
-            return de_la_fiche
+            de_la_fiche_alertable = de_la_fiche
+    # R2 (03/12) : le choix est STABLE : une ligne de l'appel qui porte déjà une marque « accord retiré » jamais confirmée (panne entre la marque et l'envoi) est reprise en priorité
+    marquees = [r["numero"] for r in await c.fetch(
+        "SELECT a.numero::text AS numero FROM mark.resto_alerte a JOIN mark.resto_commande k ON k.numero = a.numero WHERE k.site_id = $1 AND k.appel_id = $2 AND a.raison = $3 "
+        "AND a.reprendre_le IS NOT NULL ORDER BY a.le, a.numero", etablissement_id, appel_id, liaison_db.ALERTE_ACCORD_RETIRE)]
+    if de_la_fiche_alertable and de_la_fiche_alertable in marquees:
+        return de_la_fiche_alertable
     candidates = []
     for ligne in await c.fetch("SELECT numero::text AS numero, accord_donne_le FROM mark.resto_commande WHERE site_id = $1 AND appel_id = $2 AND statut = 'retenue'", etablissement_id, appel_id):
         lue = await _retenue_lue(c, etablissement_id, ligne["numero"], confirmations_dans_la_fiche and annulation_confirmee(fiche, ligne["numero"]))
         if not la_retenue_part(lue, accordee, fiche_lue=fiche_lue) and sort_d_une_retenue_qui_ne_part_pas(lue).geste == ALERTER_PUIS_ANNULER:
             candidates.append((ligne["numero"], ligne["accord_donne_le"]))
+    if (reprise := next((n for n in marquees if n in [numero_ for numero_, _ in candidates]), None)) is not None:
+        return reprise
+    if de_la_fiche_alertable:
+        return de_la_fiche_alertable
     return ligne_de_l_alerte_unique(candidates, de_la_fiche)
 
 
