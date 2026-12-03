@@ -11,6 +11,7 @@ import asyncpg
 from api.db.bases_clients.instantane import stable, vivant
 from api.db.bases_clients.restauration_commun import maintenant
 from api.services.actions_communes.moyens_de_paiement import MOYENS_PAR_DEFAUT
+from api.services.actions_communes.plafonds import PROPOSITIONS_MAX, QTE_MAX
 
 PRISE_PAR_DEFAUT = "portail"  # sans liaison : le classeur est maître, il n'y a rien à envoyer
 
@@ -76,6 +77,8 @@ PAR_DEFAUT_DU_MODULE: dict = {
     "filet_retenue_min": 2,
     # Clôture lot 3 (R2 du réaudit, Pierre 02/12) : minutes après lesquelles une alerte marquée mais jamais confirmée (processus arrêté) est reprise ; le défaut de la 063
     "reprise_de_l_alerte_min": 5,
+    # Clôture lot 3, écart 9 (DC-2, RE-9) : la quantité maximale d'un article et le nombre de propositions ; les valeurs d'avant (migration 066), écrites une seule fois dans ``plafonds``
+    "quantite_max": QTE_MAX, "nombre_de_propositions": PROPOSITIONS_MAX,
     # Tranche 10B-c : les textes du ticket d'une commande modifiée (la marque en tête de la note, le mot du remplacement devant le numéro remplacé, le texte quand
     # aucun article ne change, le mot d'un ingrédient retiré), et le changement d'une commande d'un autre appel ; les mêmes défauts que la migration 058
     "marque_modification": "MODIFICATION COMMANDE EN COURS", "mot_du_remplacement": "remplace", "aucun_article_change": "aucun article changé", "mot_du_retrait": "sans",

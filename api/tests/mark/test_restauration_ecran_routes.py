@@ -245,6 +245,7 @@ async def test_les_reglages_s_ecrivent_se_relisent_et_se_journalisent(db_session
                 "prefixe_numero_court": "CB", "moyens_paiement": ["carte", "titre_restaurant"], "plafond_titre_restaurant": 2500,
                 "numero_mode": "moyen", "prefixe_mixte": "XX", "notes_libres": False, "titre_sans_rendu": False,
                 "reprise_de_l_alerte_min": 7,  # R2, Pierre 02/12, réglage reprise_de_l_alerte_min (défaut 5, réglable)
+                "quantite_max": 12, "nombre_de_propositions": 4,  # DC-2, RE-9 (décision du coordinateur du 03/12) : défauts 20 et 3, réglables
             },
             "envoi_heure_changee": {"texte": "Votre commande est décalée à {heure}.", "actif": True},
         }
@@ -261,6 +262,9 @@ async def test_les_reglages_s_ecrivent_se_relisent_et_se_journalisent(db_session
             "filet_retenue_min": 2,  # lot 8b-1b : le délai du filet, réglage visible (refus 18 ; audit 8b-1a, remarque 3)
             # R2, Pierre 02/12, réglage reprise_de_l_alerte_min : attendu changé par décision (règle 2) ; écrit à 7 ci-dessus, relu ici, journalisé ci-dessous
             "reprise_de_l_alerte_min": 7,
+            # DC-2, RE-9 (décision du coordinateur du 03/12) : attendu changé (règle 2) ; les deux réglages sont écrits à 12 et 4 ci-dessus, relus ici ; le défaut 20 et 3 est prouvé par
+            # ``test_cloture_l3_reglages_1`` (l'écran rend 20 et 3 tant que personne ne règle)
+            "quantite_max": 12, "nombre_de_propositions": 4,
         }
         # R2, Pierre 02/12 : le réglage change seul, se relit et se journalise (le journal ne montre que les champs bougés)
         assert (await c.put(url, json={"reglage": {"reprise_de_l_alerte_min": 9}}, headers=cas.session)).status_code == 200

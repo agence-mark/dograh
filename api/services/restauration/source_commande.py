@@ -489,6 +489,11 @@ class SourceClasseur:
         module = await reglages_du_module(self.c, self.lieu.etablissement_id)
         return {cle: module[cle] for cle in ("consigne_allergie", "halal_restaurant", "allergies_renvoyees_au_restaurant")}
 
+    async def reglages_du_metier(self) -> dict[str, int]:
+        """DC-2, RE-9 : les chiffres du métier que le restaurant a réglés (``quantite_max``, ``nombre_de_propositions``), lus avec la ligne de réglage gardée pour l'appel (aucune requête de plus)."""
+        module = await reglages_du_module(self.c, self.lieu.etablissement_id)
+        return {cle: module[cle] for cle in ("quantite_max", "nombre_de_propositions")}
+
     async def carte_a_lire(self, mode: str) -> dict[str, Any]:
         """ART3 : les rubriques de la carte (leurs articles vendables, hors rupture) et, s'il y en a, le texte du jour de chaque produit du moment, tel que saisi."""
         from api.services.commande.briques.produit_du_moment import brique_art3_texte_du_jour

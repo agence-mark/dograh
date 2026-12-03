@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
-QUANTITE_MAX = 20
+from api.services.actions_communes.plafonds import QTE_MAX as QUANTITE_MAX  # le défaut du réglage ``quantite_max`` : écrit une seule fois, dans ``plafonds``
 _SEPARATEURS = re.compile(r"\s*(?:,|;|\bet\b|\bpuis\b|\bplus\b|\bainsi que\b)\s*", re.IGNORECASE)
 _UNITES = r"(?:cl|centilitres?|ml|l|litres?|g|grammes?|kg|cm|euros?|€)(?![a-zà-ÿ])"
 # Les petits nombres dits en lettres en tête de morceau : ``text_to_num`` laisse « deux » seul en lettres, on les lit ici.

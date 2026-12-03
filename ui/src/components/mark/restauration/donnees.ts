@@ -226,6 +226,10 @@ export interface ReglageDuModule {
     filet_retenue_min: number;
     /** Minutes après lesquelles une alerte au restaurant jamais confirmée partie (serveur arrêté pendant l'envoi) est reprise (1 à 120). */
     reprise_de_l_alerte_min: number;
+    /** La quantité maximale d'un même article sur une ligne de commande (1 à 99). */
+    quantite_max: number;
+    /** Combien d'articles l'agent propose au plus : les plus proches d'un mot pas trouvé, les choix d'une vente en plus (1 à 5). */
+    nombre_de_propositions: number;
 }
 export interface TempsRecurrent {
     id?: number | null;
