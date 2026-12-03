@@ -230,7 +230,7 @@ async def _une_retenue(
         marquee = not fiche_lue and await liaison_db.accord_retire(connexion, etablissement_id, numero)
         accordee = numero_accorde({P.CLE: etat.commande}) if fiche_lue else None
         if not la_retenue_part(RetenueLue(numero, accord_retire=marquee), accordee, fiche_lue=fiche_lue):
-            return await ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id, etablissement_id, numero, secours)
+            return await ne_pas_envoyer_une_retenue_sans_accord(connexion, organization_id, etablissement_id, numero, secours, fiche=_fiche_de_l_etat(etat) if fiche_lue else None)
         logger.warning(f"[.mark] Order {numero}: its call ended without its end hook, the catch-up sends it")
         await envoyer_la_commande_retenue(connexion, organization_id, nom_base, etablissement_id, numero, secours=secours, fiche=_fiche_de_l_etat(etat))
         return 1

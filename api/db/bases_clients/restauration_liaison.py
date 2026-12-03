@@ -416,6 +416,12 @@ ALERTE_ACCORD_RETIRE = "accord_retire"
 ALERTE_ANNULATION_PERDUE = "annulation_perdue"
 ALERTE_RESTEE_NOUVELLE = "restee_nouvelle"
 ALERTE_ALLERGIE = "allergie_non_transmise"
+# Lot 3, CMD-5 (INV-22b) : « accord retiré » ne s'écrit qu'une fois par appel : la marque n'est posée que si aucune autre ligne du même appel n'en porte déjà une (filet de sûreté de la
+# base ; le choix de la ligne se fait dans ``envoi_a_la_fin.la_ligne_de_l_alerte_accord_retire``)
+_SANS_AUTRE_ACCORD_RETIRE_DE_L_APPEL = (
+    "NOT EXISTS (SELECT 1 FROM mark.resto_alerte al JOIN mark.resto_commande o ON o.numero = al.numero WHERE al.raison = 'accord_retire' "
+    "AND o.appel_id = resto_commande.appel_id AND o.numero <> resto_commande.numero)"
+)
 
 
 async def _poser_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, condition: str, appel_id: str | None = None) -> bool | None:
@@ -491,7 +497,7 @@ async def commandes_retenues_a_reprendre(
 async def marquer_l_alerte_du_filet(connexion: asyncpg.Connection, etablissement_id: int, numero: str, raison: str = ALERTE_DU_FILET) -> bool | None:
     """Lot 8b-1b (T24 (1)) : pose la marque d'une alerte sur une commande encore ``retenue`` (``raison`` : celle du filet, ou ``accord_retire``) ; ``True`` pour le SEUL appel
     qui la pose (une alerte par cause et par commande, clôture lot 1)."""
-    return await _poser_l_alerte(connexion, etablissement_id, numero, raison, "statut = 'retenue'")
+    return await _poser_l_alerte(connexion, etablissement_id, numero, raison, "statut = 'retenue'" + (f" AND {_SANS_AUTRE_ACCORD_RETIRE_DE_L_APPEL}" if raison == ALERTE_ACCORD_RETIRE else ""))
 
 
 # 10B-c (audit de Pierre, point 2) : une neuve PARTIE (chez la caisse : relue, référencée ou imprimée), jamais une neuve tenue seulement en base
@@ -523,7 +529,7 @@ async def marquer_l_alerte_d_une_commande_partie(connexion: asyncpg.Connection, 
     """10B-c (audit de Pierre, points 2 et 5) : pose la marque de l'alerte ``raison`` sur une commande partie que le code ne peut plus retirer (ancienne déjà remise, annulation
     restée à poser sur une commande déjà remise) ; ``True`` pour le SEUL appel qui la pose (une alerte par cause et par commande, clôture lot 1). Jamais sur une ``retenue`` :
     elle a ses marques à elle (``marquer_l_alerte_du_filet``)."""
-    return await _poser_l_alerte(connexion, etablissement_id, numero, raison, "statut <> 'retenue'")
+    return await _poser_l_alerte(connexion, etablissement_id, numero, raison, "statut <> 'retenue'" + (f" AND {_SANS_AUTRE_ACCORD_RETIRE_DE_L_APPEL}" if raison == ALERTE_ACCORD_RETIRE else ""))
 
 
 async def note_de_la_retenue(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> tuple[str | None, str | None] | None:
