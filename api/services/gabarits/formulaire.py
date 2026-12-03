@@ -226,6 +226,7 @@ TABLES_D_EXPLOITATION: dict[str, str] = {
     "resto_rupture": "les ruptures du jour (état vivant, caisse ou écran)",
     "resto_plan_soir": "le plan des tables du soir (écran du jour)",
     "resto_remise_offre": "les offres dites pendant les appels",
+    "resto_alerte": "une ligne par alerte, écrite par le serveur seul (migration 063)",
 }
 
 # Les modules dont le test d'inventaire lit le code (les cinq de la fiche, et ceux à qui ils confient leurs requêtes).
