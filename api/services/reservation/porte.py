@@ -747,10 +747,11 @@ def transmettre_le_transfert_d_abord_sans_suite(fiche_de_l_appel: Any) -> bool:
     fois (la marque est retirée). ⛔ Ne lève jamais. ``True`` si elle a été écrite."""
     try:
         e = fiche_de_l_appel.get(moteur.CLE) if isinstance(fiche_de_l_appel, dict) else None
-        if not isinstance(e, dict) or not e.pop(moteur.TRANSFERT_D_ABORD_DEMANDE, None) or _un_transfert_a_decroche(fiche_de_l_appel):
+        marque = e.pop(moteur.TRANSFERT_D_ABORD_DEMANDE, None) if isinstance(e, dict) else None
+        if not marque or _un_transfert_a_decroche(fiche_de_l_appel):
             return False
         b = e.get("brouillon") or {}
-        ctx = SimpleNamespace(fiche=fiche_de_l_appel, appel={}, etat=e, organization_id=None)
+        ctx = SimpleNamespace(fiche=fiche_de_l_appel, appel={"caller_number": marque} if isinstance(marque, str) else {}, etat=e, organization_id=None)   # la marque garde le numéro de la ligne (suites V-7, point 1)
         return _transmettre_la_demande_a_l_equipe(ctx, {"jour": b.get("jour"), "heure": b.get("heure"), "personnes": lire_un_entier(b.get("personnes")), "prenom": b.get("prenom"),
                                                         "telephone": b.get("telephone_dit"), "precision": "a raccroché pendant l'attente du transfert"})
     except Exception as erreur:  # noqa: BLE001 -- la fin de l'appel ne casse jamais
@@ -800,7 +801,20 @@ async def executer(action: Any, arguments: dict[str, Any], ctx: Any, delai_s: fl
     try:
         return await _executer(action, arguments, ctx)
     finally:
+        _ranger_ce_que_le_tour_a_pose(ctx)
         _noter_le_temps_du_code(ctx, getattr(action, "nom", "?"), debut)
+
+
+def _ranger_ce_que_le_tour_a_pose(ctx: Any) -> None:
+    """Suites V-7 (audit 03/12, points 1 et 2) : à la fin du tour, ``transfert`` (lu par le seul moteur pendant le tour) ne reste pas dans l'état gardé de la réservation ; et la marque « transfert d'abord »
+    garde le numéro de la ligne d'où le client appelle (la fin de l'appel n'a plus l'appel : la demande à rappeler le reprend), comme la mise de côté (``LIGNE_DE_RAPPEL``). ⛔ Ne lève jamais."""
+    try:
+        e = moteur.etat_du_dossier(ctx.fiche)
+        e.pop("transfert", None)
+        if e.get(moteur.TRANSFERT_D_ABORD_DEMANDE) is True and (ligne := numero_e164((ctx.appel or {}).get("caller_number"))):
+            e[moteur.TRANSFERT_D_ABORD_DEMANDE] = ligne
+    except Exception as erreur:  # noqa: BLE001 -- une trace n'est jamais une raison de couper l'appel
+        logger.warning(f"[.mark] Reservation: end-of-turn state not tidied: {erreur!r}")
 
 
 async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[str, Any]:

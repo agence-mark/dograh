@@ -565,11 +565,23 @@ CAS_PLUS_DE_GROUPE_TROP_GRAND = [
 ]
 
 
+ATTENDU_A_LA_PLACE_DU_REFUS = {   # (statut, manque, détail) : durée du groupe non réglée = « durée » à régler ; pas de créneau = journée complète ; à l'enregistrement = « complet »
+    "avant_le_jour": ("INCOMPLETE", "duree", None),
+    "de_la_capacite": ("OK", None, None),
+    "a_l_enregistrement": ("REFUSEE", None, "complet"),
+}
+
+
 @pytest.mark.parametrize("cas", CAS_PLUS_DE_GROUPE_TROP_GRAND, ids=lambda c: c.nom)
 async def test_le_refus_groupe_trop_grand_n_est_plus_jamais_dit(cas, salle, monkeypatch):
     r = await jouer(cas.scenario, salle, monkeypatch)
     assert "groupe_trop_grand" not in str(r) and "trop_grand" not in str(r.faits), r
     assert not hasattr(RR, "groupe_trop_grand")
+    # Attendu positif (règle 2 de Pierre ; décision « Second audit V-7 suites (4) », coordinateur 03/12 11 h 40) : ce qui se passe À LA PLACE du refus retiré.
+    statut, manque, detail = ATTENDU_A_LA_PLACE_DU_REFUS[cas.nom]
+    assert (r.statut, r.manque or None, r.faits.get("detail")) == (statut, manque, detail), r
+    if cas.nom == "de_la_capacite":
+        assert r.faits.get("creneaux") == [] and r.faits.get("complet") is True, r
 
 
 @pytest.mark.parametrize("cas", CAS_DE_LA_SALLE, ids=lambda c: c.nom)

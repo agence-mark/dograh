@@ -55,6 +55,7 @@ async def test_1_sans_numero_affiche_ni_dicte_la_demande_part_sans_numero(salle,
     await _grande_salle(salle)
     await _allumer_le_passage_par_une_personne(salle)
     essai = _essai(salle, monkeypatch)
+    essai.ctx.appel.pop("caller_number", None)   # décor : l'essai affiche une ligne par défaut
     r = await essai.tour(MOTS, **QUATORZE)
     assert r["raison"] == "transfert_d_abord", r
     module_porte.issue_de_fin_d_appel(essai.fiche_de_l_appel)

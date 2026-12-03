@@ -952,6 +952,11 @@ class CustomToolManager:
 
         return transfer_agent_handler
 
+    def _noter_le_transfert_externe_reussi(self) -> None:
+        """[.mark] Suites V-7 (4) : un transfert par un central externe a réussi : la marque du moteur, et l'issue « décroché » dans la fiche de l'appel (``transferts_humains``)."""
+        self._engine._gathered_context["external_pbx_transferred"] = True
+        noter_issue(self._engine._gathered_context, getattr(self, "_cible_transfert_humain", None) or "numero:***", "decroche")
+
     def _create_transfer_call_handler(self, tool: Any, function_name: str):
         """Create a handler function for a transfer call tool.
 
@@ -1163,9 +1168,7 @@ class CustomToolManager:
                     )
                     if external_result is not None:
                         if external_result.get("status") == "success":
-                            self._engine._gathered_context[
-                                "external_pbx_transferred"
-                            ] = True
+                            self._noter_le_transfert_externe_reussi()   # [.mark] suites V-7 (4) : la fiche garde le transfert ET l'issue « décroché », comme l'autre chemin
                             # The PBX drops our media leg within ~100ms of the
                             # transfer API returning, so on_client_disconnected
                             # reaches end_call_with_reason long before the settle

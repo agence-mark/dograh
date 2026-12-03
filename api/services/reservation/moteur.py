@@ -210,7 +210,24 @@ async def _transfert_apres_les_places(source: Source, etat: dict[str, Any], gran
     if resolu is not None and await _aucune_place_du_jour(source, resolu, personnes, *textes):
         etat.pop(TRANSFERT_D_ABORD_DEMANDE, None)
         return _refus_du_grand_groupe("grand_groupe_sans_place", etat)
+    if resolu is not None and (autres := await _autres_horaires_si_l_heure_est_prise(source, resolu, personnes)) is not None:
+        etat.pop(TRANSFERT_D_ABORD_DEMANDE, None)   # Pierre 03/12 : l'heure libre la plus proche d'abord ; le transfert qui suit (client qui refuse) est un transfert ordinaire
+        return _complet(autres[1], autres[0], etat, grand)
     return _a_passer_d_abord(etat, grand) or _r("INCOMPLETE", manque="jour")
+
+
+async def _autres_horaires_si_l_heure_est_prise(source: Source, resolu: Resultat, personnes: int) -> tuple[datetime, list[dict]] | None:
+    """Suites V-7 (Pierre 03/12 : « sans place, proposer d'abord l'heure libre la plus proche, puis transférer si le client refuse ») : l'heure dite n'a plus de place mais la journée en a d'autres :
+    ``(heure dite, créneaux libres)``. ``None`` : pas d'heure précise dite, l'heure a de la place, la journée n'en a aucune (traité avant) ou la base ne répond pas « OK » : le transfert d'abord reste."""
+    if resolu.statut != "RETENU" or not resolu.faits.get("heure_voulue"):
+        return None
+    le_jour = _jour_de(resolu)
+    if le_jour is None:
+        return None
+    libres = await source.disponibilites(le_jour, personnes)
+    creneaux = libres.faits.get("creneaux") or [] if libres.statut == "OK" else []
+    debut = datetime.fromisoformat(resolu.faits["heure_voulue"])
+    return None if not creneaux or any(c["debut"] == debut for c in creneaux) else (debut, creneaux)
 
 
 def _complet(creneaux: list[dict], debut: datetime, etat: dict[str, Any] | None = None, grand: dict[str, Any] | None = None) -> Resultat:
