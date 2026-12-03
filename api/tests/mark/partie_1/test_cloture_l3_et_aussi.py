@@ -337,3 +337,79 @@ async def test_l3_k_apres_la_panne_la_fin_de_l_appel_transmet_la_mise_de_cote(sa
     _fin_de_l_appel(essai)
     (transmise,) = _demandes_pour_l_equipe(essai)
     assert "dimanche" in transmise["objet"], transmise
+
+
+# Septième audit de la réservation, suites (decisions-du-coordinateur.md, 03/12 03 h 06, points (m), (n), (o) ; applique (k) et P8 « rien de ce que le client a dit n'est perdu »).
+async def test_l3_m_le_oui_avec_une_autre_heure_rend_la_mise_de_cote_avec_la_nouvelle_heure(salle, monkeypatch):
+    """(m) Client « Annulez samedi et réservez-moi aussi dimanche à 20 h pour deux, au nom de Bob… » … « Oui, mais plutôt à 21 h. » : samedi est annulé ; la mise de côté est rendue AVEC la nouvelle
+    heure par-dessus (le reste dit n'est pas perdu) ; Agent « Samedi est annulé. Je réserve dimanche à 21 h pour deux, au nom de Bob ? »"""
+    essai = await _alice_samedi(salle, monkeypatch)
+    r = await essai.tour(PHRASE_ANNULER_ET_EN_PLUS, **CASES_ANNULER_ET_EN_PLUS)
+    r = await essai.tour("Oui, mais plutôt à vingt et une heures.", reponse={"question_id": r["question"]["id"], "sens": "accepte"}, heure="vingt et une heures")
+    assert r["faits"].get("reservation_mise_de_cote") == {**LA_MISE_DE_COTE, "heure": "vingt et une heures"}, r["faits"]
+    r = await essai.tour("", personnes=2, jour="dimanche", heure="vingt et une heures", nom="Bob", telephone="06 12 34 56 78")
+    assert (r.get("question") or {}).get("type") == "recapitulatif", r
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ENREGISTREE", r
+    assert sorted(x["debut"].strftime("%H:%M") for x in await _les_reservations(salle) if x["prenom"] == "Bob") == ["21:00"], await _les_reservations(salle)
+
+
+async def test_l3_m_le_oui_avec_un_autre_jour_rend_la_mise_de_cote_avec_le_nouveau_jour(salle, monkeypatch):
+    """(m) « Oui, mais finalement plutôt lundi. » : la mise de côté est rendue avec lundi par-dessus ; l'heure, le nombre, le nom et le numéro dits restent."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    r = await essai.tour(PHRASE_ANNULER_ET_EN_PLUS, **CASES_ANNULER_ET_EN_PLUS)
+    r = await essai.tour("Oui, mais finalement plutôt lundi.", reponse={"question_id": r["question"]["id"], "sens": "accepte"}, jour="lundi")
+    assert r["faits"].get("reservation_mise_de_cote") == {**LA_MISE_DE_COTE, "jour": "lundi"}, r["faits"]
+
+
+async def test_l3_n_deux_demandes_distinctes_transmises_aucune_n_efface_l_autre(salle, monkeypatch):
+    """(n) Client « Et aussi lundi pour trois. » (transmis) … « Annulez samedi et aussi dimanche… » … « Non. » : lundi ET dimanche sont transmis à l'équipe."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    await essai.tour("Et aussi lundi à vingt heures pour trois.", jour="lundi", heure="vingt heures", personnes=3, en_plus_de_la_premiere=True)
+    assert len(_demandes_pour_l_equipe(essai)) == 1
+    r = await essai.tour(PHRASE_ANNULER_ET_EN_PLUS, **CASES_ANNULER_ET_EN_PLUS)
+    await essai.tour("non", reponse={"question_id": r["question"]["id"], "sens": "refuse"})
+    demandes = _demandes_pour_l_equipe(essai)
+    assert len(demandes) == 2 and any("lundi" in x["objet"] for x in demandes) and any("dimanche" in x["objet"] for x in demandes), demandes
+
+
+async def test_l3_n_la_fin_de_l_appel_ajoute_la_mise_de_cote_sans_effacer_la_demande_deja_transmise(salle, monkeypatch):
+    """(n) « Et aussi lundi… » (transmis) … « Annulez samedi et aussi dimanche… » (gardé) … il raccroche : lundi ET dimanche sont transmis."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    await essai.tour("Et aussi lundi à vingt heures pour trois.", jour="lundi", heure="vingt heures", personnes=3, en_plus_de_la_premiere=True)
+    await essai.tour(PHRASE_ANNULER_ET_EN_PLUS, **CASES_ANNULER_ET_EN_PLUS)
+    _fin_de_l_appel(essai)
+    demandes = _demandes_pour_l_equipe(essai)
+    assert len(demandes) == 2 and any("lundi" in x["objet"] for x in demandes) and any("dimanche" in x["objet"] for x in demandes), demandes
+
+
+async def test_l3_n_la_meme_demande_redite_reste_une_seule(salle, monkeypatch):
+    """Témoin de (n), décision de Pierre 02/12 21 h 45 « même refus, même transmission » : « Et aussi lundi pour trois. » dit deux fois : une seule entrée."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    for _ in range(2):
+        await essai.tour("Et aussi lundi à vingt heures pour trois.", jour="lundi", heure="vingt heures", personnes=3, en_plus_de_la_premiere=True)
+    assert len(_demandes_pour_l_equipe(essai)) == 1
+
+
+async def test_l3_o_au_clavier_la_transmission_de_fin_est_ecrite_dans_la_fiche_finale(salle, monkeypatch):
+    """(o) Au clavier : la fin de la partie transmet la mise de côté gardée dans la fiche du point de reprise ; l'écriture finale (celle de ``complete_workflow_run_text_session``, qui fusionne
+    ``gathered_context`` sur celui du dernier tour) la porte : même résultat qu'à la voix. Rien d'autre n'est écrasé."""
+    import copy
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from api.services.apres_appel import rappels
+    from api.services.workflow import text_chat_session_service as T
+
+    essai = await _alice_samedi(salle, monkeypatch)
+    await essai.tour("Et aussi lundi à vingt heures pour trois.", jour="lundi", heure="vingt heures", personnes=3, en_plus_de_la_premiere=True)
+    await essai.tour(PHRASE_ANNULER_ET_EN_PLUS, **CASES_ANNULER_ET_EN_PLUS)
+    en_base = copy.deepcopy(essai.fiche_de_l_appel)  # écrit à la fin du dernier tour
+    en_base["autre_variable"] = "gardée"
+    session = SimpleNamespace(checkpoint={"gathered_context": essai.fiche_de_l_appel}, session_data={}, workflow_run=SimpleNamespace(gathered_context=en_base, usage_info={}))
+    issue = T.crochets.issue_de_fin(T._fiche_de_la_partie(session))  # la transmission de fin, dans la copie du point de reprise
+    ecrit = T._build_text_chat_completion_write(text_session=session, completed_at=datetime.now(UTC), disposition="user_hangup", mapped_disposition="user_hangup", extracted={}, issue=issue)
+    final = {**en_base, **ecrit["gathered_context"]}  # ce que fait la base
+    demandes = [x for x in rappels.rappels_de(final) if rappels.origine(x) == rappels.ORIGINE_RESERVATION]
+    assert len(demandes) == 2 and any("lundi" in x["objet"] for x in demandes) and any("dimanche" in x["objet"] for x in demandes), demandes
+    assert final["autre_variable"] == "gardée"
