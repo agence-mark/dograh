@@ -455,14 +455,16 @@ async def ecrire_l_alerte_au_portail(connexion: asyncpg.Connection, etablissemen
     """A-1 (068, INV-23, 03 § A) : écrit l'alerte au portail, AVANT tout autre canal : une ligne de ``resto_alerte`` de CET établissement, rattachée à l'appel qui l'a causée
     (``appel_id`` ; sans appel donné, celui de la commande), sinon à la commande, sinon au téléphone du client (alerte sans commande, ``numero`` vide). Une par cause : une
     ligne déjà là (la marque posée par ``marquer_puis_alerter``, ou la même alerte redite) est reprise telle quelle. Rend son identifiant ; ``None`` : rien d'écrit (commande
-    absente de cet établissement). ``raison`` est un code (``envoi_caisse.code_au_portail``)."""
+    absente de cet établissement). ``raison`` est un code (``envoi_caisse.code_au_portail``).
+    DS-2 (INV-12, 069) : ``allergie`` est l'allergie de la commande, pour toute raison ; la marque reprise sans allergie la reçoit (jamais une allergie déjà écrite remplacée :
+    celle d'``allergie_non_transmise`` est celle de sa marque, DS-3)."""
     maintenant_ = await maintenant(connexion)
     if numero is not None:
         return await connexion.fetchval(
             "INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, le, allergie, detail, accord) SELECT site_id, numero, $3, " + _appel_par_defaut() + ", $5, $6, $7, "
             "coalesce(derniere_alerte_avant_le_oui, 0) "
             "FROM mark.resto_commande WHERE site_id = $1 AND numero = $2 ON CONFLICT ON CONSTRAINT resto_alerte_une_par_cause "
-            "DO UPDATE SET detail = coalesce(EXCLUDED.detail, resto_alerte.detail) RETURNING id",
+            "DO UPDATE SET detail = coalesce(EXCLUDED.detail, resto_alerte.detail), allergie = coalesce(resto_alerte.allergie, EXCLUDED.allergie) RETURNING id",
             etablissement_id, uuid.UUID(str(numero)), raison, appel_id, maintenant_, allergie, detail)
     return await connexion.fetchval(
         "INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, le, telephone, detail) VALUES ($1, NULL, $2, $3, $4, $5, $6) "

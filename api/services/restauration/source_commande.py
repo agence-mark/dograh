@@ -66,6 +66,7 @@ from api.services.commande.briques.formule import declinaisons_de_la_formule
 from api.services.commande.briques.produit_au_poids import est_vendu_au_poids, prix_de_la_portion
 from api.services.commande.lecture import en_chiffres, une_quantite
 from api.services.commande.parole import heure_en_lettres
+from api.services.commande.note import deja_dit, est_aucune, note_avec_l_allergie, reunir_les_allergies, separer_l_allergie
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import enregistrer_source
 from api.services.communes.base import normaliser
@@ -741,16 +742,22 @@ class SourceClasseur:
             await flux.poser_le_panier(organisation, etablissement, ctx.run_id, await self._panier_chiffre(p, ctx))
             await flux.emettre(organisation, etablissement, "commande.panier", {"appel_id": str(ctx.run_id), "version": p["version"]})
 
-    async def retirer_l_accord(self, numero: str) -> Resultat:
+    async def retirer_l_accord(self, numero: str, *, allergie: str | None = None) -> Resultat:
         """Clôture lot 3 (CMD-2, INV-4) : une allergie dite après le « oui » SUSPEND l'accord : la marque ``accord_retire_le`` est posée sur la ligne ``retenue`` de CET établissement, la ligne
         reste ``retenue`` (jamais annulée, jamais rouverte) ; le nouveau « oui » la réécrit et efface la marque. La marque, seule, garde la ligne hors de l'envoi (le filet et la fin de l'appel
-        la lisent). ``OK`` ; ``INTERDIT`` (``statut_actuel`` : la ligne n'est plus ``retenue``, rien n'est posé) ; ``INTROUVABLE``. Une panne de base lève."""
+        la lisent). ``OK`` ; ``INTERDIT`` (``statut_actuel`` : la ligne n'est plus ``retenue``, rien n'est posé) ; ``INTROUVABLE``. Une panne de base lève.
+        DS-2 (INV-12 ; décision du coordinateur du 03/12 0 h 47) : ``allergie`` est écrite avec la ligne au retrait, en tête de sa note (réunie à celle qui y est déjà ;
+        ``completer_la_note_de_la_retenue``, la même écriture que la fin de l'appel) : le filet sans fiche la relit et son alerte la dit."""
         commande = await commande_complete(self.c, self.lieu.etablissement_id, numero)
         if commande is None:
             return Resultat("INTROUVABLE", {"numero": numero})
         if commande["statut"] != "retenue":
             return Resultat("INTERDIT", {"numero": numero, "statut_actuel": commande["statut"]})
         await liaison_db.marquer_l_accord_retire(self.c, self.lieu.etablissement_id, numero)
+        deja, _ = separer_l_allergie(commande.get("note"))
+        if allergie and not est_aucune(allergie) and not deja_dit(allergie, deja):
+            await liaison_db.completer_la_note_de_la_retenue(
+                self.c, self.lieu.etablissement_id, numero, commande.get("note"), note_avec_l_allergie(commande.get("note"), reunir_les_allergies(allergie, deja) or allergie))
         return Resultat("OK", {"numero": numero})
 
     async def annuler_une_commande(self, numero: str, *, seulement_si_retenue: bool = False, cause: str = "client") -> Resultat:

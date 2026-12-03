@@ -226,6 +226,9 @@ async def test_la_068_monte_descend_et_remonte(base_prete):  # noqa: F811
         await c.execute("INSERT INTO mark.resto_alerte (site_id, raison, appel_id, telephone) VALUES ($1, 'introuvable', 'appel-68', '+33600000068')", site)
         monte = await colonnes()
         assert monte["numero"] == "YES" and {"vu_le", "telephone", "courriel"} <= set(monte) and await droits() >= 1
+        from api.tests.mark.partie_1.aides_briques import descendre_jusqu_a
+
+        await descendre_jusqu_a(c, 69)  # décor (DS-2, 069) : les migrations au-dessus de la 068 descendent d'abord ; la 068 reste celle qu'on descend et remonte
         for _ in range(2):  # rejouable
             await _jouer(c, "068-descente.sql")
         assert 68 not in await _versions(c)

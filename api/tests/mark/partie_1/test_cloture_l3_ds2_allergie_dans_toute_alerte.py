@@ -12,6 +12,7 @@ l'allergie dite après le « oui » est écrite avec la ligne au moment du retra
 | ``test_toute_raison_porte_l_allergie_de_la_note`` | ``alerter``, chaque raison : courriel, SMS et portail portent l'allergie de la note |
 | ``test_allergie_non_transmise_garde_l_allergie_de_sa_marque`` | témoin : l'alerte d'allergie garde au portail l'allergie de sa marque (DS-3) |
 | ``test_les_alertes_au_texte_propre_portent_l_allergie`` | ticket non imprimé, annulation perdue, tenue par la caisse, total non relu, écart de total |
+| ``test_la_069_une_alerte_par_cause_quelle_que_soit_l_allergie_et_sa_descente`` | 069 : l'allergie hors ``allergie_non_transmise`` n'entre pas dans la clé ; descente et remontée |
 """
 
 from __future__ import annotations
@@ -162,3 +163,38 @@ async def test_les_alertes_au_texte_propre_portent_l_allergie(monkeypatch, quoi)
     assert all(modele.startswith("ALLERGIE") and fiche.get("allergie_dite") == "noix" for modele, fiche, _ in vu["sms"]), vu["sms"]
     assert portail and all(p.get("allergie") == "noix" for p in portail), portail
 
+
+
+# ------------------------------------------------------------------------------------------------------------------- la 069, montée et descente
+
+
+async def test_la_069_une_alerte_par_cause_quelle_que_soit_l_allergie_et_sa_descente(base_prete):
+    """069 : l'allergie d'une alerte « accord retiré » ne compte pas dans la clé (une ligne par cause) ; deux allergies dites au rappel restent deux marques (DS-3). La descente
+    efface l'allergie des autres raisons et se rejoue ; la montée la remet."""
+    import asyncpg
+
+    from api.db.bases_clients import connexion as schema
+    from api.tests.mark.partie_1.aides_briques import descendre_jusqu_a
+
+    c = await schema.connecter_proprietaire(base_prete)
+    try:
+        await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('E')")
+        site = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom) SELECT id, 'a', 'A' FROM mark.entreprise LIMIT 1 RETURNING id")
+        numero = await c.fetchval("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, dernier_essai_le) "
+                                  "VALUES (gen_random_uuid(), 'C1', $1, 'emporter', 1000, 'envoyee', now()) RETURNING numero", site)
+        await c.execute("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, allergie) VALUES ($1, $2, 'accord_retire', 'appel-1', 'noix')", site, numero)
+        with pytest.raises(asyncpg.UniqueViolationError):
+            await c.execute("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, allergie) VALUES ($1, $2, 'accord_retire', 'appel-1', NULL)", site, numero)
+        for allergie in ("noix", "sésame"):
+            await c.execute("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, allergie) VALUES ($1, $2, 'allergie_non_transmise', 'appel-1', $3)", site, numero, allergie)
+        for _ in range(2):  # la descente se rejoue
+            await descendre_jusqu_a(c, 69)
+        assert await c.fetchval("SELECT 1 FROM mark.schema_version WHERE version = 69") is None
+        assert await c.fetchval("SELECT allergie FROM mark.resto_alerte WHERE raison = 'accord_retire'") is None
+        assert await c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE numero = $1", numero) == 3
+        assert 69 in await schema.appliquer_migrations(c)
+        await c.execute("UPDATE mark.resto_alerte SET allergie = 'noix' WHERE raison = 'accord_retire'")
+        with pytest.raises(asyncpg.UniqueViolationError):
+            await c.execute("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, allergie) VALUES ($1, $2, 'accord_retire', 'appel-1', 'lait')", site, numero)
+    finally:
+        await c.close()

@@ -27,6 +27,7 @@ from api.services.commande.moteur.socle import (
     Appelant,
     Reglages,
     _r,
+    allergie_de_la_commande,
     avec_le_panier,
     commande_de_l_appel,
     remises_tombees,
@@ -134,9 +135,10 @@ async def tenter_l_annulation(source: Source, p: dict[str, Any], numero: str, **
 
 async def tenter_de_retirer_l_accord(source: Source, p: dict[str, Any], numero: str) -> Resultat | None:
     """Clôture lot 3 (CMD-2, INV-4) : une allergie dite après le « oui » pose la marque d'accord retiré sur la ligne ``numero`` (``Source.retirer_l_accord``) ; la ligne reste ``retenue``, elle
-    n'est PAS annulée. Rend la réponse de la base, ``None`` sur une panne (journalisée, le numéro est gardé avec la cause ``allergie`` : la retente de chaque tour repose la marque)."""
+    n'est PAS annulée. Rend la réponse de la base, ``None`` sur une panne (journalisée, le numéro est gardé avec la cause ``allergie`` : la retente de chaque tour repose la marque).
+    DS-2 (INV-12 ; décision du coordinateur du 03/12 0 h 47) : l'allergie de la commande est écrite avec la ligne au retrait (``allergie``), pour que le filet sans fiche la relise."""
     try:
-        r = await source.retirer_l_accord(numero)
+        r = await source.retirer_l_accord(numero, allergie=allergie_de_la_commande(p))
     except PANNES_DE_BASE:
         logger.exception("[.mark] la base est en panne à la marque d'accord retiré : l'accord est retiré quand même, la marque est reposée aux tours suivants")
         p[CLE_ANNULATION_A_REFAIRE] = numero
