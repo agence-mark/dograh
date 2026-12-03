@@ -397,3 +397,19 @@ async def test_un_oui_donne_a_frais_saisis_ne_vaut_plus_quand_les_frais_devienne
     assert chiffre.faits.get("frais_inconnus") is True
     _moteur.poser_la_relecture(a.source, a.p, chiffre)
     assert not ETAPE.accord(a.p), "les frais sont devenus inconnus : le « oui » entendu sans cette mention ne vaut plus"
+
+
+async def test_finaliser_ne_prend_pas_un_oui_donne_frais_saisis_quand_les_frais_sont_devenus_inconnus(kebab):
+    """Vrai chemin (``_finaliser``) : « oui » entendu frais à zéro, frais vidés ensuite, client « en espèces » : la commande ne s'enregistre pas, la relecture est refaite (DC-1, P8)."""
+    from api.services.commande.moteur import enregistrement
+
+    a, _ = await _livraison_prete(kebab, frais=0)
+    assert (await a.ajouter("tiramisu")).statut == "OK"
+    from api.services.commande import etape as ETAPE
+
+    _moteur.poser_la_relecture(a.source, a.p, await _moteur.chiffrer_le_panier(a.source, a.p, a.regles))
+    ETAPE.transition(a.p, ETAPE.ACCORD_DONNE)
+    await kebab.c.execute("UPDATE mark.resto_zone SET frais = NULL WHERE site_id = $1", kebab.a)
+    r = await enregistrement._finaliser(a.source, a.p, a.regles, getattr(a, "appelant", None) or enregistrement.Appelant(None, None), moyen="especes")
+    assert r.statut != "ENREGISTREE" and r.manque == "relecture", (r.statut, r.manque)
+    assert a.p["relecture"].get("frais_inconnus") is True and not ETAPE.accord(a.p), a.p["relecture"]
