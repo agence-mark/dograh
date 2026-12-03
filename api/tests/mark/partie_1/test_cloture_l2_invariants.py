@@ -391,14 +391,17 @@ def test_inv51_aucun_chiffre_du_metier_en_dur_la_quantite_maximale_est_un_reglag
 # au lot 3, avant la correction (R-A).
 
 
-@pytest.mark.xfail(strict=True, reason="RE-10 / A-1 : la ligne de l'appel au portail (``mark.recevoir_appel``) n'est écrite que si l'après-appel de l'agent est allumé (lot 3)")
-async def test_inv54_un_appel_une_ligne_au_portail_meme_apres_l_appel_eteint():
-    """Un appel d'un agent dont l'après-appel est éteint : l'étape « ecriture » (la ligne au portail) est jouée quand même."""
+async def test_inv54_un_appel_une_ligne_au_portail_meme_apres_l_appel_eteint(monkeypatch):
+    """Un appel d'un agent dont l'après-appel est éteint, une base client rattachée : l'étape « ecriture » (la ligne au portail) est jouée quand même (INV-54, RE-10)."""
     from types import SimpleNamespace
 
     from api.services.apres_appel import chaine
     from api.services.apres_appel.reglages import reglages_de_lagent
 
+    async def une_base(organization_id):
+        return "base_du_client"
+
+    monkeypatch.setattr(chaine, "nom_de_la_base", une_base)  # le décor : une base est rattachée
     agent = reglages_de_lagent({})
     assert not agent.actif  # témoin : l'après-appel est éteint
     run = SimpleNamespace(gathered_context={}, initial_context={}, mode="telephone", annotations={})
