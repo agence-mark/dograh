@@ -350,3 +350,50 @@ async def test_la_relecture_pose_le_fait_dans_la_relecture_pour_que_le_code_dise
     assert (await b.ajouter("tiramisu")).statut == "OK"
     _moteur.poser_la_relecture(b.source, b.p, await _moteur.chiffrer_le_panier(b.source, b.p, b.regles))
     assert not b.p["relecture"].get("frais_inconnus"), b.p["relecture"]
+
+
+# --------------------------------------------------------------------------- #
+# DC-1, troisième audit (coordinateur, 03/12 02 h 59, P8) : le rendu de monnaie se dit « avant les frais de livraison » quand les frais sont inconnus ;
+# la consigne au modèle ne lui demande plus de dire « hors frais » (le code le dit) ; la marque des frais inconnus entre dans le test « même relecture ».
+# --------------------------------------------------------------------------- #
+
+_AVANT_FRAIS = "avant les frais de livraison"
+
+
+def _rendu_dit(inconnus: bool) -> str:
+    dernier = Resultat("ENREGISTREE", {"rendu": {"billet": 5000, "monnaie": 2620}, **({"frais_inconnus": True} if inconnus else {})}, "")
+    phrase = PORTE._phrase_du_rendu(None, {"version": 0}, dernier)
+    assert phrase and "{" not in phrase, phrase
+    return phrase
+
+
+def test_le_rendu_de_monnaie_a_frais_inconnus_dit_avant_les_frais_de_livraison():
+    phrase = _rendu_dit(True)
+    assert _AVANT_FRAIS in phrase and "cinquante euros" in phrase and "vingt-six euros vingt" in phrase and phrase.endswith("."), phrase
+
+
+def test_temoin_le_rendu_de_monnaie_a_frais_saisis_est_inchange():
+    assert "frais" not in _rendu_dit(False)
+
+
+def test_la_consigne_des_frais_inconnus_ne_demande_plus_de_dire_hors_frais():
+    consigne = PORTE.A_FAIRE_DES_FAITS["frais_inconnus"]
+    assert "hors frais" not in consigne and "gratuit" in consigne and "aucun montant" in consigne, consigne  # le code dit « hors frais » dans la phrase du total (DC-1, P8)
+
+
+async def test_un_oui_donne_a_frais_saisis_ne_vaut_plus_quand_les_frais_deviennent_inconnus(kebab):
+    """Client « Oui » (frais saisis à zéro, relecture entendue ; le total ne change pas) puis les frais deviennent inconnus : la relecture est refaite, l'accord d'avant ne vaut plus."""
+    from api.services.commande import etape as ETAPE
+
+    a, _ = await _livraison_prete(kebab, frais=0)
+    assert (await a.ajouter("tiramisu")).statut == "OK"
+    _moteur.poser_la_relecture(a.source, a.p, await _moteur.chiffrer_le_panier(a.source, a.p, a.regles))
+    ETAPE.transition(a.p, ETAPE.ACCORD_DONNE)
+    assert ETAPE.accord(a.p)
+    _moteur.poser_la_relecture(a.source, a.p, await _moteur.chiffrer_le_panier(a.source, a.p, a.regles))
+    assert ETAPE.accord(a.p), "témoin : la même relecture garde l'accord"
+    await kebab.c.execute("UPDATE mark.resto_zone SET frais = NULL WHERE site_id = $1", kebab.a)
+    chiffre = await _moteur.chiffrer_le_panier(a.source, a.p, a.regles)
+    assert chiffre.faits.get("frais_inconnus") is True
+    _moteur.poser_la_relecture(a.source, a.p, chiffre)
+    assert not ETAPE.accord(a.p), "les frais sont devenus inconnus : le « oui » entendu sans cette mention ne vaut plus"
