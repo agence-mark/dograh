@@ -290,7 +290,19 @@ async def test_inv25_un_transfert_decroche_apres_la_demande_la_fait_taire(essai_
     assert courriels == [], courriels
 
 
-@pytest.mark.xfail(strict=True, reason="V-4 / RE-6 : un ticket remis en file ressort sans la marque « DOUBLE POSSIBLE » (lot 3)")
+async def test_inv26_temoin_le_premier_passage_d_un_ticket_n_est_pas_marque(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+    """Témoin (V-4) : l'imprimante reçoit le ticket pour la première fois : pas de « DOUBLE POSSIBLE »."""
+    from api.tests.mark.equipe_commun import client_http
+    from api.tests.mark.test_restauration_imprimante import _avec_imprimante
+    from api.tests.mark.test_restauration_tickets import _ticket
+
+    cas, etab, chemin = await _avec_imprimante(db_session, seconde_base)
+    numero = await _ticket(cas.base_a, cas.a, etab)
+    async with client_http() as c:
+        r = await c.get(chemin, params={"type": "text/plain", "token": numero})
+        assert r.status_code == 200 and "DOUBLE POSSIBLE" not in r.text, r.text[:200]
+
+
 async def test_inv26_un_ticket_remis_en_file_sort_marque_double_possible(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
     """L'imprimante récupère le ticket, la confirmation se perd / 5 minutes après, il est remis en file : le second passage porte « DOUBLE POSSIBLE »."""
     from api.services.restauration.caisse import tickets as tk
