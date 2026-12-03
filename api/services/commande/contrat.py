@@ -91,6 +91,7 @@ CLE_COMMANDE_VISEE = "commande_visee"  # dans la fiche de l'appel (jamais dans l
 # 10B-d : ce que la personne a demandé et que personne n'a réglé dans l'appel (dans la fiche de l'appel, jamais dans le panier) : ``{raison, etablissement_id, numero?, demande?}`` ; ``raison`` :
 # ``prete_changement_demande`` | ``prete_annulation_demandee`` (commande prête), ``introuvable``, ``panne_de_base``. La fin de l'appel en alerte l'établissement si aucun transfert n'a décroché.
 CLE_DEMANDE_NON_REGLEE = "demande_non_reglee"
+CLE_TRANSFERT_PROPOSE = "transfert_propose"  # DS-4 (reprise) : la marque, dans la note, de la porte qui a donné « transfert possible » pour cette demande ; le renvoi raté la consomme (comme V-7)
 # 10B-d (A1) : la commande PRÊTE retrouvée dans cet appel, ``{numero, numero_court, etablissement_id, telephone}`` (dans la fiche de l'appel). Contrairement à ``CLE_COMMANDE_VISEE`` elle n'est jamais
 # relâchée par « laissez » : une allergie dite pendant l'appel arrive à la cuisine même quand la demande est retirée.
 CLE_PRETE_RETROUVEE = "prete_retrouvee"

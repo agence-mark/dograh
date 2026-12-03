@@ -1502,6 +1502,7 @@ def noter_la_demande_non_reglee(ctx: Any, source: Any, raison: str, cases_demand
         **({"telephone": telephone} if (telephone := contexte_appelant_affiche(ctx)) else {}),  # le téléphone du client : l'alerte d'une commande introuvable ne connaît que lui
         **({"numero": visee["numero"]} if isinstance(visee, dict) and raison in RAISONS_D_UNE_COMMANDE_PRETE else {}),
         **({"demande": demande} if demande else {}),
+        **({contrat.CLE_TRANSFERT_PROPOSE: True} if _transfert_de_l_appel(ctx) == "possible" else {}),  # DS-4 (reprise) : la marque du renvoi pour CETTE demande (comme V-7), consommée par le renvoi raté
     }
 
 

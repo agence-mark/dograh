@@ -1625,10 +1625,12 @@ class CustomToolManager:
                 getattr(self, "_cible_transfert_humain", None) or "numero:***",
                 issue_du_resultat(result),
             )
-            # V-7 (audit, 03/12 (a)) : le transfert d'un grand groupe qui n'a pas abouti : la réservation reprend l'appel, aucune demande à rappeler n'est écrite
-            grand_groupe = action == "transfer_failed" and l_echec_est_celui_d_un_grand_groupe(getattr(self._engine, "_gathered_context", None))
-            # DS-4 (P7, comme R-3) : une demande non réglée déjà notée (commande introuvable, prête, base en panne) : l'alerte de la fin de l'appel est le repli, aucune demande à rappeler en plus
-            demande_notee = action == "transfer_failed" and not grand_groupe and l_echec_laisse_une_demande_non_reglee(getattr(self._engine, "_gathered_context", None))
+            fiche_du_transfert = getattr(self._engine, "_gathered_context", None)
+            # DS-4 (reprise) : la marque de la demande non réglée est consommée par TOUT renvoi raté (comme celle de V-7) ; elle ne vaut que si la note est encore à alerter
+            demande_notee = action == "transfer_failed" and l_echec_laisse_une_demande_non_reglee(fiche_du_transfert)
+            # V-7 (audit, 03/12 (a)) : le transfert d'un grand groupe qui n'a pas abouti : la réservation reprend l'appel, aucune demande à rappeler n'est écrite (la reprise passe avant la demande notée)
+            grand_groupe = action == "transfer_failed" and l_echec_est_celui_d_un_grand_groupe(fiche_du_transfert)
+            demande_notee = demande_notee and not grand_groupe
             rappel_ecrit = not grand_groupe and not demande_notee and self._demander_le_rappel_apres_echec(result)
         else:
             rappel_ecrit = grand_groupe = demande_notee = False

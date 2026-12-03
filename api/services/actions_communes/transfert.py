@@ -31,7 +31,10 @@ def etat_du_transfert(ctx: Any) -> str:
     try:
         if un_renvoi_a_echoue(ctx.fiche if isinstance(ctx.fiche, dict) else None):
             return "echoue"
-        return transfert_de_l_appel(ctx)
+        etat = transfert_de_l_appel(ctx)
+        if etat == "possible":
+            _laisser_le_transfert_a_un_autre_sujet(ctx)
+        return etat
     except Exception as erreur:  # ⛔ ne lève jamais : sans réponse sûre, le transfert est dit impossible (jamais promis)
         logger.warning(f"[.mark] Transfer state not read, taken as impossible: {erreur!r}")
         return "impossible"
@@ -80,13 +83,31 @@ CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT = (
 
 
 def l_echec_laisse_une_demande_non_reglee(fiche: Any) -> bool:
-    """Le renvoi qui vient d'échouer laisse-t-il une demande non réglée déjà notée dans la fiche (``demande_non_reglee`` : l'alerte au restaurant part à la fin, aucun transfert n'ayant décroché) ?
-    Si oui, le renvoi raté n'écrit pas aussi une demande à rappeler. ⛔ Ne lève jamais."""
+    """DS-4 (reprise, P7 ; même mécanisme que V-7) : le renvoi qui vient d'échouer est-il celui de la demande non réglée déjà notée dans la fiche (commande introuvable, prête, base en panne) ?
+    Oui SEULEMENT si la note porte sa marque (``transfert_propose`` : la porte a donné « transfert possible » pour elle) ET qu'elle est encore à alerter (aucun transfert décroché après elle, DS-5) :
+    le renvoi raté n'écrit alors pas de demande à rappeler en plus (l'alerte de la fin de l'appel est le repli). La marque est CONSOMMÉE par tout renvoi raté ; tout autre renvoi raté garde son
+    rappel et sa consigne. ⛔ Ne lève jamais."""
     try:
-        from api.services.commande.contrat import CLE_DEMANDE_NON_REGLEE
+        from api.services.commande.contrat import CLE_DEMANDE_NON_REGLEE, CLE_TRANSFERT_PROPOSE
+        from api.services.restauration.caisse.demande_non_reglee import _la_demande
 
         demande = fiche.get(CLE_DEMANDE_NON_REGLEE) if isinstance(fiche, dict) else None
-        return isinstance(demande, dict) and bool(demande.get("raison"))
+        if not isinstance(demande, dict) or not demande.pop(CLE_TRANSFERT_PROPOSE, None):
+            return False
+        return _la_demande(fiche) is not None
     except Exception as erreur:  # noqa: BLE001
         logger.warning(f"[.mark] Unsettled request not read at a transfer failure: {erreur!r}")
         return False
+
+
+def _laisser_le_transfert_a_un_autre_sujet(ctx: Any) -> None:
+    """DS-4 (reprise) : un autre sujet (la réservation) lit le fait « transfert possible » : le renvoi qui suit peut être le sien ; la marque de la demande non réglée tombe (le renvoi raté garde alors
+    son rappel : une demande à rappeler de trop vaut mieux qu'une demande perdue). ⛔ Ne lève jamais."""
+    try:
+        from api.services.commande.contrat import CLE_DEMANDE_NON_REGLEE, CLE_TRANSFERT_PROPOSE
+
+        demande = ctx.fiche.get(CLE_DEMANDE_NON_REGLEE) if isinstance(ctx.fiche, dict) else None
+        if isinstance(demande, dict):
+            demande.pop(CLE_TRANSFERT_PROPOSE, None)
+    except Exception as erreur:  # noqa: BLE001
+        logger.warning(f"[.mark] Transfer mark of the unsettled request not released: {erreur!r}")
