@@ -23,9 +23,9 @@ CLES_ECRITES_PAR_L_ETAPE = {"etape", "enregistree", "annulee", "numero_de_la_com
 
 
 def test_la_table_est_fermee_chaque_etape_connait_chaque_evenement():
-    # seul « l'enregistrement défait » est interdit hors de l'étape enregistrée : on ne défait que ce qui est fait
+    # CMD-8 (décision, 99-a-valider) : « l'enregistrement défait » est retiré, il n'est plus un évènement. CMD-7 (décision) : un « oui » est impossible en cours et à clore (pas de relecture posée)
     # « c'est tout dit » (n° 45) ne se dit que pendant la prise : une commande déjà relue, enregistrée ou annulée n'a plus à clore
-    permis = {(e, ev) for e in E.ETAPES for ev in E.EVENEMENTS if not (ev == E.ENREGISTREMENT_DEFAIT and e != E.ENREGISTREE)
+    permis = {(e, ev) for e in E.ETAPES for ev in E.EVENEMENTS if not (ev == E.ACCORD_DONNE and e in (E.EN_COURS, E.A_CLORE))
               and not (ev == E.C_EST_TOUT_DIT and e in (E.A_RELIRE, E.ACCORDEE, E.ENREGISTREE, E.ANNULEE))}
     permis |= {(E.ANNULEE, E.C_EST_TOUT_DIT)}  # annulée : rien n'y revient, tout évènement y reste annulée
     assert permis == set(E._ARRIVEE)
@@ -36,7 +36,7 @@ def test_un_evenement_inconnu_ou_hors_de_son_etape_leve_au_lieu_de_deviner():
     with pytest.raises(ValueError):
         E.transition(P.nouveau(), "n'importe quoi")
     with pytest.raises(ValueError):
-        E.transition(P.nouveau(), E.ENREGISTREMENT_DEFAIT)
+        E.transition(P.nouveau(), "enregistrement_defait")  # CMD-8 : l'évènement n'existe plus, il est inconnu
 
 
 def test_un_panier_d_avant_le_lot_2_monte_une_fois_a_la_lecture_du_dossier_puis_l_etape_est_stockee_seule():
@@ -89,12 +89,14 @@ def test_un_panier_change_efface_la_relecture_et_l_accord():
 
 
 def test_changer_une_commande_enregistree_la_defait_puis_revient_a_ce_que_disent_les_faits():
+    # CMD-7 (décision) : le « oui » vient après une relecture posée ; CMD-8 (décision) : l'enregistrement défait n'existe plus, un panier touché laisse la commande enregistrée (A.3 case 9)
     p = P.nouveau()
+    E.transition(p, E.RELECTURE_POSEE, relecture={"empreinte": "x"}, l_accord_vaut=False)
     E.transition(p, E.ACCORD_DONNE)
     E.transition(p, E.ENREGISTREE_EN_BASE, faits={"numero": "1"}, empreinte="e")
     d_avant = copy.deepcopy(p)
-    E.transition(p, E.ENREGISTREMENT_DEFAIT)
-    assert p["etape"] == E.EN_COURS and p["enregistree"] is None, "défaite, la commande se relit : l'accord ne survit pas à un état qu'il ne dit plus"
+    P.toucher(p)
+    assert p["etape"] == E.ENREGISTREE and p["enregistree"] == {"numero": "1"}, "touchée, la commande reste enregistrée : sa ligne en base garde la version accordée"
     P.remplacer_par(p, d_avant)  # la nouvelle version refusée : la commande d'avant redevient telle quelle
     assert p["etape"] == E.ENREGISTREE and E.accord(p) and p["enregistree"] == {"numero": "1"} and p["empreinte_enregistree"] == "e"
     E.transition(p, E.ENREGISTREE_EN_BASE, faits={"numero": "2"}, empreinte="e")
@@ -191,6 +193,7 @@ def test_les_connecteurs_lisent_l_etape_et_gardent_la_forme_de_leurs_retours():
     fiche = {P.CLE: p}
     assert A._action_ouverte(fiche) == {"outil": "fiche", "attend_une_reponse": False, "a_finir": True}
     assert A._etat_final(fiche) == {"enregistree": False, "articles": {"Regina": 2}, "mode": "emporter"}
+    E.transition(p, E.RELECTURE_POSEE, relecture={"x": 1}, l_accord_vaut=False)  # décor (CMD-7) : le « oui » vient après une relecture posée
     E.transition(p, E.ACCORD_DONNE)
     E.transition(p, E.ENREGISTREE_EN_BASE, faits={"numero": "1"}, empreinte="e")
     assert A._action_ouverte(fiche) is None and A._etat_final(fiche)["enregistree"] is True
@@ -379,14 +382,14 @@ def test_a_clore_n_est_admis_que_si_c_est_tout_figure_dans_les_gestes_joues():
 
 # CMD-7 (99-a-valider, 01-commande A.3 cases 1 et 3, Pierre/Evan : « une règle à un seul endroit ») : un « oui » et un enregistrement sans relecture posée sont « impossible » dans la table,
 # comme la porte ne les laisse déjà pas passer.
+# L'enregistrement depuis « en cours » reste permis : la reprise d'une commande d'un autre appel (``changement.reprendre_la_commande_visee``) l'émet sans relecture (question R-G rendue).
 @pytest.mark.parametrize("avant", [E.EN_COURS, E.A_CLORE])
-@pytest.mark.parametrize("evenement", [E.ACCORD_DONNE, E.ENREGISTREE_EN_BASE])
-def test_cmd7_un_oui_ou_un_enregistrement_sans_relecture_est_impossible_dans_la_table(avant, evenement):
-    assert (avant, evenement) not in E._ARRIVEE
+def test_cmd7_un_oui_sans_relecture_est_impossible_dans_la_table(avant):
+    assert (avant, E.ACCORD_DONNE) not in E._ARRIVEE
     p = P.nouveau()
     p["etape"] = avant
     with pytest.raises(ValueError):
-        E.transition(p, evenement, faits={"numero": "1"}, empreinte="e")
+        E.transition(p, E.ACCORD_DONNE)
     assert p["etape"] == avant
 
 

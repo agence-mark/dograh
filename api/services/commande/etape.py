@@ -17,7 +17,6 @@ ACCORD_DONNE = "accord_donne"  # « oui » à la relecture entendue
 ACCORD_RETIRE = "accord_retire"  # l'accord ne vaut plus (« non », la commande a changé sous un doute…)
 ALLERGIE_A_DONNER = "allergie_a_donner"  # les faits d'une allergie passent avant la relecture : elle repart de zéro
 ENREGISTREE_EN_BASE = "enregistree"  # E9 (§ 17) : la commande est écrite EN BASE au « oui » ; la caisse la reçoit à la fin de l'appel. La valeur stockée ne change pas : les paniers existants restent lisibles
-ENREGISTREMENT_DEFAIT = "enregistrement_defait"  # une commande enregistrée est annulée pour être changée : elle redevient ce qu'elle était avant
 CLE_DE_LA_LIGNE_ANNULEE = "numero_de_la_ligne_annulee"  # le numéro (identifiant) de la ligne de la base que cet appel a annulée ; une donnée, jamais un drapeau
 # 10B-c (audit de Pierre, point 1) : la commande d'un autre appel que celle de cet appel remplace (``remplace``, ``ou_en_est``, ``numero_court``, ``total``, ``remises``), gardée quand une allergie
 # retire l'accord ; le nouveau « oui » écrit la commande changée à sa place (``enregistrement.enregistrer``), « annulez-la » la vise (R1), la relecture dit une remise qui tombe (point 6). Une donnée, jamais un drapeau
@@ -34,7 +33,7 @@ CLE_ANNULATION_DEMANDEE = "annulation_demandee"
 CLE_DONNEES_GARDEES_AU_CODE = "donnees_gardees_au_code"
 ANNULEE_EN_COURS = "annulee"
 ANNULEE_APRES_ENREGISTREMENT = "annulee_apres_enregistrement"
-EVENEMENTS = (C_EST_TOUT_DIT, PANIER_TOUCHE, RELECTURE_POSEE, ACCORD_DONNE, ACCORD_RETIRE, ALLERGIE_A_DONNER, ENREGISTREE_EN_BASE, ENREGISTREMENT_DEFAIT, ANNULEE_EN_COURS,
+EVENEMENTS = (C_EST_TOUT_DIT, PANIER_TOUCHE, RELECTURE_POSEE, ACCORD_DONNE, ACCORD_RETIRE, ALLERGIE_A_DONNER, ENREGISTREE_EN_BASE, ANNULEE_EN_COURS,
               ANNULEE_APRES_ENREGISTREMENT)
 
 # La table : (étape d'avant, évènement) -> étape d'arrivée. ``None`` : l'étape se choisit d'après la relecture posée (``_selon_la_relecture``).
@@ -42,21 +41,22 @@ _ARRIVEE: dict[tuple[str, str], str | None] = {}
 for _avant in (EN_COURS, A_CLORE, A_RELIRE, ACCORDEE):
     _ARRIVEE[(_avant, PANIER_TOUCHE)] = A_CLORE if _avant == A_CLORE else EN_COURS  # à clore, un article de plus ne rouvre pas la prise : « c'est tout » reste dit
     _ARRIVEE[(_avant, RELECTURE_POSEE)] = None
-    _ARRIVEE[(_avant, ACCORD_DONNE)] = ACCORDEE
     _ARRIVEE[(_avant, ACCORD_RETIRE)] = None
     _ARRIVEE[(_avant, ALLERGIE_A_DONNER)] = None
-    _ARRIVEE[(_avant, ENREGISTREE_EN_BASE)] = ENREGISTREE
     _ARRIVEE[(_avant, ANNULEE_EN_COURS)] = ANNULEE
     _ARRIVEE[(_avant, ANNULEE_APRES_ENREGISTREMENT)] = ANNULEE
 for _avant in (EN_COURS, A_CLORE):
     _ARRIVEE[(_avant, C_EST_TOUT_DIT)] = A_CLORE
+for _avant in (A_RELIRE, ACCORDEE):  # CMD-7 : un « oui » ne vient qu'après une relecture posée ; en cours ou à clore il est impossible (absent de la table, ``transition`` lève), comme la porte
+    _ARRIVEE[(_avant, ACCORD_DONNE)] = ACCORDEE
+for _avant in (EN_COURS, A_CLORE, A_RELIRE, ACCORDEE):
+    _ARRIVEE[(_avant, ENREGISTREE_EN_BASE)] = ENREGISTREE  # reste permis de en_cours : la reprise d'une commande d'un autre appel s'enregistre sans relecture (``changement.reprendre_la_commande_visee``), cas que la table ne dit pas (question rendue)
 for _ev in (PANIER_TOUCHE, RELECTURE_POSEE, ACCORD_DONNE, ACCORD_RETIRE, ENREGISTREE_EN_BASE):
     _ARRIVEE[(ENREGISTREE, _ev)] = ENREGISTREE  # enregistrée : ses faits peuvent encore se poser (l'accord, la relecture d'un changement), l'étape reste
-_ARRIVEE[(ENREGISTREE, ENREGISTREMENT_DEFAIT)] = None
 _ARRIVEE[(ENREGISTREE, ALLERGIE_A_DONNER)] = None  # 8b-3 (Evan 24/11 17 h 45) : une allergie dite après le « oui » retire l'accord : la relecture repart, la ligne gardée (même numéro)
 _ARRIVEE[(ENREGISTREE, ANNULEE_EN_COURS)] = ANNULEE
 _ARRIVEE[(ENREGISTREE, ANNULEE_APRES_ENREGISTREMENT)] = ANNULEE
-for _ev in (e for e in EVENEMENTS if e != ENREGISTREMENT_DEFAIT):
+for _ev in EVENEMENTS:
     _ARRIVEE[(ANNULEE, _ev)] = ANNULEE
 _ARRIVEE[(ANNULEE, PANIER_TOUCHE)] = EN_COURS  # § 17 l.407 : annuler = vider le panier ; un article dit après repart d'un panier vide, dans le même appel (plus de refus ni de « nouvelle commande »)
 
@@ -183,7 +183,6 @@ _EFFETS = {
     ACCORD_RETIRE: lambda p, d: None,
     ALLERGIE_A_DONNER: _allergie,
     ENREGISTREE_EN_BASE: _enregistree_en_base,
-    ENREGISTREMENT_DEFAIT: lambda p, d: p.__setitem__("enregistree", None),
     ANNULEE_EN_COURS: _annulee_en_cours,
     ANNULEE_APRES_ENREGISTREMENT: _annulee_apres_enregistrement,
 }
