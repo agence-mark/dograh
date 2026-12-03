@@ -30,7 +30,11 @@ from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import TRANSITIONS
 from api.services.base_client import rattachement
 from api.services.restauration.appel_et_memoire import flux
-from api.services.restauration.caisse.annulation_caisse import alerter_si_la_caisse_tient_une_annulee, dire_au_client_l_annulation_de_la_caisse
+from api.services.restauration.caisse.annulation_caisse import (
+    alerter_si_la_caisse_tient_une_annulee,
+    alerter_si_la_caisse_tient_une_echouee,
+    dire_au_client_l_annulation_de_la_caisse,
+)
 from api.services.restauration.caisse.heure_caisse import appliquer_l_heure
 from api.services.restauration.caisse.prises.envoi import STATUT_DE_L_ETAPE
 from api.services.restauration.caisse.prises.prise import ContexteDePrise, prise_de_l_etablissement
@@ -99,7 +103,8 @@ async def _commande(connexion, organization_id: int, etablissement_id: int, pris
     await liaison_db.poser_ref_fournisseur(connexion, etablissement_id, numero, ref)
     vers = STATUT_DE_L_ETAPE.get(lue["etape"])
     effet = "inchange"
-    if vers == "refusee" and actuelle["statut"] in EN_CUISINE_OU_PLUS:
+    refus_dit = vers == "refusee"
+    if refus_dit and actuelle["statut"] in EN_CUISINE_OU_PLUS:
         vers = "annulee"  # CMD-13 (E16) : un refus APRES l'acceptation est une annulation par la caisse (le graphe n'a que celle-là depuis ces statuts)
     if vers and vers != actuelle["statut"]:
         if vers in TRANSITIONS.get(actuelle["statut"], frozenset()):
@@ -107,17 +112,21 @@ async def _commande(connexion, organization_id: int, etablissement_id: int, pris
             if pas.statut == "OK":
                 await flux.emettre(organization_id, etablissement_id, "commande.statut", {"numero": numero, "de": actuelle["statut"], "vers": vers, "source": "caisse"})
                 effet = "statut"
+                motif = lue.get("motif_de_la_caisse") if refus_dit else None
+                if motif:
+                    await liaison_db.garder_le_motif_du_refus(connexion, etablissement_id, numero, motif)  # lot 19 bis (N6) : le motif n'est plus perdu, refus ou annulation qui en vient (F2)
                 if vers == "annulee":
                     await dire_au_client_l_annulation_de_la_caisse(connexion, organization_id, etablissement_id, numero)
                 if vers == "refusee":
-                    motif = lue.get("motif_de_la_caisse")
-                    if motif:
-                        await liaison_db.garder_le_motif_du_refus(connexion, etablissement_id, numero, motif)  # lot 19 bis (N6) : le motif n'est plus perdu
                     await _alerter_du_refus(connexion, organization_id, etablissement_id, numero, secours, motif)
         elif actuelle["statut"] == "annulee" and vers in EN_CUISINE_OU_PLUS:
             # CMD-12 (E15) : la caisse tient une commande annulée chez nous : l'annulation est perdue, jamais ressuscitée, mais le restaurant le sait
             await alerter_si_la_caisse_tient_une_annulee(connexion, organization_id, etablissement_id, numero, secours)
             effet = "annulation_perdue"
+        elif actuelle["statut"] in ("echec", "refusee") and vers in EN_CUISINE_OU_PLUS:
+            # suite de CMD-12 (décision du 03/12) : la caisse tient une commande que nous avons marquée échouée ou refusée : le statut reste, le restaurant est alerté (pas deux fois la même)
+            await alerter_si_la_caisse_tient_une_echouee(connexion, organization_id, etablissement_id, numero, secours)
+            effet = "echouee_tenue_par_la_caisse"
         # sinon : un message en retard (la commande est déjà plus loin) ou un pas interdit : jamais un retour en arrière
     if await appliquer_l_heure(connexion, organization_id, etablissement_id, numero, lue.get("heure_confirmee")):
         effet = "heure" if effet == "inchange" else f"{effet}+heure"

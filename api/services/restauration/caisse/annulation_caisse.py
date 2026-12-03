@@ -36,6 +36,21 @@ from loguru import logger
 RAISON_ANNULATION_PERDUE = "annulation_perdue"  # sa clé dans ``TEXTES_D_ALERTE`` : le SMS ; le courriel est ``texte_de_l_annulation_perdue``
 
 
+RAISON_ECHOUEE_TENUE_PAR_LA_CAISSE = "echouee_tenue_par_la_caisse"  # sa propre marque (CMD-9) ; le texte et le SMS sont ici, pas dans ``TEXTES_D_ALERTE``
+SMS_ECHOUEE_TENUE_PAR_LA_CAISSE = "Client {{telephone}} : commande {{numero_court}} marquée échouée chez nous mais la caisse la tient, vérifiez qu'elle n'est pas saisie deux fois."
+
+
+def texte_de_l_echouee_tenue_par_la_caisse(commande: dict) -> tuple[str, str]:
+    """Le sujet et le texte : la commande est échouée (ou refusée) chez nous, la caisse la tient : la saisie à la main ferait deux commandes."""
+    court, telephone = identite_de_la_commande(commande)
+    corps = (
+        f"La caisse tient la commande {court}, que nous avons marquée échouée : vérifiez qu'elle n'est pas saisie deux fois.\n"
+        f"The till holds order {court}, which we marked as failed: check it is not entered twice.\n\n"
+        f"Téléphone : {(commande.get('client') or {}).get('telephone') or NUMERO_MASQUE}\n"
+    )
+    return f"Commande {court} tenue par la caisse : à ne pas saisir deux fois / held by the till", corps
+
+
 def texte_de_l_annulation_perdue(commande: dict, essais: int) -> tuple[str, str]:
     """Le sujet et le texte : la commande est annulée chez nous mais la caisse ne l'a pas su ; une personne doit l'annuler en caisse (ou vérifier qu'elle n'y est pas)."""
     court, telephone = identite_de_la_commande(commande)
@@ -85,16 +100,27 @@ async def dire_l_annulation(
         return False
 
 
-async def _alerter(connexion: Connexion, organization_id: int | None, etablissement_id: int, numero: str, essais: int, secours: Secours) -> bool:
+async def _echelle(connexion: Connexion, organization_id: int | None, etablissement_id: int, commande: dict, raison: str, modele_sms: str, cle: str) -> dict[str, Any]:
+    """L'échelle de secours d'une alerte au texte propre : SMS au gérant, jamais de ticket (il la ferait préparer)."""
+    return await secours_de_la_commande(connexion, organization_id, etablissement_id, commande, raison, modele_sms=modele_sms, ticket=False, cle=cle)
+
+
+async def _alerter(
+    connexion: Connexion, organization_id: int | None, etablissement_id: int, numero: str, essais: int, secours: Secours, raison: str = RAISON_ANNULATION_PERDUE
+) -> bool:
     """``False`` : aucun canal n'est parti (R2) ; ``True`` : au moins un, ou rien à dire (commande absente)."""
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None:
         return True
-    sujet, texte = texte_de_l_annulation_perdue(commande, essais)
+    echouee = raison == RAISON_ECHOUEE_TENUE_PAR_LA_CAISSE
+    sujet, texte = texte_de_l_echouee_tenue_par_la_caisse(commande) if echouee else texte_de_l_annulation_perdue(commande, essais)
     # 10B-d : le SMS dit « annulez-la en caisse » (la commande, elle, EST en caisse), jamais « NON transmise » ; pas de ticket (il la ferait préparer)
-    bilan: Any = await secours_de_la_commande(
-        connexion, organization_id, etablissement_id, commande, RAISON_ANNULATION_PERDUE, modele_sms=TEXTES_D_ALERTE[RAISON_ANNULATION_PERDUE].sms, ticket=False,
-        cle=f"alerte:{etablissement_id}:{numero}:{RAISON_ANNULATION_PERDUE}")
+    cle = f"alerte:{etablissement_id}:{numero}:{raison}"
+    if echouee:  # sa raison n'est pas dans ``TEXTES_D_ALERTE`` (``envoi_caisse.py``, A-3 en pause) : son SMS est écrit ici
+        bilan: Any = await _echelle(connexion, organization_id, etablissement_id, commande, raison, SMS_ECHOUEE_TENUE_PAR_LA_CAISSE, cle)
+    else:
+        bilan = await secours_de_la_commande(
+            connexion, organization_id, etablissement_id, commande, RAISON_ANNULATION_PERDUE, modele_sms=TEXTES_D_ALERTE[RAISON_ANNULATION_PERDUE].sms, ticket=False, cle=cle)
     logger.info(f"[.mark] Order {numero}: cancellation rescue ladder {bilan}")
     courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the cancellation rescue message")
     return courriel_parti or bilan["sms"] > 0
@@ -114,6 +140,24 @@ async def alerter_si_la_caisse_tient_une_annulee(
             quoi=f"Order {numero}: the till still holds a cancelled order")
     except Exception as erreur:  # noqa: BLE001
         logger.error(f"[.mark] Order {numero}: alerting about the lost cancellation failed: {type(erreur).__name__}")
+        return "perdu"
+
+
+async def alerter_si_la_caisse_tient_une_echouee(
+    connexion: Connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours | None = None
+) -> str:
+    """Suite de CMD-12 (décision du coordinateur, 03/12) : la caisse dit « acceptée » (ou plus loin) d'une commande que nous avons marquée ``echec`` ou ``refusee`` : le restaurant l'a
+    peut-être saisie à la main, il ne doit pas la saisir deux fois. UNE alerte, sa propre marque (CMD-9) ; la commande garde son statut. Ne lève jamais (R1)."""
+    raison = RAISON_ECHOUEE_TENUE_PAR_LA_CAISSE
+    try:
+        return await marquer_puis_alerter(
+            connexion, lambda: liaison_db.marquer_l_alerte(connexion, etablissement_id, numero, raison),
+            lambda: _alerter(connexion, organization_id, etablissement_id, numero, 0, secours or secours_par_defaut, raison),
+            defaire=lambda: liaison_db.defaire_l_alerte(connexion, etablissement_id, numero, raison),
+            confirmer=lambda: liaison_db.confirmer_l_alerte(connexion, etablissement_id, numero, raison),
+            quoi=f"Order {numero}: the till holds an order we marked as failed")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[.mark] Order {numero}: alerting about the failed order held by the till failed: {type(erreur).__name__}")
         return "perdu"
 
 
