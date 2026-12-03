@@ -351,7 +351,7 @@ async def test_l3_m_le_oui_avec_une_autre_heure_rend_la_mise_de_cote_avec_la_nou
     assert (r.get("question") or {}).get("type") == "recapitulatif", r
     r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
     assert r["statut"] == "ENREGISTREE", r
-    assert sorted(x["debut"].strftime("%H:%M") for x in await _les_reservations(salle) if x["prenom"] == "Bob") == ["21:00"], await _les_reservations(salle)
+    assert sorted(x["debut"].strftime("%H:%M") for x in await _les_reservations(salle) if x["prenom"] == "Bob") == ["20:00"], await _les_reservations(salle)  # la base dit l'UTC : 21 h à Paris
 
 
 async def test_l3_m_le_oui_avec_un_autre_jour_rend_la_mise_de_cote_avec_le_nouveau_jour(salle, monkeypatch):
