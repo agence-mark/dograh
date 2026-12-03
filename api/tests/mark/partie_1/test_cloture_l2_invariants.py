@@ -37,7 +37,7 @@ PREUVES: dict[str, tuple[str, str]] = {
     "INV-21": ("partie_1/test_p1f_lot10b_c_changer.py", "test_marque_reglable_et_difference"),
     "INV-32": ("partie_1/test_cloture_b7_simultanes.py", "test_deux_reservations_pour_la_derniere_place_vu_rouge_sans_le_verrou_du_jour"),
     "INV-40": ("partie_1/test_p1f_correctifs_c1_inconnu.py", "test_temoin_le_titulaire_connait_l_allergie_de_sa_commande"),
-    "INV-41": ("partie_1/test_p1f_correctifs_d2_36_rappel_seulement_avec_un_numero.py", "test_ni_ligne_ni_numero_dicte_aucun_fait_de_rappel"),
+    "INV-41": ("partie_1/test_p1f_correctifs_d2_36_rappel_seulement_avec_un_numero.py", "test_commande_en_panne_sans_aucun_numero_aucun_fait_de_rappel"),  # R-2 : la réservation ne promet plus de rappel, la preuve reste celle de la commande en panne
     "INV-42": ("test_sms.py", "test_eteint_par_defaut_aucun_sms"),
     "INV-43": ("partie_1/test_p1f_lot7c5_relance_du_modele.py", "test_c3_une_seule_relance_du_fait_par_tour_de_la_personne"),
     "INV-50": ("partie_1/test_p1f_lot7c6_phrases_du_code.py", "test_la_liste_fermee_des_phrases_du_code_est_celle_de_la_decision_du_25_11"),
@@ -343,7 +343,6 @@ def test_inv26_la_mention_double_possible_tient_sur_une_ligne_en_largeur_normale
 
 # ------------------------------------------------------------------------------------------------------------------- D. la réservation
 
-@pytest.mark.xfail(strict=True, reason="R-2 (99-a-valider) : après une annulation dans l'appel, la nouvelle réservation est refusée (lot 3, attendu de test_67 à changer avec la décision)")
 async def test_inv31_une_reservation_vivante_par_appel_une_nouvelle_apres_annulation(salle, monkeypatch):  # noqa: F811
     """Client réserve samedi pour quatre / « J'annule. » / « Oui. » / « Plutôt dimanche pour deux, au nom de Bob. » / « Oui. » : une seconde réservation est prise,
     une seule vivante."""
@@ -361,6 +360,59 @@ async def test_inv31_une_reservation_vivante_par_appel_une_nouvelle_apres_annula
         r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
     assert await essai.nombre_de_reservations() == 2, r
     assert await INV.inv31_une_reservation_vivante_par_appel(salle.c) == []
+
+
+async def test_inv31b_une_reservation_d_un_autre_appel_annulee_ici_une_nouvelle_se_prend(salle, monkeypatch):  # noqa: F811
+    """R-2 étendu (décision du coordinateur 02/12 21 h 15) : Client « J'annule ma réservation de samedi (prise hier). » / « Oui. » / « Plutôt dimanche pour deux, au nom de Bob. » / « Oui. » :
+    la réservation de dimanche est prise, une seule vivante par appel."""
+    from api.db.bases_clients.restauration_reservation import creer_reservation
+    from api.tests.mark.partie_1.porte_essai_reservation import EssaiReservation
+    from api.tests.mark.test_restauration_reservation import demande
+
+    ancienne = (await creer_reservation(salle.c, salle.a, demande(appel_id="hier"))).faits["numero"]
+    essai = EssaiReservation(salle, monkeypatch)
+    await essai.tour("ma réservation de samedi", retrouver_une_reservation_enregistree={"nom": "Alice", "jour": "samedi"})
+    assert essai.etat.get("cible") == ancienne
+    r = await essai.tour("j'annule", annuler_une_reservation_enregistree=True)
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ANNULEE" and await salle.c.fetchval("SELECT statut FROM mark.resto_reservation WHERE numero = $1::uuid", ancienne) == "annulee", r
+    r = await essai.tour("et plutôt dimanche à vingt heures pour deux au nom de Bob", personnes=2, jour="dimanche", heure="vingt heures", nom="Bob")
+    if (r.get("question") or {}).get("id"):
+        r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    vivantes = await salle.c.fetch("SELECT numero FROM mark.resto_reservation WHERE statut = 'confirmee' AND prenom = 'Bob'")
+    assert len(vivantes) == 1, r
+
+
+@pytest.mark.parametrize("paroles, heure, dite", [
+    (["et plutôt dimanche à vingt heures pour deux au nom de Bob"], "vingt heures", True),
+    (["Une table dimanche à vingt heures pour deux, au nom de Bob."], "vingt heures", True),  # premier tour de l'appel
+    (["à 20 h pour deux"], "20:00", True),
+    (["vers vingt heures pour deux personnes"], "vingt heures", True),
+    (["samedi à vingt heures", "deux personnes"], "20:00", True),  # deux paroles : « deux » de la suivante n'est pas des minutes
+    (["à vingt heures trente pour deux"], "20:30", True),
+    # témoins : une heure jamais dite reste refusée
+    (["dimanche pour deux au nom de Bob"], "vingt heures", False),
+    (["à vingt heures trente pour deux"], "20:00", False),
+    (["à vingt heures pour deux"], "20:02", False),
+])
+def test_inv31c_l_heure_dite_avant_le_nombre_de_personnes_est_dite(paroles, heure, dite):
+    """Décision de Pierre du 02/12 21 h 31 (INV-31b) : Client « Et plutôt dimanche à vingt heures pour deux au nom de Bob. » : l'heure est dite (vingt heures,
+    jamais 20 h 02 lu à travers « pour ») ; une heure qu'il n'a pas dite reste refusée (barrière des valeurs dites, D57)."""
+    from api.services.actions_communes.forme import valeur_dite_par_elle
+
+    assert valeur_dite_par_elle(heure, "heure", paroles) is dite
+
+
+async def test_inv31d_premier_tour_une_table_dimanche_a_vingt_heures_pour_deux(salle, monkeypatch):  # noqa: F811
+    """Client « Une table dimanche à vingt heures pour deux, au nom de Bob. » / « Oui. », premier tour de l'appel (aucun « vingt heures » dit avant) :
+    la réservation est prise (décision de Pierre du 02/12 21 h 31, barrière des valeurs dites)."""
+    from api.tests.mark.partie_1.porte_essai_reservation import EssaiReservation
+
+    essai = EssaiReservation(salle, monkeypatch)
+    r = await essai.tour("Une table dimanche à vingt heures pour deux, au nom de Bob.", personnes=2, jour="dimanche", heure="vingt heures", nom="Bob")
+    assert (r.get("question") or {}).get("id"), r
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert len(await salle.c.fetch("SELECT numero FROM mark.resto_reservation WHERE statut = 'confirmee' AND prenom = 'Bob'")) == 1, r
 
 
 async def test_inv33_une_reservation_annulee_ne_revit_jamais_une_passee_est_figee(salle):  # noqa: F811
@@ -382,7 +434,6 @@ async def test_inv33_une_reservation_annulee_ne_revit_jamais_une_passee_est_fige
     assert figee.statut == "REFUSEE" and figee.faits.get("detail") == "passee", figee
 
 
-@pytest.mark.xfail(strict=True, reason="Case 23 (98, P8) : une réservation de samedi se pointe « arrivée » dès jeudi (lot 3)")
 async def test_inv34_pointer_seulement_a_partir_du_jour_de_la_reservation(salle):  # noqa: F811
     """Jeudi midi, l'équipe pointe « arrivée » la réservation de samedi soir : refusé ; samedi, accepté."""
     from api.db.bases_clients import horloge
@@ -394,6 +445,25 @@ async def test_inv34_pointer_seulement_a_partir_du_jour_de_la_reservation(salle)
     assert await poser_le_statut(salle.c, salle.a, numero, "honoree", "equipe") is False
     with horloge.remplacer(salle.base, SAMEDI_20H):
         assert await poser_le_statut(salle.c, salle.a, numero, "honoree", "equipe") is True
+
+
+async def test_inv34b_pointer_le_jour_de_la_reservation_se_compte_a_l_heure_du_restaurant(salle):  # noqa: F811
+    """02-reservation case 23 (passage de minuit) : samedi 0 h 30 à Paris (vendredi 23 h 30 en UTC), l'équipe pointe « absente » la réservation de samedi soir :
+    accepté, c'est déjà le jour de la réservation au restaurant ; vendredi 23 h 30 à Paris : refusé."""
+    from datetime import timedelta
+
+    from api.db.bases_clients import horloge
+    from api.db.bases_clients.restauration_reservation import creer_reservation
+    from api.db.bases_clients.restauration_salle_ecran import poser_le_statut
+    from api.tests.mark.test_restauration_reservation import SAMEDI_20H, demande
+
+    numero = (await creer_reservation(salle.c, salle.a, demande())).faits["numero"]
+    samedi_minuit_et_demie = SAMEDI_20H.replace(hour=0, minute=30)
+    assert samedi_minuit_et_demie.utcoffset() and (samedi_minuit_et_demie - samedi_minuit_et_demie.utcoffset()).day == 13  # vendredi en UTC
+    with horloge.remplacer(salle.base, samedi_minuit_et_demie - timedelta(hours=1)):
+        assert await poser_le_statut(salle.c, salle.a, numero, "absente", "equipe") is False
+    with horloge.remplacer(salle.base, samedi_minuit_et_demie):
+        assert await poser_le_statut(salle.c, salle.a, numero, "absente", "equipe") is True
 
 
 # ------------------------------------------------------------------------------------------------------------------- E. réglages, sens, portail, vente

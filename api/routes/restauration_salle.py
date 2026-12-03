@@ -107,12 +107,18 @@ async def put_creneaux(corps: CreneauxDemandes, etablissement_id: int = Path(ge=
 async def post_statut(
     corps: StatutDemande, etablissement_id: int = Path(ge=1, le=10**12), reservation_id: uuid.UUID = Path(), user: UserModel = Depends(get_user_with_selected_organization)
 ) -> OkSalle:
-    """Mark a booking arrived (``honoree``), absent, or confirmed again. A cancelled booking no longer changes (404)."""
+    """Mark a booking arrived (``honoree``), absent, or confirmed again. A cancelled booking no longer changes (404); arrived or absent before the day of the booking: 409."""
 
     async def geste(connexion, auteur):
-        return await salle_db.poser_le_statut(connexion, etablissement_id, str(reservation_id), corps.statut, auteur)
+        if await salle_db.poser_le_statut(connexion, etablissement_id, str(reservation_id), corps.statut, auteur):
+            return "ok"
+        # 02-reservation case 23 (choix du coordinateur du 02/12) : un pointage trop tôt dit sa raison, jamais « introuvable »
+        return "trop_tot" if await salle_db.pas_encore_le_jour(connexion, etablissement_id, str(reservation_id)) else None
 
-    if not await _avec_la_base(user, etablissement_id, geste):
+    issue = await _avec_la_base(user, etablissement_id, geste)
+    if issue == "trop_tot":
+        raise refus(409, "Not yet the day of the booking: it is marked arrived or absent from its day on.")
+    if issue is None:
         raise refus(404, "Row not found.")
     await flux.emettre(user.selected_organization_id, etablissement_id, "reservation.changee", {"reservation_id": str(reservation_id)})
     return OkSalle(ok=True)

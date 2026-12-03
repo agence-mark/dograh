@@ -366,6 +366,7 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
     reponse = RC.reponse_donnee(fiche, question_avant, bool(question_avant))  # RC15 : sans ``reponse``, la fiche vaut « autre » pour la question posée (mécanisme commun) : elle reste posée
     reponse_refusee = False
     ctx.operations = []
+    ctx.mise_de_cote_rendue = None
     deja_enregistree = bool(moteur.reservation_de_l_appel(e))
 
     def noter(nom: str, r: Resultat, op: str | None = None) -> None:
@@ -388,6 +389,12 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
         noter("retrouver_une_reservation_enregistree",
               await moteur.retrouver_une_reservation(ctx.source, e, ctx.appelant, nom=lire_un_texte(retrouver, "nom"), jour=lire_un_texte(retrouver, "jour")), "retrouver")
         executees.append("retrouver_une_reservation_enregistree")
+    if e.get("mise_de_cote") and question_avant is not None and question_avant.get("type") != "annulation":
+        # 03/12 02 h 48 (1) : une AUTRE question a pris la place (le client est passé à autre chose) : ce qui était mis de côté ne revient pas plus tard, mais n'est pas perdu : il est transmis
+        # à l'équipe, par la même écriture que le « non » (une seule entrée par appel ; la mise de côté est retirée par ce geste)
+        transmettre_la_mise_de_cote_gardee(ctx.fiche)
+        e.pop("mise_de_cote", None)
+    # 03/12 02 h 36 (k) : sans aucune question posée (la panne ou la réponse « autre » ont fermé celle de l'annulation), elle reste gardée : rendue à l'annulation faite, transmise à la fin
     if reponse and _accord_avec_une_valeur_nouvelle(e, question_avant, reponse, fiche, ecartees, ctx.appelant.telephone_affiche):
         # Pierre 14 : « oui, mais prenez plutôt le 06… » : un accord qui porte une valeur NOUVELLE n'enregistre pas l'ancienne relecture (la réservation partait avec le numéro affiché,
         # le SMS vers lui, puis le changement ne disait rien) : la valeur s'applique d'abord, la relecture est refaite et le « oui » viendra après
@@ -396,6 +403,21 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
         op, r = await _repondre(ctx, e, question_avant, reponse)
         noter("reponse", r, op)
         executees.append("reponse")
+        if (question_avant or {}).get("type") == "annulation" and e.get("mise_de_cote"):
+            # 03/12 02 h 36 (k) : la mise de côté reste gardée tant que la question d'annulation est posée (relecture non partie, panne de la source, réponse « autre ») ; elle n'est rendue
+            # qu'à l'annulation FAITE, transmise qu'au « non » ; encore gardée à la fin de l'appel, elle est transmise à l'équipe (``transmettre_la_mise_de_cote_gardee``)
+            if op == "annuler" and r.statut in ("OK", "DEJA_FAIT"):
+                mise = e.pop("mise_de_cote")
+                mise.pop(LIGNE_DE_RAPPEL, None)
+                # (m) remplace (l) : « oui, mais plutôt à 21 h » : la mise de côté est rendue avec la nouvelle valeur par-dessus ; le « oui » annule, le modèle relit
+                ctx.mise_de_cote_rendue = _la_mise_de_cote_avec_ce_que_le_oui_dit(mise, fiche, ecartees)
+            elif reponse.get("sens") == "refuse":
+                mise = e.pop("mise_de_cote")
+                # 03/12 02 h 11 (i) : le « non » garde la première ; la seconde suit la règle de la seconde réservation : refusée en le disant, transmise à l'équipe avec ses détails
+                noter("en_plus_de_la_premiere", moteur._seconde_reservation_refusee(
+                    moteur.reservation_de_l_appel(e) or e.get("cible"), jour=mise.get("jour"), heure=mise.get("heure"), personnes=lire_un_entier(mise.get("personnes")),
+                    prenom=mise.get("nom"), telephone=mise.get("telephone") or mise.get(LIGNE_DE_RAPPEL), precision=mise.get("precision")))
+                executees.append("en_plus_de_la_premiere")
         reponse_refusee = r.statut == "REFUSEE"   # P1 : l'acceptation d'un changement qui ne peut pas se faire dit sa raison ; ses valeurs redites ne le redemandent pas
     if fiche.get("annuler_une_reservation_enregistree") is True:
         if not (e.get("cible") or moteur.reservation_de_l_appel(e)):
@@ -418,9 +440,27 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
         e.setdefault("brouillon", {})["note"] = str(valeurs["precision"]).strip()[: moteur.NOTE_MAX]
         noter("precision", Resultat("OK", {"precision_gardee": True}), "precision")
         valeurs = {}
+    if fiche.get("annuler_une_reservation_enregistree") is True and fiche.get("en_plus_de_la_premiere") is True and e.get("annulation") and valeurs:
+        # 03/12 01 h 50 (b), R-2 : « annulez samedi et réservez aussi dimanche » : la question d'annulation d'abord, la case « en plus » ne joue pas ; la nouvelle se prend après le « oui ».
+        # 03/12 02 h 11 (f) : seulement si la case « en plus » est remplie ; sans elle c'est un déplacement, relu avec « oui » (02 h 03). (h) (i) : les valeurs sont mises de côté, rendues au « oui », transmises au « non »
+        e["mise_de_cote"] = dict(valeurs)
+        if (ligne := _numero_de_rappel(ctx)):
+            e["mise_de_cote"][LIGNE_DE_RAPPEL] = ligne  # la fin de l'appel n'a plus l'appel : le numéro où rappeler est gardé avec elle (jamais rendu au modèle)
+        valeurs = {}
+    et_aussi = fiche.get("en_plus_de_la_premiere") is True and not (fiche.get("annuler_une_reservation_enregistree") is True and e.get("annulation"))  # 02 h 11 (f) : seul le couple annulation + « en plus » est écarté ici
+    vivante = moteur.reservation_de_l_appel(e) or e.get("cible")  # celle de cet appel, ou une retrouvée (prise dans un autre appel) : « et aussi » ne déplace ni l'une ni l'autre
+    if et_aussi and vivante and not valeurs and not moteur.annulee_dans_l_appel(e):
+        # « et aussi une autre table » sans rien de plus : la première est gardée, le modèle reçoit ce qui manque pour la demande de plus (jamais le silence)
+        noter("en_plus_de_la_premiere", moteur._en_plus_sans_valeur())
+        executees.append("en_plus_de_la_premiere")
     if valeurs:
         personnes = lire_un_entier(valeurs.get("personnes")) if "personnes" in valeurs else None
-        if e.get("cible"):  # R01 : après l'enregistrement (ou une réservation retrouvée), ce qu'elle dit change CETTE réservation
+        # 03/12 01 h 50 (c) : la case « en plus » n'agit que si la demande dit un jour ou une heure (une réservation de plus en a un) ; sinon (« on sera cinq ») c'est un changement de la première
+        if et_aussi and vivante and (valeurs.get("jour") or valeurs.get("heure")) and not moteur.annulee_dans_l_appel(e):
+            # Pierre 02/12 21 h 45 : « et aussi dimanche… » est une réservation DE PLUS, jamais un changement de la première : refus rendu au modèle, première intacte, demande écrite pour l'équipe
+            noter("en_plus_de_la_premiere", moteur._seconde_reservation_refusee(
+                vivante, jour=valeurs.get("jour"), heure=valeurs.get("heure"), personnes=personnes, prenom=valeurs.get("nom"), telephone=valeurs.get("telephone"), precision=valeurs.get("precision")))
+        elif e.get("cible") and not moteur.annulee_dans_l_appel(e):  # R01 : après l'enregistrement (ou une réservation retrouvée), ce qu'elle dit change CETTE réservation ; R-2 : annulée dans l'appel, c'est une nouvelle demande
             noter("modifier", await moteur.modifier(
                 ctx.source, e, ctx.appelant, jour=valeurs.get("jour"), heure=valeurs.get("heure"), personnes=personnes, prenom=valeurs.get("nom"),
                 note=valeurs.get("precision")))
@@ -470,21 +510,58 @@ def _numero_de_rappel(ctx: Any) -> str | None:
     return moteur._vers_e164(dit) if dit else None
 
 
+LIGNE_DE_RAPPEL = "numero_de_rappel_de_la_ligne"  # clé de la mise de côté : le numéro de la ligne d'où le client appelle (jamais dit au modèle)
+
+
+def _la_mise_de_cote_avec_ce_que_le_oui_dit(mise: dict[str, Any], fiche: dict[str, Any], ecartees: set[str]) -> dict[str, Any]:
+    """03/12 03 h 06 (m), qui remplace (l) : la parole du « oui » porte un autre jour ou une autre heure que ceux mis de côté (« Oui, mais plutôt à 21 h. ») : la mise de côté est rendue AVEC la
+    nouvelle valeur par-dessus ; le reste dit (nombre, nom, numéro, précision) n'est pas perdu. Le même jour et la même heure redits ne changent rien."""
+    def propre(v: Any) -> str:
+        return " ".join(str(v).split()).casefold()
+
+    rendue = dict(mise)
+    for k in ("jour", "heure"):
+        if fiche.get(k) not in (None, "", []) and k not in ecartees and propre(fiche[k]) != propre(mise.get(k)):
+            rendue[k] = fiche[k]
+    return rendue
+
+
+def transmettre_la_mise_de_cote_gardee(fiche_de_l_appel: Any) -> bool:
+    """03/12 02 h 36 (k), à la fin de l'appel : la réservation mise de côté encore gardée (la question d'annulation n'a jamais reçu sa réponse) est transmise à l'équipe avec ses détails, par la même
+    écriture que la seconde réservation refusée (``_transmettre_la_demande_a_l_equipe``) ; une seule fois (la mise de côté est retirée après). ⛔ Ne lève jamais. ``True`` si elle a été écrite."""
+    try:
+        e = fiche_de_l_appel.get(moteur.CLE) if isinstance(fiche_de_l_appel, dict) else None
+        mise = e.get("mise_de_cote") if isinstance(e, dict) else None
+        if not isinstance(mise, dict):
+            return False
+        e.pop("mise_de_cote", None)
+        ctx = SimpleNamespace(fiche=fiche_de_l_appel, appel={}, etat=e, organization_id=None)
+        return _transmettre_la_demande_a_l_equipe(ctx, {
+            "jour": mise.get("jour"), "heure": mise.get("heure"), "personnes": lire_un_entier(mise.get("personnes")), "prenom": mise.get("nom"),
+            "telephone": mise.get("telephone") or mise.get(LIGNE_DE_RAPPEL), "precision": mise.get("precision")})
+    except Exception as erreur:  # noqa: BLE001 -- la fin de l'appel ne casse jamais
+        logger.error(f"[.mark] Reservation: reserved request kept aside not passed to the team: {erreur!r}")
+        return False
+
+
 def _transmettre_la_demande_a_l_equipe(ctx: Any, demande: Any) -> bool:
-    """Lot 7b-B (reprise 2, ligne 67) : la nouvelle réservation demandée après l'annulation de celle de l'appel est écrite pour l'équipe dans la liste des rappels de l'appel (la même que la
-    commande en panne), une seule entrée par appel, remplacée si la demande change. ``True`` si elle est écrite ET qu'un numéro l'accompagne (D2-36 : sans numéro, la demande reste
-    écrite pour l'équipe mais « l'équipe le rappelle » n'est pas un fait : le code ne le rend pas, le modèle ne le promet pas)."""
+    """Décision de Pierre 02/12 21 h 45 (reprise de la transmission retirée par dab95965e, adaptée) : la seconde réservation demandée sans annulation est écrite pour l'équipe dans la liste des
+    rappels de l'appel (la même que la commande en panne) avec TOUS les détails dits (jour, heure, personnes, nom, précision, numéro) ; une entrée par demande distincte (03/12 03 h 06 (n)), la même
+    demande redite ne la double pas. ``True`` si elle est écrite ET qu'un numéro l'accompagne (D2-36, RI7 / INV-41 : sans numéro, la demande reste écrite mais « l'équipe
+    rappelle » n'est pas un fait : le code ne le rend pas, le modèle ne le promet pas)."""
     if not isinstance(ctx.fiche, dict):
         return False
     d = demande if isinstance(demande, dict) else {}
-    objet = ", ".join(str(x) for x in (f"{d['personnes']} personnes" if d.get("personnes") else None, d.get("jour"), d.get("heure"), d.get("prenom")) if x) or None
-    entree = {"origine": ORIGINE_RESERVATION, "mode": "rappel", "numero": _numero_de_rappel(ctx), "objet": objet, "souhait": None,
+    objet = ", ".join(str(x) for x in (f"{d['personnes']} personnes" if d.get("personnes") else None, d.get("jour"), d.get("heure"), d.get("prenom"), d.get("precision")) if x) or None
+    numero = (moteur._vers_e164(d["telephone"]) if d.get("telephone") else None) or _numero_de_rappel(ctx)  # le numéro dicté avec cette demande d'abord
+    entree = {"origine": ORIGINE_RESERVATION, "mode": "rappel", "numero": numero, "objet": objet, "souhait": None,
               "le": horloge(getattr(ctx, "organization_id", None)).maintenant().isoformat()}
     liste = ctx.fiche.get(CLE_RAPPEL)
     if not isinstance(liste, list):
         liste = ctx.fiche[CLE_RAPPEL] = []
     for i, ancienne in enumerate(liste):
-        if isinstance(ancienne, dict) and ancienne.get("origine") == ORIGINE_RESERVATION:
+        # 03/12 03 h 06 (n) : une entrée par demande DISTINCTE (jamais une qui en efface une autre) ; la même demande redite (même objet) reste une seule, remise à jour
+        if isinstance(ancienne, dict) and ancienne.get("origine") == ORIGINE_RESERVATION and ancienne.get("objet") == entree["objet"]:
             liste[i] = entree
             return bool(entree["numero"])
     liste.append(entree)
@@ -496,13 +573,14 @@ OPERATIONS_QUI_ECRIVENT = ("reserver", "modifier", "annuler")  # les gestes de l
 
 
 def _refus_du_metier(ctx: Any, dernier: Resultat | None) -> tuple[list[dict], bool]:
-    """Les refus du métier que le modèle dit (une réservation par appel, la capacité non réglée, un refus du module), et si la demande a été transmise à l'équipe."""
+    """Les refus du métier que le modèle dit (une réservation vivante par appel, la capacité non réglée, un refus du module). R-2 (02/12) : après une annulation dans l'appel, une nouvelle
+    réservation se prend ; plus rien n'est « transmis à l'équipe » pour cela."""
     metier: list[dict] = []
     transmise = False
     if dernier is not None and dernier.statut == "DEJA_FAIT" and (dernier.faits or {}).get("raison") == "deja_une_reservation_dans_cet_appel":
-        if (dernier.faits or {}).get("deja_annulee"):  # Pierre F : la réservation de l'appel est annulée ; une nouvelle ne se prend pas ici, l'équipe la prend
+        if (dernier.faits or {}).get("en_plus_de_la_premiere"):  # Pierre 02/12 21 h 45 : une réservation de plus ne se prend pas ici, l'équipe la prend
             transmise = _transmettre_la_demande_a_l_equipe(ctx, dernier.faits.get("demande"))
-            une_par_appel = "dis-lui que tu ne prends qu'une réservation par appel"
+            une_par_appel = "dis-lui que tu ne prends qu'une réservation par appel et que la première est gardée"
             metier.append({"raison": "deja_une_reservation_dans_cet_appel", "cases": [],
                            "a_faire": f"{une_par_appel}, que sa demande est transmise et que l'équipe le rappelle" if transmise else une_par_appel})  # la transmission n'est dite que si elle est faite
         else:
@@ -571,6 +649,11 @@ def _enveloppe(ctx: Any, resultats: list[dict], executees: list[str], refus: lis
         a_faire = CONSIGNE_UNE_QUESTION_POUR_LES_DEUX
     if not a_faire and textes.get("a_faire"):
         a_faire = str(textes["a_faire"])  # C6 n° 8 : la relecture, dite par le modèle
+    mise_de_cote = getattr(ctx, "mise_de_cote_rendue", None)
+    if mise_de_cote and dernier is not None:
+        faits["reservation_mise_de_cote"] = en_json(mise_de_cote)
+        a_faire = (f"{a_faire}. " if a_faire else "") + ("elle avait demandé aussi la réservation mise de côté des faits : relis-la-lui (jour, heure, nombre de personnes, nom) et demande-lui "
+                                                         "si tu la prends, en une seule question ; puis mets ses valeurs dans les cases")
     if dernier is not None and dernier.statut == "INTROUVABLE" and not a_faire:
         # P2 : le code dit qu'il n'y a pas de réservation à ce nom et ce jour, puis la suite : une autre recherche une fois, ensuite l'équipe
         if J.fois(e, moteur.RECHERCHE_SANS_RESULTAT) >= seuil_de_sortie(ctx.configurations, CLE_RESERVATION, DEFAULT_RESERVATION_FOIS_AVANT_LA_SORTIE):
@@ -595,13 +678,11 @@ def _enveloppe(ctx: Any, resultats: list[dict], executees: list[str], refus: lis
 
 
 def refuse_a_dire(dernier: Any) -> bool:
-    """Le dernier retour du module est un refus que le modèle doit dire : un refus ou un introuvable, la règle « une seule réservation par appel » (la réservation de l'appel est annulée),
-    la capacité non réglée. Rien pour le reste."""
+    """Le dernier retour du module est un refus que le modèle doit dire : un refus ou un introuvable, la capacité non réglée. Rien pour le reste."""
     if dernier is None:
         return False
-    faits = dernier.faits or {}
     return (dernier.statut in ("REFUSEE", "INTROUVABLE")
-            or (dernier.statut == "DEJA_FAIT" and faits.get("raison") == "deja_une_reservation_dans_cet_appel" and bool(faits.get("deja_annulee")))
+            or (dernier.statut == "DEJA_FAIT" and (dernier.faits or {}).get("raison") == "deja_une_reservation_dans_cet_appel" and bool((dernier.faits or {}).get("en_plus_de_la_premiere")))
             or (dernier.statut == "INCOMPLETE" and dernier.manque == "capacite"))
 
 
@@ -614,6 +695,7 @@ poser_l_issue = ISSUES.poser_l_issue
 
 def issue_de_fin_d_appel(fiche_de_l_appel: Any) -> str | None:
     """L'appel finit avec une réservation commencée, ni enregistrée ni retrouvée, et aucune issue posée : ``reservation_abandonnee`` (son code réglé)."""
+    transmettre_la_mise_de_cote_gardee(fiche_de_l_appel)  # 03/12 02 h 36 (k) : le geste de fin d'appel de la réservation, joué par le même crochet que l'issue (jamais l'issue elle-même)
     return ISSUES.issue_de_fin_d_appel(fiche_de_l_appel, CLE_ISSUES_REGLEES, "reservation_abandonnee", lambda f: moteur.reservation_commencee(f.get(moteur.CLE) or {}))
 
 

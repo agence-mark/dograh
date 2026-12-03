@@ -208,16 +208,30 @@ async def ecrire_les_creneaux(connexion: asyncpg.Connection, etablissement_id: i
 
 
 async def poser_le_statut(connexion: asyncpg.Connection, etablissement_id: int, numero: str, statut: str, auteur: str) -> bool:
-    """Marque une réservation arrivée (``honoree``), absente, ou la remet à confirmée. Une réservation annulée ne change plus. Faux : introuvable ou annulée."""
+    """Marque une réservation arrivée (``honoree``), absente, ou la remet à confirmée. Une réservation annulée ne change plus. Faux : introuvable ou annulée,
+    ou (arrivée / absente) pas encore le jour de la réservation : ``02-reservation`` case 23 (INV-34, ``déduit P8``), le jour compté dans le fuseau de l'établissement."""
     if statut not in STATUTS_CHOISIS:
         raise ValueError(f"Statut hors liste : {statut!r}")
+    fuseau = await fuseau_de(connexion, etablissement_id)
     async with connexion.transaction():
         await poser_session(connexion, "mark", auteur)
         r = await connexion.execute(
-            "UPDATE mark.resto_reservation SET statut = $3, maj_le = $4 WHERE numero = $1::uuid AND site_id = $2 AND statut <> 'annulee'",
-            numero, etablissement_id, statut, await maintenant(connexion),
+            "UPDATE mark.resto_reservation SET statut = $3, maj_le = $4 WHERE numero = $1::uuid AND site_id = $2 AND statut <> 'annulee' "
+            "AND (NOT $6::boolean OR (debut AT TIME ZONE $5)::date <= ($4::timestamptz AT TIME ZONE $5)::date)",
+            numero, etablissement_id, statut, await maintenant(connexion), fuseau, statut in ("honoree", "absente"),
         )
     return r.endswith("1")
+
+
+async def pas_encore_le_jour(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
+    """Vrai si la réservation existe, n'est pas annulée et que son jour n'est pas encore venu au restaurant (fuseau de l'établissement) : la raison d'un pointage refusé
+    par ``poser_le_statut`` (02-reservation case 23), dite à l'écran au lieu d'« introuvable ». Lecture seule."""
+    fuseau = await fuseau_de(connexion, etablissement_id)
+    return bool(await connexion.fetchval(
+        "SELECT 1 FROM mark.resto_reservation WHERE numero = $1::uuid AND site_id = $2 AND statut <> 'annulee' "
+        "AND (debut AT TIME ZONE $3)::date > ($4::timestamptz AT TIME ZONE $3)::date",
+        numero, etablissement_id, fuseau, await maintenant(connexion),
+    ))
 
 
 async def commandes_de_l_appel(connexion: asyncpg.Connection, etablissement_id: int, appel_id: str) -> list[dict[str, Any]]:
