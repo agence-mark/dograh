@@ -78,6 +78,8 @@ from api.services.commande.moteur.changement import (
     commande_visee_par_l_annulation,
     garder_la_commande,
     manque_pour_remplacer,
+    retenir_la_version_d_avant,
+    revenir_a_la_version_d_avant,
 )
 from api.services.commande.moteur.lecture import (
     remises_disponibles,
@@ -104,6 +106,8 @@ __all__ = [
     "changer_commande_enregistree",
     "garder_la_commande",
     "manque_pour_remplacer",
+    "retenir_la_version_d_avant",
+    "revenir_a_la_version_d_avant",
     "chercher_l_article",
     "chiffrer_le_panier",
     "choisir_mode",

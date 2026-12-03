@@ -91,9 +91,17 @@ class Essai:
             self.montrer()
         retour = await porte.executer(SimpleNamespace(nom="fiche"), {"a_dire": "x", **cases}, self.ctx, 5.0)
         self.retours.append(retour)
-        suffixe = (self.fiche_de_l_appel.get(porte.CLE_TEXTES_DU_CODE) or {}).get("suffixe")
-        if self.voix and suffixe:
-            etat = PAROLE.etat_du_tour(self.fiche_de_l_appel)
+        textes = self.fiche_de_l_appel.get(porte.CLE_TEXTES_DU_CODE) or {}
+        suffixe = textes.get("suffixe")
+        etat = PAROLE.etat_du_tour(self.fiche_de_l_appel)
+        attendu = etat.total_a_dire if isinstance(etat.total_a_dire, dict) else {}
+        if self.voix and attendu.get("question"):
+            # Q-N4 (Pierre 03/12 14 h 56) : la question du changement ou de l'annulation est posée par le modèle avec ses mots, qui disent les valeurs exigées (l'heure, le montant) ;
+            # la voix de l'essai la dit comme le modèle obéissant (« … dix-neuf heures. C'est bon ? »), suivie de la suite du code s'il y en a une
+            exiges = " ".join(str(v) for v in (textes.get("chiffres_exiges") or {}).values())
+            PAROLE.noter_le_total_dit(self.p, etat, " ".join(x for x in (exiges, "C'est bon ?", str(suffixe or "")) if x))
+            PAROLE.garder(self.fiche_de_l_appel, etat)
+        elif self.voix and suffixe:
             PAROLE.noter_le_total_dit(self.p, etat, str(suffixe))
             PAROLE.garder(self.fiche_de_l_appel, etat)
         return retour

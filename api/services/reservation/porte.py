@@ -28,6 +28,7 @@ from api.db.bases_clients.horloge import horloge
 from api.schemas.apres_appel import numero_e164
 from api.services.actions_communes import issues as ISSUES
 from api.services.apres_appel.rappels import CLE_RAPPEL, ORIGINE_RESERVATION
+from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
 from api.services.actions_communes import barrieres as B
 from api.services.actions_communes import porte_commune as PC
 from api.services.actions_communes.consignes import en_une_phrase
@@ -47,7 +48,7 @@ from api.services.phrases.catalogue import NUMERO_DICTE_RELU
 from api.services.reservation import etat_pour_le_modele, moteur
 from api.services.reservation import source as registre_des_sources
 from api.services.actions_communes.transfert import etat_du_transfert
-from api.services.reservation.lire import A_FAIRE_DE_LA_REPRISE, a_faire_du_refus, lire
+from api.services.reservation.lire import A_FAIRE_DE_LA_DEMANDE_A_RAPPELER, a_faire_du_refus, lire
 from api.services.actions_communes import du as DU
 from api.services.reservation.phrases_du_manque import valeur_du_manque
 from api.services.restauration.mesures import mesures as mesures_du_module
@@ -615,7 +616,11 @@ def _refus_du_metier(ctx: Any, dernier: Resultat | None) -> tuple[list[dict], bo
         raison = _raison_du_refus(dernier)
         # B4 (M9) : « propose les horaires libres » seulement quand il y en a (avant : la consigne de tout refus, même d'un choix non compris)
         defaut = "dis-lui la raison et propose les horaires libres" if (dernier.faits or {}).get("propositions") else "dis-lui la raison"
-        metier.append({"raison": raison, "cases": [], "a_faire": str((dernier.faits or {}).get("a_faire") or a_faire_du_refus(dernier.faits) or defaut)})
+        a_faire = str((dernier.faits or {}).get("a_faire") or a_faire_du_refus(dernier.faits) or defaut)
+        if raison == "grand_groupe_sans_place" and _rappel_apres_le_transfert_rate(ctx, ctx.etat):
+            # Troisième audit des suites V-7 (03/12 14 h 37) : la demande à rappeler est écrite ici, AVANT l'enveloppe : le refus visible et le haut disent la même consigne (une seule par retour)
+            a_faire, transmise = A_FAIRE_DE_LA_DEMANDE_A_RAPPELER, True
+        metier.append({"raison": raison, "cases": [], "a_faire": a_faire})
     return metier, transmise
 
 
@@ -700,13 +705,28 @@ def _enveloppe(ctx: Any, resultats: list[dict], executees: list[str], refus: lis
     return retour
 
 
-def _avec_la_reprise(retour: dict[str, Any], e: dict[str, Any]) -> dict[str, Any]:
-    """V-7 : personne n'a décroché au transfert d'un grand groupe (réglage « passer d'abord par une personne ») et l'agent reprend l'appel : le premier retour de la reprise le dit au modèle, UNE fois
-    (``reprise_a_dire``, posée par le moteur et retirée ici) : le fait ``transfert_sans_reponse`` et sa consigne, avant celle du geste."""
-    if not e.pop("reprise_a_dire", None):
-        return retour
-    a_faire = retour.get("a_faire")
-    return {**retour, "faits": {**(retour.get("faits") or {}), "transfert_sans_reponse": True}, "a_faire": f"{A_FAIRE_DE_LA_REPRISE}. {a_faire}" if a_faire else A_FAIRE_DE_LA_REPRISE}
+def _lecture_apres_le_transfert_rate(retour: dict[str, Any], e: dict[str, Any], ctx: Any) -> dict[str, Any]:
+    """Une lecture des places, pas de place pour le grand groupe dont le transfert d'abord a raté : la même demande à rappeler que la fiche (``_refus_du_metier``), et sa consigne seule. Tout autre
+    retour de lecture passe tel quel (troisième audit des suites V-7, 03/12 14 h 37 : aucune reprise annoncée)."""
+    if retour.get("raison") == "grand_groupe_sans_place" and _rappel_apres_le_transfert_rate(ctx, e):
+        return {**retour, "a_faire": A_FAIRE_DE_LA_DEMANDE_A_RAPPELER}
+    return retour
+
+
+def _rappel_apres_le_transfert_rate(ctx: Any, e: dict[str, Any]) -> bool:
+    """Après un transfert d'abord raté (``grand_groupe_sans_reponse``), sans place : la demande à rappeler est écrite (la même écriture que la fin d'appel, une entrée par demande distincte). ``True``
+    si elle est écrite AVEC un numéro : le modèle dit qu'elle est notée et que le restaurant rappelle ; sinon la consigne du refus reste (un message à l'équipe), « le restaurant rappelle » n'étant pas
+    un fait (D2-36). ⛔ Ne lève jamais."""
+    if not e.get(moteur.GRAND_GROUPE_SANS_REPONSE):
+        return False
+    try:
+        b = e.get("brouillon") or {}
+        demande = SimpleNamespace(fiche=getattr(ctx, "fiche", None), appel=getattr(ctx, "appel", None) or {}, etat=e, organization_id=getattr(ctx, "organization_id", None))
+        return _transmettre_la_demande_a_l_equipe(demande, {"jour": b.get("jour"), "heure": b.get("heure"), "personnes": lire_un_entier(b.get("personnes")), "prenom": b.get("prenom"),
+                                                            "telephone": b.get("telephone_dit"), "precision": "personne n'a décroché au transfert"})
+    except Exception as erreur:  # noqa: BLE001 -- une trace n'est jamais une raison de couper l'appel
+        logger.error(f"[.mark] Reservation: callback request after the failed transfer not written: {erreur!r}")
+        return False
 
 
 def refuse_a_dire(dernier: Any) -> bool:
@@ -728,7 +748,34 @@ poser_l_issue = ISSUES.poser_l_issue
 def issue_de_fin_d_appel(fiche_de_l_appel: Any) -> str | None:
     """L'appel finit avec une réservation commencée, ni enregistrée ni retrouvée, et aucune issue posée : ``reservation_abandonnee`` (son code réglé)."""
     transmettre_la_mise_de_cote_gardee(fiche_de_l_appel)  # 03/12 02 h 36 (k) : le geste de fin d'appel de la réservation, joué par le même crochet que l'issue (jamais l'issue elle-même)
-    return ISSUES.issue_de_fin_d_appel(fiche_de_l_appel, CLE_ISSUES_REGLEES, "reservation_abandonnee", lambda f: moteur.reservation_commencee(f.get(moteur.CLE) or {}))
+    transmettre_le_transfert_d_abord_sans_suite(fiche_de_l_appel)  # second audit V-7 (2) : le client a raccroché pendant l'attente du transfert
+    # second audit V-7 (2) : un transfert qui a abouti (une personne a décroché) n'est jamais un abandon : l'appel finit « transféré » (la raison de fin du moteur), aucune issue d'abandon
+    return ISSUES.issue_de_fin_d_appel(fiche_de_l_appel, CLE_ISSUES_REGLEES, "reservation_abandonnee",
+                                       lambda f: moteur.reservation_commencee(f.get(moteur.CLE) or {}) and not _un_transfert_a_decroche(f))
+
+
+def _un_transfert_a_decroche(fiche_de_l_appel: Any) -> bool:
+    """Une personne a décroché à un transfert de cet appel (``transferts_humains``, issue ``decroche``)."""
+    entrees = fiche_de_l_appel.get(CLE_TRANSFERTS) if isinstance(fiche_de_l_appel, dict) else None
+    return isinstance(entrees, list) and any(isinstance(e, dict) and e.get("issue") == "decroche" for e in entrees)
+
+
+def transmettre_le_transfert_d_abord_sans_suite(fiche_de_l_appel: Any) -> bool:
+    """Second audit V-7 (2), à la fin de l'appel : le transfert d'un grand groupe a été demandé (``transfert_d_abord_demande``) et ne s'est ni terminé en échec (la marque est alors consommée, la
+    reprise a pris la suite) ni abouti : le client a raccroché pendant l'attente. Rien n'est réservé : la demande est écrite pour l'équipe (la liste des rappels, avec ce qui a été dit), une seule
+    fois (la marque est retirée). ⛔ Ne lève jamais. ``True`` si elle a été écrite."""
+    try:
+        e = fiche_de_l_appel.get(moteur.CLE) if isinstance(fiche_de_l_appel, dict) else None
+        marque = e.pop(moteur.TRANSFERT_D_ABORD_DEMANDE, None) if isinstance(e, dict) else None
+        if not marque or _un_transfert_a_decroche(fiche_de_l_appel):
+            return False
+        b = e.get("brouillon") or {}
+        ctx = SimpleNamespace(fiche=fiche_de_l_appel, appel={"caller_number": marque} if isinstance(marque, str) else {}, etat=e, organization_id=None)   # la marque garde le numéro de la ligne (suites V-7, point 1)
+        return _transmettre_la_demande_a_l_equipe(ctx, {"jour": b.get("jour"), "heure": b.get("heure"), "personnes": lire_un_entier(b.get("personnes")), "prenom": b.get("prenom"),
+                                                        "telephone": b.get("telephone_dit"), "precision": "a raccroché pendant l'attente du transfert"})
+    except Exception as erreur:  # noqa: BLE001 -- la fin de l'appel ne casse jamais
+        logger.error(f"[.mark] Reservation: waiting-for-transfer request not passed to the team: {erreur!r}")
+        return False
 
 
 def _poser_l_issue_de_la_fiche(ctx: Any, operations: list[tuple[str, Resultat]]) -> None:
@@ -773,7 +820,20 @@ async def executer(action: Any, arguments: dict[str, Any], ctx: Any, delai_s: fl
     try:
         return await _executer(action, arguments, ctx)
     finally:
+        _ranger_ce_que_le_tour_a_pose(ctx)
         _noter_le_temps_du_code(ctx, getattr(action, "nom", "?"), debut)
+
+
+def _ranger_ce_que_le_tour_a_pose(ctx: Any) -> None:
+    """Suites V-7 (audit 03/12, points 1 et 2) : à la fin du tour, ``transfert`` (lu par le seul moteur pendant le tour) ne reste pas dans l'état gardé de la réservation ; et la marque « transfert d'abord »
+    garde le numéro de la ligne d'où le client appelle (la fin de l'appel n'a plus l'appel : la demande à rappeler le reprend), comme la mise de côté (``LIGNE_DE_RAPPEL``). ⛔ Ne lève jamais."""
+    try:
+        e = moteur.etat_du_dossier(ctx.fiche)
+        e.pop("transfert", None)
+        if e.get(moteur.TRANSFERT_D_ABORD_DEMANDE) is True and (ligne := numero_e164((ctx.appel or {}).get("caller_number"))):
+            e[moteur.TRANSFERT_D_ABORD_DEMANDE] = ligne
+    except Exception as erreur:  # noqa: BLE001 -- une trace n'est jamais une raison de couper l'appel
+        logger.warning(f"[.mark] Reservation: end-of-turn state not tidied: {erreur!r}")
 
 
 async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[str, Any]:
@@ -784,7 +844,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
     try:
         async with registre_des_sources.ouvrir((ctx.reglages or {}).get(SOURCE_DE_L_OUTIL), ctx) as source:
             if action.nom == "lire":
-                return _avec_la_reprise(await lire(source, e, dict(arguments or {})), e)   # audit V-7 (f) : une lecture des places après l'échec dit aussi la reprise
+                return _lecture_apres_le_transfert_rate(await lire(source, e, dict(arguments or {})), e, ctx)
             if action.nom == "fiche":
                 if isinstance(ctx.fiche, dict) and isinstance((ctx.reglages or {}).get(REGLAGE_DES_ISSUES), dict):
                     ctx.fiche[CLE_ISSUES_REGLEES] = dict(ctx.reglages[REGLAGE_DES_ISSUES])
@@ -793,7 +853,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
                                            reglages=getattr(ctx, "reglages", None), configurations=getattr(ctx, "configurations", None),
                                            phrase_du_code=getattr(ctx, "phrase_du_code", None))
                 vu_avant = DU.ce_qui_se_voit(e)
-                retour = _avec_la_reprise(await executer_la_fiche_de_reservation(dict(arguments or {}), contexte), e)
+                retour = await executer_la_fiche_de_reservation(dict(arguments or {}), contexte)
                 retour = DU.constater(retour, vu_avant, e, valeur_du_manque, seuil_de_sortie(contexte.configurations, CLE_RESERVATION_BOUCLE, DEFAULT_RESERVATION_BOUCLE_FOIS_AVANT_LA_SORTIE))  # B2 : ce qui est dû, comme la commande (même faute, même traitement)
                 _poser_l_issue_de_la_fiche(ctx, contexte.operations)
                 await _dire_au_flux(ctx, source, contexte.operations)

@@ -13,6 +13,7 @@ Forme (audit du code § 2, M1) :
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from api.services.actions_communes import journal_du_dit as J
@@ -40,6 +41,12 @@ TYPE_DE_L_ETAPE = formule_a_etapes.TYPE_DE_LA_QUESTION  # le type de la question
 CLE_ARTICLE_DIT = "article_dit"  # D24 : l'article de la fiche gardé avec une question d'hésitation
 # DC4 (Evan, 22/11) : annuler une commande enregistrée se fait en deux temps ; la première question, avec le montant, est posée par le modèle (C6 n° 7, montant exigé de sa phrase)
 TYPE_ANNULATION = "annulation_enregistree"
+# CMD-11 (décision du coordinateur, 03/12) : la commande enregistrée vient d'être changée (écrite tout de suite) ; « c'est bon ? » : un « non » remet la version d'avant, un « oui » ou rien la laisse
+TYPE_CHANGEMENT_A_RELIRE = "changement_a_relire"
+# Q-N4 (Pierre, 03/12 14 h 56 ; coordinateur 15 h 08) : un « oui » ne vaut que s'il répond à une question ENTENDUE après le dernier changement (le jeton de la question, au journal du
+# dit : ``parole.total_dit``) ; sinon ce fait est rendu, la question reste et elle est reposée. Vaut pour la question du changement et pour celle de l'annulation (DC4).
+QUESTION_PAS_ENTENDUE = "question_pas_entendue"
+QUESTIONS_A_ENTENDRE = (TYPE_ANNULATION, TYPE_CHANGEMENT_A_RELIRE)
 
 
 def montant_enregistre_dit(p: dict[str, Any]) -> str | None:
@@ -55,11 +62,23 @@ def montant_enregistre_dit(p: dict[str, Any]) -> str | None:
 
 def demander_l_annulation(p: dict[str, Any]) -> None:
     """DC4 : « annulez ma commande » sur une commande enregistrée ouvre la question de confirmation ; rien n'est annulé avant le « oui »."""
-    ouvrir(p, {"type": TYPE_ANNULATION, "texte": ""})  # C6 n° 7 (décision d'Evan 25/11 9 h 30) : le modèle la pose avec ses mots, le montant exigé de sa phrase
+    # C6 n° 7 (décision d'Evan 25/11 9 h 30) : le modèle la pose avec ses mots, le montant exigé de sa phrase. Q-N4 (famille) : son jeton dit quelle question a été entendue
+    ouvrir(p, {"type": TYPE_ANNULATION, "texte": "", "jeton": uuid.uuid4().hex})
+
+
+def ouvrir_le_changement(p: dict[str, Any], tour: int) -> None:
+    """CMD-11, Q-N4 (coordinateur 03/12 15 h 08) : chaque changement ouvre une question « c'est bon ? » NEUVE : un jeton neuf, donc un objet et un numéro neufs ; celle d'un changement
+    d'avant, sans réponse, est périmée : elle quitte le registre (un « oui » qui la cite est refusé, ``question_inconnue``). Elle naît dans ce tour : le modèle (ou le code) la pose."""
+    ouvertes = CONV.de(p).get(CLE_DES_QUESTIONS) or {}
+    for cle in [c for c, q in ouvertes.items() if isinstance(q, dict) and q.get("type") == TYPE_CHANGEMENT_A_RELIRE]:
+        ouvertes.pop(cle)
+    question = {"type": TYPE_CHANGEMENT_A_RELIRE, "texte": "", "jeton": uuid.uuid4().hex}
+    ouvrir(p, question)
+    redonner(p, question, tour)
 # L'ordre fixe : on finit ce qui est commencé (le doute sur un article, sa taille, l'étape de sa formule) avant de proposer, de relire, puis d'identifier.
 # L'heure proposée vient en tête : fermé, la commande pour plus tard est la première question (décision d'Evan, 21/11 : « dès le début de l'appel,
 # le magasin est fermé, voulez-vous planifier pour l'ouverture à 18 h »).
-ORDRE = (TYPE_ANNULATION, contrat.TYPE_QUELLE_COMMANDE, "heure_proposee", "ambiguite", "variante", TYPE_DE_L_ETAPE, "proposition", "relecture", TYPE_DU_NUMERO,
+ORDRE = (TYPE_ANNULATION, contrat.TYPE_QUELLE_COMMANDE, "heure_proposee", "ambiguite", "variante", TYPE_DE_L_ETAPE, "proposition", TYPE_CHANGEMENT_A_RELIRE, "relecture", TYPE_DU_NUMERO,
          TYPE_DU_NUMERO_DICTE)
 CLE_DES_NUMEROS = RC.CLE_DES_NUMEROS
 CLE_DES_QUESTIONS = RC.CLE_DES_QUESTIONS  # objet → question (texte, choix…) ; une seule est posée (``conversation.question_de``)
@@ -93,6 +112,8 @@ def _objet_de_naissance(q: dict[str, Any], p: dict[str, Any], naitre: bool) -> s
         return f"ambiguite:{int(CONV.de(p).get('hesitations_nees') or 0) + (0 if naitre else 1)}"
     if t == "proposition":
         return f"proposition:{_norme(q.get('article_propose'))}"
+    if t == TYPE_CHANGEMENT_A_RELIRE and q.get("jeton"):
+        return f"{t}:{q['jeton']}"  # Q-N4 : chaque changement, sa question, son numéro
     return str(t)
 
 
@@ -116,6 +137,8 @@ def condition(p: dict[str, Any], q: dict[str, Any]) -> bool:
     if q.get("type") == TYPE_ANNULATION:
         return ETAPE.courante(p) == ENREGISTREE or ETAPE.reprise_gardee(p) is not None  # R1 : la commande gardée après une allergie se confirme aussi
     t = q.get("type")
+    if t == TYPE_CHANGEMENT_A_RELIRE:
+        return ETAPE.courante(p) == ENREGISTREE and isinstance(p.get(contrat.CLE_VERSION_A_RELIRE), dict)  # CMD-11 : elle tombe avec la version d'avant gardée (réponse, annulation)
     if ETAPE.courante(p) == ANNULEE or (ETAPE.courante(p) == ENREGISTREE and t not in ("variante", "ambiguite", TYPE_DE_L_ETAPE)):
         # enregistrée, la commande se change encore (E10) : la question d'une ligne changée se pose ; les autres sont closes
         return False
@@ -155,7 +178,9 @@ def _ferme(q: dict[str, Any], sens: str | None, r: Any, valeurs: list[str] | Non
         return sens == "accepte" and not (r.faits or {}).get("relecture_pas_entendue")  # C6 : un « oui » sans la phrase du total dite ne ferme rien
     if t == contrat.TYPE_QUELLE_COMMANDE:
         return False  # Pierre 1 : seule la case de recherche la ferme (``porte._case_retrouver``) ; une réponse implicite « autre » ne la ferme pas
-    if t in (TYPE_ANNULATION, TYPE_DU_NUMERO, TYPE_DU_NUMERO_DICTE):
+    if t in QUESTIONS_A_ENTENDRE and (r.faits or {}).get(QUESTION_PAS_ENTENDUE):
+        return False  # Q-N4 : un « oui » à une question jamais entendue ne ferme rien
+    if t in (TYPE_ANNULATION, TYPE_DU_NUMERO, TYPE_DU_NUMERO_DICTE, TYPE_CHANGEMENT_A_RELIRE):  # CMD-11 (second audit) : « c'est bon ? » attend un « oui » ou un « non »
         return sens in ("accepte", "refuse")
     if t == "heure_proposee":
         return not (sens == "autre" and not any(str(v).strip() for v in valeurs or []))  # le texte nettoyé, comme la réponse à l'heure (R5)
