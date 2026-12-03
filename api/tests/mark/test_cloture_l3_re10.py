@@ -147,6 +147,17 @@ async def test_apres_appel_eteint_la_ligne_ecrite_est_minimale(base_espionne):
 
 
 @pytest.mark.asyncio
+async def test_apres_appel_eteint_un_appel_perdu_par_une_panne_garde_sa_demande_a_rappeler(base_espionne):
+    """Témoin (L7 / PN1) : le numéro est indispensable à la demande « à rappeler » d'une panne ; elle reste écrite."""
+    contexte = _contexte(actif=False)
+    contexte.envoi["demande"] = {"type": "autre", "priorite": 1, "resume": "à rappeler", "nee_d_une_panne": True}
+    await chaine._ecriture(contexte, {})
+    ecrit = base_espionne["envoi"]
+    assert ecrit["numero_appelant"] == "+33612345678" and ecrit["demande"]["nee_d_une_panne"] is True
+    assert "champs" not in ecrit and "verbatim" not in ecrit and "contact" not in ecrit
+
+
+@pytest.mark.asyncio
 async def test_apres_appel_allume_la_ligne_est_complete(base_espionne):
     """Témoin : après-appel allumé, l'envoi entier part comme avant (fiche, transcription, numéro)."""
     contexte = _contexte(actif=True)

@@ -676,10 +676,18 @@ async def test_agent_eteint_rien_ne_change(
     assert {n: e["statut"] for n, e in bloc["etapes"].items()} == {"ecriture": "ok"}
     connexion = await schema.connecter(base_v4)
     try:
-        ligne = await connexion.fetchval("SELECT count(*) FROM mark.appel WHERE dograh_run_id = $1", run.id)
+        ligne = await connexion.fetchrow(
+            "SELECT id, duree_s, issue, numero_appelant, contact_id, demande_id, motif FROM mark.appel WHERE dograh_run_id = $1", run.id
+        )
+        fiche = await connexion.fetchval("SELECT count(*) FROM mark.champ_appel WHERE appel_id = $1", ligne["id"])
+        verbatim = await connexion.fetchval("SELECT count(*) FROM mark.verbatim WHERE appel_id = $1", ligne["id"])
+        tours = await connexion.fetchval("SELECT count(*) FROM mark.tour WHERE appel_id = $1", ligne["id"])
     finally:
         await connexion.close()
-    assert ligne == 1
+    # [.mark] Q-N3 (Pierre, 03/12) : la ligne est MINIMALE (heure, durée, issue) : ni numéro, ni contact, ni demande, ni fiche, ni transcription.
+    assert (ligne["duree_s"], ligne["issue"]) == (42, "rappel_demande")
+    assert (ligne["numero_appelant"], ligne["contact_id"], ligne["demande_id"], ligne["motif"]) == (None, None, None, None)
+    assert (fiche, verbatim, tours) == (0, 0, 0)
 
 
 async def test_panne_agent_eteint_la_demande_a_rappeler_est_ecrite(

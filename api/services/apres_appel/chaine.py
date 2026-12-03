@@ -1,7 +1,8 @@
 """[.mark] The after-call chain of a run (A1, A9, A10).
 
 ``demarrer(run_id)`` is called at the end of every call (``process_workflow_completion``):
-an agent that did not switch the after-call on is left alone (X2, one read). Otherwise
+an agent that did not switch the after-call on gets only a minimal line per call (time, duration, outcome, linked
+order; no transcript, no record; Q-N3, INV-54). Otherwise
 every step is recorded « waiting » on the run and the chain is queued on arq.
 
 ``executer(run_id, etapes, tentative)`` runs the steps in order. Each step:
@@ -113,7 +114,7 @@ async def _etapes_a_jouer(
     elif await nom_de_la_base(organization_id):
         # [.mark] INV-54 / RE-10 (``98-invariants.md``): one call = one row at the portal. With a client database attached,
         # the « ecriture » step is ALWAYS played, whether the after-call is on or off (L7/PN1's outage fallback is a case of
-        # it); never « synthese » nor « mail » when it is off. A Dograh-screen test is excluded above; no database: nothing.
+        # it); when it is off the row is MINIMAL (Q-N3: time, duration, outcome, linked order), never « synthese » nor « mail ». A Dograh-screen test is excluded above; no database: nothing.
         etapes = ["ecriture"]
     else:
         etapes = []
@@ -140,7 +141,9 @@ def est_un_essai_exclu(run, agent: ApresAppelAgent) -> bool:
     # essai ; seuls les essais de l'écran de Dograh restent des essais.
     if est_du_widget(run):
         return False
-    return getattr(run, "mode", None) in MODES_ESSAI and not agent.essais
+    # [.mark] RE-10 (suite de l'audit, 03/12) : l'option « essais » ne vaut que si l'après-appel est ALLUMÉ ; éteint, un essai de
+    # l'écran n'écrit aucune ligne.
+    return getattr(run, "mode", None) in MODES_ESSAI and not (agent.actif and agent.essais)
 
 
 def _ok(bloc: dict, etape: str) -> bool:
@@ -256,7 +259,45 @@ async def _avis_ecrit_chez_le_client(ctx: ContexteModule) -> None:
         logger.warning(f"[.mark] Review of run {ctx.envoi.get('dograh_run_id')} not reduced: {type(erreur).__name__}")
 
 
+# [.mark] Q-N3 (Pierre, 03/12) : la ligne de l'appel quand l'après-appel est ÉTEINT : l'heure, la durée, l'issue, et de quoi
+# lier la commande (``dograh_run_id`` = ``resto_commande.appel_id``), plus l'agent, le lieu et le canal que la ligne exige.
+# Ni transcription, ni fiche, ni numéro de l'appelant (la commande porte son propre téléphone).
+CLES_DE_LA_LIGNE_MINIMALE = (
+    "dograh_run_id", "dograh_workflow_id", "agent_nom", "dograh_definition_id", "numero_version",
+    "etablissement", "numero_appele", "canal", "sens", "debut", "duree_s", "issue",
+)
+
+
+def ligne_minimale(envoi: dict) -> dict:
+    ligne = {cle: envoi[cle] for cle in CLES_DE_LA_LIGNE_MINIMALE if cle in envoi}
+    # L7 / PN1 (appel perdu par une panne) : la demande « à rappeler » ne se rappelle que par le numéro de l'appelant : il est
+    # alors indispensable (le choix du code à confirmer par le coordinateur, voir le rapport du lot).
+    demande = envoi.get("demande")
+    if isinstance(demande, dict) and demande.get("nee_d_une_panne"):
+        ligne["demande"] = demande
+        ligne["numero_appelant"] = envoi.get("numero_appelant")
+    return ligne
+
+
+async def _ecriture_minimale(ctx: ContexteModule) -> dict:
+    connexion = await _base(ctx.organization_id)
+    try:
+        resultat = await sql.recevoir_appel(connexion, ligne_minimale(ctx.envoi))
+    except Exception as erreur:  # noqa: BLE001
+        raise EtapeEnEchec(
+            f"The client's database refused the call ({type(erreur).__name__}: {erreur})."
+        ) from None
+    finally:
+        await connexion.close()
+    return {
+        "racine": {"appel_id": resultat.get("appel_id"), "demande_id": resultat.get("demande_id")},
+        "detail": "already written (replay)" if resultat.get("doublon") else f"call {resultat.get('appel_id')}, minimal line",
+    }
+
+
 async def _ecriture(ctx: ContexteModule, bloc: dict) -> dict:
+    if not ctx.agent.actif:
+        return await _ecriture_minimale(ctx)
     connexion = await _base(ctx.organization_id)
     try:
         # [.mark] Lot 8 (D83) : les agents appelés arrivent avec le nom que Dograh leur connaît.
