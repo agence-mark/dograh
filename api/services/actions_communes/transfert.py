@@ -33,7 +33,7 @@ def etat_du_transfert(ctx: Any) -> str:
             return "echoue"
         etat = transfert_de_l_appel(ctx)
         if etat == "possible":
-            _laisser_le_transfert_a_un_autre_sujet(ctx)
+            laisser_le_transfert_a_un_autre_sujet(ctx)
         return etat
     except Exception as erreur:  # ⛔ ne lève jamais : sans réponse sûre, le transfert est dit impossible (jamais promis)
         logger.warning(f"[.mark] Transfer state not read, taken as impossible: {erreur!r}")
@@ -89,18 +89,18 @@ def l_echec_laisse_une_demande_non_reglee(fiche: Any) -> bool:
     rappel et sa consigne. ⛔ Ne lève jamais."""
     try:
         from api.services.commande.contrat import CLE_DEMANDE_NON_REGLEE, CLE_TRANSFERT_PROPOSE
-        from api.services.restauration.caisse.demande_non_reglee import _la_demande
+        from api.services.restauration.caisse import demande_non_reglee  # la même règle « à alerter » que la fin de l'appel (``_la_demande``), jamais une seconde écrite ici
 
         demande = fiche.get(CLE_DEMANDE_NON_REGLEE) if isinstance(fiche, dict) else None
         if not isinstance(demande, dict) or not demande.pop(CLE_TRANSFERT_PROPOSE, None):
             return False
-        return _la_demande(fiche) is not None
+        return demande_non_reglee._la_demande(fiche) is not None
     except Exception as erreur:  # noqa: BLE001
         logger.warning(f"[.mark] Unsettled request not read at a transfer failure: {erreur!r}")
         return False
 
 
-def _laisser_le_transfert_a_un_autre_sujet(ctx: Any) -> None:
+def laisser_le_transfert_a_un_autre_sujet(ctx: Any) -> None:
     """DS-4 (reprise) : un autre sujet (la réservation) lit le fait « transfert possible » : le renvoi qui suit peut être le sien ; la marque de la demande non réglée tombe (le renvoi raté garde alors
     son rappel : une demande à rappeler de trop vaut mieux qu'une demande perdue). ⛔ Ne lève jamais."""
     try:
@@ -111,3 +111,10 @@ def _laisser_le_transfert_a_un_autre_sujet(ctx: Any) -> None:
             demande.pop(CLE_TRANSFERT_PROPOSE, None)
     except Exception as erreur:  # noqa: BLE001
         logger.warning(f"[.mark] Transfer mark of the unsettled request not released: {erreur!r}")
+
+
+def sujet_du_renvoi_rate(fiche: Any) -> tuple[bool, bool]:
+    """``(grand_groupe, demande_notee)`` pour le renvoi qui vient d'échouer : chaque marque est consommée par tout renvoi raté ; la reprise du grand groupe (V-7) passe avant la demande notée (DS-4)."""
+    demande_notee = l_echec_laisse_une_demande_non_reglee(fiche)
+    grand_groupe = l_echec_est_celui_d_un_grand_groupe(fiche)
+    return grand_groupe, demande_notee and not grand_groupe

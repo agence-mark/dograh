@@ -51,8 +51,7 @@ from api.services.actions_communes.transfert import (
     CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT,
     CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE,
     CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT,
-    l_echec_est_celui_d_un_grand_groupe,
-    l_echec_laisse_une_demande_non_reglee,
+    sujet_du_renvoi_rate,
 )
 from api.services.equipe.transferts_humains import (
     ETAPE_ISSUE,
@@ -1625,12 +1624,8 @@ class CustomToolManager:
                 getattr(self, "_cible_transfert_humain", None) or "numero:***",
                 issue_du_resultat(result),
             )
-            fiche_du_transfert = getattr(self._engine, "_gathered_context", None)
-            # DS-4 (reprise) : la marque de la demande non réglée est consommée par TOUT renvoi raté (comme celle de V-7) ; elle ne vaut que si la note est encore à alerter
-            demande_notee = action == "transfer_failed" and l_echec_laisse_une_demande_non_reglee(fiche_du_transfert)
-            # V-7 (audit, 03/12 (a)) : le transfert d'un grand groupe qui n'a pas abouti : la réservation reprend l'appel, aucune demande à rappeler n'est écrite (la reprise passe avant la demande notée)
-            grand_groupe = action == "transfer_failed" and l_echec_est_celui_d_un_grand_groupe(fiche_du_transfert)
-            demande_notee = demande_notee and not grand_groupe
+            # V-7 (le renvoi d'un grand groupe : la réservation reprend l'appel) et DS-4 (le renvoi de la demande non réglée : l'alerte de la fin est le repli) : chacun consomme SA marque, aucun rappel en plus
+            grand_groupe, demande_notee = sujet_du_renvoi_rate(getattr(self._engine, "_gathered_context", None)) if action == "transfer_failed" else (False, False)
             rappel_ecrit = not grand_groupe and not demande_notee and self._demander_le_rappel_apres_echec(result)
         else:
             rappel_ecrit = grand_groupe = demande_notee = False
