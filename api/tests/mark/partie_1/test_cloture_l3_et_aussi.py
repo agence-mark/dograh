@@ -76,3 +76,30 @@ async def test_l3_et_aussi_sans_aucune_valeur_un_fait_dit_ce_qui_manque_jamais_l
     r = await essai.tour("Et aussi une autre table.", en_plus_de_la_premiere=True)
     assert await _les_reservations(salle) == avant, r
     assert r["faits"].get("en_plus_de_la_premiere") is True and r.get("manque"), r  # le fait : ce qui manque (jour, heure, personnes)
+
+
+async def test_l3_annuler_et_et_aussi_dans_la_meme_fiche_la_question_d_annulation_d_abord(salle, monkeypatch):
+    """Quatrième audit (03/12 01 h 50, R-2) : Client « Annulez samedi et réservez-moi aussi dimanche à vingt heures pour deux, au nom de Bob. » (annulation + valeurs + case « en plus ») :
+    la case ne joue pas ; Agent « J'annule samedi ? » ; rien n'est refusé ni transmis ; après le « oui », samedi est annulée et dimanche se prend."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    r = await essai.tour("Annulez samedi et réservez-moi aussi dimanche à vingt heures pour deux, au nom de Bob.", annuler_une_reservation_enregistree=True,
+                         personnes=2, jour="dimanche", heure="vingt heures", nom="Bob", en_plus_de_la_premiere=True)
+    assert (r.get("question") or {}).get("type") == "annulation", r
+    assert "transmise_a_l_equipe" not in r["faits"] and not _demandes_pour_l_equipe(essai), r["faits"]
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ANNULEE", r
+    r = await essai.tour("Dimanche à vingt heures pour deux, au nom de Bob.", personnes=2, jour="dimanche", heure="vingt heures", nom="Bob")
+    assert r["question"]["type"] == "recapitulatif", r
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert r["statut"] == "ENREGISTREE" and not _demandes_pour_l_equipe(essai), r
+
+
+async def test_l3_et_aussi_sans_jour_ni_heure_est_un_changement_de_la_premiere(salle, monkeypatch):
+    """Quatrième audit (03/12 01 h 50, décision de Pierre 02/12 21 h 45) : Client « Et aussi, on sera cinq. » (case vraie, ni jour ni heure) : pas une seconde réservation, un changement de la
+    première relu (« oui ») ; rien n'est refusé ni transmis."""
+    essai = await _alice_samedi(salle, monkeypatch)
+    r = await essai.tour("Et aussi, on sera cinq.", personnes=5, en_plus_de_la_premiere=True)
+    assert "transmise_a_l_equipe" not in r["faits"] and not _demandes_pour_l_equipe(essai), r["faits"]
+    assert r["question"]["type"] == "recap_modif", r
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert [x["couverts"] for x in await _les_reservations(salle)] == [5], r

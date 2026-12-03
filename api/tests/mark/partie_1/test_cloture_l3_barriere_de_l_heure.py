@@ -194,3 +194,49 @@ def test_l3_cas_fins_l_heure_juste_reste_acceptee(phrase, heure):
 @pytest.mark.parametrize("phrase, heure", CAS_FINS_JAMAIS_DITES, ids=[f"{p} -> {h}" for p, h in CAS_FINS_JAMAIS_DITES])
 def test_l3_cas_fins_l_heure_contradictoire_ou_ambigue_est_refusee(phrase, heure):
     assert not valeur_dite_par_elle(heure, "heure", [phrase]), f"{heure} ne vaut pas « {phrase} »"
+
+
+# Quatrième audit de la réservation, suites (decisions-du-coordinateur.md, 03/12 01 h 50) : (a) « matin / soir » vaut pour toutes les heures de la parole sauf une heure qui porte sa propre
+# précision ; (d) un délai (« dans les deux heures », « il y a deux heures »…) n'est pas une heure, « places » et « tables » comptent des personnes ; (e) « midi » d'un autre jour que ce soir.
+SUITES_4_DITES = [
+    ("Ce soir, pas à sept heures, plutôt à huit heures.", "20:00"),
+    ("Ce soir, vers huit heures ou huit heures et demie", "20:30"),
+    ("Ce soir, vers huit heures ou huit heures et demie", "20:00"),
+    ("huit heures du matin ou neuf heures du soir", "08:00"),
+    ("huit heures du matin ou neuf heures du soir", "21:00"),
+    ("vingt heures trois places", "20:00"),
+    ("vingt heures, trois tables", "20:00"),
+    ("à deux heures", "14:00"),
+    ("Ce soir c'est complet ? Alors demain midi.", "12:00"),
+    ("samedi midi", "12:00"),
+    ("Ce soir, vers huit heures", "20:00"),
+]
+SUITES_4_JAMAIS_DITES = [
+    ("Ce soir, pas à sept heures, plutôt à huit heures.", "08:00"),
+    ("Ce soir, vers huit heures ou huit heures et demie", "08:30"),
+    ("huit heures du matin ou neuf heures du soir", "09:00"),
+    ("vingt heures trois places", "20:03"),
+    ("vingt heures, trois tables", "20:03"),
+    ("dans les deux heures", "02:00"),
+    ("dans les deux heures", "14:00"),
+    ("d'ici à deux heures", "02:00"),
+    ("d'ici à deux heures", "14:00"),
+    ("dans environ deux heures", "14:00"),
+    ("dans environ deux heures", "02:00"),
+    ("en deux heures", "14:00"),
+    ("en deux heures", "02:00"),
+    ("il y a deux heures", "14:00"),
+    ("il y a deux heures", "02:00"),
+    ("vers midi et demi ce soir", "12:30"),
+    ("midi ce soir", "12:00"),
+]
+
+
+@pytest.mark.parametrize("phrase, heure", SUITES_4_DITES, ids=[f"{p} -> {h}" for p, h in SUITES_4_DITES])
+def test_l3_suites_audit_4_l_heure_dite_est_acceptee(phrase, heure):
+    assert valeur_dite_par_elle(heure, "heure", [phrase]), f"{heure} dite par « {phrase} »"
+
+
+@pytest.mark.parametrize("phrase, heure", SUITES_4_JAMAIS_DITES, ids=[f"{p} -> {h}" for p, h in SUITES_4_JAMAIS_DITES])
+def test_l3_suites_audit_4_l_heure_jamais_dite_est_refusee(phrase, heure):
+    assert not valeur_dite_par_elle(heure, "heure", [phrase]), f"{heure} ne vaut pas « {phrase} »"
