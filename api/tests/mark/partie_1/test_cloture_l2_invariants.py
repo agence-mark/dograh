@@ -159,7 +159,6 @@ async def test_inv22b_une_alerte_par_appel_pour_les_lignes_non_accordees(essai_d
     assert await INV.inv22b_une_alerte_par_appel_pour_les_lignes_non_accordees(e.monde.c) == []
 
 
-@pytest.mark.xfail(strict=True, reason="A-1 (99-a-valider) : aucune alerte n'arrive au portail ; pas de lien alerte → appel pour toutes les raisons (lot 3)")
 async def test_inv23_toute_alerte_arrive_d_abord_au_portail(essai_de, monkeypatch):
     """Client « Oui, c'est bon. » / « Ah, allergique aux noix. » / l'appel coupe : l'alerte « accord retiré » doit être lisible au portail, rattachée à l'appel."""
     _alertes_recues(monkeypatch)
@@ -193,8 +192,6 @@ def _secours_qui_note(vus: list[str]):
     return secours
 
 
-@pytest.mark.xfail(strict=True, reason="A-1 (99-a-valider) : l'alerte « allergie non transmise » n'arrive pas au portail (lot 3). La part tenue (en tête du ticket) : "
-                                       "test_p1f_correctifs_d1_26_allergie_en_tete_du_ticket.py::test_l_allergie_est_en_gras_avant_le_premier_article")
 async def test_inv10_l_allergie_qui_n_est_pas_sur_le_ticket_arrive_au_portail(essai_de):
     """Commande déjà chez la caisse / Client « Ah, allergique aux noix. » sans nouveau « oui » : l'alerte « allergie non transmise » doit être lisible au portail
     (``resto_alerte`` lue par le rôle du portail)."""
