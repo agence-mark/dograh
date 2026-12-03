@@ -34,7 +34,9 @@ from api.services.commande.moteur.changement import CLE_ANNULATION_A_REFAIRE, CL
 from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, allergie_de_la_commande
 from api.services.commande.note import deja_dit, note_avec_l_allergie, reunir_les_allergies, separer_l_allergie
 from api.services.restauration.appel_et_memoire import flux
-from api.services.restauration.caisse.qui_prevenir import ANNULER_SANS_ALERTE, RetenueLue, la_retenue_part, le_restaurant_l_a_recue, sort_d_une_retenue_qui_ne_part_pas
+from api.services.restauration.caisse.qui_prevenir import (
+    ALERTER_PUIS_ANNULER, ANNULER_SANS_ALERTE, RetenueLue, Sort, la_retenue_part, le_restaurant_l_a_recue, ligne_de_l_alerte_unique, sort_d_une_retenue_qui_ne_part_pas,
+)
 from api.services.restauration.caisse.envoi_caisse import (
     PERDU,
     RAISON_ACCORD_RETIRE,
@@ -183,7 +185,7 @@ async def envoyer_les_commandes_retenues(c: Any, organization_id: int | None, no
         if la_retenue_part(RetenueLue(ligne["numero"]), accorde, fiche_lue=True):
             await envoyer_la_commande_retenue(c, organization_id, nom_base, ligne["site_id"], ligne["numero"], fiche=fiche)
         else:
-            await ne_pas_envoyer_une_retenue_sans_accord(c, organization_id, ligne["site_id"], ligne["numero"], secours_par_defaut, annulation_confirmee=annulation_confirmee(fiche, ligne["numero"]))  # C1-b (point 14) : le client croit sa commande prise, le restaurant est alerté une fois
+            await ne_pas_envoyer_une_retenue_sans_accord(c, organization_id, ligne["site_id"], ligne["numero"], secours_par_defaut, annulation_confirmee=annulation_confirmee(fiche, ligne["numero"]), fiche=fiche, confirmations_dans_la_fiche=True)  # CMD-5 : une seule alerte par appel ; C1-b (point 14) : le client croit sa commande prise, le restaurant est alerté une fois
     await alerter_l_accord_retire(c, organization_id, fiche)
     if (dite := allergie_non_transmise(fiche)) is not None:
         await alerter_l_allergie_de_l_appel(c, organization_id, appel_id, dite[0], dite[1])
@@ -224,7 +226,8 @@ def annulation_confirmee(fiche: dict | None, numero: str) -> bool:
 
 
 async def ne_pas_envoyer_une_retenue_sans_accord(
-    connexion, organization_id: int, etablissement_id: int, numero: str, secours: Secours, *, annulation_confirmee: bool = False
+    connexion, organization_id: int, etablissement_id: int, numero: str, secours: Secours, *, annulation_confirmee: bool = False, fiche: dict | None = None,
+    confirmations_dans_la_fiche: bool = False
 ) -> int:
     """Lot 8b-3 (T35) : l'accord de cette ligne a été retiré (allergie ou annulation dite après le « oui », lue dans la fiche finale ou dans la marque) et son annulation n'a pas abouti : le filet ne l'envoie jamais sans nouveau « oui ». Il
     alerte le restaurant UNE fois (la marque et l'alerte vont dans UNE transaction, comme la limite du filet), puis passe la ligne à « annulée » ; une annulation qui échoue encore
@@ -232,10 +235,11 @@ async def ne_pas_envoyer_une_retenue_sans_accord(
     neuf. Rend 0 : rien ne part.
     Audit final (F-a) : une ligne dont le client a CONFIRMÉ l'annulation (``annulation_confirmee``, lue dans la fiche) est annulée SANS alerte : le restaurant ne l'a jamais reçue.
     Audit final (F1) : une VERSION D'AVANT (autre ligne du même appel déjà partie, aucune marque « accord retiré ») est annulée SANS alerte : le client a été servi, rien n'est retiré."""
-    sort = sort_d_une_retenue_qui_ne_part_pas(RetenueLue(  # clôture lot 1 (R-E, CMD-3, CMD-4) : la règle est ``qui_prevenir`` ; les marques lues ici, APRÈS l'envoi de l'accordée (F1)
-        numero, annulee_par_le_client=annulation_confirmee or await liaison_db.annulee_par_le_client(connexion, etablissement_id, numero),
-        accord_retire=await _accord_retire_par_une_allergie(connexion, etablissement_id, numero),
-        remplacee=await liaison_db.remplacee_par_une_ligne_partie_de_l_appel(connexion, etablissement_id, numero)))
+    lue = await _retenue_lue(connexion, etablissement_id, numero, annulation_confirmee)  # clôture lot 1 (R-E, CMD-3, CMD-4) : la règle est ``qui_prevenir`` ; marques lues APRÈS l'envoi de l'accordée (F1)
+    sort = sort_d_une_retenue_qui_ne_part_pas(lue)
+    if sort.geste == ALERTER_PUIS_ANNULER and await la_ligne_de_l_alerte_accord_retire(connexion, etablissement_id, numero, fiche, confirmations_dans_la_fiche) != numero:
+        # lot 3, CMD-5 (R3/R4 du 02/12 14 h 27) : une alerte par appel au plus ; celle-ci n'est pas la ligne choisie, elle est annulée sans alerte
+        sort = Sort(numero, ANNULER_SANS_ALERTE, "allergie" if lue.accord_retire else "remplacee")
     if sort.geste == ANNULER_SANS_ALERTE:
         try:
             await _annuler(connexion, etablissement_id, numero, sort.cause)
@@ -253,6 +257,48 @@ async def ne_pas_envoyer_une_retenue_sans_accord(
     except PANNES_DE_BASE:  # R1 : jamais envoyée ; la marque et l'alerte la gardent hors d'envoi
         logger.exception(f"[.mark] Order {numero}: the catch-up could not cancel a line whose agreement was withdrawn")
     return 0
+
+
+async def _retenue_lue(c: Any, etablissement_id: int, numero: str, annulation_confirmee: bool) -> RetenueLue:
+    """Une ligne ``retenue`` telle que la base la dit (les marques de la ligne, et si une autre ligne de l'appel est partie)."""
+    return RetenueLue(
+        numero, annulee_par_le_client=annulation_confirmee or await liaison_db.annulee_par_le_client(c, etablissement_id, numero),
+        accord_retire=await _accord_retire_par_une_allergie(c, etablissement_id, numero),
+        remplacee=await liaison_db.remplacee_par_une_ligne_partie_de_l_appel(c, etablissement_id, numero))
+
+
+async def la_ligne_de_l_alerte_accord_retire(c: Any, etablissement_id: int, numero: str, fiche: dict | None, confirmations_dans_la_fiche: bool = False) -> str | None:
+    """Lot 3, CMD-5 (R3/R4 du 02/12 14 h 27 ; 03/12 0 h 47) : la ligne de l'appel de ``numero`` qui porte l'UNIQUE alerte « accord retiré » : la ligne de la fiche (celle qu'une
+    allergie a retirée, déjà annulée et alertable, ou encore ``retenue`` et sans accord), sinon la plus récente des lignes ``retenue`` de l'appel qui ne partent pas et seraient alertées.
+    La fin de l'appel et le filet la lisent de la même façon (``confirmations_dans_la_fiche`` : l'appelant lit les annulations confirmées de la fiche, comme la fin de l'appel ; le filet, non) ; ``None`` : aucune. Rien n'est écrit."""
+    appel_id = await c.fetchval("SELECT appel_id FROM mark.resto_commande WHERE site_id = $1 AND numero = $2::uuid", etablissement_id, numero)
+    if not appel_id:
+        return numero
+    fiche_lue = isinstance(fiche, dict) and isinstance(fiche.get(P.CLE), dict)
+    p = P.du_dossier(fiche) if fiche_lue else {}
+    accordee = numero_accorde(fiche) if fiche_lue else None
+    de_la_fiche = str(p.get(ETAPE.CLE_DE_LA_LIGNE_ANNULEE) or "") or None
+    de_la_fiche_alertable = None
+    if de_la_fiche and not p.get("annulee") and not accordee:
+        etat = await liaison_db.etat_de_la_commande(c, etablissement_id, de_la_fiche)
+        if etat is not None and etat["statut"] == "annulee" and etat.get("cause_annulation") not in CAUSES_SANS_ALERTE:
+            de_la_fiche_alertable = de_la_fiche
+    # R2 (03/12) : le choix est STABLE : une ligne de l'appel qui porte déjà une marque « accord retiré » jamais confirmée (panne entre la marque et l'envoi) est reprise en priorité
+    marquees = [r["numero"] for r in await c.fetch(
+        "SELECT a.numero::text AS numero FROM mark.resto_alerte a JOIN mark.resto_commande k ON k.numero = a.numero WHERE k.site_id = $1 AND k.appel_id = $2 AND a.raison = $3 "
+        "AND a.reprendre_le IS NOT NULL ORDER BY a.le, a.numero", etablissement_id, appel_id, liaison_db.ALERTE_ACCORD_RETIRE)]
+    if de_la_fiche_alertable and de_la_fiche_alertable in marquees:
+        return de_la_fiche_alertable
+    candidates = []
+    for ligne in await c.fetch("SELECT numero::text AS numero, accord_donne_le FROM mark.resto_commande WHERE site_id = $1 AND appel_id = $2 AND statut = 'retenue'", etablissement_id, appel_id):
+        lue = await _retenue_lue(c, etablissement_id, ligne["numero"], confirmations_dans_la_fiche and annulation_confirmee(fiche, ligne["numero"]))
+        if not la_retenue_part(lue, accordee, fiche_lue=fiche_lue) and sort_d_une_retenue_qui_ne_part_pas(lue).geste == ALERTER_PUIS_ANNULER:
+            candidates.append((ligne["numero"], ligne["accord_donne_le"]))
+    if (reprise := next((n for n in marquees if n in [numero_ for numero_, _ in candidates]), None)) is not None:
+        return reprise
+    if de_la_fiche_alertable:
+        return de_la_fiche_alertable
+    return ligne_de_l_alerte_unique(candidates, de_la_fiche)
 
 
 async def _accord_retire_par_une_allergie(c: Any, etablissement_id: int, numero: str) -> bool:

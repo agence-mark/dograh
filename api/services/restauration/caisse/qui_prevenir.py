@@ -6,12 +6,14 @@
 
 Ces règles décident ; elles n'écrivent rien et n'envoient rien : ``alerter`` (``envoi_caisse``) reste le seul envoyeur, ``marquer_puis_alerter`` la seule porte avant
 un envoi. Table de référence : ``labo-agent-vocal/plans/modele-des-traitements/01-commande.md`` (§ B, E4, E8, E9) et ``03-envoi-et-alertes.md``.
-Au lot 1, le tri garde le nombre d'alertes d'avant (une par ligne) ; « une alerte par appel au plus » (R3/R4, CMD-5) vient au lot 3.
+Lot 3 (CMD-5, R3/R4 du 02/12 14 h 27 et décision du 03/12 0 h 47) : une alerte « accord retiré » par appel au plus (``ligne_de_l_alerte_unique``) : sur la ligne de la fiche,
+sinon la plus récente ; les autres lignes sont annulées sans alerte.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 PARTIR = "partir"
 ANNULER_SANS_ALERTE = "annuler_sans_alerte"
@@ -62,3 +64,13 @@ def trier_les_retenues_de_l_appel(lignes: list[RetenueLue], accordee: str | None
     appliquent ces deux règles dans cet ordre (``envoi_a_la_fin.envoyer_les_commandes_retenues``, ``rattrapage._une_retenue``)."""
     ordre = sorted(lignes, key=lambda x: x.numero != accordee)
     return [Sort(x.numero, PARTIR) if la_retenue_part(x, accordee, fiche_lue=fiche_lue) else sort_d_une_retenue_qui_ne_part_pas(x) for x in ordre]
+
+
+def ligne_de_l_alerte_unique(candidates: list[tuple[str, datetime | None]], ligne_de_la_fiche: str | None) -> str | None:
+    """CMD-5 (R3/R4) : une seule ligne de l'appel porte l'alerte « accord retiré ». ``candidates`` : ``(numéro, âge de l'accord)`` des lignes qui seraient alertées. La ligne de la
+    fiche si elle en est ; sinon la plus récente (l'accord le plus tard donné, puis le numéro) ; ``None`` : aucune. Les autres sont annulées sans rien dire."""
+    if ligne_de_la_fiche is not None and ligne_de_la_fiche in [n for n, _ in candidates]:
+        return ligne_de_la_fiche
+    if not candidates:
+        return None
+    return max(candidates, key=lambda c: (c[1] is not None, c[1] or datetime.min, c[0]))[0]

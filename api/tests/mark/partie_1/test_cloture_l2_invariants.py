@@ -145,7 +145,6 @@ async def test_inv22a_une_marque_par_cause_et_par_commande(essai_de):
     assert await c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE numero = $1::uuid", numero) == 2
 
 
-@pytest.mark.xfail(strict=True, reason="CMD-5 / R3-R4 (99-a-valider) : une alerte « accord retiré » par ligne non accordée, au lieu d'une par appel (lot 3)")
 async def test_inv22b_une_alerte_par_appel_pour_les_lignes_non_accordees(essai_de, monkeypatch):
     """Client « Oui, c'est bon. » / « Ah, allergique aux noix. » / l'appel coupe, et une version d'avant de la même commande, elle aussi sans accord, reste « retenue »
     (coupure entre deux écritures) : le restaurant reçoit aujourd'hui deux alertes pour un seul appel."""
