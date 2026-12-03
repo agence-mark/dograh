@@ -17,7 +17,7 @@ from datetime import datetime
 from loguru import logger
 
 from api.schemas.apres_appel import ActionEquipe, MentionDuRun
-from api.services.apres_appel.rappels import ORIGINE_PLANIFICATEUR, origine, rappels_de
+from api.services.apres_appel.rappels import ORIGINE_PLANIFICATEUR, ORIGINE_RESERVATION, origine, rappels_de
 
 
 def _nom(prenom: str | None, nom: str | None, cle: str) -> str:
@@ -86,6 +86,8 @@ def actions_pour_lequipe(contexte: dict, noms: dict[str, str] | None = None) -> 
             detail = "aucun créneau" + (f" (souhait : « {r['souhait']} »)" if r.get("souhait") else "")
         elif origine(r) == "equipe":
             detail = " ; ".join(x for x in (r.get("objet"), f"souhaité : « {r['souhait']} »" if r.get("souhait") else None) if x) or None
+        elif origine(r) == ORIGINE_RESERVATION:  # décision de Pierre 02/12 21 h 45 : la demande est transmise avec tous les détails dits
+            detail = " ; ".join(x for x in ("Réservation de plus : " + str(r["objet"]) if r.get("objet") else "Réservation de plus", f"numéro : {r['numero']}" if r.get("numero") else None) if x)
         else:
             detail = "appelant non vérifié"
         sortie.append(ActionEquipe(type="rappel", personne=qui(r.get("personne")), detail=detail, le=_moment(r.get("le"))))
