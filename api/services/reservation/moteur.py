@@ -163,15 +163,14 @@ def _refus_du_grand_groupe(detail: str, etat: dict[str, Any]) -> Resultat:
 def _a_passer_d_abord(etat: dict[str, Any], grand: dict[str, Any] | None) -> Resultat | None:
     """V-7 : un grand groupe, réglage « passer d'abord par une personne » allumé : le transfert d'abord, rien n'est réservé (``transfert_d_abord_demande`` : le transfert qui suit est celui de CE
     grand groupe, lu par le gestionnaire de transfert). Personne n'a décroché à CE transfert (``grand_groupe_sans_reponse``, posé par le gestionnaire) ou rien à transférer (``impossible`` : ni numéro
-    réglé, ni ouverture) : l'agent REPREND l'appel et réserve ; la reprise est dite UNE fois (``reprise_a_dire``, lue par la porte). Un renvoi raté pour un autre sujet ne reprend rien (audit V-7 (f))."""
+    réglé, ni ouverture) : l'agent REPREND l'appel comme pour toute demande. Troisième audit des suites V-7, on simplifie (coordinateur 03/12 14 h 37) : aucune consigne de reprise annoncée à
+    l'avance ; c'est le retour du geste qui dit la suite (relecture, heure libre, précision à demander, rappel)."""
     if grand is None or not grand["passer_d_abord"]:
         etat.pop(TRANSFERT_D_ABORD_DEMANDE, None)   # plus un grand groupe à passer : le prochain renvoi raté n'est pas le sien
         return None
     if etat.get("transfert") == "possible":
         etat[TRANSFERT_D_ABORD_DEMANDE] = True
         return _refus_du_grand_groupe("transfert_d_abord", etat)
-    if etat.get("transfert") == "echoue" and etat.get(GRAND_GROUPE_SANS_REPONSE) and not etat.get("reprise_dite"):
-        etat["reprise_a_dire"] = etat["reprise_dite"] = True
     return None
 
 

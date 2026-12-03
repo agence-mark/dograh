@@ -32,11 +32,9 @@ A_FAIRE_AUTRE_HORAIRE_PUIS_TRANSFERT = ("dis-lui qu'il n'y a plus de place à ce
                                         "s'il refuse, dis-lui que tu lui passes le restaurant, puis passe-le avec l'outil de transfert")
 A_FAIRE_AUTRE_HORAIRE_PUIS_MESSAGE = ("dis-lui qu'il n'y a plus de place à cette heure et propose-lui l'horaire libre le plus proche des faits ; "
                                       "s'il refuse, dis-lui que tu ne peux pas lui passer le restaurant et propose de laisser un message à l'équipe")
-# La consigne de l'OUTIL de transfert (``CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE``) a déjà dit au modèle que personne n'était disponible : la reprise ne le redit pas (audit V-7 (a), « une seule fois »).
-A_FAIRE_DE_LA_REPRISE = "personne n'était disponible au restaurant et tu l'as déjà dit à l'appelant : ne le redis pas, prends toi-même sa réservation et continue la réservation"
 # Suites V-7 (deuxième reprise, décision du coordinateur 03/12 13 h 02, P8 et V-7 11 h 40 (1)) : après un transfert d'abord raté, la réservation ne peut pas se prendre (place inconnue ou pas de
-# place) : la reprise « prends toi-même sa réservation » n'est PAS donnée ; la demande à rappeler est écrite (une fois, avec le numéro) et c'est elle que le modèle dit. L'échec a déjà été dit par la
-# consigne de l'outil de transfert : il n'est pas redit (une seule fois, comme la reprise).
+# place) : la demande à rappeler est écrite (une fois, avec le numéro) et c'est elle que le modèle dit, en haut comme dans le refus visible (troisième audit, 03/12 14 h 37 : une seule consigne
+# par retour). L'échec a déjà été dit par la consigne de l'outil de transfert : il n'est pas redit.
 A_FAIRE_DE_LA_DEMANDE_A_RAPPELER = ("personne n'est disponible au restaurant et tu l'as déjà dit à l'appelant : ne le redis pas ; dis-lui que tu notes sa demande et que le restaurant "
                                     "le rappelle ; tu ne réserves rien toi-même")
 
@@ -89,8 +87,9 @@ async def lire(source: Any, etat: dict[str, Any], arguments: dict[str, Any]) -> 
     copie = lecture_sur_une_copie(etat)
     if sujet == "places_libres":
         retour = (await _places_libres(source, copie, arguments)).vers_json()
-        # Une lecture ne change rien à l'appel, sauf ce qui se dit UNE fois du transfert d'un grand groupe : la reprise à dire et le transfert demandé (audit V-7 (f))
-        etat.update({cle: copie[cle] for cle in (moteur.TRANSFERT_D_ABORD_DEMANDE, "reprise_a_dire", "reprise_dite") if cle in copie})
+        # Une lecture ne change rien à l'appel, sauf le transfert d'un grand groupe demandé (audit V-7 (f)) : le renvoi qui suit est le sien
+        if moteur.TRANSFERT_D_ABORD_DEMANDE in copie:
+            etat[moteur.TRANSFERT_D_ABORD_DEMANDE] = copie[moteur.TRANSFERT_D_ABORD_DEMANDE]
         return retour
     if sujet == "horaires":
         return (await _horaires(source)).vers_json()

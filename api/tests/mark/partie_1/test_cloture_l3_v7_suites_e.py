@@ -53,7 +53,9 @@ async def test_famille_apres_le_rappel_un_groupe_qui_a_sa_place_recoit_la_repris
     r = await essai.tour("prenez ma réservation", **VINGT_CINQ)
     assert r["raison"] == "grand_groupe_sans_place" and len(essai.fiche_de_l_appel.get(CLE_RAPPEL) or []) == 1, r
     r = await essai.tour("bon, on sera quatorze alors", **QUATORZE)
-    assert r["question"]["type"] == "recapitulatif" and r["faits"].get("transfert_sans_reponse") is True and "prends toi-même" in r["a_faire"], r
+    # Attendu changé par décision (« troisième audit des suites V-7, on simplifie », coordinateur 03/12 14 h 37) : plus de reprise annoncée, la relecture seule (le retour de l'outil dit la suite) ;
+    # vérification qui remplace : ``test_cloture_l3_v7_suites_f.py`` (bout en bout sans consigne de reprise).
+    assert r["question"]["type"] == "recapitulatif" and "transfert_sans_reponse" not in r["faits"] and "prends toi-même" not in r["a_faire"], r
     r = await _jusqu_a_la_reservation(essai, r)
     assert r["statut"] == "ENREGISTREE" and await essai.nombre_de_reservations() == 1, r
 
@@ -85,6 +87,8 @@ async def test_temoin_cas_2_le_client_accepte_l_heure_libre_la_reprise_est_dite_
     await _transfert_par_l_outil(essai, monkeypatch)
     await essai.tour("à vingt heures", **QUATORZE)
     r = await essai.tour("oui, vingt heures trente", **{**QUATORZE, "heure": "vingt heures trente"})
-    assert r["question"]["type"] == "recapitulatif" and r["faits"].get("transfert_sans_reponse") is True and "prends toi-même" in r["a_faire"], r
+    # Attendu changé par décision (« troisième audit des suites V-7, on simplifie », coordinateur 03/12 14 h 37) : plus de reprise annoncée, la relecture seule ;
+    # vérification qui remplace : ``test_cloture_l3_v7_suites_f.py`` (bout en bout sans consigne de reprise).
+    assert r["question"]["type"] == "recapitulatif" and "transfert_sans_reponse" not in r["faits"] and "prends toi-même" not in r["a_faire"], r
     r = await _jusqu_a_la_reservation(essai, r)
     assert r["statut"] == "ENREGISTREE" and "transfert_sans_reponse" not in r["faits"] and not essai.fiche_de_l_appel.get(CLE_RAPPEL), r

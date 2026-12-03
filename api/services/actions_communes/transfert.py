@@ -39,7 +39,8 @@ def etat_du_transfert(ctx: Any) -> str:
 
 # V-7 (audit, 03/12 (a)) : ce que le modèle entend quand le transfert d'un grand groupe (réglage « passer d'abord par une personne ») n'a pas abouti : UNE consigne, jamais « prends la demande pour un rappel ».
 # Suites V-7 (deuxième reprise, coordinateur 03/12 13 h 02) : la reprise n'est donnée que si la réservation peut se prendre ; ici on ne le sait pas encore (vingt-cinq sans durée réglée, l'heure
-# prise…) : la consigne envoie à l'outil de réservation sans rien promettre ; c'est son retour qui dit « prends toi-même sa réservation » ou « le restaurant le rappelle » (jamais les deux).
+# prise…) : la consigne envoie à l'outil de réservation sans rien promettre ; c'est son retour qui dit la suite (relecture, heure libre, précision, rappel), comme pour toute demande
+# (troisième audit des suites V-7, 03/12 14 h 37 : plus de reprise annoncée à l'avance).
 CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE = (
     "Le transfert n'a pas abouti : personne n'est disponible au restaurant. Dis-le à l'appelant, puis reprends sa demande avec l'outil de réservation, avec ce qu'il t'a déjà dit, "
     "et suis sa consigne ; ne lui promets aucune réservation avant sa réponse."
