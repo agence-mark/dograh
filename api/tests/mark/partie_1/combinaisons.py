@@ -926,6 +926,40 @@ def _non_seul(o: Observation) -> bool:
     return _version_d_avant_remise(o) and o.version_accordee is not None and accordee is not None and apres is not None and apres == accordee
 
 
+def _rien_n_est_ecrit(o: Observation) -> bool:
+    """T15 (b) : une ligne attend sa taille et la commande de ``resto_commande`` est celle de l'observation d'avant (même numéro, lignes, total, mode, adresse, note, consigne
+    au livreur) : rien n'est écrit, le changement part à la réponse. P8 : une base inconnue (avant ou après) n'est jamais « rien d'écrit »."""
+    a, b = o.base_avant, o.base
+    if not _une_ligne_attend(o.apres) or a is None or b is None or str(a.get("numero")) != str(b.get("numero")):
+        return False
+    return (_lignes_de_la_base(a) == _lignes_de_la_base(b) and a.get("total") == b.get("total") and a.get("mode") == b.get("mode")
+            and all(a.get(k) == b.get(k) for k in ("adresse", "note", "consigne_livreur")))
+
+
+def _une_ligne_attend(p: dict[str, Any]) -> bool:
+    """Une ligne du panier attend sa réponse (sa taille) : ``panier.a_completer``, lu sans exiger la clé ``lignes``."""
+    return any(isinstance(l, dict) and l.get("attente") for l in p.get("lignes") or [])
+
+
+def _panier_de_la_version_accordee(o: Observation) -> dict[str, Any] | None:
+    """Le panier d'après, ses lignes écrites, son total et son mode remplacés par ceux de la version accordée que le juge tenait (``version_accordee_entiere``) : ce que la base
+    doit porter quand le « non » l'a remise et que rien d'autre n'est écrit. P8 : version accordée inconnue = ``None``."""
+    v = o.version_accordee_entiere
+    if v is None:
+        return None
+    lignes = [{"code": cle[1], "retires": list(cle[3]), "quantite": q} for cle, q in v["articles"].items() if q > 0]
+    return {**o.apres, "lignes": lignes, "enregistree": {**(o.apres.get("enregistree") or {}), "total": v["total"]}, "mode": v["mode"]}
+
+
+def _rien_d_ecrit_apres_le_non(o: Observation) -> bool:
+    """Coordinateur 03/12 22 h 20 (« Non, enlevez tout. » : le « non » est reçu, la version accordée revient en base, puis « vider » s'applique comme sur une commande accordée) et
+    T15 (b) (une ligne attend sa taille : rien n'est écrit, le changement part à la réponse) : « Non, videz, et une regina. » : la base est EXACTEMENT la version accordée, et une
+    ligne attend sa taille ; ce que la fiche change après le « non » n'est pas encore fait. P8 : version accordée ou base inconnue = faux."""
+    attendu = _panier_de_la_version_accordee(o)
+    return (_une_ligne_attend(o.apres) and _version_d_avant_remise(o) and attendu is not None and o.base is not None
+            and str((o.apres.get("enregistree") or {}).get("numero")) == str(o.base.get("numero")) and not _panier_face_a_la_base(attendu, o.base))
+
+
 def rc4(o: Observation) -> list[Faute]:
     """Jamais annoncé sans être fait, jamais fait sans être dit : le fait accompli (enregistrée, changée, annulée) a SES faits, ceux que le code garde comme dernier fait
     (``journal_du_dit.fait_accompli``) et dont le modèle dit la phrase (C6 n° 5 ; B9 : plus une phrase du code) ; un autre fait, même présent, ne le dit pas (Pierre 15)."""
@@ -941,20 +975,29 @@ def rc4(o: Observation) -> list[Faute]:
         f.append(("RC4", "rien n'a changé et la phrase du modèle (« C'est noté. », écrite avant l'exécution) est dite seule"))
     avant_e, apres_e = o.avant.get("enregistree") or {}, o.apres.get("enregistree") or {}
     fait = None
+    meme_total_et_numero = bool(avant_e) and apres_e.get("total") == avant_e.get("total") and apres_e.get("numero") == avant_e.get("numero")
+    # T15 (b) et RC8 (« la ligne attend sa taille : la caisse après ») : une ligne attend sa taille et la base n'a pas bougé : le changement n'est PAS fait (il part à la réponse) ;
+    # le panier n'est alors pas la version que la base porte, ``version_de`` ne s'y lit pas (« Videz tout, et une regina. » : la regina attend sa taille, rien n'est écrit)
+    pas_ecrit = _rien_n_est_ecrit(o)
     # juge E18 (coordinateur 03/12 21 h 58) : « changée » se juge sur la version ENTIÈRE (``version_de``), plus sur le total et le numéro seuls (une heure, un mode, une taille, une adresse)
-    if o.fiche is not None and apres_e and (not avant_e or apres_e.get("total") != avant_e.get("total") or apres_e.get("numero") != avant_e.get("numero")
-                                            or version_de(o.avant) != version_de(o.apres)):
+    if o.fiche is not None and apres_e and (not meme_total_et_numero or (version_de(o.avant) != version_de(o.apres) and not pas_ecrit)):
         fait = (("enregistree",) if not avant_e else ("changee", "enregistree"), "enregistrée" if not avant_e else "changée")  # changée : le changement ou la nouvelle confirmation (l'heure)
+    if o.fiche is not None and pas_ecrit and meme_total_et_numero and not _non_a_c_est_bon(o) and ((o.textes or {}).get("fait_accompli") or {}).get("fait") == "changee":
+        # vérification qui remplace (règle 2, même commit) : RC4 « jamais annoncé sans être fait » : rien n'est écrit tant que la ligne attend sa taille, « changée » n'est pas dit
+        f.append(("RC4", "une ligne attend sa taille et la base n'a pas bougé : « changée » est annoncé sans être fait (il part à la réponse)"))
     if o.fiche is not None and not o.avant.get("annulee") and o.apres.get("annulee"):
         fait = (("annulee", "annulee_en_cours"), "annulée")  # les deux faits d'une annulation (enregistrée puis annulée ; en cours, ``annuler``)
-    if o.fiche is not None and apres_e and _non_a_c_est_bon(o) and not _non_seul(o):
+    # « Non, videz, et une regina. » : la base est la version accordée et la regina attend sa taille : rien n'est écrit après le « non », il se juge comme un « non » seul
+    # (le fait « reste comme avant », aucun « changée » ; « changée » est exigé à la réponse qui écrit le changement) : T15 (b), coordinateur 03/12 22 h 20
+    non_sans_rien_apres = _non_seul(o) or _rien_d_ecrit_apres_le_non(o)
+    if o.fiche is not None and apres_e and _non_a_c_est_bon(o) and not non_sans_rien_apres:
         # CMD-11, R-G du juge E18 (coordinateur 03/12) : « non » suivi d'un ajout ou d'un autre changement dans la même fiche = DEUX faits : ``version_d_avant_reste`` puis le fait
         # accompli « changée » du nouveau changement ; l'exigence « changée » ne tombe QUE si le panier d'après est la version accordée (le « non » est seul)
         fait = (("changee", "enregistree"), "changée")
         if not _version_d_avant_remise(o):
             f.append(("RC4", "un « non » à « c'est bon ? » : le retour ne porte pas le fait « version_d_avant_reste » (la version revenue n'est pas dite)"))
         f += _consigne_de_la_version_d_avant(str(r.get("a_faire") or ""))  # le fait dit, sans question, avant « changée » (coordinateur 03/12 22 h 58 et 23 h 05 bis)
-    elif o.fiche is not None and apres_e and _non_seul(o):
+    elif o.fiche is not None and apres_e and non_sans_rien_apres:
         # CMD-11 (coordinateur 03/12 12 h 18 et 13 h 12, grave : « un seul fait juste ») : au « non » SEUL à « c'est bon ? », la commande revient à la version accordée ; ce retour se dit par
         # UN seul fait au modèle, ``version_d_avant_reste``, avec sa consigne (« Je garde votre margherita. »), jamais par un fait accompli « changée » en plus.
         # Juge E18 (21 h 58) : jugé dès que le « non » est seul, même quand le total et le numéro d'avant sont ceux d'après (avant : seulement quand « changée » était attendu)
@@ -1172,8 +1215,10 @@ def _la_base_n_a_pas_bouge(o: Observation) -> list[Faute]:
         return []
     if _version_d_avant_remise(o):
         # CMD-11, juge E18 (coordinateur 03/12 21 h 58) : « Non, et une regina. » (sa taille à demander) : le « non » remet la version accordée EN BASE ; la base bouge vers elle, et elle
-        # seule : la commande de ``resto_commande`` est celle des lignes écrites du panier (la regina en attente n'y est pas)
-        return _panier_face_a_la_base(o.apres, b)
+        # seule. Coordinateur 03/12 22 h 20 + T15 (b) : la base est la VERSION ACCORDÉE (« Non, videz, et une regina. » : le vidage attend la réponse comme la regina ; avant, les
+        # lignes écrites du panier, vides, étaient exigées en base). P8 : version accordée inconnue, les lignes écrites du panier (comme avant)
+        attendu = _panier_de_la_version_accordee(o)
+        return _panier_face_a_la_base(attendu if attendu is not None else o.apres, b)
     f: list[Faute] = []
     if _lignes_de_la_base(a) != _lignes_de_la_base(b) or a.get("total") != b.get("total") or a.get("mode") != b.get("mode"):
         f.append(("BASE", "une ligne attend sa taille et la base a bougé (lignes, total ou mode : elle ne change qu'à la réponse)"))

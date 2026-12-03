@@ -274,6 +274,54 @@ def test_cmd11_le_non_seul_se_juge_sur_la_version_entiere_vu_rouge(monkeypatch):
     assert C.rc4(dataclasses.replace(seul, apres=sans_numero)), "P8 : numéro court vide = inconnu, le « non » n'est jamais jugé seul"
 
 
+def _vider_et_une_regina(base_apres_total: int = 2180):
+    """Commande enregistrée (deux margheritas, 21,80 €) ; « Videz tout, et une regina. » (G12+G2) : le panier est vidé, la regina attend sa taille ; la base n'a pas bougé."""
+    margherita = {"ref": C.MARGHERITA, "code": "PIZ-MARGHERITA-NORMALE", "quantite": 2, "pret": True}
+    enregistree = {"numero": "n1", "numero_court": "T1", "total": 2180}
+    avant = {"enregistree": enregistree, "lignes": [margherita], "mode": "emporter"}
+    apres = {"enregistree": enregistree, "lignes": [{"ref": C.REGINA, "quantite": 1, "attente": {"manque": "taille"}}], "mode": "emporter"}
+    base = {"numero": "n1", "statut": "retenue", "total": 2180, "mode": "emporter", "lignes": [{"code_caisse": "PIZ-MARGHERITA-NORMALE", "quantite": 2}]}
+    return _observation(geste="G12+G2", avant=avant, apres=apres, fiche={"vider_le_panier": True, "ajouter": [{"article": "regina", "quantite": 1}]},
+                        base_avant=base, base={**base, "total": base_apres_total})
+
+
+def test_rc4_une_ligne_qui_attend_sa_taille_n_est_pas_un_changement_fait_vu_rouge(monkeypatch):
+    """Vérification qui remplace (règle 2 ; T15 (b), RC8 « la ligne attend sa taille : la caisse après », RC4 « jamais annoncé sans être fait ») l'exigence « changée » que le juge E18
+    (coordinateur 03/12 21 h 58, ``version_de``) posait aussi quand une ligne attend sa taille et que la base n'a pas bougé : rien n'est écrit, rien n'est « changé » à dire ; dire
+    « changée » est alors une annonce sans fait. Si la base a bougé, « changée » reste exigé. Client « Videz tout, et une regina. » → Agent « Quelle taille, la normale ou la mega ? »."""
+    monkeypatch.setattr(C, "question", lambda p: {})
+    assert not C.rc4(_vider_et_une_regina()), C.rc4(_vider_et_une_regina())
+    annonce = dataclasses.replace(_vider_et_une_regina(), textes={"fait_accompli": {"fait": "changee", "total": 2180}})
+    assert C.rc4(annonce), "une ligne attend sa taille, la base n'a pas bougé : « changée » dit sans être fait"
+    assert C.rc4(_vider_et_une_regina(base_apres_total=1000)), "la base a bougé : la version change, « changée » reste exigé"
+    assert C.rc4(dataclasses.replace(_vider_et_une_regina(), base_avant=None)), "P8 : base d'avant inconnue, « changée » reste exigé"
+
+
+def _non_vider_et_une_regina(base_lignes: int = 1, base_total: int = 1090):
+    """E18 (deux margheritas, 21,80 €, « c'est bon ? » attend) + « Non, videz, et une regina. » (G24+G12+G2) : le « non » remet la version accordée (une margherita, 10,90 €) en
+    base, puis le panier est vidé et la regina attend sa taille ; rien d'autre n'est écrit."""
+    o = _non_au_changement({"version_d_avant_reste": True}, CONSIGNE_DU_NON_SEUL, base_lignes=base_lignes, base_total=base_total)
+    apres = {**o.apres, "lignes": [{"ref": C.REGINA, "quantite": 1, "attente": {"manque": "taille"}}]}
+    return dataclasses.replace(o, geste="G24+G12+G2", apres=apres, fiche={"reponse": {"question_id": "Q-4", "sens": "refuse"}, "vider_le_panier": True,
+                                                                          "ajouter": [{"article": "regina", "quantite": 1}]}, base_avant={**o.base, "total": 2180})
+
+
+def test_cmd11_non_vider_et_une_ligne_qui_attend_sa_taille_vu_rouge(monkeypatch):
+    """Vérification qui remplace (règle 2 ; coordinateur 03/12 22 h 20 « Non, enlevez tout. » et T15 (b)) deux attendus du juge E18 (21 h 27 et 21 h 58) : « changée » exigé dès
+    que le panier d'après n'est pas la version accordée, et la base égale aux lignes écrites du panier. « Non, videz, et une regina. » : la base est EXACTEMENT la version accordée,
+    la regina attend sa taille, rien d'autre n'est écrit : le fait « reste comme avant » seul, aucun « changée » (il viendra à la réponse qui écrit). Client « Non, videz, et une
+    regina. » → Agent « Je garde votre margherita. Quelle taille pour la regina, normale ou mega ? »."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    juste = _non_vider_et_une_regina()
+    assert not C.rc4(juste) and not C._la_base_n_a_pas_bouge(juste), (C.rc4(juste), C._la_base_n_a_pas_bouge(juste))
+    assert C.rc4(dataclasses.replace(juste, textes={"fait_accompli": {"fait": "changee", "total": 1090}})), "rien d'écrit après le « non » : « changée » en trop"
+    assert C.rc4(dataclasses.replace(juste, retour={**juste.retour, "a_faire": None})), "le fait « reste comme avant » sans sa consigne n'est pas dit"
+    pas_revenue = _non_vider_et_une_regina(base_lignes=2, base_total=2180)
+    assert C._la_base_n_a_pas_bouge(pas_revenue), "la base n'est pas la version accordée : rouge"
+    assert C.rc4(pas_revenue), "la base n'est pas la version accordée : le « non » n'est pas « sans rien après », « changée » reste exigé"
+    assert C.rc4(dataclasses.replace(juste, version_accordee_entiere=None)), "P8 : version accordée inconnue, « changée » reste exigé"
+
+
 def test_cmd11_non_puis_changement_l_ordre_et_la_question_unique_vu_rouge(monkeypatch):
     """Vérification qui remplace, par décision (coordinateur 03/12 22 h 58), l'attendu « après « non » + changement, la consigne « reste comme avant » est là » (RC4, présence
     seule) : l'ordre est fixe, « reste comme avant » PUIS « changée » ; « reste comme avant » ne pose aucune question, le « c'est bon ? » est la seule du tour.
