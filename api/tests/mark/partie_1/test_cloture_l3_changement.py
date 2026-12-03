@@ -392,3 +392,57 @@ async def test_cmd11_un_changement_qui_ramene_a_la_version_accordee_ferme_la_que
     assert _faits_du_retour(r).get("changement_annule") is True, r
     assert str((e2.p.get("enregistree") or {}).get("numero")) == ancienne
     assert not _question_du_changement(e2.p) and K.CLE_VERSION_A_RELIRE not in e2.p, (CONV.question_de(e2.p), e2.p.get(K.CLE_VERSION_A_RELIRE))
+
+
+# --------------------------------------------------------------------------- juge E18, coordinateur 03/12 22 h 20 : un « non » dans la même fiche qu'un autre geste
+
+
+async def _e18_avec_sa_version_accordee(faire_monde, monkeypatch):
+    """E16 (une margherita enregistrée, la version accordée), puis « mettez-en deux » (G8) : E18, « c'est bon ? » attend. Rend (la partie, les lignes et la base accordées)."""
+    partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
+    assert await partie.recette("E16")
+    accordee, (base_accordee, _) = C.lignes_de(partie.p), await partie._lire_la_base()
+    await partie.geste("G8")
+    assert _question_du_changement(partie.p).get("id"), CONV.question_de(partie.p)
+    return partie, accordee, base_accordee
+
+
+async def _apres_le_non(partie, codes: tuple[str, ...]):
+    o = await partie.fusion(codes)
+    assert o is not None, codes
+    base, _ = await partie._lire_la_base()
+    return o, base
+
+
+async def test_cmd11_non_et_en_livraison_sans_adresse_panier_base_et_version_accordee_egaux(faire_monde, monkeypatch):
+    """Coordinateur 03/12 22 h 20 (R-G du juge E18, G15+G24) : Client « Non, et en livraison. » (sans adresse) / Agent « Je garde votre commande comme avant. Pour la livraison, à
+    quelle adresse ? » / avant : le changement incomplet remettait le panier d'avant la fiche (deux margheritas) et défaisait dans le panier le « non » écrit en base / après : panier,
+    base et version accordée égaux (une margherita, à emporter)."""
+    partie, accordee, base_accordee = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
+    o, base = await _apres_le_non(partie, ("G15", "G24"))
+    assert C.lignes_de(partie.p) == accordee, f"panier {dict(C.lignes_de(partie.p))} / version accordée {dict(accordee)}"
+    assert _lignes_en_base(base) == _lignes_en_base(base_accordee), base
+    assert partie.p.get("mode") == "emporter" and (partie.p.get("enregistree") or {}).get("total") == base.get("total"), (partie.p.get("mode"), partie.p.get("enregistree"), base.get("total"))
+    assert _faits(o).get("version_d_avant_reste") is True, o.retour
+
+
+async def test_cmd11_non_et_enlevez_la_seule_ligne_panier_base_et_version_accordee_egaux(faire_monde, monkeypatch):
+    """Même décision (G7+G24) : Client « Non, enlevez-la. » (la seule ligne de la version accordée : c'est l'annuler, DC4) / avant : panier à deux margheritas, base à une / après :
+    panier, base et version accordée égaux ; l'annulation se demande comme d'habitude."""
+    partie, accordee, base_accordee = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
+    _, base = await _apres_le_non(partie, ("G7", "G24"))
+    assert C.lignes_de(partie.p) == accordee, f"panier {dict(C.lignes_de(partie.p))} / version accordée {dict(accordee)}"
+    assert _lignes_en_base(base) == _lignes_en_base(base_accordee), base
+    assert (partie.p.get("enregistree") or {}).get("total") == base.get("total"), (partie.p.get("enregistree"), base.get("total"))
+    assert C.question(partie.p).get("type") == "annulation_enregistree", C.question(partie.p)
+
+
+async def test_cmd11_non_et_on_recommence_tout_le_non_est_recu_d_abord(faire_monde, monkeypatch):
+    """Coordinateur 03/12 22 h 20 (G12+G24) : Client « Non, enlevez tout. » / avant : « vider » passait d'abord, la réponse était refusée (« la question en attente a disparu avec le
+    panier ») et la version jamais acceptée (deux margheritas) restait en base sans « oui » (CMD-11) / après : le « non » est reçu d'abord (la base garde la margherita accordée), puis
+    « vider » s'applique comme sur une commande accordée."""
+    partie, accordee, base_accordee = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
+    o, base = await _apres_le_non(partie, ("G12", "G24"))
+    assert _faits(o).get("version_d_avant_reste") is True, o.retour
+    assert _lignes_en_base(base) == _lignes_en_base(base_accordee), f"une version jamais acceptée reste en base : {_lignes_en_base(base)}"
+    assert not partie.p.get("enregistree") or C.lignes_de(partie.p) == accordee, dict(C.lignes_de(partie.p))
