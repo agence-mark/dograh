@@ -715,7 +715,7 @@ def _lecture_apres_le_transfert_rate(retour: dict[str, Any], e: dict[str, Any], 
 
 def _rappel_apres_le_transfert_rate(ctx: Any, e: dict[str, Any]) -> bool:
     """Après un transfert d'abord raté (``grand_groupe_sans_reponse``), sans place : la demande à rappeler est écrite (la même écriture que la fin d'appel, une entrée par demande distincte). ``True``
-    si elle est écrite AVEC un numéro : le modèle dit qu'elle est notée et que le restaurant rappelle ; sinon la consigne du refus reste (un message à l'équipe), « le restaurant rappelle » n'étant pas
+    si elle est écrite AVEC un numéro : le modèle dit qu'elle est notée et que l'établissement rappelle ; sinon la consigne du refus reste (un message à l'équipe), « l'établissement rappelle » n'étant pas
     un fait (D2-36). ⛔ Ne lève jamais."""
     if not e.get(moteur.GRAND_GROUPE_SANS_REPONSE):
         return False
