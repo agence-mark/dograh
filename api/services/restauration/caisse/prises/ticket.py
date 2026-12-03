@@ -96,9 +96,12 @@ def lignes_du_ticket(commande: dict[str, Any], *, fuseau: str = "Europe/Paris", 
     sortie.append(("separateur", ""))
     for remise in commande.get("remises") or []:
         sortie.append(("texte", f"{assainir(remise.get('nom'))} : -{en_euros(remise['montant'])}"))
-    if commande.get("frais"):
+    inconnus = bool(commande.get("frais_inconnus"))  # DC-1 : des frais non saisis ne sont jamais « 0 € » : la cuisine lit « à confirmer » et un total hors frais
+    if inconnus:
+        sortie.append(("texte", "Frais de livraison : à confirmer"))
+    elif commande.get("frais"):
         sortie.append(("texte", f"Livraison : {en_euros(commande['frais'])}"))
-    sortie.append(("total", f"TOTAL {en_euros(commande['total'])}"))
+    sortie.append(("total", f"TOTAL {en_euros(commande['total'])}" + (" hors frais de livraison" if inconnus else "")))
     paiement = _paiement(commande.get("paiement") or {})
     if paiement:
         sortie.append(("texte", paiement))

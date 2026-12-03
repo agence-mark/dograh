@@ -12,6 +12,9 @@ ALTER TABLE resto_zone ALTER COLUMN frais DROP NOT NULL;
 ALTER TABLE resto_zone ALTER COLUMN minimum DROP DEFAULT;
 ALTER TABLE resto_zone ALTER COLUMN minimum DROP NOT NULL;
 
+-- Une commande dont les frais étaient inconnus à l'enregistrement le GARDE (ticket et caisse disent « à confirmer », jamais « 0 € ») ; ``frais`` reste 0 dans le total.
+ALTER TABLE resto_commande ADD COLUMN IF NOT EXISTS frais_inconnus BOOLEAN NOT NULL DEFAULT false;
+
 INSERT INTO schema_version (version, description) VALUES
     (64, 'Module Restauration : les frais et le minimum d''une zone de livraison peuvent être inconnus (NULL), jamais 0 par défaut')
 ON CONFLICT (version) DO NOTHING;

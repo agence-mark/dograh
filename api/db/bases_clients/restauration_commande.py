@@ -998,8 +998,8 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
         await connexion.execute(
             "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, heure_voulue, heure_annoncee, telephone, prenom, "
             "second_numero, adresse, zone_id, remises, sous_total, frais, total, paiement, note, statut, cree_par, appel_id, "
-            "cle_doublon, cree_le, maj_le, taux_tva_frais, consigne_livreur, remplace, accord_donne_le, dernier_essai_le) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, $15, "
-            "$16::jsonb, $17, $24, $18, $19, $20, $21, $21, $22, $23, $25, CASE WHEN $24 = 'retenue' THEN $21::timestamptz END, CASE WHEN $24 IN ('nouvelle', 'envoyee') THEN $21::timestamptz END)",
+            "cle_doublon, cree_le, maj_le, taux_tva_frais, consigne_livreur, remplace, accord_donne_le, dernier_essai_le, frais_inconnus) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, $15, "
+            "$16::jsonb, $17, $24, $18, $19, $20, $21, $21, $22, $23, $25, CASE WHEN $24 = 'retenue' THEN $21::timestamptz END, CASE WHEN $24 IN ('nouvelle', 'envoyee') THEN $21::timestamptz END, $26)",
             numero, numero_court, etablissement_id, mode, heure_voulue, heure_annoncee, client["telephone"], client.get("prenom"),
             json.dumps(client["second_numero"]) if client.get("second_numero") else None,
             json.dumps(brouillon["adresse"]) if brouillon.get("adresse") else None,
@@ -1009,7 +1009,7 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
             json.dumps({"moyens": moyens, "rendu_sur": paiement.get("rendu_sur"), "reste_par_moyen": reste}),
             brouillon.get("note"), cree_par, brouillon.get("appel_id"), cle, maintenant_, taux_du_panier if frais else None,
             (brouillon.get("consigne_livreur") or None),  # lot 16 : la consigne pour le livreur, envoyée à la caisse dans ``customer.delivery_notes``
-            a.statut, remplace,
+            a.statut, remplace, _frais_inconnus(a),  # DC-1 : la commande GARDE que ses frais sont à confirmer (le ticket et la caisse le disent)
         )
         await _ecrire_les_lignes(connexion, numero, etablissement_id, calculees)
         # La fiche du client : créée ou mise à jour (consignes et adresses gardées). 10B-c (X20) : la neuve qui en remplace une n'est pas une commande de plus.
@@ -1180,12 +1180,12 @@ async def _reecrire_la_ligne(connexion: asyncpg.Connection, a: _ACommande, numer
         numero_court = await connexion.fetchval(
             "UPDATE mark.resto_commande SET mode = $3, heure_voulue = $4, heure_annoncee = $5, telephone = $6, prenom = $7, second_numero = $8::jsonb, adresse = $9::jsonb, "
             "zone_id = $10, remises = $11::jsonb, sous_total = $12, frais = $13, total = $14, paiement = $15::jsonb, note = $16, maj_le = $17, accord_donne_le = $17, taux_tva_frais = $18, "
-            "consigne_livreur = $19, numero_court = $20, accord_retire_le = NULL, annulee_par_le_client_le = NULL WHERE numero = $1 AND site_id = $2 AND statut = 'retenue' RETURNING numero_court",
+            "consigne_livreur = $19, numero_court = $20, accord_retire_le = NULL, annulee_par_le_client_le = NULL, frais_inconnus = $21 WHERE numero = $1 AND site_id = $2 AND statut = 'retenue' RETURNING numero_court",
             numero, a.etablissement_id, a.mode, a.heure_voulue, a.heure_annoncee, client["telephone"], client.get("prenom"),
             json.dumps(client["second_numero"]) if client.get("second_numero") else None, json.dumps(brouillon["adresse"]) if brouillon.get("adresse") else None,
             a.zone["id"] if a.zone else None, _remises_en_json(a.retenues, taux_du_panier), a.sous_total, a.frais, a.total,
             json.dumps({"moyens": a.moyens, "rendu_sur": a.paiement.get("rendu_sur"), "reste_par_moyen": a.reste}), brouillon.get("note"), a.maintenant,
-            taux_du_panier if a.frais else None, brouillon.get("consigne_livreur") or None, _numero_court_reecrit(a, ancienne),
+            taux_du_panier if a.frais else None, brouillon.get("consigne_livreur") or None, _numero_court_reecrit(a, ancienne), _frais_inconnus(a),
         )
         if numero_court is None:
             return None
@@ -1394,7 +1394,7 @@ async def commande_complete(connexion: asyncpg.Connection, etablissement_id: int
         "numero": str(r["numero"]), "numero_court": r["numero_court"], "etablissement_id": etablissement_id, "mode": r["mode"],
         "heure_voulue": r["heure_voulue"], "heure_annoncee": r["heure_annoncee"],
         "client": {"telephone": r["telephone"], "prenom": r["prenom"], "second_numero": json_(r["second_numero"])},
-        "adresse": json_(r["adresse"]), "zone_id": r["zone_id"], "remises": json_(r["remises"]) or [], "frais": r["frais"], "total": r["total"],
+        "adresse": json_(r["adresse"]), "zone_id": r["zone_id"], "remises": json_(r["remises"]) or [], "frais": r["frais"], "frais_inconnus": r["frais_inconnus"], "total": r["total"],
         "paiement": json_(r["paiement"]) or {}, "note": r["note"], "statut": r["statut"], "ref_fournisseur": r["ref_fournisseur"],
         "tentatives": r["tentatives"], "cree_par": r["cree_par"], "appel_id": r["appel_id"],
         "consigne_livreur": r["consigne_livreur"], "cause_echec": r["cause_echec"], "envoyee_le": r["envoyee_le"], "acceptee_le": r["acceptee_le"],
