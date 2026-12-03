@@ -398,3 +398,14 @@ def test_cmd8_l_enregistrement_defait_n_existe_plus():
     assert not hasattr(E, "ENREGISTREMENT_DEFAIT")
     assert "enregistrement_defait" not in E.EVENEMENTS
     assert all(ev != "enregistrement_defait" for (_, ev) in E._ARRIVEE)
+
+
+# CMD-7 (décision du coordinateur, 03/12 11 h 06) : « enregistrée en base » est permis depuis en_cours (reprise d'une commande d'un autre appel) et impossible depuis a_clore.
+def test_cmd7_enregistree_en_base_permis_depuis_en_cours_impossible_depuis_a_clore():
+    assert (E.EN_COURS, E.ENREGISTREE_EN_BASE) in E._ARRIVEE
+    assert (E.A_CLORE, E.ENREGISTREE_EN_BASE) not in E._ARRIVEE
+    p = P.nouveau()
+    p["etape"] = E.A_CLORE
+    with pytest.raises(ValueError):
+        E.transition(p, E.ENREGISTREE_EN_BASE, faits={"numero": "1"}, empreinte="e")
+    assert p["etape"] == E.A_CLORE
