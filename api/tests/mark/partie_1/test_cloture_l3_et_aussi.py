@@ -413,3 +413,16 @@ async def test_l3_o_au_clavier_la_transmission_de_fin_est_ecrite_dans_la_fiche_f
     demandes = [x for x in rappels.rappels_de(final) if rappels.origine(x) == rappels.ORIGINE_RESERVATION]
     assert len(demandes) == 2 and any("lundi" in x["objet"] for x in demandes) and any("dimanche" in x["objet"] for x in demandes), demandes
     assert final["autre_variable"] == "gardée"
+
+
+def test_l3_vue_de_l_equipe_une_demande_de_reservation_de_plus_montre_ses_details():
+    """Décision de Pierre 02/12 21 h 45 (la demande est transmise avec tous les détails dits), suite du 03/12 : Client « Et aussi lundi pour trois. » → la vue de l'équipe dit « Réservation de plus : … »
+    avec l'objet (jour, heure, nombre, nom) et le numéro, jamais « appelant non vérifié »."""
+    from api.services.apres_appel import rappels
+    from api.services.equipe.vue_du_run import actions_pour_lequipe
+
+    contexte = {rappels.CLE_RAPPEL: [{"origine": rappels.ORIGINE_RESERVATION, "mode": "rappel", "numero": "+33612345678", "objet": "3 personnes, lundi, vingt heures, Bob", "souhait": None}]}
+    (action,) = actions_pour_lequipe(contexte)
+    assert action.type == "rappel"
+    assert action.detail.startswith("Réservation de plus") and "3 personnes, lundi, vingt heures, Bob" in action.detail and "+33612345678" in action.detail, action
+    assert "non vérifié" not in action.detail
