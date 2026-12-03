@@ -167,7 +167,26 @@ def _ref_du_nom(nom: Any) -> str | None:
 
 
 # Les questions dont « oui » ne touche pas au panier ; « oui » à une proposition ajoute l'article proposé.
-OUI_SANS_EFFET = {"relecture", "numero_affiche", "numero_dicte", "variante", "ambiguite", "etape", "heure_proposee"}
+# CMD-11 (99-a-valider ; coordinateur 03/12 12 h 18 et 13 h 12) et Q-N4 (Pierre 03/12 14 h 56) : « oui » à « c'est bon ? » après le changement d'une commande enregistrée garde la
+# version écrite ; un « oui » à une question pas entendue ne vaut pas, la question est reposée : dans les deux cas, le panier ne bouge pas.
+TYPE_CHANGEMENT_A_RELIRE = "changement_a_relire"  # écrit ici à la main (le type de la question du changement, ``registre.TYPE_CHANGEMENT_A_RELIRE``)
+OUI_SANS_EFFET = {"relecture", "numero_affiche", "numero_dicte", "variante", "ambiguite", "etape", "heure_proposee", TYPE_CHANGEMENT_A_RELIRE}
+CLE_VERSION_ACCORDEE_DU_JUGE = "__version_accordee_du_juge"  # posée par ``Partie`` dans l'état donné aux effets : le panier que le JUGE a vu accordé en dernier (jamais lu du moteur)
+
+
+def _non(avant: Counter, p) -> Counter | None:
+    """« non » : sans effet sur le panier, sauf à « c'est bon ? » après le changement d'une commande enregistrée. CMD-11 (décision du coordinateur 03/12 12 h 18, appliquant CMD-11 et
+    P8 ; second audit 13 h 12) : au « non », la dernière version accordée revient (en base et dans le panier). La version accordée est celle que le juge a lui-même tenue
+    (``Partie.version_accordee``) ; inconnue = effet inconnu = le cas échoue."""
+    if question(p).get("type") != TYPE_CHANGEMENT_A_RELIRE:
+        return Counter(avant)
+    accordee = p.get(CLE_VERSION_ACCORDEE_DU_JUGE)
+    return Counter(accordee) if accordee is not None else None
+
+
+def _changement_a_relire_ouvert(p: dict[str, Any]) -> bool:
+    """La question « c'est bon ? » d'un changement attend au registre (sans « oui » ni « non ») : la version accordée ne bouge pas (CMD-11, second audit du 03/12 13 h 12)."""
+    return any(isinstance(q, dict) and q.get("type") == TYPE_CHANGEMENT_A_RELIRE for q in (CONV.de(p).get("questions_ouvertes") or {}).values())
 
 
 def _oui(avant: Counter, p) -> Counter | None:
@@ -313,7 +332,7 @@ GESTES: dict[str, Geste] = {g.code: g for g in (
     Geste("G21", "c'est tout redit", "c'est tout je vous dis", lambda p: {"c_est_tout": True}, _inchange),
     Geste("G22", "annuler la commande enregistrée", "annulez ma commande", lambda p: {"annuler_une_commande_enregistree": True} if p.get("enregistree") else None, _inchange),  # DC4 : premier temps, la question
     Geste("G23", "oui", "oui", lambda p: _rep(p, "accepte"), _oui),
-    Geste("G24", "non", "non", lambda p: _rep(p, "refuse"), _inchange),
+    Geste("G24", "non", "non", lambda p: _rep(p, "refuse"), _non),  # CMD-11 : « non » à « c'est bon ? » d'un changement : la version accordée revient
     Geste("G25", "autre sans rien", "euh", lambda p: _rep(p, "autre"), _inchange),
     Geste("G26", "autre avec des mots", "la grande", lambda p: _rep(p, "autre", valeurs=["la grande"]), _inchange),
     Geste("G27", "réponse au mauvais numéro", "oui", lambda p: {"reponse": {"question_id": "Q-99", "sens": "accepte"}} if question(p) else None, _inchange),
@@ -324,7 +343,7 @@ GESTES: dict[str, Geste] = {g.code: g for g in (
     Geste("G31", "la même fiche rejouée dans le tour", None, lambda p: "rejouer", _inchange, fusionnable=False),
     Geste("G32", "la même fiche au tour suivant", "je répète", lambda p: "rejouer", _inchange, fusionnable=False),  # l'effet du rejeu est calculé par ``Partie`` (celui du geste rejoué)
     Geste("G33", "fiche corrigée après un refus partiel", None, lambda p: "corriger", _inchange, fusionnable=False),
-    Geste("G34", "fiche mal formée", "non", lambda p: {"reponse": {"question_id": question(p).get("id", "Q-1"), "sens": "refuse}"}}, _inchange, fusionnable=False),
+    Geste("G34", "fiche mal formée", "non", lambda p: {"reponse": {"question_id": question(p).get("id", "Q-1"), "sens": "refuse}"}}, _non, fusionnable=False),  # B5 : « refuse} » se lit « refuse » ; CMD-11 : comme G24
     Geste("G35", "phrase sans outil (pas compris)", "pardon ?", lambda p: None, _inchange, fusionnable=False),
     Geste("G36", "détour (rendre la main, retour)", "et pour réserver ?", lambda p: None, _inchange, fusionnable=False),
 )}
@@ -403,6 +422,7 @@ class Partie:
         self.fiche_du_tour: dict[str, Any] | None = None  # la fiche déjà jouée dans le tour en cours (G31 la rejoue dans CE tour ; un nouveau tour la rend au suivant, G32)
         self.attendu: Counter | None = Counter()
         self.base_d_avant: dict[str, Any] | None = None  # T15 (b) : la base lue à l'observation d'avant
+        self.version_accordee: Counter | None = None  # CMD-11 : le panier de la commande enregistrée quand aucun changement n'attendait son « c'est bon ? » (tenu par le juge)
         for x in [*monde.carte.get("produits", []), *(monde.carte.get("formules") or [])]:
             cle = str(x["nom"]).casefold()
             REFS_DE_LA_CARTE[cle] = x["id"] if REFS_DE_LA_CARTE.get(cle, x["id"]) == x["id"] else ""  # deux articles du même nom : pas de ref sûre
@@ -470,7 +490,7 @@ class Partie:
         retour, textes, decision, consigne, duree, nombre_de_fins = None, {}, None, None, 0.0, 0
         identique = self._identique_au_tour_d_avant(fiche, avant)
         effet_juge = _inchange if identique else effet
-        attendu = effet_juge(lignes_de(avant), avant) if effet_juge is not None else None
+        attendu = effet_juge(lignes_de(avant), {**avant, CLE_VERSION_ACCORDEE_DU_JUGE: self.version_accordee}) if effet_juge is not None else None
         # « appliquée » : le juge attend qu'un article de la case ``ajouter`` soit PRIS (T45 : le drapeau du code, ``porte._ranger_la_fiche_ajoutee``, jamais l'écart net du panier) ;
         # une fiche identique, refusée en entier ou à l'effet inconnu ne prend rien ; un retrait seul, ou un article inconnu, n'en fait pas une
         pris = attendu is not None and not identique and not isinstance(attendu, FicheRefuseeEntiere) and _un_article_pris(fiche, avant)
@@ -501,6 +521,12 @@ class Partie:
                         relance_du_fait=PAROLE.etat_du_tour(e.fiche_de_l_appel).relance_du_fait, identique=identique, base_avant=self.base_d_avant)
         self.base_d_avant = base
         self.observations.append(o)
+        # CMD-11 (second audit, coordinateur 03/12 13 h 12) : la version de référence ne bouge qu'à un « oui » (ou quand la question du changement tombe) : tant que « c'est bon ? » attend,
+        # la version accordée gardée reste ; enregistrée sans question de changement ouverte, le panier est la version accordée
+        if not self.p.get("enregistree") or self.p.get("annulee"):
+            self.version_accordee = None
+        elif not _changement_a_relire_ouvert(self.p):
+            self.version_accordee = lignes_de(self.p)
         # C6 n° 5 (décision d'Evan 25/11 9 h 30) : un fait accompli neuf est dit par le modèle, suivi de la question M108 du code ; ce que la personne entend de neuf est ce fait (gardé au journal)
         fait = (o.textes or {}).get("fait_accompli")  # B9 : les faits du fait accompli (plus une phrase) ; deux fois les mêmes faits = redit
         self.journal.append(" ".join(x for x in ((json.dumps(fait, sort_keys=True, ensure_ascii=False) if fait else None), o.dit_par_le_code) if x))
@@ -768,6 +794,17 @@ def _annule_la_commande_rouverte(o: Observation) -> bool:
             and phase_deduite_des_drapeaux(o.avant) != "annulee" and phase_deduite_des_drapeaux(o.apres) == "annulee")
 
 
+# CMD-11 : la consigne du fait ``version_d_avant_reste`` (``porte.A_FAIRE_DES_FAITS``), écrite ici à la main
+A_FAIRE_DE_LA_VERSION_D_AVANT = "dis-lui avec tes mots que sa commande reste comme avant"
+
+
+def _version_d_avant_remise(o: Observation) -> bool:
+    """CMD-11 : la fiche répond « non » à la question « c'est bon ? » d'un changement, et le retour de cette réponse porte le fait ``version_d_avant_reste``."""
+    if question(o.avant).get("type") != TYPE_CHANGEMENT_A_RELIRE:
+        return False
+    return any(x.get("operation") == "reponse" and (x.get("faits") or {}).get("version_d_avant_reste") is True for x in (o.retour or {}).get("resultats") or [])
+
+
 def rc4(o: Observation) -> list[Faute]:
     """Jamais annoncé sans être fait, jamais fait sans être dit : le fait accompli (enregistrée, changée, annulée) a SES faits, ceux que le code garde comme dernier fait
     (``journal_du_dit.fait_accompli``) et dont le modèle dit la phrase (C6 n° 5 ; B9 : plus une phrase du code) ; un autre fait, même présent, ne le dit pas (Pierre 15)."""
@@ -787,6 +824,14 @@ def rc4(o: Observation) -> list[Faute]:
         fait = (("enregistree",) if not avant_e else ("changee", "enregistree"), "enregistrée" if not avant_e else "changée")  # changée : le changement ou la nouvelle confirmation (l'heure)
     if o.fiche is not None and not o.avant.get("annulee") and o.apres.get("annulee"):
         fait = (("annulee", "annulee_en_cours"), "annulée")  # les deux faits d'une annulation (enregistrée puis annulée ; en cours, ``annuler``)
+    if fait and fait[1] == "changée" and _version_d_avant_remise(o):
+        # CMD-11 (coordinateur 03/12 12 h 18 et 13 h 12, grave : « un seul fait juste ») : au « non » à « c'est bon ? », la commande revient à la version accordée ; ce retour se dit par
+        # UN seul fait au modèle, ``version_d_avant_reste``, avec sa consigne (« Je garde votre margherita. »), jamais par un fait accompli « changée » en plus
+        if dit_fait := (o.textes or {}).get("fait_accompli"):
+            f.append(("RC4", f"la version d'avant est remise : un fait accompli « {dit_fait} » est donné en plus de « version_d_avant_reste » (un seul fait)"))
+        if A_FAIRE_DE_LA_VERSION_D_AVANT not in str(r.get("a_faire") or ""):
+            f.append(("RC4", f"la version d'avant est remise et le modèle n'a pas la consigne de le dire (a_faire : « {r.get('a_faire')} »)"))
+        fait = None
     if fait:
         dit = (o.textes or {}).get("fait_accompli") or {}  # C6 n° 5 : le modèle dit le fait accompli ; le code en garde les faits au journal (B9)
         if not dit:
@@ -856,7 +901,10 @@ def rc8(o: Observation) -> list[Faute]:
     r = o.retour or {}
     if o.avant.get("enregistree") and lignes_de(o.avant) != lignes_de(o.apres) and not P.a_completer(o.apres) and not o.apres.get("annulee") and not _annulee_dans_la_fiche(o):  # la ligne attend sa taille : la caisse après ; annulée (ou annulée dans cette fiche, puis un article dit : R2 de l'audit 8b-2), le panier est vidé (§ 17 l.407)
         ops = {x.get("operation") for x in r.get("resultats") or []}
-        if "changer_la_commande_enregistree" not in ops:
+        # CMD-11 (coordinateur 03/12 12 h 18) : le « non » à « c'est bon ? » remet la version accordée EN BASE et dans le panier ; il passe par la base quand la commande de
+        # ``resto_commande`` est, après lui, celle du panier (lignes, total, mode : ``_panier_face_a_la_base``) ; sinon, la faute reste
+        remise_en_base = _version_d_avant_remise(o) and o.base is not None and not _panier_face_a_la_base(o.apres, o.base)
+        if "changer_la_commande_enregistree" not in ops and not remise_en_base:
             return [("RC8", "le panier d'une commande enregistrée change sans passer par la caisse")]
     return []
 
