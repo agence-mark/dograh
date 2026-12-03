@@ -28,6 +28,7 @@ from api.services.restauration.caisse.envoi_caisse import (
     secours_par_defaut,
 )
 from api.services.restauration.caisse.prises.prise import GesteNonPermis, Prise
+from api.services.restauration.envois_et_sms import envois
 from api.services.restauration.envois_et_sms.secours import NUMERO_MASQUE, secours_de_la_commande
 from loguru import logger
 
@@ -38,9 +39,10 @@ RAISON_ANNULATION_PERDUE = "annulation_perdue"  # sa clé dans ``TEXTES_D_ALERTE
 def texte_de_l_annulation_perdue(commande: dict, essais: int) -> tuple[str, str]:
     """Le sujet et le texte : la commande est annulée chez nous mais la caisse ne l'a pas su ; une personne doit l'annuler en caisse (ou vérifier qu'elle n'y est pas)."""
     court, telephone = identite_de_la_commande(commande)
+    apres_fr, apres_en = (f" après {essais} essai{'s' if essais > 1 else ''}", f" after {essais} {'tries' if essais > 1 else 'try'}") if essais > 0 else ("", "")  # CMD-12 : la caisse dit elle-même qu'elle la tient
     corps = (
-        f"La commande {court} a été annulée mais la caisse ne l'a pas su après {essais} essai{'s' if essais > 1 else ''}. Annulez-la dans la caisse si elle y apparaît, sinon elle sera préparée.\n"
-        f"Order {court} was cancelled but the till did not get the news after {essais} {'tries' if essais > 1 else 'try'}. Cancel it in the till if it shows there, or it will be prepared.\n\n"
+        f"La commande {court} a été annulée mais la caisse ne l'a pas su{apres_fr}. Annulez-la dans la caisse si elle y apparaît, sinon elle sera préparée.\n"
+        f"Order {court} was cancelled but the till did not get the news{apres_en}. Cancel it in the till if it shows there, or it will be prepared.\n\n"
         f"Téléphone : {(commande.get('client') or {}).get('telephone') or NUMERO_MASQUE}\n"
     )
     return f"Commande {court} annulée mais pas en caisse / cancelled but still in the till", corps
@@ -96,3 +98,34 @@ async def _alerter(connexion: Connexion, organization_id: int | None, etablissem
     logger.info(f"[.mark] Order {numero}: cancellation rescue ladder {bilan}")
     courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the cancellation rescue message")
     return courriel_parti or bilan["sms"] > 0
+
+
+async def alerter_si_la_caisse_tient_une_annulee(
+    connexion: Connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours | None = None
+) -> str:
+    """Clôture lot 3, CMD-12 (tables E15, § B) : la caisse dit « acceptée » (ou plus loin) d'une commande annulée chez nous : l'annulation est perdue, une personne doit l'annuler
+    en caisse. Même alerte, même marque (une par commande, CMD-9) que celle du 5e essai raté : ``DEJA`` si elle est déjà partie. Ne lève jamais (R1 : le message de la caisse n'échoue pas)."""
+    try:
+        return await marquer_puis_alerter(
+            connexion, lambda: liaison_db.marquer_l_alerte(connexion, etablissement_id, numero, RAISON_ANNULATION_PERDUE),
+            lambda: _alerter(connexion, organization_id, etablissement_id, numero, 0, secours or secours_par_defaut),
+            defaire=lambda: liaison_db.defaire_l_alerte(connexion, etablissement_id, numero, RAISON_ANNULATION_PERDUE),
+            confirmer=lambda: liaison_db.confirmer_l_alerte(connexion, etablissement_id, numero, RAISON_ANNULATION_PERDUE),
+            quoi=f"Order {numero}: the till still holds a cancelled order")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[.mark] Order {numero}: alerting about the lost cancellation failed: {type(erreur).__name__}")
+        return "perdu"
+
+
+async def dire_au_client_l_annulation_de_la_caisse(connexion: Connexion, organization_id: int | None, etablissement_id: int, numero: str) -> None:
+    """CMD-13 (tables § E) : le client apprend que sa commande est annulée PAR LA CAISSE, si le SMS de confirmation est allumé (P14, éteint par défaut) ; une fois par commande
+    (la clé de ``envoi_a_la_fin``). La porte (``envois``) lit l'interrupteur d'abord et ne lève jamais."""
+
+    async def composer():
+        commande = await commande_complete(connexion, etablissement_id, numero)
+        if commande is None:
+            return None
+        client = commande.get("client") or {}
+        return client.get("telephone"), {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"]}
+
+    await envois.envoyer_apres(connexion, organization_id, etablissement_id, envois.COMMANDE_ANNULEE, None, {}, f"{numero}:annulee", composer=composer)
