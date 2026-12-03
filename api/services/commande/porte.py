@@ -168,16 +168,20 @@ A_FAIRE_DES_FAITS = {  # second audit de Pierre (point 14) : un fait de 10B-c qu
     "annulation_retiree": "dis-lui avec tes mots que sa commande est gardée : l'annulation est retirée",
     "annulation_deja_demandee": "dis-lui avec tes mots que l'annulation de cette commande a déjà été demandée : rien de plus à faire de sa part",
     "remise_ne_s_applique_plus": "dis-lui avec tes mots que la remise citée ne s'applique plus à sa commande changée ; le nouveau total est dit par le code",
-    "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée, et demande-lui ce qu'elle veut",
+    "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée",  # coordinateur 03/12 23 h 05 bis : le fait seul, sans question
     "heure_sans_le_trajet": "dis-lui avec tes mots que cette heure est celle où la commande est prête, sans le trajet du livreur que le restaurant ne connaît pas pour sa zone : ne la donne pas comme une heure d'arrivée",
     "frais_inconnus": "dis-lui avec tes mots que les frais de livraison lui seront confirmés par le restaurant (le code dit lui-même la mention des frais dans la phrase du total et du rendu de monnaie : ne la redis pas) : ne dis jamais qu'ils sont gratuits ni qu'il n'y en a pas, et ne donne aucun montant de frais",
     "minimum_inconnu": "si le client te demande le minimum de commande, dis-lui avec tes mots que le restaurant le lui confirmera : ne dis jamais qu'il n'y en a pas, et n'en donne aucun montant",
     "heure_sans_le_delai": "dis-lui avec tes mots que le restaurant n'a pas indiqué son temps de préparation : cette heure n'est qu'une estimation et sera confirmée, ne la donne pas comme une promesse ferme",
     "changement_annule": "dis-lui avec tes mots que le changement est annulé : sa commande reste comme avant",
-    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), sans prix, puis demande-lui ce qu'elle veut",
-    "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste, puis demande-lui ce qu'elle veut",
+    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), sans prix",  # 23 h 05 bis : le fait seul
+    "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste",  # 23 h 05 bis : le fait seul
     "commande_rechargee": "dis-lui avec tes mots que sa commande ne peut plus être rechargée : ne dis pas qu'elle peut encore changer",
 }
+# Coordinateur 03/12 23 h 05 bis (4e refus du juge E18 : on simplifie) : ces faits disent seulement le fait ; la seule question du tour est celle de l'outil (« c'est bon ? »,
+# la confirmation, la taille…), sinon le modèle enchaîne avec ses mots (Q-N4)
+# Coordinateur 03/12 22 h 58 : ce que le « non » a fait se dit AVANT ce que la même fiche change ensuite (« Je garde votre margherita… et j'ajoute une regina, 24,70 €, c'est bon ? »)
+FAITS_DITS_D_ABORD = ("version_d_avant_reste", "version_d_avant_non_remise")
 FAITS_DITS_QUAND_FAUX = frozenset({"commande_rechargee"})  # son fait est « faux » : il dit que la commande n'a pas pu être rechargée
 A_FAIRE_DE_LA_QUESTION = "puis pose la question, dans une même phrase naturelle"  # la question née dans ce tour se pose quel que soit le refus dit avant
 
@@ -922,6 +926,7 @@ class LaFiche:
     phase_d_avant: str = ""
     etat_avant: str = ""
     avant_enregistree: dict | None = None
+    version_revenue: dict | None = None  # CMD-11, coordinateur 03/12 22 h 20 : le panier juste après le « non » de CETTE fiche (la version accordée, en base et au panier) ; un changement refusé ensuite y revient
     garde_en_question: dict | None = None
     d01: tuple[dict | None, set[int]] | None = None  # ``garde_article_deja_en_question`` calculée une fois dans ``_lire`` (T34 R1), relue par ``_lire_ce_qui_est_deja_pose``
     reponse_sans_objet: bool = False
@@ -1156,10 +1161,26 @@ async def _lire_ce_qui_est_deja_pose(f: LaFiche) -> None:
         f.fiche = {**fiche, "ajouter": [a for i, a in enumerate(fiche["ajouter"]) if i not in doubles]}
         f.garde_en_question = None
     # n° 42 : la question en attente portait sur le panier que cette même fiche vide ou annule : la réponse n'a plus d'objet. Lu dans la fiche, avant d'exécuter.
-    f.reponse_sans_objet = bool(f.reponse and "reponse" not in f.ecartees and "*" not in f.ecartees and any(
+    # Coordinateur 03/12 22 h 20 : la réponse dite à « c'est bon ? » d'un changement passe d'abord (``_reponse_au_changement_d_abord``) : elle a toujours son objet
+    f.reponse_sans_objet = bool(f.reponse and not _reponse_au_changement_d_abord(f) and "reponse" not in f.ecartees and "*" not in f.ecartees and any(
         f.fiche.get(c) not in (None, "", [], False) and c not in f.ecartees and c not in f.deja_faites for c in ("vider_le_panier", "annuler_la_commande")))
     if f.reponse_sans_objet:
         f.refus.append(B.refus("question_inconnue", ["reponse"], pour=True, reste="reponse : la question en attente a disparu avec le panier"))
+
+
+def _reponse_au_changement_d_abord(f: LaFiche) -> bool:
+    """CMD-11, coordinateur 03/12 22 h 20 : la fiche répond (une réponse dite, jamais celle que le registre pose) à « c'est bon ? » après le changement d'une commande enregistrée :
+    sa réponse passe AVANT toute autre case (« Non, enlevez tout. » : le « non » est reçu, la version accordée revient en base, puis « vider » s'applique comme d'habitude)."""
+    return (isinstance(f.reponse, dict) and not f.reponse.get("implicite") and (f.question_avant or {}).get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE
+            and "reponse" not in f.ecartees and "*" not in f.ecartees)
+
+
+def _ordre_de_la_fiche(f: LaFiche) -> list[str]:
+    """L'ordre du code (``ordre_des_cases``), la réponse à « c'est bon ? » d'un changement en tête (``_reponse_au_changement_d_abord``)."""
+    ordre = ordre_des_cases(f.fiche)
+    if "reponse" in ordre and _reponse_au_changement_d_abord(f):
+        ordre = ["reponse", *(c for c in ordre if c != "reponse")]
+    return ordre
 
 
 def _cle_de_la_fiche(tour: Any, fiche: dict[str, Any]) -> str:
@@ -1330,6 +1351,8 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
 
 async def _case_reponse(f: LaFiche) -> tuple[Resultat, str | None]:
     r = await repondre_a_la_question(f.source, f.p, f.regles, f.appelant, f.question_avant or {}, f.reponse.get("sens"), f.reponse.get("valeurs"), f.ex)
+    if (f.question_avant or {}).get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE and (r.faits or {}).get("version_d_avant_reste") is True:
+        f.version_revenue = copy.deepcopy(f.p)  # coordinateur 03/12 22 h 20 : le « non » a remis la version accordée ; un changement refusé dans la même fiche y revient
     if not RC.repondu(RQ.TABLE, f.p, f.question_avant, f.reponse.get("sens"), r, f.reponse.get("valeurs")):  # n° 7 : la table du métier dit si cette réponse ferme la question (son numéro reste à son objet)
         r = replace(r, faits={**(r.faits or {}), "question_gardee": True})  # ce que le modèle recevait avant 7a : la question reste posée ; tiré du registre, jamais posé par la réponse
     if (f.question_avant or {}).get("type") in ("variante", "ambiguite", formule_a_etapes.TYPE_DE_LA_QUESTION):
@@ -1681,7 +1704,7 @@ def _refuse_faute_de_confirmation(f: LaFiche, case: str) -> bool:
         f.p.pop(contrat.CLE_ANNULATION_A_CONFIRMER, None)
         return False
     f.p[contrat.CLE_ANNULATION_A_CONFIRMER] = {"lignes": lignes, "panier": _signature_du_panier(f.p), "tour": f.tour}
-    suite = [c for c in ordre_des_cases(f.fiche) if c != case and c not in f.ecartees and c not in f.deja_faites]
+    suite = [c for c in _ordre_de_la_fiche(f) if c != case and c not in f.ecartees and c not in f.deja_faites and c not in f.ex.executees]  # la réponse déjà reçue n'est pas refusée
     f.ecartees |= set(suite)  # piège n° 35 : la fiche d'un vidage non confirmé est refusée EN ENTIER (« on recommence tout, c'est au 12 rue de la République ») : rien n'est écrit, aucun fait de réussite, la confirmation rejoue la fiche
     f.refus.append(B.refus("confirmation_necessaire", [case, *suite], lignes=lignes, a_faire=A_FAIRE_DE_L_ANNULATION_DU_PANIER))
     return True
@@ -1708,7 +1731,7 @@ async def _appliquer(f: LaFiche) -> None:
         _ranger_la_fiche_refaite(f)
     if f.sous_condition and (contrat.CASE_RETROUVER in f.ecartees or contrat.CASE_RETROUVER in f.deja_faites or contrat.CASE_RETROUVER not in f.fiche):
         _ecarter_les_cases_sous_condition(f)  # la recherche ne se joue pas dans cette fiche : rien ne dit que la commande est prête
-    for case in ordre_des_cases(f.fiche):
+    for case in _ordre_de_la_fiche(f):
         if _case_passee(f, case):
             continue
         sortie = await _appliquer_la_case(f, case)
@@ -1764,7 +1787,9 @@ async def _proposition_apres_les_cases(f: LaFiche) -> None:
 
 
 async def _changement_apres_l_enregistrement(f: LaFiche) -> None:
-    p, avant = f.p, f.avant_enregistree
+    # CMD-11, coordinateur 03/12 22 h 20 : un « non » de la même fiche a remis la version accordée : un changement incomplet ou refusé ensuite revient à ELLE, jamais au panier
+    # d'avant la fiche (qui défaisait le « non » dans le panier, la base gardant la version accordée) ; après, panier, base et version accordée sont égaux
+    p, avant = f.p, (f.version_revenue if f.version_revenue is not None else f.avant_enregistree)
     if (avant is None or moteur.commande_de_l_appel(p) is None or not P.commande_changee(p)
             or (P.a_completer(p) and moteur.manque_pour_remplacer(f.source, p) is None)):
         # une ligne qui attend sa réponse (sa taille) ne part pas : elle part avec sa réponse ; le panier redevenu la commande enregistrée ne change rien ; un panier vidé en diffère (RC8).
@@ -1992,14 +2017,16 @@ def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[in
                             phrase_de_confirmation=_phrase_de_confirmation(ctx, p), phrase_du_numero_de_commande=_phrase_du_numero_de_commande(ctx, p, dernier),
                             phrase_du_changement_relu=_phrase_du_changement_relu(ctx, p, dernier, nee))
     refusants = refusants_de_la_fiche(f)
-    consignes: list[tuple[int, str]] = []
+    faits = consignes_des_faits([*f.bruts, *([f.dernier] if f.dernier is not None else [])])  # point 14 : un fait de 10B-c n'est jamais sans consigne
+    d_abord = [x for x in faits if x[1] in {A_FAIRE_DES_FAITS[k] for k in FAITS_DITS_D_ABORD}]
+    consignes: list[tuple[int, str]] = list(d_abord)  # coordinateur 03/12 22 h 58 : « reste comme avant » d'abord, puis « changée » avec son total
     if heures_a_dire(f) and nee is None:
         consignes.append((C.QUESTION, A_FAIRE_DE_L_HEURE))
     if textes.get("a_faire"):
         consignes.append((C.RESTE, str(textes["a_faire"])))  # C6 n° 5 et 6 : le modèle dit le fait accompli, le code la suite
     if textes.get("a_faire_du_numero"):
         consignes.append((C.RESTE, str(textes["a_faire_du_numero"])))  # 8b-2 : le numéro change, le code le dit après la phrase du modèle ; sa consigne est rangée à part, ``une_consigne`` les met dans l'ordre
-    consignes.extend(consignes_des_faits([*f.bruts, *([f.dernier] if f.dernier is not None else [])]))  # point 14 : un fait de 10B-c n'est jamais sans consigne
+    consignes.extend(x for x in faits if x not in d_abord)
     if refusants:  # C5 : le refus se lit sur les refusants, plus sur le texte de secours (une suggestion vide garde sa consigne)
         # Le refus se dit une fois comme un fait (B3, M5, C7, DF7) ; redit, le journal donne l'issue, puis la sortie. Une question née avec le refus se dit d'une seule voix avec lui.
         etape = J.fait_redit(p, " ".join(J.identite_du_refus(r) for r in refusants), tour, _seuil_de_sortie(ctx))
@@ -2034,9 +2061,11 @@ async def _dire(f: LaFiche) -> dict[str, Any]:
 
 
 def consignes_des_faits(resultats: list[Resultat]) -> list[tuple[int, str]]:
-    """Second audit de Pierre (point 14) : la consigne de chaque fait de ``A_FAIRE_DES_FAITS`` que ces résultats portent, une fois chacune, dans l'ordre des faits."""
+    """Second audit de Pierre (point 14) : la consigne de chaque fait de ``A_FAIRE_DES_FAITS`` que ces résultats portent, une fois chacune, dans l'ordre des faits ; ceux de
+    ``FAITS_DITS_D_ABORD`` en tête (coordinateur 03/12 22 h 58)."""
     consignes: list[tuple[int, str]] = []
-    for fait, texte in A_FAIRE_DES_FAITS.items():
+    for fait in sorted(A_FAIRE_DES_FAITS, key=lambda x: x not in FAITS_DITS_D_ABORD):
+        texte = A_FAIRE_DES_FAITS[fait]
         for r in resultats:
             valeur = r.faits.get(fait)
             a_dire = valeur is False if fait in FAITS_DITS_QUAND_FAUX else bool(valeur)

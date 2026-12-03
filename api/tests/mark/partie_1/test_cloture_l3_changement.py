@@ -392,3 +392,136 @@ async def test_cmd11_un_changement_qui_ramene_a_la_version_accordee_ferme_la_que
     assert _faits_du_retour(r).get("changement_annule") is True, r
     assert str((e2.p.get("enregistree") or {}).get("numero")) == ancienne
     assert not _question_du_changement(e2.p) and K.CLE_VERSION_A_RELIRE not in e2.p, (CONV.question_de(e2.p), e2.p.get(K.CLE_VERSION_A_RELIRE))
+
+
+# --------------------------------------------------------------------------- juge E18, coordinateur 03/12 22 h 20 : un « non » dans la même fiche qu'un autre geste
+
+
+async def _e18_avec_sa_version_accordee(faire_monde, monkeypatch):
+    """E16 (une margherita enregistrée, la version accordée), puis « mettez-en deux » (G8) : E18, « c'est bon ? » attend. Rend (la partie, les lignes et la base accordées)."""
+    partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
+    assert await partie.recette("E16")
+    accordee, (base_accordee, _) = C.lignes_de(partie.p), await partie._lire_la_base()
+    await partie.geste("G8")
+    assert _question_du_changement(partie.p).get("id"), CONV.question_de(partie.p)
+    return partie, accordee, base_accordee
+
+
+async def _apres_le_non(partie, codes: tuple[str, ...]):
+    o = await partie.fusion(codes)
+    assert o is not None, codes
+    base, _ = await partie._lire_la_base()
+    return o, base
+
+
+async def test_cmd11_non_et_en_livraison_sans_adresse_panier_base_et_version_accordee_egaux(faire_monde, monkeypatch):
+    """Coordinateur 03/12 22 h 20 (R-G du juge E18, G15+G24) : Client « Non, et en livraison. » (sans adresse) / Agent « Je garde votre commande comme avant. Pour la livraison, à
+    quelle adresse ? » / avant : le changement incomplet remettait le panier d'avant la fiche (deux margheritas) et défaisait dans le panier le « non » écrit en base / après : panier,
+    base et version accordée égaux (une margherita, à emporter)."""
+    partie, accordee, base_accordee = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
+    o, base = await _apres_le_non(partie, ("G15", "G24"))
+    assert C.lignes_de(partie.p) == accordee, f"panier {dict(C.lignes_de(partie.p))} / version accordée {dict(accordee)}"
+    assert _lignes_en_base(base) == _lignes_en_base(base_accordee), base
+    assert partie.p.get("mode") == "emporter" and (partie.p.get("enregistree") or {}).get("total") == base.get("total"), (partie.p.get("mode"), partie.p.get("enregistree"), base.get("total"))
+    assert _faits(o).get("version_d_avant_reste") is True, o.retour
+
+
+async def test_cmd11_non_et_enlevez_la_seule_ligne_panier_base_et_version_accordee_egaux(faire_monde, monkeypatch):
+    """Même décision (G7+G24) : Client « Non, enlevez-la. » (la seule ligne de la version accordée : c'est l'annuler, DC4) / avant : panier à deux margheritas, base à une / après :
+    panier, base et version accordée égaux ; l'annulation se demande comme d'habitude."""
+    partie, accordee, base_accordee = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
+    _, base = await _apres_le_non(partie, ("G7", "G24"))
+    assert C.lignes_de(partie.p) == accordee, f"panier {dict(C.lignes_de(partie.p))} / version accordée {dict(accordee)}"
+    assert _lignes_en_base(base) == _lignes_en_base(base_accordee), base
+    assert (partie.p.get("enregistree") or {}).get("total") == base.get("total"), (partie.p.get("enregistree"), base.get("total"))
+    assert C.question(partie.p).get("type") == "annulation_enregistree", C.question(partie.p)
+
+
+async def test_cmd11_non_et_on_recommence_tout_le_non_est_recu_d_abord(faire_monde, monkeypatch):
+    """Coordinateur 03/12 22 h 20 (G12+G24) : Client « Non, enlevez tout. » / avant : « vider » passait d'abord, la réponse était refusée (« la question en attente a disparu avec le
+    panier ») et la version jamais acceptée (deux margheritas) restait en base sans « oui » (CMD-11) / après : le « non » est reçu d'abord (la base garde la margherita accordée), puis
+    « vider » s'applique comme sur une commande accordée."""
+    partie, accordee, base_accordee = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
+    o, base = await _apres_le_non(partie, ("G12", "G24"))
+    assert _faits(o).get("version_d_avant_reste") is True, o.retour
+    assert _lignes_en_base(base) == _lignes_en_base(base_accordee), f"une version jamais acceptée reste en base : {_lignes_en_base(base)}"
+    assert not partie.p.get("enregistree") or C.lignes_de(partie.p) == accordee, dict(C.lignes_de(partie.p))
+
+# --------------------------------------------------------------------------- juge E18, coordinateur 03/12 22 h 58 : l'ordre des consignes et la question unique
+
+import pytest  # noqa: E402
+
+RESTE_COMME_AVANT = "sa commande reste comme avant"  # le fait ``version_d_avant_reste`` (``porte.A_FAIRE_DES_FAITS``), écrit ici à la main
+CHANGEE = "sa commande est changée"  # le fait accompli « changée » (``porte.A_FAIRE_DU_CHANGEMENT`` et ses variantes), écrit ici à la main
+QUESTION_EN_PLUS = "demande-lui ce qu'elle veut"
+
+
+@pytest.mark.parametrize("codes", [("G9", "G24"), ("G16", "G24"), ("G18", "G24"), ("G5", "G24")], ids=["mega", "adresse", "heure", "regina"])
+async def test_cmd11_non_puis_un_changement_reste_comme_avant_d_abord_et_une_seule_question(faire_monde, monkeypatch, codes):
+    """Coordinateur 03/12 22 h 58 : Client « Non, et ajoutez une regina. » / Agent « Je garde votre margherita… et j'ajoute une regina, 24,70 €, c'est bon ? » / avant : la consigne
+    « changée » venait d'abord, puis « reste comme avant… puis demande-lui ce qu'elle veut » (deux questions en plus du « c'est bon ? ») / après : « reste comme avant » d'abord,
+    sans question, puis « changée » ; la seule question du tour est « c'est bon ? »."""
+    partie, _, _ = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
+    o, _ = await _apres_le_non(partie, codes)
+    a_faire = str((o.retour or {}).get("a_faire") or "")
+    assert RESTE_COMME_AVANT in a_faire and CHANGEE in a_faire, a_faire
+    assert a_faire.index(RESTE_COMME_AVANT) < a_faire.index(CHANGEE), f"ordre inversé : {a_faire}"
+    assert QUESTION_EN_PLUS not in a_faire, f"une question en plus du « c'est bon ? » : {a_faire}"
+    assert _question_du_changement(partie.p).get("id"), CONV.question_de(partie.p)
+
+
+@pytest.mark.parametrize("codes", [("G2", "G24"), ("G7", "G24")], ids=["taille", "annulation"])
+async def test_cmd11_non_et_une_question_nee_reste_comme_avant_sans_question(faire_monde, monkeypatch, codes):
+    """Famille (coordinateur 03/12 22 h 58 : une seule question dans le tour) : « Non, et une regina. » (sa taille à demander) ou « Non, enlevez-la. » (l'annulation à confirmer) :
+    la question née dans ce tour est la seule ; « reste comme avant » ne demande rien de plus."""
+    partie, _, _ = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
+    o, _ = await _apres_le_non(partie, codes)
+    a_faire = str((o.retour or {}).get("a_faire") or "")
+    assert RESTE_COMME_AVANT in a_faire, a_faire
+    assert QUESTION_EN_PLUS not in a_faire, f"une question en plus de celle née dans le tour : {a_faire}"
+    assert C.question(partie.p).get("id"), CONV.question_de(partie.p)
+
+
+async def test_cmd11_temoin_le_non_seul_dit_seulement_le_fait(faire_monde, monkeypatch):
+    """Témoin. Attendu changé par décision (coordinateur 03/12 23 h 05 bis, 4e refus du juge E18 : on simplifie) : le « non » seul ne garde plus sa question (« puis demande-lui
+    ce qu'elle veut ») ; il dit « reste comme avant », jamais « changée ». Vérification de remplacement : ``test_cmd11_le_non_seul_dit_le_fait_sans_question`` (ci-dessous) et
+    ``test_cmd11_le_fait_de_la_version_d_avant_ne_porte_aucune_question_vu_rouge`` (``test_combinaisons_regles.py``)."""
+    partie, _, _ = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
+    o = await partie.geste("G24")
+    a_faire = str((o.retour or {}).get("a_faire") or "")
+    assert RESTE_COMME_AVANT in a_faire and QUESTION_EN_PLUS not in a_faire and CHANGEE not in a_faire, a_faire
+
+# --------------------------------------------------------------------------- juge E18, coordinateur 03/12 23 h 05 bis : on simplifie, ces faits ne portent plus de question
+
+FAITS_SANS_QUESTION = ("version_d_avant_reste", "version_d_avant_non_remise", "heure_annoncee_passee")
+
+
+@pytest.mark.parametrize("fait", FAITS_SANS_QUESTION)
+def test_ces_faits_disent_seulement_le_fait_sans_question(fait):
+    """Coordinateur 03/12 23 h 05 bis (4e refus du juge E18 : on simplifie) : ces faits ne portent plus de question (« puis demande-lui ce qu'elle veut ») : ils disent le fait ;
+    la seule question du tour est celle de l'outil, sinon le modèle enchaîne avec ses mots (Q-N4)."""
+    from api.services.commande.porte import consignes_des_faits
+    from api.services.commande.resultat import Resultat
+
+    consignes = consignes_des_faits([Resultat("OK", {fait: True}, "")])
+    assert len(consignes) == 1 and "demande-lui" not in consignes[0][1], consignes
+
+
+async def test_cmd11_non_et_on_recommence_tout_une_seule_question_au_premier_retour(faire_monde, monkeypatch):
+    """Même décision : Client « Non, enlevez tout. » / Agent « Je garde votre margherita. Vous voulez l'annuler ou vider le panier ? » / avant : au premier retour, la question de
+    la confirmation ET « reste comme avant… puis demande-lui ce qu'elle veut » / après : une seule question, celle de la confirmation."""
+    partie, _, _ = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
+    q = _question_du_changement(partie.p)
+    partie.e.dit("Non, enlevez tout.")
+    r = await partie.e.fiche(reponse={"question_id": q["id"], "sens": "refuse"}, vider_le_panier=True)
+    a_faire = str((r or {}).get("a_faire") or "")
+    assert _faits_du_retour(r).get("version_d_avant_reste") is True and RESTE_COMME_AVANT in a_faire, r
+    assert a_faire.count("demande-lui") == 1, f"plus d'une question au premier retour : {a_faire}"
+
+
+async def test_cmd11_le_non_seul_dit_le_fait_sans_question(faire_monde, monkeypatch):
+    """Même décision : Client « Non. » / Agent « Très bien, je garde votre margherita. » : le fait, sans question imposée (le modèle enchaîne avec ses mots)."""
+    partie, _, _ = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
+    o = await partie.geste("G24")
+    a_faire = str((o.retour or {}).get("a_faire") or "")
+    assert RESTE_COMME_AVANT in a_faire and "demande-lui" not in a_faire, a_faire

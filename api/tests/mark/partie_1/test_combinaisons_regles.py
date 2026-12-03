@@ -13,6 +13,7 @@ Lot 0 des trois modules : la profondeur 1 vit dans ``test_combinaisons_profondeu
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 from types import SimpleNamespace
 
@@ -186,6 +187,153 @@ def test_rc4_la_phrase_dite_doit_etre_celle_du_fait_accompli_vu_rouge():
     enregistree = dict(avant={}, apres={"enregistree": {"numero": "n1", "total": 1200}, **_fait_dit(enregistree_)})
     assert C.rc4(_observation(**enregistree, textes={"fait_accompli": {"fait": "annulee"}})), "l'annulation n'est pas l'enregistrement"
     assert not C.rc4(_observation(**enregistree, textes={"fait_accompli": enregistree_}))
+
+
+def _non_au_changement(faits: dict, a_faire: str | None, textes: dict | None = None, base_lignes: int = 1, base_total: int = 1090, sens: str = "refuse"):
+    """« Mettez-en deux » (enregistrée, 21,80 €, « c'est bon ? » attend) puis « non » : la version accordée (une margherita, 10,90 €) revient."""
+    q = {"id": "Q-4", "type": C.TYPE_CHANGEMENT_A_RELIRE, "objet": "changement_a_relire:j"}
+    ligne = {"ref": C.MARGHERITA, "code": "PIZ-MARGHERITA-NORMALE", "quantite": 1, "pret": True}
+    avant = {"enregistree": {"numero": "n1", "numero_court": "T1", "total": 2180}, "lignes": [{**ligne, "quantite": 2}], "mode": "emporter",
+             "conversation": {"questions_ouvertes": {q["objet"]: q}, "question_posee": q["objet"]}}
+    apres = {"enregistree": {"numero": "n1", "numero_court": "T1", "total": 1090}, "lignes": [ligne], "mode": "emporter"}
+    base = {"numero": "n1", "statut": "retenue", "total": base_total, "mode": "emporter", "lignes": [{"code_caisse": "PIZ-MARGHERITA-NORMALE", "quantite": base_lignes}]}
+    retour = {"resultats": [{"operation": "reponse", "faits": faits}], "a_faire": a_faire}
+    # décor : la version accordée que le juge tenait (une margherita, à emporter, T1, 10,90 €), en articles et entière (juge E18, coordinateur 03/12 21 h 58)
+    return _observation(geste="G24", avant=avant, apres=apres, retour=retour, textes=textes or {}, fiche={"reponse": {"question_id": "Q-4", "sens": sens}}, base=base,
+                        version_accordee=C.Counter({C.MARGHERITA: 1}), version_accordee_entiere=C.version_de(apres))
+
+
+def test_cmd11_le_non_au_changement_se_juge_par_son_fait_et_par_la_base_vu_rouge(monkeypatch):
+    """Vérification qui remplace, par décision (CMD-11 ; coordinateur 03/12 12 h 18 et 13 h 12 ; Q-N4, Pierre 03/12 14 h 56), les attendus d'avant de la combinatoire sur la
+    question « c'est bon ? » d'un changement (E18 : G23 sans effet connu, G24 et G34 attendus sans effet, RC4 « changée » attendu en fait accompli, RC8 par l'opération
+    ``changer_la_commande_enregistree`` seule). Le « non » remet la version accordée : RC4 exige le fait ``version_d_avant_reste`` et sa consigne, un seul fait ; RC8 exige la base
+    revenue ; RC2 attend la version accordée tenue par le juge ; le « oui » ne change rien."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    consigne = CONSIGNE_DU_NON_SEUL  # décor : la consigne du moteur (coordinateur 03/12 23 h 05 bis : le fait seul, sans question)
+    juste = _non_au_changement({"version_d_avant_reste": True}, consigne)
+    assert not C.rc4(juste) and not C.rc8(juste), (C.rc4(juste), C.rc8(juste))
+    assert C.rc4(_non_au_changement({}, consigne)), "sans le fait, la commande changée n'est pas dite"
+    assert C.rc8(_non_au_changement({}, consigne)), "sans le fait, rien ne dit que la base est revenue"
+    assert C.rc4(_non_au_changement({"version_d_avant_reste": True}, None)), "le fait sans sa consigne n'est pas dit"
+    assert C.rc4(_non_au_changement({"version_d_avant_reste": True}, consigne, textes={"fait_accompli": {"fait": "changee", "total": 1090}})), "deux faits : un seul est juste"
+    assert C.rc8(_non_au_changement({"version_d_avant_reste": True}, consigne, base_lignes=2, base_total=2180)), "la base n'est pas revenue : le panier change sans elle"
+    p = juste.avant
+    assert C._non(C.Counter({C.MARGHERITA: 2}), {**p, C.CLE_VERSION_ACCORDEE_DU_JUGE: C.Counter({C.MARGHERITA: 1})}) == C.Counter({C.MARGHERITA: 1})
+    assert C._non(C.Counter({C.MARGHERITA: 2}), {**p, C.CLE_VERSION_ACCORDEE_DU_JUGE: None}) is None, "version accordée inconnue : effet inconnu, le cas échoue"
+    assert C._oui(C.Counter({C.MARGHERITA: 2}), p) == C.Counter({C.MARGHERITA: 2})
+    assert C._non(C.Counter({C.MARGHERITA: 2}), {}) == C.Counter({C.MARGHERITA: 2}), "« non » sans question de changement : rien ne change"
+
+
+# Décor (coordinateur 03/12 22 h 58 et 23 h 05 bis) : les consignes que le moteur donne au « non » : « reste comme avant », le fait seul, sans question ; suivi d'un changement,
+# PUIS « changée » ; la seule question du tour est celle de l'outil (« c'est bon ? »)
+CONSIGNE_DU_NON_SEUL = C.A_FAIRE_DE_LA_VERSION_D_AVANT + " (la version d'avant est gardée), sans prix"
+CONSIGNES_DU_NON_PUIS_CHANGEMENT = (CONSIGNE_DU_NON_SEUL + " ; dis-lui avec tes mots que "
+                                    + C.A_FAIRE_DE_LA_CHANGEE + ", sans prix et sans question : le code dit le nouveau total et la question juste après ta phrase")
+
+
+def _non_et_ajout(avec_changee: bool, avec_version: bool = True, ajout: bool = True):
+    """E18 + « non, et une regina » (G24+G5) : la version accordée revient (une margherita), puis la regina entre (20,00 € ici) ; ``ajout=False`` : le « non » est seul."""
+    consigne = CONSIGNES_DU_NON_PUIS_CHANGEMENT if ajout else CONSIGNE_DU_NON_SEUL
+    o = _non_au_changement({"version_d_avant_reste": True} if avec_version else {}, consigne)
+    margherita = o.apres["lignes"][0]
+    lignes = [margherita, {**margherita, "ref": C.REGINA, "code": "PIZ-REGINA-NORMALE"}] if ajout else [margherita]
+    changee = {"fait": "changee", "total": 2000}
+    apres = {**o.apres, "lignes": lignes, "enregistree": {"numero": "n1", "numero_court": "T1", "total": 2000 if ajout else 1090}, **(_fait_dit(changee) if ajout else {})}
+    return dataclasses.replace(o, apres=apres, textes={"fait_accompli": changee} if avec_changee else {})
+
+
+def _non_et(changement: str, avec_changee: bool):
+    """E18 + « Non, et en mega. » (G24+G9) ou « Non, et en livraison. » (G24+G15+G16) : la version accordée revient (une margherita normale, à emporter, T1, 10,90 €), puis le
+    changement s'y applique : les ARTICLES restent une margherita, mais la taille, le total, le mode ou le numéro changent."""
+    o = _non_au_changement({"version_d_avant_reste": True}, CONSIGNES_DU_NON_PUIS_CHANGEMENT)
+    margherita = o.apres["lignes"][0]
+    if changement == "mega":
+        apres, changee = {**o.apres, "lignes": [{**margherita, "code": "PIZ-MARGHERITA-MEGA"}], "enregistree": {"numero": "n1", "numero_court": "T1", "total": 1690}}, {"fait": "changee", "total": 1690}
+    else:
+        apres = {**o.apres, "mode": "livraison", "adresse": {"voie": "12 rue de la République", "commune": "Senlis"}, "zone": {"id": 1},
+                 "enregistree": {"numero": "n1", "numero_court": "LT1", "total": 2720}}
+        changee = {"fait": "changee", "total": 2720, "adresse": "12 rue de la République"}
+    apres = {**apres, **(_fait_dit(changee) if avec_changee else {})}
+    return dataclasses.replace(o, apres=apres, textes={"fait_accompli": changee} if avec_changee else {})
+
+
+def test_cmd11_le_non_seul_se_juge_sur_la_version_entiere_vu_rouge(monkeypatch):
+    """Vérification qui remplace, par décision (juge E18, coordinateur 03/12 21 h 58), l'attendu « le « non » est seul quand les ARTICLES d'après sont ceux de la version accordée »
+    (``_non_seul``, second audit, moyen) : « le panier d'après égale la version accordée » s'entend de TOUTE la version (articles et tailles, mode, heure, total, numéro).
+    Client « Non, et en livraison. » → Agent « Je garde votre commande… en livraison, 27,20 €, c'est bon ? » : deux faits."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    assert C.rc4(_non_et("mega", avec_changee=False)), "« Non, et en mega. » sans « changée » : rouge (la taille et le total changent, le changement n'est pas dit)"
+    assert C.rc4(_non_et("livraison", avec_changee=False)), "« Non, et en livraison. » sans « changée » : rouge (mode, numéro LT1 et total changent)"
+    assert not C.rc4(_non_et("mega", avec_changee=True)), "« Non, et en mega. », les deux faits dits : juste (« changée » n'est pas un fait en trop)"
+    assert not C.rc4(_non_et("livraison", avec_changee=True)), "« Non, et en livraison. », les deux faits dits : juste"
+    seul = _non_et_ajout(avec_changee=False, ajout=False)
+    assert not C.rc4(seul), "« non » seul, toute la version revenue, un seul fait : juste"
+    assert C.rc4(dataclasses.replace(seul, textes={"fait_accompli": {"fait": "changee", "total": 1090}})), "« non » seul, « changée » en trop : rouge"
+    assert C.rc4(dataclasses.replace(seul, version_accordee_entiere=None)), "P8 : version accordée inconnue, le « non » n'est jamais jugé seul"
+    sans_numero = {**seul.apres, "enregistree": {"numero": "n1", "total": 1090}}
+    assert C.rc4(dataclasses.replace(seul, apres=sans_numero)), "P8 : numéro court vide = inconnu, le « non » n'est jamais jugé seul"
+
+
+def test_cmd11_non_puis_changement_l_ordre_et_la_question_unique_vu_rouge(monkeypatch):
+    """Vérification qui remplace, par décision (coordinateur 03/12 22 h 58), l'attendu « après « non » + changement, la consigne « reste comme avant » est là » (RC4, présence
+    seule) : l'ordre est fixe, « reste comme avant » PUIS « changée » ; « reste comme avant » ne pose aucune question, le « c'est bon ? » est la seule du tour.
+    Client « Non, et ajoutez une regina. » → Agent « Je garde votre margherita… et j'ajoute une regina, 24,70 €, c'est bon ? »."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    juste = _non_et_ajout(avec_changee=True)
+    assert not C.rc4(juste), C.rc4(juste)
+    reste, changee = CONSIGNES_DU_NON_PUIS_CHANGEMENT.split(" ; ")
+    inverse = dataclasses.replace(juste, retour={**juste.retour, "a_faire": f"{changee} ; {reste}"})
+    assert C.rc4(inverse), "« changée » avant « reste comme avant » : rouge (ordre inversé)"
+    question_en_plus = dataclasses.replace(juste, retour={**juste.retour, "a_faire": f"{reste}, puis demande-lui ce qu'elle veut ; {changee}"})
+    assert C.rc4(question_en_plus), "« reste comme avant… puis demande-lui ce qu'elle veut » avec le « c'est bon ? » : rouge (une question en plus)"
+
+
+def test_cmd11_le_fait_de_la_version_d_avant_ne_porte_aucune_question_vu_rouge(monkeypatch):
+    """Vérification qui remplace, par décision (coordinateur 03/12 23 h 05 bis, 4e refus du juge E18 : on simplifie), l'attendu « au « non » seul, la consigne de
+    ``version_d_avant_reste`` est là » (présence seule, avec sa question « puis demande-lui ce qu'elle veut ») : le fait est dit, il ne porte AUCUNE question, seul ou suivi d'un
+    changement. Client « Non. » → Agent « Très bien, je garde votre margherita. »."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    seul = _non_et_ajout(avec_changee=False, ajout=False)
+    assert not C.rc4(seul), C.rc4(seul)
+    avec_question = dataclasses.replace(seul, retour={**seul.retour, "a_faire": CONSIGNE_DU_NON_SEUL + ", puis demande-lui ce qu'elle veut"})
+    assert C.rc4(avec_question), "« non » seul : « reste comme avant… puis demande-lui ce qu'elle veut » : rouge (le fait porte une question)"
+    sans_le_fait = dataclasses.replace(seul, retour={**seul.retour, "a_faire": "demande-lui ce qu'elle veut"})
+    assert C.rc4(sans_le_fait), "« non » seul sans la consigne du fait : rouge (le fait n'est pas dit)"
+
+
+def test_rc8_et_rc4_jugent_la_version_entiere_vu_rouge():
+    """Famille du défaut (juge E18, coordinateur 03/12 21 h 58) : une commande enregistrée dont seule l'heure change (mêmes articles, même total, même numéro) a changé : RC8 exige le
+    passage par la caisse, RC4 le fait « changée »."""
+    ligne = {"ref": C.MARGHERITA, "code": "PIZ-MARGHERITA-NORMALE", "quantite": 1}
+    avant = {"enregistree": {"numero": "n1", "numero_court": "T1", "total": 1090}, "lignes": [ligne], "mode": "emporter"}
+    apres = {**avant, "heure_voulue": "2026-11-13T19:00:00+01:00"}
+    o = _observation(geste="G18", avant=avant, apres=apres, fiche={"heure": "dix-neuf heures"}, attendu=C.Counter({C.MARGHERITA: 1}))
+    assert C.rc8(o), "l'heure d'une commande enregistrée change sans passer par la caisse : rouge"
+    assert not C.rc8(dataclasses.replace(o, retour={"resultats": [{"operation": "changer_la_commande_enregistree"}]}))
+    assert C.rc4(o), "l'heure change : la commande est changée, le fait « changée » est exigé"
+
+
+def test_cmd11_non_plus_ajout_donne_deux_faits_vu_rouge(monkeypatch):
+    """Vérification qui remplace, par décision (R-G du juge E18, coordinateur 03/12 ; P8, CMD-11), l'attendu « le fait ``version_d_avant_reste`` lève l'exigence « changée » » de RC4 :
+    un « non » suivi d'un ajout ou d'un autre changement dans la même fiche donne DEUX faits (``version_d_avant_reste``, puis « changée » avec son total et « c'est bon ? ») ;
+    l'exigence « changée » ne tombe que si le panier d'après est la version accordée (le « non » est seul)."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    assert not C.rc4(_non_et_ajout(avec_changee=True)), "les deux faits dits : juste"
+    assert C.rc4(_non_et_ajout(avec_changee=False)), "(a) « non » + ajout sans le fait « changée » : rouge (le changement n'est pas dit)"
+    assert C.rc4(_non_et_ajout(avec_changee=True, avec_version=False)), "« non » + ajout sans ``version_d_avant_reste`` : la version revenue n'est pas dite"
+    assert C.rc4(_non_et_ajout(avec_changee=True, ajout=False)), "(b) « non » seul avec un fait « changée » en trop : rouge"
+    assert not C.rc4(_non_et_ajout(avec_changee=False, ajout=False)), "« non » seul, un seul fait : juste"
+    inconnue = _non_et_ajout(avec_changee=False, ajout=False)
+    assert C.rc4(dataclasses.replace(inconnue, version_accordee=None)), "version accordée inconnue : le « non » n'est pas dit seul, « changée » reste exigé"
+
+
+def test_cmd11_la_version_d_avant_remise_est_un_non(monkeypatch):
+    """Faible de l'audit : ``_version_d_avant_remise`` vérifie que la réponse de la fiche est un « non » (un « oui » qui porterait le fait n'est pas une version remise) ; « refuse} » (B5) est un « non »."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    consigne = C.A_FAIRE_DE_LA_VERSION_D_AVANT
+    assert C._version_d_avant_remise(_non_au_changement({"version_d_avant_reste": True}, consigne))
+    assert C._version_d_avant_remise(_non_au_changement({"version_d_avant_reste": True}, consigne, sens="refuse}"))
+    assert not C._version_d_avant_remise(_non_au_changement({"version_d_avant_reste": True}, consigne, sens="accepte"))
 
 
 def test_rc10_la_relecture_doit_etre_dite_dans_le_tour_ou_elle_est_marquee_vu_rouge():
