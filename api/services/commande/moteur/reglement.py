@@ -233,6 +233,7 @@ def poser_la_relecture(source: Source, p: dict[str, Any], chiffre: Resultat) -> 
     # B3 (M5, C3 b, RC10) : un accord vaut pour la relecture que la personne a entendue ; une relecture qui repart (l'heure, un article changés
     # après le « oui ») se pose et se dit, jamais validée en silence par le « oui » suivant
     meme_relecture = ancienne.get("empreinte") == P.empreinte(p) and ancienne.get("total") == total
+    meme_relecture = meme_relecture and bool(ancienne.get("frais_inconnus")) == bool(chiffre.faits.get("frais_inconnus"))  # DC-1 (P8, 03/12) : un « oui » donné frais saisis ne vaut pas frais devenus inconnus (la mention « hors frais » n'a pas été entendue)
     ETAPE.transition(p, ETAPE.RELECTURE_POSEE, l_accord_vaut=meme_relecture, relecture={
         "empreinte": P.empreinte(p), "jeton": uuid.uuid4().hex, "version": p["version"], "telephone": p["client"].get("telephone"),
         "recapitulatif": True, "total": total, "motif_du_total": motif_du_total,
