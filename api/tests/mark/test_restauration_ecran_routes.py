@@ -244,6 +244,7 @@ async def test_les_reglages_s_ecrivent_se_relisent_et_se_journalisent(db_session
             "reglage": {
                 "prefixe_numero_court": "CB", "moyens_paiement": ["carte", "titre_restaurant"], "plafond_titre_restaurant": 2500,
                 "numero_mode": "moyen", "prefixe_mixte": "XX", "notes_libres": False, "titre_sans_rendu": False,
+                "reprise_de_l_alerte_min": 7,  # R2, Pierre 02/12, réglage reprise_de_l_alerte_min (défaut 5, réglable)
             },
             "envoi_heure_changee": {"texte": "Votre commande est décalée à {heure}.", "actif": True},
         }
@@ -258,7 +259,14 @@ async def test_les_reglages_s_ecrivent_se_relisent_et_se_journalisent(db_session
             "prefixe_numero_court": "CB", "moyens_paiement": ["carte", "titre_restaurant"], "plafond_titre_restaurant": 2500, "conservation_client_mois": 12,
             "numero_mode": "moyen", "prefixe_mixte": "XX", "notes_libres": False, "titre_alcool_exclu": True, "titre_sans_rendu": False, "pause_caisse_pause_telephone": True,
             "filet_retenue_min": 2,  # lot 8b-1b : le délai du filet, réglage visible (refus 18 ; audit 8b-1a, remarque 3)
+            # R2, Pierre 02/12, réglage reprise_de_l_alerte_min : attendu changé par décision (règle 2) ; écrit à 7 ci-dessus, relu ici, journalisé ci-dessous
+            "reprise_de_l_alerte_min": 7,
         }
+        # R2, Pierre 02/12 : le réglage change seul, se relit et se journalise (le journal ne montre que les champs bougés)
+        assert (await c.put(url, json={"reglage": {"reprise_de_l_alerte_min": 9}}, headers=cas.session)).status_code == 200
+        assert (await c.get(url, headers=cas.session)).json()["reglage"]["reprise_de_l_alerte_min"] == 9
+        histo = (await c.get(f"{RACINE}/etablissements/{etab}/historique", headers=cas.session)).json()
+        assert any(h["objet"] == "resto_reglage" and "reprise_de_l_alerte_min" in (h["avant"] or "") + (h["apres"] or "") for h in histo["lignes"]), histo["lignes"][:2]
         assert lu["envoi_heure_changee"] == {"texte": "Votre commande est décalée à {heure}.", "actif": True}
         # un champ seul ne touche pas les autres
         await c.put(url, json={"envoi_heure_changee": {"actif": False}}, headers=cas.session)
