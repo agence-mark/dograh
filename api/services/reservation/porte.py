@@ -418,7 +418,10 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
         e.setdefault("brouillon", {})["note"] = str(valeurs["precision"]).strip()[: moteur.NOTE_MAX]
         noter("precision", Resultat("OK", {"precision_gardee": True}), "precision")
         valeurs = {}
-    et_aussi = fiche.get("en_plus_de_la_premiere") is True
+    if fiche.get("annuler_une_reservation_enregistree") is True and e.get("annulation") and valeurs:
+        # 03/12 01 h 50 (b), R-2 : « annulez samedi et réservez aussi dimanche » : la question d'annulation d'abord, la case « en plus » ne joue pas ; la nouvelle se prend après le « oui »
+        valeurs = {}
+    et_aussi = fiche.get("en_plus_de_la_premiere") is True and not (fiche.get("annuler_une_reservation_enregistree") is True and e.get("annulation"))
     vivante = moteur.reservation_de_l_appel(e) or e.get("cible")  # celle de cet appel, ou une retrouvée (prise dans un autre appel) : « et aussi » ne déplace ni l'une ni l'autre
     if et_aussi and vivante and not valeurs and not moteur.annulee_dans_l_appel(e):
         # « et aussi une autre table » sans rien de plus : la première est gardée, le modèle reçoit ce qui manque pour la demande de plus (jamais le silence)
@@ -426,8 +429,8 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
         executees.append("en_plus_de_la_premiere")
     if valeurs:
         personnes = lire_un_entier(valeurs.get("personnes")) if "personnes" in valeurs else None
-        deja = moteur.reservation_de_l_appel(e)
-        if et_aussi and vivante and not moteur.annulee_dans_l_appel(e):
+        # 03/12 01 h 50 (c) : la case « en plus » n'agit que si la demande dit un jour ou une heure (une réservation de plus en a un) ; sinon (« on sera cinq ») c'est un changement de la première
+        if et_aussi and vivante and (valeurs.get("jour") or valeurs.get("heure")) and not moteur.annulee_dans_l_appel(e):
             # Pierre 02/12 21 h 45 : « et aussi dimanche… » est une réservation DE PLUS, jamais un changement de la première : refus rendu au modèle, première intacte, demande écrite pour l'équipe
             noter("en_plus_de_la_premiere", moteur._seconde_reservation_refusee(
                 vivante, jour=valeurs.get("jour"), heure=valeurs.get("heure"), personnes=personnes, prenom=valeurs.get("nom"), telephone=valeurs.get("telephone"), precision=valeurs.get("precision")))

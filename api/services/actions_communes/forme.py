@@ -104,7 +104,7 @@ def forme(texte: object) -> list[str]:
 
 
 # Ce qu'un nombre dit juste après une heure compte quand il est suivi de l'un d'eux : « vingt heures trente personnes » n'est pas 20 h 30
-_QUI_COMPTE_DES_GENS = {"personne", "personnes", "pers", "couvert", "couverts", "convive", "convives", "adulte", "adultes", "enfant", "enfants", "gens", "bebe", "bebes"}
+_QUI_COMPTE_DES_GENS = {"personne", "personnes", "pers", "couvert", "couverts", "convive", "convives", "adulte", "adultes", "enfant", "enfants", "gens", "bebe", "bebes", "place", "places", "table", "tables"}
 
 
 def _minutes_apres_l_heure(mots: list[str], i: int) -> int:
@@ -136,8 +136,8 @@ def _est_apres_midi(mots: list[str], k: int) -> bool:
 
 def _moitie_du_jour(mots: list[str], i: int, debut: int) -> str | None:
     """« matin » (aussi « matinée », « nuit »), « soir » (aussi « soirée ») ou « apm » (« après-midi », une heure du soir) dit pour l'heure à la place ``i`` (``debut`` : le premier mot après elle) :
-    le plus proche après elle, sinon avant elle, dans sa proposition (jamais au-delà d'une ponctuation ni d'une autre heure) ; à défaut, si la parole ne dit qu'une seule heure, la précision
-    se lit dans toute la parole, virgule comprise (« Ce soir, vers huit heures ») ; ``None`` si rien ne le précise (décisions du coordinateur, 02/12 23 h 38 et 23 h 51)."""
+    le plus proche après elle, sinon avant elle, dans sa proposition (jamais au-delà d'une ponctuation ni d'une autre heure) ; à défaut, si la parole ne dit qu'une seule précision, elle vaut
+    pour toutes les heures qui n'en portent pas une propre, lue dans toute la parole, virgule comprise (« Ce soir, vers huit heures ») ; ``None`` si rien ne le précise (décisions du coordinateur, 02/12 23 h 38 et 23 h 51)."""
     def moitie(k: int) -> str | None:
         if mots[k] in ("matin", "matinee", "nuit"):
             return "matin"
@@ -152,9 +152,33 @@ def _moitie_du_jour(mots: list[str], i: int, debut: int) -> str | None:
             if pas > 0 and (mots[k] == "h" or (mots[k] in ("midi", "minuit") and not _est_apres_midi(mots, k))):
                 break
             k += pas
-    dites = sum(1 for j, m in enumerate(mots) if (m.isdigit() and mots[j + 1:j + 2] == ["h"]) or (m in ("midi", "minuit") and not _est_apres_midi(mots, j)))
     precisions = {moitie(k) for k in range(len(mots)) if moitie(k)}
-    return precisions.pop() if dites == 1 and len(precisions) == 1 else None
+    return precisions.pop() if len(precisions) == 1 else None  # 03/12 01 h 50 (a) : une seule précision dans la parole vaut pour toutes ses heures qui n'en portent pas une propre
+
+
+_JOURS_DITS = {"demain", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"}
+_PETITS_MOTS_D_UN_DELAI = {"les", "environ", "a", "peu", "pres", "moins", "plus"}
+
+
+def _est_un_delai(mots: list[str], i: int) -> bool:
+    """« dans (les, environ) deux heures », « d'ici (à) deux heures », « en deux heures », « il y a deux heures » : un délai, pas une heure (03/12 01 h 50 (d))."""
+    if mots[max(0, i - 3):i] == ["il", "y", "a"]:
+        return True
+    j = i - 1
+    while j >= 0 and mots[j] in _PETITS_MOTS_D_UN_DELAI:
+        j -= 1
+    return j >= 0 and mots[j] in ("dans", "ici", "en")
+
+
+def _un_autre_jour_est_dit(mots: list[str], i: int) -> bool:
+    """Un jour (« demain », « samedi ») dit dans la proposition de l'heure à la place ``i`` (jamais au-delà d'une ponctuation)."""
+    for pas in (1, -1):
+        k = i + pas
+        while 0 <= k < len(mots) and mots[k] != SEPARATEUR:
+            if mots[k] in _JOURS_DITS:
+                return True
+            k += pas
+    return False
 
 
 def heures(mots: list[str], large: bool = True) -> set[tuple[int, int]]:
@@ -166,7 +190,7 @@ def heures(mots: list[str], large: bool = True) -> set[tuple[int, int]]:
     out: set[tuple[int, int]] = set()
     for i, m in enumerate(mots):
         if m.isdigit() and i + 1 < len(mots) and mots[i + 1] == "h" and int(m) <= 24:
-            if (i > 0 and mots[i - 1] == "dans") or (i > 1 and mots[i - 2:i] == ["d", "ici"]):
+            if _est_un_delai(mots, i):
                 continue  # « dans une heure », « d'ici une heure » : un délai, pas une heure
             dite, suite = int(m), i + 2
             if not 1 <= dite <= 12:
@@ -184,7 +208,7 @@ def heures(mots: list[str], large: bool = True) -> set[tuple[int, int]]:
                 else:
                     base = {dite, dite + 12} if large else {dite}
         elif m in ("midi", "minuit") and not _est_apres_midi(mots, i):
-            if m == "midi" and _moitie_du_jour(mots, i, i + 1) == "soir":
+            if m == "midi" and _moitie_du_jour(mots, i, i + 1) == "soir" and not _un_autre_jour_est_dit(mots, i):
                 continue  # « midi ce soir » se contredit : aucune heure (02/12 23 h 51)
             base, suite = {12 if m == "midi" else 0}, i + 1
         else:
