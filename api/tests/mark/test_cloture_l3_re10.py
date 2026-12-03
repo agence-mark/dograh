@@ -237,7 +237,7 @@ async def test_apres_appel_eteint_le_rendez_vous_pose_est_ecrit_sans_adresse(
         await connexion.close()
     run = await t._run(db_session, org)
     poses = [{
-        "systeme": "google_agenda", "agenda": "camille@example.org", "id_externe": "evt-1",
+        "systeme": "google_agenda", "agenda": "inconnu@example.org", "personne": "camille", "id_externe": "evt-1",
         "debut": "2030-01-08T10:00:00+01:00", "fin": "2030-01-08T11:00:00+01:00", "motif": "visite chez Mme Durand",
         "adresse": {"voie": "rue de l'Exemple", "numero": "1", "code_postal": "60000", "commune": "Ville"},
     }]
@@ -246,8 +246,26 @@ async def test_apres_appel_eteint_le_rendez_vous_pose_est_ecrit_sans_adresse(
     with patch("api.tasks.arq.enqueue_job", await t._executer_tout_de_suite(file)):
         await process_workflow_completion(None, run.id)
 
+    # Troisième audit : la fin d'appel rejouée (l'écriture refaite) n'écrit rien de plus.
+    await db_session.fusionner_apres_appel(run.id, etape="ecriture", valeur={"statut": "echec"})
+    from api.services.apres_appel import chaine as _chaine
+
+    await _chaine.executer(run.id, ["ecriture"])
+
     connexion = await schema.connecter(base_v4)
     try:
+        assert await connexion.fetchval("SELECT count(*) FROM mark.demande") == 1
+        assert await connexion.fetchval("SELECT count(*) FROM mark.rendez_vous") == 1
+        # La demande vide naît CLOSE : ni « à rappeler », ni ouverte, ni comptée « transmis » (3e audit).
+        vide = await connexion.fetchrow("SELECT statut, close_le FROM mark.demande")
+        assert vide["statut"] == "close" and vide["close_le"] is not None
+        assert await connexion.fetchval("SELECT demande_id FROM mark.appel") is None
+        assert await connexion.fetchval("SELECT count(*) FROM mark.v_a_rappeler") == 0
+        assert await connexion.fetchval("SELECT coalesce(sum(ouvertes), 0)::int FROM mark.v_portail_rappels") == 0
+        assert await connexion.fetchval("SELECT coalesce(sum(transmis), 0)::int FROM mark.v_portail_kpi") == 0
+        # L'intervenant de l'équipe (la « personne » nommée) est gardé.
+        assert await connexion.fetchval(
+            "SELECT p.cle FROM mark.rendez_vous r JOIN mark.personne p ON p.id = r.intervenant_id") == "camille"
         rdv = await connexion.fetchrow("SELECT r.*, d.resume, d.contact_id FROM mark.rendez_vous r JOIN mark.demande d ON d.id = r.demande_id")
         assert rdv is not None and rdv["adresse_id"] is None
         assert rdv["debut"].isoformat() == "2030-01-08T09:00:00+00:00"
