@@ -74,11 +74,13 @@ async def secours_de_la_commande(
             fiche = {"numero_court": commande.get("numero_court") or numero[:8], "resume": _resume(commande), "telephone": (commande.get("client") or {}).get("telephone") or NUMERO_MASQUE,
                      "raison": raison, **({"detail": detail} if detail else {})}
             modele = modele_sms or (MODELE_SMS_RESTEE_NOUVELLE if nouvelle else MODELE_SMS_ENVOI_RATE)
-            if allergie and modele_sms is not None and raison != RAISON_ALLERGIE_NON_TRANSMISE:  # 10B-d (A1) : l'allergie dite, EN TÊTE : le SMS coupé à 160 ne la perd jamais
-                modele = f"{LIGNE_ALLERGIE_DU_SMS} {modele}"
-                fiche["allergie_dite"] = allergie_du_sms(allergie)
             if commande.get("modification") and modele_sms is None:
                 modele = f"{LIGNE_REMPLACE.format(court=commande['modification']['remplace'])} {modele}"
+            # 10B-d (A1) : l'allergie dite, EN TÊTE : le SMS coupé à 160 ne la perd jamais. DS-2 (INV-12, P6) : toute alerte d'une commande à allergie, envoi raté et
+            # commande restée nouvelle compris (avant : les seules raisons de la table)
+            if allergie and raison != RAISON_ALLERGIE_NON_TRANSMISE:
+                modele = f"{LIGNE_ALLERGIE_DU_SMS} {modele}"
+                fiche["allergie_dite"] = allergie_du_sms(allergie)
             for destinataire in await sms_resto.numeros_du_gerant(connexion, etablissement_id):
                 if await sms_resto.envoyer_un_sms(organization_id, destinataire, modele, fiche, cle or f"secours:{etablissement_id}:{numero}"):
                     bilan["sms"] += 1

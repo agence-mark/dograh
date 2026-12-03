@@ -140,6 +140,9 @@ async def test_l_accord_monte_avec_la_068_et_sa_descente_garde_une_alerte_par_cl
                             site, numero, accord)
         plus_recente = await c.fetchval("SELECT max(id) FROM mark.resto_alerte WHERE numero = $1", numero)
         assert await colonne()
+        from api.tests.mark.partie_1.aides_briques import descendre_jusqu_a
+
+        await descendre_jusqu_a(c, 69)  # décor (DS-2, 069) : les migrations au-dessus de la 068 descendent d'abord ; la 068 reste celle qu'on descend et remonte
         for _ in range(2):  # rejouable
             await _jouer(c, "068-descente.sql")
         assert not await colonne()

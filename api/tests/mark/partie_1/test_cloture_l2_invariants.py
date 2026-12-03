@@ -290,7 +290,6 @@ async def test_inv11_la_meme_allergie_d_un_autre_appel_alerte_aussi(essai_de):
     assert len(vus) == 2 and "déjà signalé" not in vus[1], vus
 
 
-@pytest.mark.xfail(strict=True, reason="DS-2 (20-decisions-sensibles) : l'alerte « accord retiré » ne porte pas l'allergie qui l'a causée (lot 3)")
 async def test_inv12_toute_alerte_d_une_commande_a_allergie_porte_l_allergie(essai_de, monkeypatch):
     """Client « Oui, c'est bon. » / « Ah, je suis allergique au sésame. » / l'appel coupe : l'alerte « ne la saisissez pas » doit dire « sésame »."""
     alertes = _alertes_recues(monkeypatch)

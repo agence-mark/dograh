@@ -24,7 +24,7 @@ from api.db.bases_clients.restauration_commande import commande_complete
 from api.db.bases_clients.restauration_commun import maintenant
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.envoi_caisse import (
-    DELAI_DU_SECOURS, PARTI, RAISON_TICKET_NON_IMPRIME, Secours, au_portail, marquer_puis_alerter, noter_le_courriel, sans_lever, secours_par_defaut, texte_du_secours,
+    DELAI_DU_SECOURS, PARTI, RAISON_TICKET_NON_IMPRIME, Secours, allergie_de_l_alerte, au_portail, marquer_puis_alerter, noter_le_courriel, sans_lever, secours_par_defaut, texte_du_secours,
 )
 from api.services.restauration.caisse.rattrapage import liaisons_de_la_base, par_base
 from api.services.restauration.caisse.synchro_caisse import dire_la_liaison
@@ -40,8 +40,9 @@ async def _dire_le_ticket_non_imprime(connexion, organization_id: int, etablisse
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None:
         return True
-    alerte_id = await au_portail(connexion, etablissement_id, numero, RAISON_TICKET_NON_IMPRIME)
-    sujet, texte = texte_du_secours(commande, RAISON_TICKET_NON_IMPRIME)  # D1-23 : son texte à lui (il sortira), jamais celui d'un envoi raté
+    allergie = allergie_de_l_alerte(commande)  # DS-2 (INV-12, P6) : la commande à allergie, son alerte la porte (courriel et portail)
+    alerte_id = await au_portail(connexion, etablissement_id, numero, RAISON_TICKET_NON_IMPRIME, allergie=allergie or None)
+    sujet, texte = texte_du_secours(commande, RAISON_TICKET_NON_IMPRIME, allergie=allergie)  # D1-23 : son texte à lui (il sortira), jamais celui d'un envoi raté
     courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Ticket of order {numero}: the rescue message")
     await noter_le_courriel(connexion, alerte_id, courriel_parti)
     return alerte_id is not None or courriel_parti

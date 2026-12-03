@@ -139,9 +139,14 @@ class Source(Protocol):
         rien ne part pendant l'appel (§ 17 l.404). ``ENREGISTREE`` ou le refus. Clôture lot 3 (INV-4, CMD-17) : une ligne qui n'est plus ``retenue`` (une annulée ne revit jamais) rend
         ``INTERDIT`` (``statut_actuel``) ou ``INTROUVABLE`` : l'appelant écrit alors une ligne neuve qui la ``remplace``."""
 
-    async def retirer_l_accord(self, numero: str) -> Resultat:
+    async def retirer_l_accord(self, numero: str, *, allergie: str | None = None) -> Resultat:
         """Clôture lot 3 (CMD-2, INV-4) : une allergie dite après le « oui » retire seulement l'accord : la marque est posée, la ligne reste ``retenue`` (jamais annulée) ; le nouveau « oui »
-        la réécrit. ``OK``, ``INTERDIT`` (la ligne n'est plus ``retenue`` : rien n'est posé) ou ``INTROUVABLE``. Une panne de base lève."""
+        la réécrit. ``OK``, ``INTERDIT`` (la ligne n'est plus ``retenue`` : rien n'est posé) ou ``INTROUVABLE``. Une panne de base lève.
+        DS-2 (INV-12, 03/12 0 h 47) : ``allergie`` (celle de la commande) est écrite avec la ligne, en tête de sa note : le filet sans fiche la relit pour son alerte."""
+
+    async def noter_l_allergie(self, numero: str, allergie: str) -> bool:
+        """DS-2 (INV-12, R-G tranchée, bloc DS-2) : l'allergie de la commande écrite en tête de la note de la ligne ``numero`` encore ``retenue`` (réunie à celle qui y est). ``True`` si la
+        note a changé. Une panne de base lève."""
 
     async def annuler_une_commande(self, numero: str, *, seulement_si_retenue: bool = False, cause: str = "client") -> Resultat:
         """La commande ``numero`` de CET appel passe à « annulée » ; une commande que la caisse n'a pas reçue (« retenue », § 17) s'annule sans elle.

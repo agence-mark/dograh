@@ -27,6 +27,7 @@ from api.services.commande.moteur.socle import (
     Appelant,
     Reglages,
     _r,
+    allergie_de_la_commande,
     avec_le_panier,
     commande_de_l_appel,
     remises_tombees,
@@ -134,9 +135,10 @@ async def tenter_l_annulation(source: Source, p: dict[str, Any], numero: str, **
 
 async def tenter_de_retirer_l_accord(source: Source, p: dict[str, Any], numero: str) -> Resultat | None:
     """Clôture lot 3 (CMD-2, INV-4) : une allergie dite après le « oui » pose la marque d'accord retiré sur la ligne ``numero`` (``Source.retirer_l_accord``) ; la ligne reste ``retenue``, elle
-    n'est PAS annulée. Rend la réponse de la base, ``None`` sur une panne (journalisée, le numéro est gardé avec la cause ``allergie`` : la retente de chaque tour repose la marque)."""
+    n'est PAS annulée. Rend la réponse de la base, ``None`` sur une panne (journalisée, le numéro est gardé avec la cause ``allergie`` : la retente de chaque tour repose la marque).
+    DS-2 (INV-12 ; décision du coordinateur du 03/12 0 h 47) : l'allergie de la commande est écrite avec la ligne au retrait (``allergie``), pour que le filet sans fiche la relise."""
     try:
-        r = await source.retirer_l_accord(numero)
+        r = await source.retirer_l_accord(numero, allergie=allergie_de_la_commande(p))
     except PANNES_DE_BASE:
         logger.exception("[.mark] la base est en panne à la marque d'accord retiré : l'accord est retiré quand même, la marque est reposée aux tours suivants")
         p[CLE_ANNULATION_A_REFAIRE] = numero
@@ -145,6 +147,19 @@ async def tenter_de_retirer_l_accord(source: Source, p: dict[str, Any], numero: 
     p.pop(CLE_ANNULATION_A_REFAIRE, None)
     p.pop(CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE, None)
     return r
+
+
+async def noter_l_allergie_de_la_ligne_retiree(source: Source, p: dict[str, Any]) -> None:
+    """DS-2 (INV-12), R-G tranchée par le coordinateur (bloc DS-2) : tant que la ligne de cet appel reste retirée (``CLE_DE_LA_LIGNE_ANNULEE``), chaque allergie nouvelle est écrite
+    dans sa note (``Source.noter_l_allergie``, la même écriture que le retrait) : le filet sans fiche la relit. Une ligne qui n'est plus ``retenue`` n'est pas touchée. Une panne de
+    base est journalisée (la fiche garde l'allergie pour la fin de l'appel) ; rien n'est dit au client."""
+    numero, allergie = p.get(ETAPE.CLE_DE_LA_LIGNE_ANNULEE), allergie_de_la_commande(p)
+    if not numero or not allergie:
+        return
+    try:
+        await source.noter_l_allergie(str(numero), allergie)
+    except PANNES_DE_BASE:
+        logger.exception("[.mark] la base est en panne à l'écriture d'une allergie nouvelle sur la ligne retirée : la fiche la garde pour la fin de l'appel")
 
 
 async def refaire_l_annulation(source: Source, p: dict[str, Any], appel_id: str | None = None) -> None:
