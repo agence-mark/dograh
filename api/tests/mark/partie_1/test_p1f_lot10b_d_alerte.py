@@ -38,6 +38,9 @@ def _commande(**plus: Any) -> dict[str, Any]:
             "client": {"telephone": "+33611111111"}, "lignes": [{"nom": "Margherita", "quantite": 1}, {"nom": "Tiramisu", "quantite": 2, "note": "sans cacao"}], **plus}
 
 
+commande_d_essai = _commande  # nom public (clôture lot 3, refus n° 6) : les autres fichiers de tests l'importent sous ce nom, pas sous le nom privé
+
+
 class _Connexion:
     @asynccontextmanager
     async def transaction(self):
