@@ -365,7 +365,8 @@ async def _finaliser(
     # 1. Le récapitulatif et son accord (``poser_la_relecture``, la seule relecture)
     # M2 (n° 46) : un seul accord (l'étape ACCORDEE), qui vaut pour la relecture entendue : celle de l'empreinte et du total d'aujourd'hui
     relue = p.get("relecture") or {}
-    dit = bool(relue.get("recapitulatif") and relue.get("empreinte") == P.empreinte(p) and relue.get("total") == total)
+    dit = bool(relue.get("recapitulatif") and relue.get("empreinte") == P.empreinte(p) and relue.get("total") == total
+        and bool(relue.get("frais_inconnus")) == bool(chiffre.faits.get("frais_inconnus")))  # DC-1 (P8) : un « oui » donné avant que les frais deviennent inconnus ne vaut pas
     if manque_de_la_relecture(p) is not None or not dit:  # G4 : le manque que l'état montre au modèle (« d'autres articles » ou « son accord »)
         if dit and confirmer:
             ETAPE.transition(p, ETAPE.ACCORD_DONNE)
