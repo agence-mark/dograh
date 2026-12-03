@@ -475,7 +475,6 @@ async def test_inv6_une_valeur_vide_n_est_jamais_un_zero(salle):  # noqa: F811
     assert (z["frais"], z["minimum"], z["delai"]) == (None, None, None), dict(z)
 
 
-@pytest.mark.xfail(strict=True, reason="DC-2 (99-a-valider) : la quantité maximale (20) est une constante du code (``lecture.QUANTITE_MAX``), pas un réglage (lot 3)")
 def test_inv51_aucun_chiffre_du_metier_en_dur_la_quantite_maximale_est_un_reglage():
     """Client « Quarante pizzas. » : le plafond vient d'un réglage du restaurant, avec 20 par défaut."""
     import dataclasses

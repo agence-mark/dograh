@@ -93,6 +93,15 @@ def regles_de_la_commande(ctx: Any):
     return regles
 
 
+async def regles_avec_le_site(regles: Any, source: Any) -> Any:
+    """DC-2, RE-9 (clôture lot 3, écart 9) : les chiffres du métier réglés par le restaurant (``quantite_max``, ``nombre_de_propositions``) posés sur les règles de l'appel. UNE lecture
+    par geste (la ligne de réglage est gardée pour l'appel, jamais une requête par article). Une source sans site (``reglages_du_metier`` absent : un catalogue d'essai) laisse les règles telles quelles."""
+    lire = getattr(source, "reglages_du_metier", None)
+    if regles is None or lire is None or not is_dataclass(regles):
+        return regles
+    return replace(regles, **await lire())
+
+
 # --------------------------------------------------------------------------- la fiche de la commande (lot 3)
 
 # L'ordre d'exécution des cases (``banc-b5/contrat_b5.py`` ``fiche_vers_items``, aux noms de la version finale ; vérifié contre le guichet de
@@ -997,7 +1006,7 @@ async def _refus_des_cases(f: LaFiche, refus: list[dict]) -> None:
     """Les barrières d'une case (D8 : le filet des cases liées vient après) : plafond, valeurs hors liste, commande déjà enregistrée, conflit sur une ligne,
     valeur pas dans ses mots, relecture pas acceptée."""
     fiche, p, ctx = f.fiche, f.p, f.ctx
-    plafond = plafond_d_operations(fiche, lots=await moteur.lots_des_quantites_hautes(f.source, p, f.regles, fiche))
+    plafond = plafond_d_operations(fiche, qte_max=f.regles.quantite_max, lots=await moteur.lots_des_quantites_hautes(f.source, p, f.regles, fiche))
     if plafond is not None:
         refus.append(plafond)
     paroles = list((ctx.fiche or {}).get(CLE_DES_PAROLES) or [])
@@ -2239,6 +2248,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
         from api.services.commande import porte_du_service
 
         async with ouvrir_la_source(ctx) as source_ouverte:
+            regles = await regles_avec_le_site(regles, source_ouverte)  # DC-2, RE-9 : les chiffres du métier réglés par le restaurant
             source = etat_pour_le_modele.SourceQuiRetient(source_ouverte)
             if action.nom in porte_du_service.OUTILS_DE_L_ACCUEIL:
                 return await porte_du_service.executer_un_outil_de_l_accueil(action.nom, source, p, regles, dict(arguments or {}), ctx)

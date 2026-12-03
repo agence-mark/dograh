@@ -13,6 +13,7 @@ from typing import Any, Iterable
 from api.services.actions_communes import phrases_d_information as INFO
 from api.schemas.workflow_configurations import DEFAULT_COMMANDE_FOIS_AVANT_LA_SORTIE
 from api.services.actions_communes.petits_mots import ARTICLES
+from api.services.actions_communes.plafonds import PROPOSITIONS_MAX, QTE_MAX
 from api.services.commande import panier as P
 from api.services.commande.etape import CLE_ALLERGIE_DE_LA_REPRISE, CLE_DONNEES_GARDEES_AU_CODE
 from api.services.commande.resultat import Resultat
@@ -40,6 +41,9 @@ class Reglages:
     question_numero_dicte: str | None = MOTIFS_DES_PHRASES[NUMERO_DICTE_RELU].variantes_defaut[0]  # DC10 ; None : éteinte
     # M118 : la surcouche de l'agent sur la table standard des mots de taille (``tailles.py``) : ``{mot: rang}``, ``None`` retire un mot.
     mots_de_taille: dict[str, Any] | None = None
+    # DC-2, RE-9 (clôture lot 3, écart 9) : deux chiffres du métier, RÉGLAGES DU SITE (``resto_reglage``), posés par ``porte.regles_avec_le_site`` ; le défaut est la valeur d'avant
+    quantite_max: int = QTE_MAX  # la quantité maximale d'un article sur une ligne
+    nombre_de_propositions: int = PROPOSITIONS_MAX  # les plus proches d'un mot pas trouvé, les choix d'une vente en plus
 
 
 def _r(statut: str, faits: dict | None = None, suggestion: str = "", manque: str | None = None) -> Resultat:

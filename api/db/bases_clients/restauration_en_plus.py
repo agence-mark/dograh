@@ -23,6 +23,7 @@ import asyncpg
 from api.db.bases_clients import remises_moteur as moteur
 from api.db.bases_clients.restauration_carte import accord_du_produit, carte_du_restaurant, disponible_a, ruptures_du_restaurant
 from api.db.bases_clients.restauration_commun import fuseau_de, maintenant, json_lu
+from api.db.bases_clients.restauration_reglage import reglages_du_module
 from api.db.bases_clients.restauration_remise import FAMILLE_DU_MECANISME, remises_actives_a
 
 # Lot 8 (E17) : le rôle que la fiche de la catégorie donne (``resto_categorie.role``, liste fermée du format commun) décide de la vente en plus ; aucun mot de
@@ -121,6 +122,7 @@ async def offres_a_portee(
     if not lignes:
         return []
     moment = moment or await maintenant(connexion)
+    combien = (await reglages_du_module(connexion, etablissement_id))["nombre_de_propositions"]  # RE-9 : réglage du restaurant (la ligne de l'appel, aucune requête de plus)
     carte = await carte_du_restaurant(connexion, etablissement_id, moment)
     ruptures = {r["code_caisse"] for r in await ruptures_du_restaurant(connexion, etablissement_id, moment)}
     unites = _unites(lignes)
@@ -152,7 +154,7 @@ async def offres_a_portee(
             {
                 "ref": r["ref"] or str(r["id"]), "nom": r["nom"], "phrase": r["phrase"], "etat": etat, "manque": manque,
                 "offerts_a_prendre": a_prendre if etat == "atteinte" else y,
-                "proposition": propositions[0] if propositions else None, "choix": [p["nom"] for p in propositions[:3]],
+                "proposition": propositions[0] if propositions else None, "choix": [p["nom"] for p in propositions[:combien]],
             }
         )
     return sortie
@@ -164,6 +166,7 @@ async def proposition_en_plus(
     """UN produit précis à proposer en plus de ce panier, ou ``None``. ``avec_offre`` faux : sans passer par une offre (l'appelant a déjà entendu parler
     d'une remise, ou l'a refusée : la règle des mentions)."""
     moment = moment or await maintenant(connexion)
+    combien = (await reglages_du_module(connexion, etablissement_id))["nombre_de_propositions"]  # RE-9
     if avec_offre:
         for offre in await offres_a_portee(connexion, etablissement_id, mode, lignes, moment):
             if offre["etat"] == "atteinte" and offre["proposition"]:
@@ -186,5 +189,5 @@ async def proposition_en_plus(
         dans = {c["id"] for c in carte["categories"] if _famille(categories, c["id"]) == famille}
         choix = _candidats(carte, ruptures, mode, dans)
         if choix:
-            return {**choix[0], "raison": "categorie_manquante", "famille": famille, "choix": [c["nom"] for c in choix[:3]]}
+            return {**choix[0], "raison": "categorie_manquante", "famille": famille, "choix": [c["nom"] for c in choix[:combien]]}
     return None

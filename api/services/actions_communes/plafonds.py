@@ -12,7 +12,8 @@ from __future__ import annotations
 from typing import Any
 
 PLAFOND_ARTICLES = 6
-QTE_MAX = 20
+QTE_MAX = 20  # le défaut de la quantité maximale d'un article (réglage du restaurant ``quantite_max``, migration 066) : l'UNIQUE endroit où le chiffre est écrit
+PROPOSITIONS_MAX = 3  # le défaut du nombre de propositions (réglage du restaurant ``nombre_de_propositions``, migration 066)
 QUESTIONS_PAR_POINT = 2
 
 
