@@ -25,6 +25,7 @@ from api.services.commande.porte import (
     ESSAIS_DE_RETROUVER,
     _transfert_de_l_appel,
     faits_publics_de_la_commande,
+    noter_la_demande_non_reglee,
     ouvrir_la_source,
     poser_l_issue,
     regles_de_la_commande,
@@ -75,7 +76,12 @@ async def _retrouver_par_le_moteur_unique(ctx: Any, fiche: dict[str, Any], deman
         fiche[contrat.CLE_DEPARTAGES_DE_RETROUVER] = int(fiche.get(contrat.CLE_DEPARTAGES_DE_RETROUVER) or 0) + 1  # DS-9 : compteur à part, jamais un essai
     if r.statut == "INTROUVABLE":
         fiche[contrat.CLE_ESSAIS_DE_RETROUVER] = essais + 1
+        if r.faits.get("il_manque") == "rien":
+            noter_la_demande_non_reglee(ctx, source, "introuvable")  # DS-4 : comme la porte de la commande : le transfert d'abord (fait ``transfert``), l'alerte en repli à la fin de l'appel
+    elif r.statut == "INDISPONIBLE":
+        noter_la_demande_non_reglee(ctx, source, "panne_de_base")  # 03-envoi-et-alertes : la base illisible alerte aussi (P7)
     if r.statut == "OK" and r.faits.get(CLE_STATUT_LU):
+        fiche.pop(contrat.CLE_DEMANDE_NON_REGLEE, None)  # retrouvée : ce qui n'était pas réglé (introuvable, base en panne) l'est, comme à la porte de la commande
         fiche[CLE_COMMANDE_RETROUVEE] = r.faits[CLE_STATUT_LU]
         if r.faits[CLE_STATUT_LU] in STATUTS_PERDUS and not fiche.get(CLE_MESSAGE_LAISSE):
             return A_FAIRE_DE_LA_COMMANDE_PERDUE

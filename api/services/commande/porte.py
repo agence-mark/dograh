@@ -1509,17 +1509,23 @@ def _noter_la_demande_non_reglee(f: LaFiche, raison: str, cases: Iterable[str] =
     """10B-d (X10) : ce que la personne a demandé et que personne n'a réglé (commande prête, introuvable, base en panne) est noté dans la fiche de l'appel, jamais en base :
     la fin de l'appel en alerte le restaurant si aucun transfert n'a décroché. ``cases`` : les cases de la fiche refusées, dont ce qui était demandé est gardé (l'alerte dit
     la différence demandée). Le lieu servi est celui de la source ; le numéro long de la commande visée reste une donnée du code."""
-    visee = f.ctx.fiche.get(contrat.CLE_COMMANDE_VISEE)
-    lieu = getattr(f.source, "lieu", None)
-    avant = f.ctx.fiche.get(contrat.CLE_DEMANDE_NON_REGLEE) or {}
-    demande = {**(avant.get("demande") or {} if avant.get("raison") == raison else {}), **{c: copy.deepcopy(f.fiche[c]) for c in cases if c in contrat.CASES_QUI_CHANGENT_LA_COMMANDE and c in f.fiche}}
-    f.ctx.fiche[contrat.CLE_DEMANDE_NON_REGLEE] = {
+    noter_la_demande_non_reglee(f.ctx, f.source, raison, {c: copy.deepcopy(f.fiche[c]) for c in cases if c in contrat.CASES_QUI_CHANGENT_LA_COMMANDE and c in f.fiche})
+
+
+def noter_la_demande_non_reglee(ctx: Any, source: Any, raison: str, cases_demandees: dict[str, Any] | None = None) -> None:
+    """La note de la demande non réglée, pour toute porte qui a la fiche de l'appel et la source (DS-4 : la porte du service note aussi une commande introuvable). Même écriture partout."""
+    visee = ctx.fiche.get(contrat.CLE_COMMANDE_VISEE)
+    lieu = getattr(source, "lieu", None)
+    avant = ctx.fiche.get(contrat.CLE_DEMANDE_NON_REGLEE) or {}
+    demande = {**(avant.get("demande") or {} if avant.get("raison") == raison else {}), **(cases_demandees or {})}
+    ctx.fiche[contrat.CLE_DEMANDE_NON_REGLEE] = {
         "raison": raison,
-        "le": horloge(getattr(f.ctx, "organization_id", None)).maintenant().isoformat(),  # DS-5 : l'heure de la DERNIÈRE fois notée ; seul un transfert décroché après elle fait taire l'alerte
+        "le": horloge(getattr(ctx, "organization_id", None)).maintenant().isoformat(),  # DS-5 : l'heure de la DERNIÈRE fois notée ; seul un transfert décroché après elle fait taire l'alerte
         **({"etablissement_id": lieu.etablissement_id} if lieu is not None else {}),
-        **({"telephone": telephone} if (telephone := contexte_appelant_affiche(f.ctx)) else {}),  # le téléphone du client : l'alerte d'une commande introuvable ne connaît que lui
+        **({"telephone": telephone} if (telephone := contexte_appelant_affiche(ctx)) else {}),  # le téléphone du client : l'alerte d'une commande introuvable ne connaît que lui
         **({"numero": visee["numero"]} if isinstance(visee, dict) and raison in RAISONS_D_UNE_COMMANDE_PRETE else {}),
         **({"demande": demande} if demande else {}),
+        **({contrat.CLE_TRANSFERT_PROPOSE: True} if _transfert_de_l_appel(ctx) == "possible" else {}),  # DS-4 (reprise) : la marque du renvoi pour CETTE demande (comme V-7), consommée par le renvoi raté
     }
 
 

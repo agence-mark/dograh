@@ -49,7 +49,9 @@ from api.services.telephony.call_transfer_manager import get_call_transfer_manag
 from api.services.actions_communes.transfert import (
     CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE,
     CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT,
-    l_echec_est_celui_d_un_grand_groupe,
+    CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE,
+    CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT,
+    sujet_du_renvoi_rate,
 )
 from api.services.equipe.transferts_humains import (
     ETAPE_ISSUE,
@@ -1622,11 +1624,11 @@ class CustomToolManager:
                 getattr(self, "_cible_transfert_humain", None) or "numero:***",
                 issue_du_resultat(result),
             )
-            # V-7 (audit, 03/12 (a)) : le transfert d'un grand groupe qui n'a pas abouti : la réservation reprend l'appel, aucune demande à rappeler n'est écrite
-            grand_groupe = action == "transfer_failed" and l_echec_est_celui_d_un_grand_groupe(getattr(self._engine, "_gathered_context", None))
-            rappel_ecrit = not grand_groupe and self._demander_le_rappel_apres_echec(result)
+            # V-7 (le renvoi d'un grand groupe : la réservation reprend l'appel) et DS-4 (le renvoi de la demande non réglée : l'alerte de la fin est le repli) : chacun consomme SA marque, aucun rappel en plus
+            grand_groupe, demande_notee = sujet_du_renvoi_rate(getattr(self._engine, "_gathered_context", None)) if action == "transfer_failed" else (False, False)
+            rappel_ecrit = not grand_groupe and not demande_notee and self._demander_le_rappel_apres_echec(result)
         else:
-            rappel_ecrit = grand_groupe = False
+            rappel_ecrit = grand_groupe = demande_notee = False
 
         if action == "destination_answered":
             # Transfer destination answered - proceeding with bridge swap/conference join
@@ -1670,7 +1672,7 @@ class CustomToolManager:
             # un statut neutre et une consigne ; le message d'origine reste dans le journal.
             if result.get("message"):
                 logger.info(f"Transfer failed, provider message kept out of the result: {result['message']!r}")
-            echec = {"status": "transfer_failed", "reason": reason, "message": CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE if grand_groupe else CONSIGNE_ECHEC_TRANSFERT}
+            echec = {"status": "transfer_failed", "reason": reason, "message": CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE if grand_groupe else (CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE if demande_notee else CONSIGNE_ECHEC_TRANSFERT)}
             # [.mark] Fiabilite-orchestration, lot 4 bis : la règle « le transfert d'appel
             # échoue » (éteinte par défaut : le modèle le dit lui-même, comme avant).
             # correctifs-apres-banc-v4 (lot 4, 4.10) : le modèle reçoit un compte rendu en français
@@ -1691,7 +1693,7 @@ class CustomToolManager:
                 if self._renvoi_deja_echoue():
                     interdits.append("transférer")
                 if probleme.dit:
-                    echec.update(said_to_caller=probleme.dit, **({"message": CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT} if grand_groupe else {}))  # V-7 (3) : déjà dit, pas de « dis-le »
+                    echec.update(said_to_caller=probleme.dit, **({"message": CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT} if grand_groupe else ({"message": CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT} if demande_notee else {})))  # V-7 (3) : déjà dit, pas de « dis-le »
                 compte = compte_rendu(
                     MOTIFS[TRANSFERT_ECHOUE].fait_fr,
                     dit=probleme.dit,
