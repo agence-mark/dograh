@@ -167,6 +167,8 @@ def _est_un_delai(mots: list[str], i: int) -> bool:
     j = i - 1
     while j >= 0 and mots[j] in _PETITS_MOTS_D_UN_DELAI:
         j -= 1
+    if j >= 0 and mots[j] == "en" and mots[j + 1:j + 2] == ["plus"]:
+        return False  # « Et en plus à vingt heures » : « en plus » veut dire « de plus », pas un délai (03/12 02 h 11 (g))
     return j >= 0 and mots[j] in ("dans", "ici", "en")
 
 
@@ -179,6 +181,30 @@ def _un_autre_jour_est_dit(mots: list[str], i: int) -> bool:
                 return True
             k += pas
     return False
+
+
+def _soir_nie(mots: list[str], k: int) -> bool:
+    """« pas ce soir », « pas le soir », « pas du soir » : un « soir » écarté par le client n'est pas une précision de l'heure."""
+    return mots[k] in ("soir", "soiree") and ("pas" in mots[max(0, k - 2):k])
+
+
+def _midi_contredit_par_le_soir(mots: list[str], i: int) -> bool:
+    """« midi » à la place ``i`` et un « soir » qui visent le même jour (03/12 02 h 11 (j), applique (1) du 02/12 23 h 51 et (e) du 03/12 01 h 50) : « midi ce soir », « vers midi et demi ce soir »,
+    « samedi soir vers midi » se contredisent ; « pas ce soir, plutôt ce midi » (soir nié), « ce soir c'est complet ? alors demain midi » (un jour dit entre le soir et midi, ou dans la proposition
+    de midi quand le soir est dit ailleurs) ne se contredisent pas."""
+    mots = [("_" if _soir_nie(mots, k) else m) for k, m in enumerate(mots)]
+    if _moitie_du_jour(mots, i, i + 1) != "soir":
+        return False
+    debut, fin = i, i
+    while debut > 0 and mots[debut - 1] != SEPARATEUR:
+        debut -= 1
+    while fin < len(mots) - 1 and mots[fin + 1] != SEPARATEUR:
+        fin += 1
+    soirs = [k for k in range(debut, fin + 1) if mots[k] in ("soir", "soiree")]
+    if not soirs:
+        return not _un_autre_jour_est_dit(mots, i)  # le soir est dit dans une autre proposition : un jour dit avec midi en fait un autre jour
+    k = min(soirs, key=lambda x: abs(x - i))
+    return not any(mots[j] in _JOURS_DITS for j in range(min(k, i) + 1, max(k, i)))
 
 
 def heures(mots: list[str], large: bool = True) -> set[tuple[int, int]]:
@@ -208,8 +234,8 @@ def heures(mots: list[str], large: bool = True) -> set[tuple[int, int]]:
                 else:
                     base = {dite, dite + 12} if large else {dite}
         elif m in ("midi", "minuit") and not _est_apres_midi(mots, i):
-            if m == "midi" and _moitie_du_jour(mots, i, i + 1) == "soir" and not _un_autre_jour_est_dit(mots, i):
-                continue  # « midi ce soir » se contredit : aucune heure (02/12 23 h 51)
+            if m == "midi" and _midi_contredit_par_le_soir(mots, i):
+                continue  # « midi ce soir » se contredit : aucune heure (02/12 23 h 51) ; seulement s'ils visent le même jour (03/12 02 h 11 (j))
             base, suite = {12 if m == "midi" else 0}, i + 1
         else:
             continue
