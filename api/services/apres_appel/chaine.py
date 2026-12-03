@@ -101,13 +101,6 @@ async def _charger(run_id: int):
     )
 
 
-async def _panne_a_ecrire(run, organization_id: int) -> bool:
-    panne = (run.gathered_context or {}).get("panne")
-    if not (isinstance(panne, dict) and panne.get("a_rappeler")):
-        return False
-    return bool(await nom_de_la_base(organization_id))
-
-
 async def _etapes_a_jouer(
     run, organization_id: int, agent: ApresAppelAgent
 ) -> list[str]:
@@ -117,9 +110,10 @@ async def _etapes_a_jouer(
         return []
     if agent.actif:
         etapes = etapes_de(agent)
-    elif await _panne_a_ecrire(run, organization_id):
-        # L7 (PN1): the outage fallback writes its request « to call back » even for an
-        # agent whose after-call is off, as soon as a client database is attached.
+    elif await nom_de_la_base(organization_id):
+        # [.mark] INV-54 / RE-10 (``98-invariants.md``): one call = one row at the portal. With a client database attached,
+        # the « ecriture » step is ALWAYS played, whether the after-call is on or off (L7/PN1's outage fallback is a case of
+        # it); never « synthese » nor « mail » when it is off. A Dograh-screen test is excluded above; no database: nothing.
         etapes = ["ecriture"]
     else:
         etapes = []
