@@ -184,7 +184,8 @@ def test_inventaire_la_porte_est_utilisee_aux_dix_endroits():
         for noeud in ast.walk(ast.parse(chemin.read_text(encoding="utf-8"))):
             if isinstance(noeud, ast.Call) and _nom(noeud) == "marquer_puis_alerter":
                 utilises.append(chemin.name)
-    assert sorted(utilises) == sorted(["rattrapage.py"] * 2 + ["annulation_caisse.py"] + ["envoi_caisse.py"] + ["envoi_a_la_fin.py"] * 5 + ["tickets.py"]), utilises
+    # Clôture lot 3, CMD-12 (99-a-valider.md) : un onzième endroit, l'alerte « annulation perdue » quand la caisse tient une annulée (``alerter_si_la_caisse_tient_une_annulee``, seconde porte de ``annulation_caisse.py``)
+    assert sorted(utilises) == sorted(["rattrapage.py"] * 2 + ["annulation_caisse.py"] * 2 + ["envoi_caisse.py"] + ["envoi_a_la_fin.py"] * 5 + ["tickets.py"]), utilises
 
 
 async def test_un_courriel_qui_pend_est_coupe_la_marque_n_est_pas_posee_le_passage_suivant_alerte(db_session, seconde_base, sans_preparation_des_organisations, application_configuree, monkeypatch):
