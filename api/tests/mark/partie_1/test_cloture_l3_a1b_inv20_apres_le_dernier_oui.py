@@ -39,3 +39,18 @@ async def test_filet_nouveau_oui_puis_annulation_par_le_client_aucune_faute_inv2
     assert await e.monde.c.fetchval("SELECT cause_annulation FROM mark.resto_commande WHERE numero = $1::uuid", numero) == "client"
     assert await e.monde.c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE numero = $1::uuid AND raison = 'filet' AND vu_le IS NOT NULL", numero) == 1
     assert await inv20_jamais_alerte_pour_une_jamais_recue(e.monde.c) == []
+
+
+async def test_une_alerte_posee_apres_le_dernier_oui_est_toujours_comptee_par_inv20(essai_de):
+    """Vérification de remplacement (attendu de l'oracle changé par la R-G 1 du 03/12 22 h 13) : une alerte posée APRÈS le nouveau « oui » sur une commande ensuite annulée
+    par le client sans jamais être reçue est toujours une faute INV-20 ; celle d'avant le « oui » ne l'est pas."""
+    e, numero = await _filet_puis_nouveau_oui(essai_de)
+    await e.tour("annulez finalement", annuler_une_commande_enregistree=True)
+    q = CONV.question_de(e.p)
+    await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
+    await e.finir_l_appel()
+    assert await inv20_jamais_alerte_pour_une_jamais_recue(e.monde.c) == []
+    await e.monde.c.execute("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, le) SELECT site_id, numero, 'accord_retire', appel_id, $2 "
+                            "FROM mark.resto_commande WHERE numero = $1::uuid", numero, await maintenant(e.monde.c))  # décor : une alerte posée après le « oui »
+    fautes = await inv20_jamais_alerte_pour_une_jamais_recue(e.monde.c)
+    assert len(fautes) == 1 and "accord_retire" in fautes[0], fautes

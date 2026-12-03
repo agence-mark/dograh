@@ -47,10 +47,14 @@ async def inv4_une_annulee_ne_revit_jamais(c: Any) -> list[str]:
 
 async def inv20_jamais_alerte_pour_une_jamais_recue(c: Any) -> list[str]:
     """INV-20 (P3, I5) : aucune alerte posée (``resto_alerte``) sur une commande jamais envoyée que le client a annulée, qui a été remplacée, ou dont le changement
-    ne s'est pas fait."""
+    ne s'est pas fait.
+    Attendu changé par décision (R-G 1 du coordinateur, 03/12 22 h 13 ; INV-20, INV-23) : seules comptent les alertes posées après le dernier « oui » (``a.id`` au-dessus de
+    ``derniere_alerte_avant_le_oui``, 068) ; une alerte d'avant, gardée au portail par le nouveau « oui », a été dite pour la version d'avant. Vérification de remplacement :
+    ``test_cloture_l3_a1b_inv20_apres_le_dernier_oui`` (une alerte posée après le « oui » est toujours comptée)."""
     lignes = await c.fetch(
         "SELECT k.numero, k.cause_annulation, a.raison FROM mark.resto_alerte a JOIN mark.resto_commande k ON k.numero = a.numero "
         "WHERE k.statut = 'annulee' AND k.cause_annulation = ANY($1::text[]) AND k.envoyee_le IS NULL AND k.ref_fournisseur IS NULL "
+        "AND a.id > coalesce(k.derniere_alerte_avant_le_oui, 0) "
         "AND NOT EXISTS (SELECT 1 FROM mark.resto_ticket t WHERE t.numero = k.numero)",
         list(CAUSES_SANS_ALERTE))
     return [f"INV-20 : alerte « {r['raison']} » sur la commande {r['numero']}, annulée ({r['cause_annulation']}) sans avoir jamais été reçue" for r in lignes]
