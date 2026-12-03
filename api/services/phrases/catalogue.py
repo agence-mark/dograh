@@ -696,6 +696,8 @@ VARIANTES_FRAIS_INCONNUS: dict[str, tuple[str, ...]] = {
                              "Cela fait maintenant {total}, hors frais de livraison que le restaurant vous confirmera. C'est bon pour vous ?"),
     TOTAL_APRES_CHANGEMENT: ("Votre commande fait maintenant {total}, hors frais de livraison que le restaurant vous confirmera.",
                              "Elle fait maintenant {total}, hors frais de livraison que le restaurant vous confirmera."),
+    RENDU_DE_MONNAIE: ("Sur votre billet de {billet}, on vous rend {monnaie}, avant les frais de livraison.",  # DC-1 (03/12) : la monnaie se dit avant les frais, que le restaurant confirmera
+                       "Sur votre billet de {billet}, on vous rendra {monnaie}, avant les frais de livraison."),
 }
 
 PHRASES_DU_CODE = frozenset({TOTAL_RELECTURE, TOTAL_APRES_CORRECTION, TOTAL_APRES_CHANGEMENT, NUMERO_DE_COMMANDE_CHANGE, RENDU_DE_MONNAIE, NUMERO_RETENU, NUMERO_DICTE_RELU, NUMERO_AFFICHE_GARDE,

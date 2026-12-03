@@ -153,7 +153,7 @@ A_FAIRE_DES_FAITS = {  # second audit de Pierre (point 14) : un fait de 10B-c qu
     "remise_ne_s_applique_plus": "dis-lui avec tes mots que la remise citée ne s'applique plus à sa commande changée ; le nouveau total est dit par le code",
     "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée, et demande-lui ce qu'elle veut",
     "heure_sans_le_trajet": "dis-lui avec tes mots que cette heure est celle où la commande est prête, sans le trajet du livreur que le restaurant ne connaît pas pour sa zone : ne la donne pas comme une heure d'arrivée",
-    "frais_inconnus": "dis-lui avec tes mots que les frais de livraison lui seront confirmés par le restaurant et que le total est hors frais de livraison (dis-le avant que le total soit dit) : ne dis jamais qu'ils sont gratuits ni qu'il n'y en a pas, et ne donne aucun montant de frais",
+    "frais_inconnus": "dis-lui avec tes mots que les frais de livraison lui seront confirmés par le restaurant (le code dit lui-même la mention des frais dans la phrase du total et du rendu de monnaie : ne la redis pas) : ne dis jamais qu'ils sont gratuits ni qu'il n'y en a pas, et ne donne aucun montant de frais",
     "minimum_inconnu": "si le client te demande le minimum de commande, dis-lui avec tes mots que le restaurant le lui confirmera : ne dis jamais qu'il n'y en a pas, et n'en donne aucun montant",
     "heure_sans_le_delai": "dis-lui avec tes mots que le restaurant n'a pas indiqué son temps de préparation : cette heure n'est qu'une estimation et sera confirmée, ne la donne pas comme une promesse ferme",
     "changement_annule": "dis-lui avec tes mots que le changement est annulé : sa commande reste comme avant",
@@ -1853,7 +1853,7 @@ def _phrase_du_rendu(ctx: Any, p: dict[str, Any], dernier: Resultat | None) -> s
     rendu = (dernier.faits or {}).get("rendu") if dernier is not None and dernier.statut in STATUTS_ENREGISTRES else None
     if not isinstance(rendu, dict) or not rendu.get("monnaie"):
         return None
-    return phrase_du_code(ctx, RENDU_DE_MONNAIE, int(p.get("version") or 0), billet=montant_en_lettres(int(rendu["billet"])), monnaie=montant_en_lettres(int(rendu["monnaie"])))
+    return phrase_du_code(ctx, RENDU_DE_MONNAIE, int(p.get("version") or 0), frais_inconnus=bool((dernier.faits or {}).get("frais_inconnus")), billet=montant_en_lettres(int(rendu["billet"])), monnaie=montant_en_lettres(int(rendu["monnaie"])))
 
 
 def _phrase_de_confirmation(ctx: Any, p: dict[str, Any]) -> str | None:
