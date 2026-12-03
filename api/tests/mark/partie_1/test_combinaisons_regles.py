@@ -193,12 +193,14 @@ def _non_au_changement(faits: dict, a_faire: str | None, textes: dict | None = N
     """« Mettez-en deux » (enregistrée, 21,80 €, « c'est bon ? » attend) puis « non » : la version accordée (une margherita, 10,90 €) revient."""
     q = {"id": "Q-4", "type": C.TYPE_CHANGEMENT_A_RELIRE, "objet": "changement_a_relire:j"}
     ligne = {"ref": C.MARGHERITA, "code": "PIZ-MARGHERITA-NORMALE", "quantite": 1, "pret": True}
-    avant = {"enregistree": {"numero": "n1", "total": 2180}, "lignes": [{**ligne, "quantite": 2}], "conversation": {"questions_ouvertes": {q["objet"]: q}, "question_posee": q["objet"]}}
-    apres = {"enregistree": {"numero": "n1", "total": 1090}, "lignes": [ligne], "mode": "emporter"}
+    avant = {"enregistree": {"numero": "n1", "numero_court": "T1", "total": 2180}, "lignes": [{**ligne, "quantite": 2}], "mode": "emporter",
+             "conversation": {"questions_ouvertes": {q["objet"]: q}, "question_posee": q["objet"]}}
+    apres = {"enregistree": {"numero": "n1", "numero_court": "T1", "total": 1090}, "lignes": [ligne], "mode": "emporter"}
     base = {"numero": "n1", "statut": "retenue", "total": base_total, "mode": "emporter", "lignes": [{"code_caisse": "PIZ-MARGHERITA-NORMALE", "quantite": base_lignes}]}
     retour = {"resultats": [{"operation": "reponse", "faits": faits}], "a_faire": a_faire}
+    # décor : la version accordée que le juge tenait (une margherita, à emporter, T1, 10,90 €), en articles et entière (juge E18, coordinateur 03/12 21 h 58)
     return _observation(geste="G24", avant=avant, apres=apres, retour=retour, textes=textes or {}, fiche={"reponse": {"question_id": "Q-4", "sens": sens}}, base=base,
-                        version_accordee=C.Counter({C.MARGHERITA: 1}))  # décor : la version accordée que le juge tenait (une margherita)
+                        version_accordee=C.Counter({C.MARGHERITA: 1}), version_accordee_entiere=C.version_de(apres))
 
 
 def test_cmd11_le_non_au_changement_se_juge_par_son_fait_et_par_la_base_vu_rouge(monkeypatch):
@@ -229,8 +231,53 @@ def _non_et_ajout(avec_changee: bool, avec_version: bool = True, ajout: bool = T
     margherita = o.apres["lignes"][0]
     lignes = [margherita, {**margherita, "ref": C.REGINA, "code": "PIZ-REGINA-NORMALE"}] if ajout else [margherita]
     changee = {"fait": "changee", "total": 2000}
-    apres = {**o.apres, "lignes": lignes, "enregistree": {"numero": "n1", "total": 2000 if ajout else 1090}, **(_fait_dit(changee) if ajout else {})}
+    apres = {**o.apres, "lignes": lignes, "enregistree": {"numero": "n1", "numero_court": "T1", "total": 2000 if ajout else 1090}, **(_fait_dit(changee) if ajout else {})}
     return dataclasses.replace(o, apres=apres, textes={"fait_accompli": changee} if avec_changee else {})
+
+
+def _non_et(changement: str, avec_changee: bool):
+    """E18 + « Non, et en mega. » (G24+G9) ou « Non, et en livraison. » (G24+G15+G16) : la version accordée revient (une margherita normale, à emporter, T1, 10,90 €), puis le
+    changement s'y applique : les ARTICLES restent une margherita, mais la taille, le total, le mode ou le numéro changent."""
+    consigne = C.A_FAIRE_DE_LA_VERSION_D_AVANT + " (la version d'avant est gardée), sans prix, puis demande-lui ce qu'elle veut"
+    o = _non_au_changement({"version_d_avant_reste": True}, consigne)
+    margherita = o.apres["lignes"][0]
+    if changement == "mega":
+        apres, changee = {**o.apres, "lignes": [{**margherita, "code": "PIZ-MARGHERITA-MEGA"}], "enregistree": {"numero": "n1", "numero_court": "T1", "total": 1690}}, {"fait": "changee", "total": 1690}
+    else:
+        apres = {**o.apres, "mode": "livraison", "adresse": {"voie": "12 rue de la République", "commune": "Senlis"}, "zone": {"id": 1},
+                 "enregistree": {"numero": "n1", "numero_court": "LT1", "total": 2720}}
+        changee = {"fait": "changee", "total": 2720, "adresse": "12 rue de la République"}
+    apres = {**apres, **(_fait_dit(changee) if avec_changee else {})}
+    return dataclasses.replace(o, apres=apres, textes={"fait_accompli": changee} if avec_changee else {})
+
+
+def test_cmd11_le_non_seul_se_juge_sur_la_version_entiere_vu_rouge(monkeypatch):
+    """Vérification qui remplace, par décision (juge E18, coordinateur 03/12 21 h 58), l'attendu « le « non » est seul quand les ARTICLES d'après sont ceux de la version accordée »
+    (``_non_seul``, second audit, moyen) : « le panier d'après égale la version accordée » s'entend de TOUTE la version (articles et tailles, mode, heure, total, numéro).
+    Client « Non, et en livraison. » → Agent « Je garde votre commande… en livraison, 27,20 €, c'est bon ? » : deux faits."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    assert C.rc4(_non_et("mega", avec_changee=False)), "« Non, et en mega. » sans « changée » : rouge (la taille et le total changent, le changement n'est pas dit)"
+    assert C.rc4(_non_et("livraison", avec_changee=False)), "« Non, et en livraison. » sans « changée » : rouge (mode, numéro LT1 et total changent)"
+    assert not C.rc4(_non_et("mega", avec_changee=True)), "« Non, et en mega. », les deux faits dits : juste (« changée » n'est pas un fait en trop)"
+    assert not C.rc4(_non_et("livraison", avec_changee=True)), "« Non, et en livraison. », les deux faits dits : juste"
+    seul = _non_et_ajout(avec_changee=False, ajout=False)
+    assert not C.rc4(seul), "« non » seul, toute la version revenue, un seul fait : juste"
+    assert C.rc4(dataclasses.replace(seul, textes={"fait_accompli": {"fait": "changee", "total": 1090}})), "« non » seul, « changée » en trop : rouge"
+    assert C.rc4(dataclasses.replace(seul, version_accordee_entiere=None)), "P8 : version accordée inconnue, le « non » n'est jamais jugé seul"
+    sans_numero = {**seul.apres, "enregistree": {"numero": "n1", "total": 1090}}
+    assert C.rc4(dataclasses.replace(seul, apres=sans_numero)), "P8 : numéro court vide = inconnu, le « non » n'est jamais jugé seul"
+
+
+def test_rc8_et_rc4_jugent_la_version_entiere_vu_rouge():
+    """Famille du défaut (juge E18, coordinateur 03/12 21 h 58) : une commande enregistrée dont seule l'heure change (mêmes articles, même total, même numéro) a changé : RC8 exige le
+    passage par la caisse, RC4 le fait « changée »."""
+    ligne = {"ref": C.MARGHERITA, "code": "PIZ-MARGHERITA-NORMALE", "quantite": 1}
+    avant = {"enregistree": {"numero": "n1", "numero_court": "T1", "total": 1090}, "lignes": [ligne], "mode": "emporter"}
+    apres = {**avant, "heure_voulue": "2026-11-13T19:00:00+01:00"}
+    o = _observation(geste="G18", avant=avant, apres=apres, fiche={"heure": "dix-neuf heures"}, attendu=C.Counter({C.MARGHERITA: 1}))
+    assert C.rc8(o), "l'heure d'une commande enregistrée change sans passer par la caisse : rouge"
+    assert not C.rc8(dataclasses.replace(o, retour={"resultats": [{"operation": "changer_la_commande_enregistree"}]}))
+    assert C.rc4(o), "l'heure change : la commande est changée, le fait « changée » est exigé"
 
 
 def test_cmd11_non_plus_ajout_donne_deux_faits_vu_rouge(monkeypatch):

@@ -68,6 +68,7 @@ class Observation:
     identique: bool = False  # PE-1 : la fiche est celle du tour d'avant ; le juge attend le panier inchangé ET le refus qui fait demander « un de plus ou le même ? »
     base_avant: dict[str, Any] | None = None  # T15 (b) : la commande de ``resto_commande`` telle que l'observation d'avant (ou la fin de la recette) l'a lue
     version_accordee: Counter | None = None  # CMD-11 : la version accordée que le JUGE tenait avant ce geste (``Partie.version_accordee``) ; inconnue = ``None``
+    version_accordee_entiere: dict[str, Any] | None = None  # juge E18 (coordinateur 03/12 21 h 58) : la même, ENTIÈRE (``version_de``) ; inconnue = ``None`` (P8)
 
     @property
     def dit_par_le_code(self) -> str:
@@ -80,6 +81,33 @@ def lignes_de(p: dict[str, Any]) -> Counter:
     for ligne in p.get("lignes") or []:
         c[ligne.get("ref")] += int(ligne.get("quantite") or 0)
     return c
+
+
+def version_de(p: dict[str, Any]) -> dict[str, Any] | None:
+    """Juge E18 (coordinateur 03/12 21 h 58) : la version ENTIÈRE d'une commande enregistrée, telle que la base la porte : les articles écrits (lignes prêtes : article, taille,
+    choix, retraits, note, quantité), le mode, l'heure, l'adresse et sa zone, le client, le règlement, la note, la consigne au livreur, le total et le numéro (long et court).
+    Écrite ici à la main, d'après ce qu'une commande porte (jamais lue du moteur). P8 : vide = inconnu ; sans commande enregistrée, ou sans mode, total ou numéro, la version
+    est inconnue (``None``) et un « non » n'est jamais jugé seul. L'heure absente est une valeur connue (« au plus tôt », aucune heure voulue), pas un inconnu."""
+    e = p.get("enregistree") or {}
+    if not e or p.get("annulee") or e.get("annulee") or not p.get("mode") or any(e.get(k) in (None, "") for k in ("total", "numero", "numero_court")):
+        return None
+
+    def texte(v: Any) -> str:
+        return json.dumps(v, sort_keys=True, ensure_ascii=False, default=str)
+
+    articles: Counter = Counter()
+    for l in p.get("lignes") or []:
+        if l.get("attente") or not l.get("code"):
+            continue  # une ligne qui attend sa taille n'est pas écrite : elle n'est pas dans la version (elle y entre à sa réponse)
+        articles[(l.get("ref"), l.get("code"), texte(l.get("choix")), tuple(sorted(l.get("retires") or [])), l.get("note"), l.get("poids_g"))] += int(l.get("quantite") or 0)
+    client = p.get("client") if isinstance(p.get("client"), dict) else {}
+    zone = p.get("zone")
+    return {
+        "articles": articles, "mode": p.get("mode"), "heure": p.get("heure_voulue"), "adresse": texte(p.get("adresse")),
+        "zone": zone.get("id") if isinstance(zone, dict) else zone,
+        "client": (client.get("telephone"), client.get("prenom"), client.get("second_numero")), "paiement": texte(p.get("paiement")),
+        "note": p.get("note"), "consigne_livreur": p.get("consigne_livreur"), "total": e.get("total"), "numero": e.get("numero"), "numero_court": e.get("numero_court"),
+    }
 
 
 def en_attente(p: dict[str, Any]) -> int:
@@ -183,6 +211,16 @@ def _non(avant: Counter, p) -> Counter | None:
         return Counter(avant)
     accordee = p.get(CLE_VERSION_ACCORDEE_DU_JUGE)
     return Counter(accordee) if accordee is not None else None
+
+
+def _panier_revenu(p: dict[str, Any], version: Counter) -> dict[str, Any] | None:
+    """Juge E18 (coordinateur 03/12 21 h 58) : le panier vu par la suite d'une fiche dont le « non » vient de remettre la version accordée (``version``, en articles) : chaque ligne
+    porte la quantité de la version. Un article sur plusieurs lignes, ou absent du panier : la ligne revenue n'est pas sûre, effet inconnu (``None``, le cas échoue)."""
+    lignes = p.get("lignes") or []
+    refs = [l.get("ref") for l in lignes]
+    if len(refs) != len(set(refs)) or set(+version) - set(refs):
+        return None
+    return {**p, "lignes": [{**l, "quantite": version[l.get("ref")]} for l in lignes if version[l.get("ref")] > 0]}
 
 
 def _changement_a_relire_ouvert(p: dict[str, Any]) -> bool:
@@ -424,6 +462,7 @@ class Partie:
         self.attendu: Counter | None = Counter()
         self.base_d_avant: dict[str, Any] | None = None  # T15 (b) : la base lue à l'observation d'avant
         self.version_accordee: Counter | None = None  # CMD-11 : le panier de la commande enregistrée quand aucun changement n'attendait son « c'est bon ? » (tenu par le juge)
+        self.version_accordee_entiere: dict[str, Any] | None = None  # juge E18 (coordinateur 03/12 21 h 58) : la même version, entière (``version_de``)
         for x in [*monde.carte.get("produits", []), *(monde.carte.get("formules") or [])]:
             cle = str(x["nom"]).casefold()
             REFS_DE_LA_CARTE[cle] = x["id"] if REFS_DE_LA_CARTE.get(cle, x["id"]) == x["id"] else ""  # deux articles du même nom : pas de ref sûre
@@ -520,15 +559,16 @@ class Partie:
         base, prise = await self._lire_la_base()
         o = Observation(nom, avant, copy.deepcopy(self.p), retour, textes, decision, attendu, fiche, duree, consigne, base, prise, nombre_de_fins if fiche is not None else 0,
                         relance_du_fait=PAROLE.etat_du_tour(e.fiche_de_l_appel).relance_du_fait, identique=identique, base_avant=self.base_d_avant,
-                        version_accordee=None if self.version_accordee is None else Counter(self.version_accordee))
+                        version_accordee=None if self.version_accordee is None else Counter(self.version_accordee),
+                        version_accordee_entiere=copy.deepcopy(self.version_accordee_entiere))
         self.base_d_avant = base
         self.observations.append(o)
         # CMD-11 (second audit, coordinateur 03/12 13 h 12) : la version de référence ne bouge qu'à un « oui » (ou quand la question du changement tombe) : tant que « c'est bon ? » attend,
         # la version accordée gardée reste ; enregistrée sans question de changement ouverte, le panier est la version accordée
         if not self.p.get("enregistree") or self.p.get("annulee"):
-            self.version_accordee = None
+            self.version_accordee = self.version_accordee_entiere = None
         elif not _changement_a_relire_ouvert(self.p):
-            self.version_accordee = lignes_de(self.p)
+            self.version_accordee, self.version_accordee_entiere = lignes_de(self.p), version_de(self.p)
         # C6 n° 5 (décision d'Evan 25/11 9 h 30) : un fait accompli neuf est dit par le modèle, suivi de la question M108 du code ; ce que la personne entend de neuf est ce fait (gardé au journal)
         fait = (o.textes or {}).get("fait_accompli")  # B9 : les faits du fait accompli (plus une phrase) ; deux fois les mêmes faits = redit
         self.journal.append(" ".join(x for x in ((json.dumps(fait, sort_keys=True, ensure_ascii=False) if fait else None), o.dit_par_le_code) if x))
@@ -624,6 +664,9 @@ class Partie:
                     fiche[cle] = valeur
             dits.append(g.dit or "")
             effets.append(g.effet)
+        # Juge E18 (coordinateur 03/12 21 h 58) : l'ordre du CODE (``porte.ORDRE_DES_CASES``) fait la réponse avant les articles et les informations ; « non » à « c'est bon ? »
+        # remet d'abord la version accordée, ce que la même fiche dit ensuite s'y applique (« Non, et une regina. » : la margherita accordée ET la regina)
+        repond = {code for code in codes if isinstance(GESTES[code].fiche(self.p), dict) and "reponse" in GESTES[code].fiche(self.p)}
 
         visees = [n for n in fiche.get("retirer_article") or [] if isinstance(n, int)] + [c.get("ligne") for c in fiche.get("changer_quantite") or [] if isinstance(c, dict)]
         conflit = len(visees) != len(set(visees))  # B4 (M6, RC5) : deux cases sur la même ligne sont refusées toutes les deux ; le reste de la fiche passe
@@ -638,7 +681,13 @@ class Partie:
             if isinstance(fiche.get("reponse"), dict) and "sens" in fiche["reponse"] and question(p).get("type") == "etape":
                 return FicheRefuseeEntiere(avant)  # B4 (M9) : à une étape de formule la réponse se dit dans ``valeurs`` ; ``reponse.sens`` n'est pas montré : une sous-case sans objet refuse la fiche entière
             if p.get("enregistree") and "G15" in codes and p.get("mode") != "livraison" and not ({"G16", "G17"} & set(codes)):
-                return Counter(avant)  # E10 : changer une commande enregistrée en livraison sans adresse : « changement_incomplet », le panier d'avant revient (le retour le dit : « ta fiche n'a rien changé »)
+                # E10 : changer une commande enregistrée en livraison sans adresse : « changement_incomplet », le panier d'avant revient (le retour le dit : « ta fiche n'a rien changé ») ;
+                # juge E18 : un « non » à « c'est bon ? » dans la même fiche est fait avant (ordre du code) : le panier d'avant le changement est alors la version accordée
+                c = Counter(avant)
+                for code, ef in zip(codes, effets):
+                    if code in repond and c is not None:
+                        c = ef(c, p)
+                return c
             c, vu = Counter(avant), p
             reponse = fiche.get("reponse") if isinstance(fiche.get("reponse"), dict) else {}
             accord = reponse.get("sens") == "accepte" and question(p).get("type") == "relecture" and reponse.get("question_id") == question(p).get("id")
@@ -648,15 +697,22 @@ class Partie:
             vider = "G12" in codes and not ("G19" in codes and fin_montree)
             if vider or annule_ici:
                 c, vu = Counter(), {**p, "lignes": [], **({"enregistree": None} if annule_ici else {})}
-            for code, ef in zip(codes, effets):
+            paires = list(zip(codes, effets))
+            for code, ef in [x for x in paires if x[0] in repond] + [x for x in paires if x[0] not in repond]:  # juge E18 : la réponse d'abord (ordre du code)
                 if code in ("G12", "G13", "G14"):
                     continue
-                if code == "G23" and (vider or annule_ici):
-                    continue  # la question en attente portait sur le panier que cette même fiche vient de vider : la réponse n'a plus d'objet (``porte``, refus « question_inconnue »)
+                if code in repond and (vider or annule_ici):
+                    # la question en attente portait sur le panier que cette même fiche vient de vider : la réponse n'a plus d'objet (``porte``, refus « question_inconnue ») ;
+                    # juge E18 : le « oui » comme le « non » (avant : le « oui » seul ; les autres réponses étaient sans effet)
+                    continue
                 ef = sans_conflit.get(code, ef) if conflit else ef
                 c = ef(c, vu)
                 if c is None:
                     return None
+                if ef is _non and c != lignes_de(vu):
+                    vu = _panier_revenu(vu, c)  # juge E18 : « Non, et mettez-en deux. » : la ligne visée ensuite est celle de la version revenue (une margherita), plus celle d'avant le « non »
+                    if vu is None:
+                        return None
             if vider and not annule_ici and p.get("enregistree") and not +c:
                 return Counter(avant)  # DC4 + M2 : tout retirer d'une commande enregistrée, c'est l'annuler (la confirmation d'abord) : rien ne change
             return c - _ajouts_deja_repondus(fiche, p)
@@ -819,9 +875,11 @@ def _version_d_avant_remise(o: Observation) -> bool:
 
 
 def _non_seul(o: Observation) -> bool:
-    """CMD-11, R-G du juge E18 (coordinateur 03/12) : le « non » est seul quand le panier d'après EST la version accordée (rien d'ajouté ni de changé après lui) ; version accordée
-    inconnue = pas seul (l'exigence « changée » reste)."""
-    return _version_d_avant_remise(o) and o.version_accordee is not None and lignes_de(o.apres) == o.version_accordee
+    """CMD-11, R-G du juge E18 (coordinateur 03/12) : le « non » est seul quand le panier d'après EST la version accordée (rien d'ajouté ni de changé après lui). Second audit du juge
+    E18 (coordinateur 03/12 21 h 58) : la version ENTIÈRE (``version_de`` : articles et tailles, mode, heure, adresse, client, règlement, total, numéro…), jamais les articles
+    seuls (« Non, et en mega. », « Non, et en livraison. » changent le total, le mode, le numéro). P8 : version accordée ou version d'après inconnue = pas seul (« changée » reste exigé)."""
+    accordee, apres = o.version_accordee_entiere, version_de(o.apres)
+    return _version_d_avant_remise(o) and o.version_accordee is not None and accordee is not None and apres is not None and apres == accordee
 
 
 def rc4(o: Observation) -> list[Faute]:
@@ -839,7 +897,9 @@ def rc4(o: Observation) -> list[Faute]:
         f.append(("RC4", "rien n'a changé et la phrase du modèle (« C'est noté. », écrite avant l'exécution) est dite seule"))
     avant_e, apres_e = o.avant.get("enregistree") or {}, o.apres.get("enregistree") or {}
     fait = None
-    if o.fiche is not None and apres_e and (not avant_e or apres_e.get("total") != avant_e.get("total") or apres_e.get("numero") != avant_e.get("numero")):
+    # juge E18 (coordinateur 03/12 21 h 58) : « changée » se juge sur la version ENTIÈRE (``version_de``), plus sur le total et le numéro seuls (une heure, un mode, une taille, une adresse)
+    if o.fiche is not None and apres_e and (not avant_e or apres_e.get("total") != avant_e.get("total") or apres_e.get("numero") != avant_e.get("numero")
+                                            or version_de(o.avant) != version_de(o.apres)):
         fait = (("enregistree",) if not avant_e else ("changee", "enregistree"), "enregistrée" if not avant_e else "changée")  # changée : le changement ou la nouvelle confirmation (l'heure)
     if o.fiche is not None and not o.avant.get("annulee") and o.apres.get("annulee"):
         fait = (("annulee", "annulee_en_cours"), "annulée")  # les deux faits d'une annulation (enregistrée puis annulée ; en cours, ``annuler``)
@@ -851,9 +911,10 @@ def rc4(o: Observation) -> list[Faute]:
             f.append(("RC4", "un « non » à « c'est bon ? » : le retour ne porte pas le fait « version_d_avant_reste » (la version revenue n'est pas dite)"))
         if A_FAIRE_DE_LA_VERSION_D_AVANT not in str(r.get("a_faire") or ""):
             f.append(("RC4", f"la version d'avant est remise puis un changement est fait : le modèle n'a pas la consigne de dire que la commande reste comme avant (a_faire : « {r.get('a_faire')} »)"))
-    elif fait and fait[1] == "changée" and _non_seul(o):
+    elif o.fiche is not None and apres_e and _non_seul(o):
         # CMD-11 (coordinateur 03/12 12 h 18 et 13 h 12, grave : « un seul fait juste ») : au « non » SEUL à « c'est bon ? », la commande revient à la version accordée ; ce retour se dit par
-        # UN seul fait au modèle, ``version_d_avant_reste``, avec sa consigne (« Je garde votre margherita. »), jamais par un fait accompli « changée » en plus
+        # UN seul fait au modèle, ``version_d_avant_reste``, avec sa consigne (« Je garde votre margherita. »), jamais par un fait accompli « changée » en plus.
+        # Juge E18 (21 h 58) : jugé dès que le « non » est seul, même quand le total et le numéro d'avant sont ceux d'après (avant : seulement quand « changée » était attendu)
         if dit_fait := (o.textes or {}).get("fait_accompli"):
             f.append(("RC4", f"la version d'avant est remise : un fait accompli « {dit_fait} » est donné en plus de « version_d_avant_reste » (un seul fait)"))
         if A_FAIRE_DE_LA_VERSION_D_AVANT not in str(r.get("a_faire") or ""):
@@ -926,7 +987,8 @@ def rc8(o: Observation) -> list[Faute]:
     """Une commande enregistrée ne change pas sans passer par la base ; § 17 l.407 : annulée, elle est vidée et un article dit ensuite entre (DC5 est tombé : la règle « aucune ligne
     ajoutée à une commande annulée » est retirée)."""
     r = o.retour or {}
-    if o.avant.get("enregistree") and lignes_de(o.avant) != lignes_de(o.apres) and not P.a_completer(o.apres) and not o.apres.get("annulee") and not _annulee_dans_la_fiche(o):  # la ligne attend sa taille : la caisse après ; annulée (ou annulée dans cette fiche, puis un article dit : R2 de l'audit 8b-2), le panier est vidé (§ 17 l.407)
+    change = lignes_de(o.avant) != lignes_de(o.apres) or version_de(o.avant) != version_de(o.apres)  # juge E18 (coordinateur 03/12 21 h 58) : la version entière, pas les articles seuls
+    if o.avant.get("enregistree") and change and not P.a_completer(o.apres) and not o.apres.get("annulee") and not _annulee_dans_la_fiche(o):  # la ligne attend sa taille : la caisse après ; annulée (ou annulée dans cette fiche, puis un article dit : R2 de l'audit 8b-2), le panier est vidé (§ 17 l.407)
         ops = {x.get("operation") for x in r.get("resultats") or []}
         # CMD-11 (coordinateur 03/12 12 h 18) : le « non » à « c'est bon ? » remet la version accordée EN BASE et dans le panier ; il passe par la base quand la commande de
         # ``resto_commande`` est, après lui, celle du panier (lignes, total, mode : ``_panier_face_a_la_base``) ; sinon, la faute reste
@@ -1066,6 +1128,10 @@ def _la_base_n_a_pas_bouge(o: Observation) -> list[Faute]:
     a, b = o.base_avant, o.base
     if a is None or b is None or str(a.get("numero")) != str(b.get("numero")):
         return []
+    if _version_d_avant_remise(o):
+        # CMD-11, juge E18 (coordinateur 03/12 21 h 58) : « Non, et une regina. » (sa taille à demander) : le « non » remet la version accordée EN BASE ; la base bouge vers elle, et elle
+        # seule : la commande de ``resto_commande`` est celle des lignes écrites du panier (la regina en attente n'y est pas)
+        return _panier_face_a_la_base(o.apres, b)
     f: list[Faute] = []
     if _lignes_de_la_base(a) != _lignes_de_la_base(b) or a.get("total") != b.get("total") or a.get("mode") != b.get("mode"):
         f.append(("BASE", "une ligne attend sa taille et la base a bougé (lignes, total ou mode : elle ne change qu'à la réponse)"))
