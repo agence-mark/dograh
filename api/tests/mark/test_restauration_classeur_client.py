@@ -226,10 +226,10 @@ async def test_tables_assemblees_groupe_trop_grand_duree_et_reglages(resto):
     assert (await disponibilites_capacite(c, a, VENDREDI, 13, duree_minutes=90)).faits["complet"] is True
     # une durée donnée l'emporte sur la règle
     assert (await disponibilites_capacite(c, a, VENDREDI, 2, duree_minutes=120)).faits["duree_minutes"] == 120
-    # groupe trop grand pour le téléphone : refusé, on appelle le restaurant
+    # V-7 (remplace RE-5, décision d'Evan 02/12) : un groupe au-delà du seuil réglé n'est plus refusé, il est traité comme les autres (ici la T3 de 8 le reçoit)
     await c.execute("UPDATE mark.resto_regle_reservation SET couverts_max_groupe = 6 WHERE site_id = $1", a)
     r = await disponibilites_capacite(c, a, VENDREDI, 7)
-    assert (r.statut, r.faits["detail"]) == ("REFUSEE", "groupe_trop_grand")
+    assert r.statut == "OK" and "detail" not in r.faits and _heures(r), r
     # plafond de couverts par créneau
     await c.execute("UPDATE mark.resto_regle_reservation SET couverts_max_creneau = 4 WHERE site_id = $1", a)
     await _reserver(c, a, datetime(2026, 11, 13, 12, 0, tzinfo=PARIS), 3, [])

@@ -43,7 +43,7 @@ assert REFUS_QUI_ATTEND_LE_CLIENT <= REFUS_DE_LA_FICHE
 # ``REFUS_DE_LA_FICHE`` dans le même commit (``test_chaque_raison_rangee_fiche_ou_metier``).
 RAISONS_DU_METIER = frozenset({
     "hors_zone", "rupture", "complet_a_cette_heure", "horaire_ferme", "minimum_non_atteint", "hors_sous_ensemble", "article_introuvable", "code_inconnu",
-    "groupe_trop_grand", "plafond_d_operations", "quantite_inferieure_a_un", "deja_fait", "message_deja_laisse_dans_cet_appel", "numero_masque",
+    "transfert_d_abord", "grand_groupe_sans_place", "plafond_d_operations", "quantite_inferieure_a_un", "deja_fait", "message_deja_laisse_dans_cet_appel", "numero_masque",
     "numero_incomplet", "numero_de_commande_exige",
     "deja_demande",  # tranche 10B-b : deux recherches d'une commande passée n'ont rien retrouvé ; la suite est l'équipe, jamais une troisième recherche dans l'appel
     "commande_pas_modifiable",  # tranche 10B-c : la commande cherchée n'est pas reprise (prête, finie, introuvable, base en panne) : rien du reste de la fiche ne s'exécute

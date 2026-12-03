@@ -94,7 +94,8 @@ class ReglesDemandees(BaseModel):
     model_config = _Ferme
     delai_minimal: int | None = Field(default=None, ge=0, le=10080)
     jours_a_l_avance: int | None = Field(default=None, ge=0, le=730)
-    couverts_max_groupe: int | None = Field(default=None, ge=1, le=200)
+    couverts_max_groupe: int | None = Field(default=None, ge=1, le=200)  # V-7 : le seuil du grand groupe (plus de refus au-delà)
+    passer_d_abord_par_une_personne: bool = False  # V-7 : un grand groupe passe d'abord par une personne (éteint par défaut) ; jamais nul
     couverts_max_creneau: int | None = Field(default=None, ge=1, le=1000)
 
 

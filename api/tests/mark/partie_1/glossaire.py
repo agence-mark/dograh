@@ -348,7 +348,8 @@ GLOSSAIRE: dict[str, tuple[frozenset[str], str]] = {
     'rien_a_faire': (frozenset(['raison']), 'Raison : rien à faire ou à lire pour cette demande.'),
     'horaire_ferme': (frozenset(['raison']), 'Raison (métier) : fermé à cette heure.'),
     'annulation_a_confirmer': (frozenset(['raison']), "Raison (métier) : l'annulation attend sa confirmation."),
-    'groupe_trop_grand': (frozenset(['raison']), "Raison (métier) : un groupe plus grand que ce que l'établissement prend."),
+    'transfert_d_abord': (frozenset(['raison']), "Raison (métier, V-7) : un grand groupe passe d'abord par une personne (réglage allumé) : le transfert est proposé, rien n'est réservé avant."),
+    'grand_groupe_sans_place': (frozenset(['raison']), "Raison (métier, V-7) : pas de place pour un grand groupe : le restaurant décide (transfert, sinon un message à l'équipe), aucun horaire proposé."),
     'commande_introuvable': (frozenset(['raison']), 'Raison (métier) : aucune commande enregistrée ne correspond.'),
     'deja_une_reservation_dans_cet_appel': (frozenset(['raison']), 'Raison (métier) : une réservation est déjà faite dans cet appel.'),
     # Lot 1 : les types communs (``services/actions_communes/types.py``), jamais lus par le modèle sous ce nom ; et la clé de retour de l'heure.

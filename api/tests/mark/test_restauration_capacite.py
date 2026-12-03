@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from api.db.bases_clients.capacite import (
-    COMPLET, FERME, GROUPE_TROP_GRAND, HORS_SERVICE, PASSE, TROP_LOIN, TROP_TOT,
+    COMPLET, FERME, HORS_SERVICE, PASSE, TROP_LOIN, TROP_TOT,
     Occupation, Regles, Service, Unite, attribuer, creneaux_libres, les_plus_proches, placer, unites_libres, verifier_les_regles,
 )
 
@@ -42,12 +42,12 @@ def test_attribution_la_plus_juste_puis_la_paire_puis_rien_deterministe():
 
 
 def test_les_regles_passent_avant_la_capacite_chacune_sa_raison():
-    regles = Regles(delai_minimal=60, jours_a_l_avance=30, effectif_max=8)
+    regles = Regles(delai_minimal=60, jours_a_l_avance=30)
     f = lambda debut, eff=2, r=regles: verifier_les_regles(debut, eff, SERVICES, PARIS, MAINTENANT, r)  # noqa: E731
     assert f(MAINTENANT - timedelta(hours=3)) == PASSE
     assert verifier_les_regles(datetime(2026, 11, 12, 12, 30, tzinfo=PARIS), 2, SERVICES, PARIS, MAINTENANT, regles) == TROP_TOT
     assert f(datetime(2026, 12, 20, 20, 0, tzinfo=PARIS)) == TROP_LOIN
-    assert f(SOIR, 9) == GROUPE_TROP_GRAND
+    assert f(SOIR, 9) is None                                                  # V-7 (remplace RE-5, décision d'Evan 02/12) : plus de refus pour un groupe trop grand
     assert f(datetime(2026, 11, 14, 20, 10, tzinfo=PARIS)) == HORS_SERVICE     # pas de 15 minutes : 20 h 10 n'est pas sur la grille
     assert f(datetime(2026, 11, 14, 15, 0, tzinfo=PARIS)) == HORS_SERVICE
     assert f(SOIR, r=Regles(pause_jusqu_a=SOIR + timedelta(hours=1))) == FERME

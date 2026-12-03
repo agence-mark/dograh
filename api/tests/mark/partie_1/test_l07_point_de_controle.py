@@ -244,14 +244,15 @@ async def test_pc7h_n3_douze_presents_sur_seize_le_groupe_de_quatre_tient_pile(s
     assert r["question"]["type"] == "recapitulatif", r
 
 
-async def test_pc7h_cap_dix_le_groupe_trop_grand_tombe_des_que_le_nombre_est_dit(salle, monkeypatch):
+async def test_pc7h_cap_dix_un_grand_groupe_n_est_plus_refuse_des_que_le_nombre_est_dit(salle, monkeypatch):
+    """V-7 (remplace RE-5, décision d'Evan 02/12 ; avant : « groupe trop grand » tombait dès que le nombre était dit). Dix personnes dépassent le seuil (huit) : le nombre dit ne ferme plus rien, l'heure
+    se demande comme pour tout groupe et la lecture des places donne les horaires libres (le restaurant décide seulement s'il n'y a pas de place, ``test_cloture_l3_v7_grands_groupes``)."""
     await _capacite_seule(salle)                                                                         # couverts_max_groupe = 8
     essai = EssaiReservation(salle, monkeypatch)
-    r = await essai.tour("une table pour dix personnes samedi midi", personnes=10, jour="samedi midi")
-    assert r["raison"] == "groupe_trop_grand" and r.get("manque") != "heure", r                          # avant l'heure, comme au clavier
-    assert "équipe" in r["a_faire"], r                                                                   # la suite : l'équipe
+    r = await essai.tour("une table pour dix personnes samedi soir", personnes=10, jour="samedi soir")
+    assert r["manque"] == "heure" and r.get("raison") is None, r
     lu = await essai.lecture(sujet="places_libres", jour=SAMEDI, personnes=10)
-    assert lu["raison"] == "groupe_trop_grand" and "équipe" in lu["a_faire"] and not lu["faits"].get("horaires_libres"), lu   # jamais « À quelle heure » ni des horaires pour dix
+    assert lu["statut"] == "LU" and lu["faits"]["horaires_libres"] and "raison" not in lu, lu
 
 
 async def test_pc7h_n3_la_borne_est_pile_et_treize_presents_refusent_comme_au_clavier(salle, monkeypatch):

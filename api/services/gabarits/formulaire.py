@@ -143,6 +143,7 @@ INVENTAIRE: dict[str, dict[str, tuple[str, str]]] = {
     "resto_regle_reservation": {
         "site_id": ID, "maj_le": DATE, "couverts_simultanes": (B, "reservation.capacite"), "delai_minimal": (C, "reservation.plan"),
         "jours_a_l_avance": (C, "reservation.plan"), "couverts_max_groupe": (C, "reservation.plan"), "couverts_max_creneau": (C, "reservation.plan"),
+        "passer_d_abord_par_une_personne": (C, "reservation.plan"),
     },
     "resto_duree_groupe": {
         "id": ID, "site_id": ID, "maj_le": DATE, "couverts_min": (B, "reservation.duree"), "couverts_max": (B, "reservation.duree"),

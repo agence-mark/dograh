@@ -26,7 +26,7 @@ Lot 8 : les réservations faites par le restaurant depuis le portail (notre mote
 ``POST /restauration/etablissements/{id}/reservations``, ``PATCH …/reservations/{rid}``, ``POST …/reservations/{rid}/annuler``. Même permission
 (``portail.ecrire`` pour une clé), même relecture de l'établissement (404 sinon) et de la réservation contre l'établissement (404 sinon). La place est
 REVÉRIFIÉE à l'enregistrement : complet = 409 ``COMPLET`` (avec les créneaux libres les plus proches) ; réservation passée ou plus modifiable = 409
-(``passee``, ``plus_modifiable``) ; une règle (trop tôt, trop loin, hors grille, groupe trop grand, pause) = 422 avec sa raison fermée ; le même geste
+(``passee``, ``plus_modifiable``) ; une règle (trop tôt, trop loin, hors grille, pause) = 422 avec sa raison fermée ; le même geste
 rejoué = 409 ``DEJA_FAIT``. ``reservation.creee`` et ``reservation.changee`` sont émis ICI (un seul émetteur du flux).
 """
 
