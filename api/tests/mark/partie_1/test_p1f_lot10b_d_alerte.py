@@ -33,7 +33,7 @@ LES_RAISONS_NEUVES = {"prete_changement_demande", "prete_annulation_demandee", "
                       "changee_par_un_autre_appel", "retirer_l_ancien_ticket", "accord_retire", "allergie_non_transmise", "annulation_perdue"}
 
 
-def _commande(**plus: Any) -> dict[str, Any]:
+def commande_d_essai(**plus: Any) -> dict[str, Any]:
     return {"numero": "11111111-2222-3333-4444-555555555555", "numero_court": COURT, "mode": "emporter", "heure_annoncee": None, "total": 1250, "note": None,
             "client": {"telephone": "+33611111111"}, "lignes": [{"nom": "Margherita", "quantite": 1}, {"nom": "Tiramisu", "quantite": 2, "note": "sans cacao"}], **plus}
 
@@ -81,7 +81,7 @@ async def _alerter(vu: dict[str, list], raison: str, **plus: Any) -> None:
     async def secours(_organisation, sujet, texte):
         vu["courriels"].append((sujet, texte))
 
-    await EC.alerter(_Connexion(), 7, 3, _commande()["numero"], secours, raison, **plus)
+    await EC.alerter(_Connexion(), 7, 3, commande_d_essai()["numero"], secours, raison, **plus)
 
 
 def _appels(nom: str) -> list[tuple[str, ast.Call]]:
@@ -113,7 +113,7 @@ def test_alerte_texte_par_raison():
         if raison in EC.RAISONS_AU_COURRIEL_PROPRE:
             continue
         sans_commande = raison in EC.RAISONS_SANS_COMMANDE
-        sujet, corps = EC.texte_du_secours(None if sans_commande else _commande(modification=MODIFICATION), raison, detail="+ 1 regina", telephone="+33611111111")
+        sujet, corps = EC.texte_du_secours(None if sans_commande else commande_d_essai(modification=MODIFICATION), raison, detail="+ 1 regina", telephone="+33611111111")
         texte = sujet + corps
         assert ("+33611111111" in texte) if sans_commande else ("L11" if raison == "prete_changee" else COURT) in texte, (raison, texte)
         for mot in ("saisir à la main", "enter it by hand", "NON transmise"):
@@ -122,9 +122,9 @@ def test_alerte_texte_par_raison():
 
 def test_alerte_remplace_dit_l_ancienne():
     """Une commande neuve qui en remplace une déjà partie, envoi raté : le restaurant lit qu'il corrige l'ancienne (ligne en tête du courriel). Sans remplacement : le texte de la base."""
-    _, avec = EC.texte_du_secours(_commande(modification=MODIFICATION), "la caisse ne répond pas")
+    _, avec = EC.texte_du_secours(commande_d_essai(modification=MODIFICATION), "la caisse ne répond pas")
     assert "Modification de L11" in avec.splitlines()[0] and "ne la refaites pas" in avec.splitlines()[0], avec
-    _, sans = EC.texte_du_secours(_commande(), "la caisse ne répond pas")
+    _, sans = EC.texte_du_secours(commande_d_essai(), "la caisse ne répond pas")
     assert "Modification" not in sans and sans.startswith("La commande L12 n'a pas pu être transmise"), sans
 
 
@@ -132,24 +132,24 @@ def test_alerte_remplace_dit_l_ancienne():
                                     "commande retenue d'un appel qui n'a jamais fini : à vérifier, à saisir à la main si le client l'attend"])
 async def test_secours_egal_a_la_base(monkeypatch, raison):
     """Un envoi raté (la commande n'est pas en caisse : « saisir à la main » est vrai) : sujet, corps, SMS, clé et ticket sont ceux d'avant la tranche, à l'octet."""  # D1-24 : seul le SMS change (le numéro du client en tête), texte attendu mis à jour
-    vu = _echelle(monkeypatch, _commande())
+    vu = _echelle(monkeypatch, commande_d_essai())
     await _alerter(vu, raison)
     assert vu["courriels"] == [("Commande L12 non transmise à la caisse / not sent to the till", _corps_de_base(raison))], vu
-    assert vu["tickets"] == [_commande()["numero"]], vu
+    assert vu["tickets"] == [commande_d_essai()["numero"]], vu
     assert vu["sms"] == [("Client {{telephone}} : commande {{numero_court}} NON transmise a la caisse ({{raison}}) : {{resume}}.",
-                          {"numero_court": "L12", "resume": "1 Margherita, 2 Tiramisu", "telephone": "+33611111111", "raison": raison}, f"secours:3:{_commande()['numero']}")], vu
+                          {"numero_court": "L12", "resume": "1 Margherita, 2 Tiramisu", "telephone": "+33611111111", "raison": raison}, f"secours:3:{commande_d_essai()['numero']}")], vu
 
 
 async def test_secours_egal_a_la_base_restee_nouvelle(monkeypatch):
     """Restée nouvelle : texte et SMS d'avant, à l'octet ; le ticket n'est plus posé (la commande est déjà arrivée en caisse : il la ferait préparer deux fois)."""
-    vu = _echelle(monkeypatch, _commande())
+    vu = _echelle(monkeypatch, commande_d_essai())
     await _alerter(vu, "restée nouvelle depuis 15 minutes", nouvelle_depuis_min=15, delai_min=10)
     assert vu["courriels"] == [("Commande L12 sans réponse de la caisse / no answer from the till",
                                 "La commande L12 est arrivée à la caisse mais personne ne l'a prise en charge depuis 15 minutes. Vérifiez la caisse.\n"
                                 "Order L12 reached the till but nobody has accepted it for 15 minutes. Please check the till.\n\nTéléphone : +33611111111\nTotal : 12,50 €\n")], vu
     assert vu["sms"] == [("Client {{telephone}} : commande {{numero_court}} sans reponse de la caisse ({{raison}}) : {{resume}}.",
                           {"numero_court": "L12", "resume": "1 Margherita, 2 Tiramisu", "telephone": "+33611111111", "raison": "restée nouvelle depuis 15 minutes"},
-                          f"secours:3:{_commande()['numero']}")], vu
+                          f"secours:3:{commande_d_essai()['numero']}")], vu
     assert vu["tickets"] == [], vu
 
 
@@ -169,7 +169,7 @@ async def test_alerte_une_seule_fois(essai_de, monkeypatch):
 
 async def test_alerte_d_une_raison_neuve_part_sur_une_commande_deja_secourue(monkeypatch):
     """Une commande déjà secourue (envoi raté, clé ``secours:…``) puis annulée alors qu'elle est prête : la seconde alerte part quand même, sous une clé distincte."""
-    vu = _echelle(monkeypatch, _commande())
+    vu = _echelle(monkeypatch, commande_d_essai())
     await _alerter(vu, "la caisse ne répond pas")
     await _alerter(vu, "prete_annulee")
     assert len(vu["sms"]) == 2 and vu["sms"][0][2] != vu["sms"][1][2] and vu["sms"][1][2].startswith("alerte:3:"), vu["sms"]
@@ -249,7 +249,7 @@ async def test_inventaire_des_portes_d_alerte(monkeypatch):
                  if isinstance(n, ast.Constant) and isinstance(n.value, str) and "NON transmise" in n.value]
     assert [f for f, _ in litteraux] == ["secours.py"], litteraux
     for raison in EC.TEXTES_D_ALERTE:
-        vu = _echelle(monkeypatch, _commande(modification=MODIFICATION))
+        vu = _echelle(monkeypatch, commande_d_essai(modification=MODIFICATION))
         await _alerter(vu, raison)
         assert vu["tickets"] == [], raison
 

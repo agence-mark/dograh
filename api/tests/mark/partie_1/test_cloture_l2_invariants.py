@@ -541,7 +541,7 @@ async def test_inv24_temoin_une_panne_de_caisse_va_aussi_a_mark(monkeypatch):
     Une alerte du restaurant (« accord retiré ») ne va qu'au restaurant."""
     from api.services.apres_appel import notification
     from api.services.restauration.caisse import envoi_caisse as EC
-    from api.tests.mark.partie_1.test_p1f_lot10b_d_alerte import _Connexion, _commande, _echelle
+    from api.tests.mark.partie_1.test_p1f_lot10b_d_alerte import _Connexion, _echelle, commande_d_essai
 
     portees: list[str] = []
 
@@ -550,7 +550,7 @@ async def test_inv24_temoin_une_panne_de_caisse_va_aussi_a_mark(monkeypatch):
         return ["quelqu-un@essai.test"]
 
     monkeypatch.setattr(notification, "notifier", notifier)
-    _echelle(monkeypatch, _commande())
-    await EC.alerter(_Connexion(), 7, 3, _commande()["numero"], EC.secours_par_defaut, "la caisse ne répond pas")
+    _echelle(monkeypatch, commande_d_essai())
+    await EC.alerter(_Connexion(), 7, 3, commande_d_essai()["numero"], EC.secours_par_defaut, "la caisse ne répond pas")
     assert portees, "témoin : une alerte est partie"
     assert "tous" in portees or "mark" in portees, portees  # .mark la reçoit (avec le restaurant ou en plus)

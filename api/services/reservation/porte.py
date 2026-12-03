@@ -325,17 +325,11 @@ def _oublie_sa_cle_si_elle_leve(executer):
     return enveloppe
 
 
-@_oublie_sa_cle_si_elle_leve
-async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], contexte: Any) -> dict[str, Any]:
-    """La fiche du modèle exécutée par le code, dans son ordre ; rend l'enveloppe (statut, résultats, question numérotée, refus et ``a_faire``)."""
-    ctx = contexte
-    e, fiche = ctx.etat, fiche_du_modele
-    fiche_de_l_appel = ctx.fiche if isinstance(ctx.fiche, dict) else {}
-    # 1. La fiche entière : lisible, cases montrées dans ce tour (D52), bons types, réponse attendue, bonne question.
+def _lire_la_fiche(fiche: dict, fiche_de_l_appel: dict, question_avant: Any, ctx: Any) -> tuple[dict, Any, Any]:
+    """La fiche entière : lisible, cases montrées dans ce tour (D52), bons types, réponse attendue, bonne question. Rend (fiche sans les cases écartées, case écartée, refus entier ou None)."""
+    e = ctx.etat
     entier = B.fiche_illisible(fiche)
     case_ecartee = None
-    question_avant = CONV.question_de(e)
-    tour = fiche_de_l_appel.get(CLE_DU_TOUR, 0)
     if entier is None:
         fiche = {k: v for k, v in fiche.items() if v is not None}
         montrees = cases_montrees(fiche_de_l_appel)
@@ -347,6 +341,70 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
             entier = entier or _refus_de_la_fiche(fiche, question_avant, ctx, montrees)
             if entier is not None and entier.get("raison") == "question_inconnue":
                 RC.bruler_le_numero(e, (fiche.get("reponse") or {}).get("question_id"))  # Q1 (b) : le numéro d'une réponse refusée n'est jamais redonné
+    return fiche, case_ecartee, entier
+
+
+async def _appliquer_la_reponse(ctx: Any, e: dict, question_avant: Any, reponse: dict, fiche: dict, ecartees: set, noter: Any, executees: list[str]) -> bool:
+    """La réponse de la fiche à la question posée ; rend vrai si l'acceptation a été refusée (ses valeurs redites ne la redemandent pas)."""
+    op, r = await _repondre(ctx, e, question_avant, reponse)
+    noter("reponse", r, op)
+    executees.append("reponse")
+    if (question_avant or {}).get("type") == "annulation" and e.get("mise_de_cote"):
+        # 03/12 02 h 36 (k) : la mise de côté reste gardée tant que la question d'annulation est posée (relecture non partie, panne de la source, réponse « autre ») ; elle n'est rendue
+        # qu'à l'annulation FAITE, transmise qu'au « non » ; encore gardée à la fin de l'appel, elle est transmise à l'équipe (``transmettre_la_mise_de_cote_gardee``)
+        if op == "annuler" and r.statut in ("OK", "DEJA_FAIT"):
+            mise = e.pop("mise_de_cote")
+            mise.pop(LIGNE_DE_RAPPEL, None)
+            # (m) remplace (l) : « oui, mais plutôt à 21 h » : la mise de côté est rendue avec la nouvelle valeur par-dessus ; le « oui » annule, le modèle relit
+            ctx.mise_de_cote_rendue = _la_mise_de_cote_avec_ce_que_le_oui_dit(mise, fiche, ecartees)
+        elif reponse.get("sens") == "refuse":
+            mise = e.pop("mise_de_cote")
+            # 03/12 02 h 11 (i) : le « non » garde la première ; la seconde suit la règle de la seconde réservation : refusée en le disant, transmise à l'équipe avec ses détails
+            noter("en_plus_de_la_premiere", moteur._seconde_reservation_refusee(
+                moteur.reservation_de_l_appel(e) or e.get("cible"), jour=mise.get("jour"), heure=mise.get("heure"), personnes=lire_un_entier(mise.get("personnes")),
+                prenom=mise.get("nom"), telephone=mise.get("telephone") or mise.get(LIGNE_DE_RAPPEL), precision=mise.get("precision")))
+            executees.append("en_plus_de_la_premiere")
+    return r.statut == "REFUSEE"   # P1 : l'acceptation d'un changement qui ne peut pas se faire dit sa raison ; ses valeurs redites ne le redemandent pas
+
+
+async def _annuler_l_enregistree(ctx: Any, e: dict, noter: Any, executees: list[str]) -> None:
+    """Elle veut annuler une réservation enregistrée : la retrouver si elle n'est pas encore visée, puis l'annuler."""
+    if not (e.get("cible") or moteur.reservation_de_l_appel(e)):
+        r = await moteur.retrouver_une_reservation(ctx.source, e, ctx.appelant)
+        noter("annuler_une_reservation_enregistree", r, "retrouver")
+    if e.get("cible"):
+        noter("annuler_une_reservation_enregistree", await moteur.annuler(ctx.source, e, ctx.appelant), "annuler")
+    executees.append("annuler_une_reservation_enregistree")
+
+
+async def _appliquer_les_valeurs(ctx: Any, e: dict, valeurs: dict, et_aussi: bool, vivante: Any, noter: Any) -> None:
+    """Ce que la personne a dit (jour, heure, personnes, nom, précision) : une réservation de plus refusée, le changement de celle qui existe, ou la nouvelle réservation."""
+    personnes = lire_un_entier(valeurs.get("personnes")) if "personnes" in valeurs else None
+    # 03/12 01 h 50 (c) : la case « en plus » n'agit que si la demande dit un jour ou une heure (une réservation de plus en a un) ; sinon (« on sera cinq ») c'est un changement de la première
+    if et_aussi and vivante and (valeurs.get("jour") or valeurs.get("heure")) and not moteur.annulee_dans_l_appel(e):
+        # Pierre 02/12 21 h 45 : « et aussi dimanche… » est une réservation DE PLUS, jamais un changement de la première : refus rendu au modèle, première intacte, demande écrite pour l'équipe
+        noter("en_plus_de_la_premiere", moteur._seconde_reservation_refusee(
+            vivante, jour=valeurs.get("jour"), heure=valeurs.get("heure"), personnes=personnes, prenom=valeurs.get("nom"), telephone=valeurs.get("telephone"), precision=valeurs.get("precision")))
+    elif e.get("cible") and not moteur.annulee_dans_l_appel(e):  # R01 : après l'enregistrement (ou une réservation retrouvée), ce qu'elle dit change CETTE réservation ; R-2 : annulée dans l'appel, c'est une nouvelle demande
+        noter("modifier", await moteur.modifier(
+            ctx.source, e, ctx.appelant, jour=valeurs.get("jour"), heure=valeurs.get("heure"), personnes=personnes, prenom=valeurs.get("nom"),
+            note=valeurs.get("precision")))
+    else:
+        noter("reserver", await _reserver(
+            ctx, jour=valeurs.get("jour"), heure=valeurs.get("heure"), personnes=personnes, prenom=valeurs.get("nom"), telephone=valeurs.get("telephone"),
+            note=valeurs.get("precision")))
+
+
+@_oublie_sa_cle_si_elle_leve
+async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], contexte: Any) -> dict[str, Any]:
+    """La fiche du modèle exécutée par le code, dans son ordre ; rend l'enveloppe (statut, résultats, question numérotée, refus et ``a_faire``)."""
+    ctx = contexte
+    e, fiche = ctx.etat, fiche_du_modele
+    fiche_de_l_appel = ctx.fiche if isinstance(ctx.fiche, dict) else {}
+    # 1. La fiche entière : lisible, cases montrées dans ce tour (D52), bons types, réponse attendue, bonne question.
+    question_avant = CONV.question_de(e)
+    tour = fiche_de_l_appel.get(CLE_DU_TOUR, 0)
+    fiche, case_ecartee, entier = _lire_la_fiche(fiche, fiche_de_l_appel, question_avant, ctx)
     if entier is not None:
         return Enveloppe("REJETEE", raison=entier["raison"], a_faire=entier["a_faire"], plus={"refus": [entier], "cases_refusees": entier["cases"],
                                                                                               "fiche_appliquee": False}).vers_json()
@@ -400,32 +458,9 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
         # le SMS vers lui, puis le changement ne disait rien) : la valeur s'applique d'abord, la relecture est refaite et le « oui » viendra après
         reponse = None
     if reponse:
-        op, r = await _repondre(ctx, e, question_avant, reponse)
-        noter("reponse", r, op)
-        executees.append("reponse")
-        if (question_avant or {}).get("type") == "annulation" and e.get("mise_de_cote"):
-            # 03/12 02 h 36 (k) : la mise de côté reste gardée tant que la question d'annulation est posée (relecture non partie, panne de la source, réponse « autre ») ; elle n'est rendue
-            # qu'à l'annulation FAITE, transmise qu'au « non » ; encore gardée à la fin de l'appel, elle est transmise à l'équipe (``transmettre_la_mise_de_cote_gardee``)
-            if op == "annuler" and r.statut in ("OK", "DEJA_FAIT"):
-                mise = e.pop("mise_de_cote")
-                mise.pop(LIGNE_DE_RAPPEL, None)
-                # (m) remplace (l) : « oui, mais plutôt à 21 h » : la mise de côté est rendue avec la nouvelle valeur par-dessus ; le « oui » annule, le modèle relit
-                ctx.mise_de_cote_rendue = _la_mise_de_cote_avec_ce_que_le_oui_dit(mise, fiche, ecartees)
-            elif reponse.get("sens") == "refuse":
-                mise = e.pop("mise_de_cote")
-                # 03/12 02 h 11 (i) : le « non » garde la première ; la seconde suit la règle de la seconde réservation : refusée en le disant, transmise à l'équipe avec ses détails
-                noter("en_plus_de_la_premiere", moteur._seconde_reservation_refusee(
-                    moteur.reservation_de_l_appel(e) or e.get("cible"), jour=mise.get("jour"), heure=mise.get("heure"), personnes=lire_un_entier(mise.get("personnes")),
-                    prenom=mise.get("nom"), telephone=mise.get("telephone") or mise.get(LIGNE_DE_RAPPEL), precision=mise.get("precision")))
-                executees.append("en_plus_de_la_premiere")
-        reponse_refusee = r.statut == "REFUSEE"   # P1 : l'acceptation d'un changement qui ne peut pas se faire dit sa raison ; ses valeurs redites ne le redemandent pas
+        reponse_refusee = await _appliquer_la_reponse(ctx, e, question_avant, reponse, fiche, ecartees, noter, executees)
     if fiche.get("annuler_une_reservation_enregistree") is True:
-        if not (e.get("cible") or moteur.reservation_de_l_appel(e)):
-            r = await moteur.retrouver_une_reservation(ctx.source, e, ctx.appelant)
-            noter("annuler_une_reservation_enregistree", r, "retrouver")
-        if e.get("cible"):
-            noter("annuler_une_reservation_enregistree", await moteur.annuler(ctx.source, e, ctx.appelant), "annuler")
-        executees.append("annuler_une_reservation_enregistree")
+        await _annuler_l_enregistree(ctx, e, noter, executees)
     valeurs = {k: fiche[k] for k in VALEURS if fiche.get(k) not in (None, "", []) and k not in ecartees and not reponse_refusee}
     if "retrouver_une_reservation_enregistree" in executees and not e.get("cible") and (valeurs.get("nom") or valeurs.get("jour")):
         # R-c : le nom et le jour dits AVEC la recherche servent à la chercher (déjà fait), jamais à ouvrir une réservation
@@ -454,20 +489,7 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
         noter("en_plus_de_la_premiere", moteur._en_plus_sans_valeur())
         executees.append("en_plus_de_la_premiere")
     if valeurs:
-        personnes = lire_un_entier(valeurs.get("personnes")) if "personnes" in valeurs else None
-        # 03/12 01 h 50 (c) : la case « en plus » n'agit que si la demande dit un jour ou une heure (une réservation de plus en a un) ; sinon (« on sera cinq ») c'est un changement de la première
-        if et_aussi and vivante and (valeurs.get("jour") or valeurs.get("heure")) and not moteur.annulee_dans_l_appel(e):
-            # Pierre 02/12 21 h 45 : « et aussi dimanche… » est une réservation DE PLUS, jamais un changement de la première : refus rendu au modèle, première intacte, demande écrite pour l'équipe
-            noter("en_plus_de_la_premiere", moteur._seconde_reservation_refusee(
-                vivante, jour=valeurs.get("jour"), heure=valeurs.get("heure"), personnes=personnes, prenom=valeurs.get("nom"), telephone=valeurs.get("telephone"), precision=valeurs.get("precision")))
-        elif e.get("cible") and not moteur.annulee_dans_l_appel(e):  # R01 : après l'enregistrement (ou une réservation retrouvée), ce qu'elle dit change CETTE réservation ; R-2 : annulée dans l'appel, c'est une nouvelle demande
-            noter("modifier", await moteur.modifier(
-                ctx.source, e, ctx.appelant, jour=valeurs.get("jour"), heure=valeurs.get("heure"), personnes=personnes, prenom=valeurs.get("nom"),
-                note=valeurs.get("precision")))
-        else:
-            noter("reserver", await _reserver(
-                ctx, jour=valeurs.get("jour"), heure=valeurs.get("heure"), personnes=personnes, prenom=valeurs.get("nom"), telephone=valeurs.get("telephone"),
-                note=valeurs.get("precision")))
+        await _appliquer_les_valeurs(ctx, e, valeurs, et_aussi, vivante, noter)
         executees.append("valeurs")
     return _enveloppe(ctx, resultats, executees, refus, ecartees, dernier, operation, question_avant, tour, deja_enregistree)
 

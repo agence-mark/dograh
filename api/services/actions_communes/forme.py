@@ -38,10 +38,12 @@ SEPARATEUR = "|"  # C6 : la ponctuation qui sépare deux nombres dans les mots d
 CASE_DE_L_HEURE = "heure"  # la seule case où se lisent les heures dites (réservation, heure de retrait de la commande ; décision du coordinateur, 02/12 23 h 38)
 CASE_D_UN_NOMBRE = "nombre"  # lot 6 : une valeur de la phrase du modèle qui n'est pas de l'argent (heure, nombre de personnes)
 
+_PONCTUATION_EN_ESPACE = str.maketrans({c: " " for c in "-_'’,.!?"})  # la même ponctuation que l'ancienne expression régulière, sans lire de mots
+
 
 def norm(texte: object) -> str:
     s = unicodedata.normalize("NFD", str(texte or "")).encode("ascii", "ignore").decode().lower()
-    s = re.sub(r"[-_'’,.!?]", " ", s)
+    s = s.translate(_PONCTUATION_EN_ESPACE)
     return re.sub(r"\s+", " ", s).strip()
 
 

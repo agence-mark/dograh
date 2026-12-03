@@ -179,9 +179,9 @@ async def test_d4_meme_appel_rejoue_un_seul_sms(essai_de, monkeypatch):
 
 async def test_d4_deux_allergies_differentes_deux_sms(monkeypatch):
     """L'allergie non transmise : une seconde allergie, dite sur la même commande dans les 24 h, part aussi ; la même allergie deux fois n'envoie qu'un SMS."""
-    from api.tests.mark.partie_1.test_p1f_lot10b_d_alerte import _alerter, _commande, _echelle
+    from api.tests.mark.partie_1.test_p1f_lot10b_d_alerte import _alerter, commande_d_essai, _echelle
 
-    vu = _echelle(monkeypatch, _commande())
+    vu = _echelle(monkeypatch, commande_d_essai())
     for allergie in ("arachide", "gluten", "arachide"):
         await _alerter(vu, "allergie_non_transmise", detail=allergie)
     cles = [cle for _m, _f, cle in vu["sms"]]
