@@ -322,6 +322,25 @@ async def test_inv26_un_ticket_remis_en_file_sort_marque_double_possible(db_sess
         assert "DOUBLE POSSIBLE" in second.text, second.text[:300]
 
 
+def _commande_de_ticket():
+    return {"numero": "E12", "numero_court": "E12", "mode": "emporter", "total": 1000, "lignes": [], "paiement": {}}
+
+
+def test_inv26_la_mention_double_possible_tient_sur_une_ligne_en_largeur_normale_texte_et_balisage():
+    """V-4 (decisions-du-coordinateur, 03/12 02 h 02) : l'imprimante redemande le ticket E12 : le second papier porte, sur UNE ligne, « DOUBLE POSSIBLE, VÉRIFIER »
+    (25 signes, majuscules, largeur normale), en texte simple comme en balisage Star."""
+    from api.services.restauration.caisse.prises import ticket as t
+
+    mention = "DOUBLE POSSIBLE, VÉRIFIER"
+    assert len(mention) == 25 <= t.LARGEUR
+    texte = t.rendre(_commande_de_ticket(), t.MEDIA_TEXTE, double_possible=True).decode("utf-8").splitlines()
+    assert texte.count(mention) == 1 and not any("DOUBLE" in x and x != mention for x in texte), texte
+    balisage = t.rendre(_commande_de_ticket(), t.MEDIA_MARKUP, double_possible=True).decode("utf-8").splitlines()
+    lignes = [x for x in balisage if "DOUBLE" in x or "VÉRIFIER" in x or "érifier" in x]
+    assert len(lignes) == 1, lignes
+    assert "magnify" not in lignes[0] and mention in lignes[0] and "vérifier" not in lignes[0], lignes[0]
+
+
 # ------------------------------------------------------------------------------------------------------------------- D. la réservation
 
 @pytest.mark.xfail(strict=True, reason="R-2 (99-a-valider) : après une annulation dans l'appel, la nouvelle réservation est refusée (lot 3, attendu de test_67 à changer avec la décision)")
