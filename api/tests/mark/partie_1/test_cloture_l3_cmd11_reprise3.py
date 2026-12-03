@@ -73,6 +73,7 @@ async def test_q_n4_heure_seule_relance_ratee_le_oui_ne_vaut_pas(essai_de):
     from api.tests.mark.partie_1.test_p1f_lot7c6_voix_apres_relance_ratee import _voix_apres_la_fiche
 
     e = await _enregistree(essai_de)
+    e.voix = False  # décor : ce qui part à la voix est jugé par la vraie parole ci-dessous (la voix de l'essai, Q-N4, dirait la question comme un modèle obéissant)
     r = await e.tour("Plutôt pour dix-neuf heures.", heure="dix-neuf heures")
     dit, _ = await _voix_apres_la_fiche(e, r, "C'est noté.")
     assert not str(dit).rstrip().endswith("?"), dit

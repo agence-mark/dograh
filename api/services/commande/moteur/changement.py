@@ -43,6 +43,7 @@ CLE_ANNULATION_DEMANDEE_A_REFAIRE = "annulation_demandee_a_refaire"
 
 
 CLE_VERSION_D_AVANT_RESTE = "version_d_avant_reste"  # CMD-11 : le fait rendu au modèle quand le changement n'a pas abouti ou est refusé : la version accordée (en base) reste
+CLE_NUMERO_REFUSE = "numero_du_changement_refuse"  # CMD-11 reprise 3 : au « non », le numéro court de la version refusée, quand celui qui revient est autre (gardé du modèle)
 
 
 def retenir_la_version_d_avant(p: dict[str, Any], recue: Any, *, question_ouverte: bool) -> bool:
@@ -81,7 +82,13 @@ async def revenir_a_la_version_d_avant(source: Source, p: dict[str, Any], regles
     remise = r.statut == "ENREGISTREE" or (r.statut == "OK" and bool((r.faits or {}).get("changement_annule")))  # revenue à la commande d'origine : la base est revenue aussi
     if not remise:
         return _r(r.statut, {**faits, "version_d_avant_non_remise": True, "numero_court": commande.get("numero_court")}, r.suggestion, r.manque)
-    return avec_le_panier(_r("OK", {CLE_VERSION_D_AVANT_RESTE: True, "numero_court": (commande_de_l_appel(p) or {}).get("numero_court")}, ""), p)
+    revenu = (commande_de_l_appel(p) or {}).get("numero_court")
+    faits = {CLE_VERSION_D_AVANT_RESTE: True, "numero_court": revenu}
+    if revenu and commande.get("numero_court") and revenu != commande.get("numero_court"):
+        # reprise 3 (coordinateur 03/12 15 h 08, moyen 2) : le « non » ramène un autre numéro (le mode d'avant, son préfixe) : le numéro refusé est gardé pour que le code dise la
+        # phrase du numéro (``porte._phrase_du_numero_de_commande``) ; jamais montré au modèle
+        faits[CLE_NUMERO_REFUSE] = commande.get("numero_court")
+    return avec_le_panier(_r("OK", faits, ""), p)
 
 
 async def tenter_la_demande_d_annulation(source: Source, p: dict[str, Any], numero: str, appel_id: str) -> bool | None:
@@ -344,8 +351,10 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
         retirees = P.revenir_apres_un_refus(p, avant)  # T16, option C
         if retirees:
             r = Resultat(r.statut, {**(r.faits or {}), "lignes_en_attente_retirees": retirees}, r.suggestion, r.manque)
-        if version_d_avant_dite:
-            r = Resultat(r.statut, {**(r.faits or {}), CLE_VERSION_D_AVANT_RESTE: True}, r.suggestion, r.manque)  # CMD-11 : la version accordée reste, le modèle le sait
+        # CMD-11 : la version accordée reste, le modèle le sait. Reprise 3 (faible du troisième audit) : une question « c'est bon ? » attend (``CLE_VERSION_A_RELIRE``) : ce qui
+        # reste en base est la version à confirmer, pas la version accordée : le fait serait faux, il n'est pas dit (la question attend toujours)
+        if version_d_avant_dite and not isinstance(p.get(contrat.CLE_VERSION_A_RELIRE), dict):
+            r = Resultat(r.statut, {**(r.faits or {}), CLE_VERSION_D_AVANT_RESTE: True}, r.suggestion, r.manque)
         return avec_le_panier(r, p)
 
     manque = _manque_pour_remplacer(source, p)
@@ -374,7 +383,7 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
     if r.statut != "ENREGISTREE":
         logger.error(f"[.mark] commande {commande.get('numero_court')} : la nouvelle version n'est pas écrite ({r.statut}), la commande d'avant est gardée")
         # la commande d'avant reste celle de l'appel, telle quelle (étape, empreinte et accord d'avant, sans nouvelle relecture) ; le modèle reçoit le fait et le dit
-        return remettre(Resultat(r.statut, {**(r.faits or {}), "raison": "changement_refuse", "commande_d_avant_gardee": True, CLE_VERSION_D_AVANT_RESTE: True, "numero_court": commande.get("numero_court")},
+        return remettre(Resultat(r.statut, {**(r.faits or {}), "raison": "changement_refuse", "commande_d_avant_gardee": True, "numero_court": commande.get("numero_court")},
                                  r.suggestion, r.manque))
     return Resultat(r.statut, _faits_de_la_nouvelle_version(p, avant, r, chiffre, commande, visee), r.suggestion, r.manque)
 

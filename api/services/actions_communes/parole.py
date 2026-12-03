@@ -79,12 +79,15 @@ CLE_TOTAL_DIT = "total_de_la_relecture_dit"  # entrée du journal du dit : ``jet
 
 
 def _relecture_entendue_dans(attendu: dict, dit: str) -> bool:
-    """La phrase partie à la voix porte la phrase réglée attendue (si elle est donnée) ET les valeurs exigées (si elles le sont) ; rien d'attendu : rien n'est entendu."""
+    """La phrase partie à la voix porte la phrase réglée attendue (si elle est donnée) ET les valeurs exigées (si elles le sont) ; rien d'attendu : rien n'est entendu.
+    Q-N4 (Pierre, 03/12 14 h 56) : ``question`` : la question est posée par le modèle avec ses mots, sans phrase réglée ; elle est entendue quand la phrase partie à la voix pose une
+    question (sa forme, jamais ses mots) et dit les valeurs exigées."""
     texte = sans_balisage(str(attendu.get("texte") or ""))
     exiges = attendu.get("exiges") if isinstance(attendu.get("exiges"), dict) else None
-    if not texte and exiges is None:
+    question = bool(attendu.get("question"))
+    if not texte and exiges is None and not question:
         return False
-    return (not texte or texte in sans_balisage(dit)) and (exiges is None or porte_les_chiffres(dit, exiges))
+    return (not texte or texte in sans_balisage(dit)) and (exiges is None or porte_les_chiffres(dit, exiges)) and (not question or pose_une_question(dit))
 
 
 def noter_le_total_dit(p: Any, etat: EtatDuTour, dit: str | None) -> None:
