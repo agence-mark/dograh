@@ -159,7 +159,7 @@ def _ferme(q: dict[str, Any], sens: str | None, r: Any, valeurs: list[str] | Non
         return sens == "accepte" and not (r.faits or {}).get("relecture_pas_entendue")  # C6 : un « oui » sans la phrase du total dite ne ferme rien
     if t == contrat.TYPE_QUELLE_COMMANDE:
         return False  # Pierre 1 : seule la case de recherche la ferme (``porte._case_retrouver``) ; une réponse implicite « autre » ne la ferme pas
-    if t in (TYPE_ANNULATION, TYPE_DU_NUMERO, TYPE_DU_NUMERO_DICTE):
+    if t in (TYPE_ANNULATION, TYPE_DU_NUMERO, TYPE_DU_NUMERO_DICTE, TYPE_CHANGEMENT_A_RELIRE):  # CMD-11 (second audit) : « c'est bon ? » attend un « oui » ou un « non »
         return sens in ("accepte", "refuse")
     if t == "heure_proposee":
         return not (sens == "autre" and not any(str(v).strip() for v in valeurs or []))  # le texte nettoyé, comme la réponse à l'heure (R5)

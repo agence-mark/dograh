@@ -45,20 +45,31 @@ CLE_ANNULATION_DEMANDEE_A_REFAIRE = "annulation_demandee_a_refaire"
 CLE_VERSION_D_AVANT_RESTE = "version_d_avant_reste"  # CMD-11 : le fait rendu au modèle quand le changement n'a pas abouti ou est refusé : la version accordée (en base) reste
 
 
-def retenir_la_version_d_avant(p: dict[str, Any], avant: dict[str, Any]) -> bool:
-    """CMD-11 (décision du coordinateur, 03/12, applique CMD-11 et P8) : le changement de la commande enregistrée est écrit tout de suite ; la version d'AVANT (ce que la base avait reçu,
-    lu dans le panier d'avant la fiche) est gardée au panier jusqu'à la réponse du client à « c'est bon ? ». Rend ``False`` (rien gardé, aucune question) sans copie d'avant."""
-    recue = (avant or {}).get("commande_enregistree")
+def retenir_la_version_d_avant(p: dict[str, Any], recue: Any, *, question_ouverte: bool) -> bool:
+    """CMD-11 (décision du coordinateur, 03/12, applique CMD-11 et P8) : le changement de la commande enregistrée est écrit tout de suite ; la version de RÉFÉRENCE (la dernière que le
+    client a accordée) est gardée au panier jusqu'à son « oui » à « c'est bon ? ». ``recue`` : ce que la base avait reçu juste avant cette écriture. Second audit (coordinateur 03/12
+    13 h 12) : la référence ne bouge qu'à un « oui » (ou à la fin de l'appel) : tant que la question du changement est ouverte (``question_ouverte`` : aucun « oui » depuis), la référence
+    gardée reste, un second changement ne la remplace pas ; question tombée (annulation, allergie, panier vidé), la garde d'avant ne vaut plus et ``recue`` la remplace.
+    Rend ``False`` (rien gardé, aucune question) sans version de référence."""
+    if question_ouverte and isinstance(p.get(contrat.CLE_VERSION_A_RELIRE), dict):
+        return True
     if not isinstance(recue, dict):
+        p.pop(contrat.CLE_VERSION_A_RELIRE, None)
         return False
     p[contrat.CLE_VERSION_A_RELIRE] = copy.deepcopy(recue)
     return True
 
 
+# CMD-11 (second audit, P8) : les faits de la réécriture qui ne disent pas le « non » au client. Revenue à la commande d'un autre appel, ``changement_annule`` dirait la même chose
+# autrement (un seul fait : ``version_d_avant_reste``) ; refusée, ``commande_d_avant_gardee`` parlerait de la version écrite comme de « la commande d'avant » (le contraire du refus).
+_FAITS_DE_LA_REECRITURE = ("changement_annule", "commande_d_avant_gardee", CLE_VERSION_D_AVANT_RESTE)
+
+
 async def revenir_a_la_version_d_avant(source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant) -> Resultat:
-    """CMD-11 : « non » à « c'est bon ? » après un changement de la commande enregistrée : la version d'avant est REMISE en base (la ligne est réécrite à sa place, par la même voie que
-    le changement : tout ou rien) et dans le panier, le modèle reçoit ``version_d_avant_reste`` et demande ce que le client veut. La garde est rendue dans tous les cas (le « non » ne se rejoue pas).
-    Quand la base refuse de remettre la version d'avant, rien n'est dit de remis : le fait ``version_d_avant_non_remise`` laisse la version écrite telle quelle."""
+    """CMD-11 : « non » à « c'est bon ? » après un changement de la commande enregistrée : la version de référence (la dernière accordée) est REMISE en base (la ligne est réécrite à sa
+    place, par la même voie que le changement : tout ou rien ; une commande d'un autre appel reprise : la neuve écrite pour rien est annulée et la commande d'origine redevient celle de
+    l'appel) et dans le panier ; le modèle reçoit UN fait, ``version_d_avant_reste``, et demande ce que le client veut. La garde est rendue dans tous les cas (le « non » ne se rejoue pas).
+    Quand la base refuse de remettre la version d'avant, rien n'est dit de remis : le seul fait ``version_d_avant_non_remise`` laisse la version écrite telle quelle."""
     garde = p.pop(contrat.CLE_VERSION_A_RELIRE, None)
     commande = commande_de_l_appel(p)
     if not isinstance(garde, dict) or commande is None:
@@ -66,10 +77,11 @@ async def revenir_a_la_version_d_avant(source: Source, p: dict[str, Any], regles
     ecrite = copy.deepcopy(p)
     P.revenir_a_la_commande_enregistree(p, {**copy.deepcopy(p), "commande_enregistree": garde})
     r = await changer_commande_enregistree(source, p, regles, appelant, ecrite)
-    if r.statut != "ENREGISTREE":
-        faits = {k: v for k, v in (r.faits or {}).items() if k != CLE_VERSION_D_AVANT_RESTE}
+    faits = {k: v for k, v in (r.faits or {}).items() if k not in _FAITS_DE_LA_REECRITURE}
+    remise = r.statut == "ENREGISTREE" or (r.statut == "OK" and bool((r.faits or {}).get("changement_annule")))  # revenue à la commande d'origine : la base est revenue aussi
+    if not remise:
         return _r(r.statut, {**faits, "version_d_avant_non_remise": True, "numero_court": commande.get("numero_court")}, r.suggestion, r.manque)
-    return avec_le_panier(_r("OK", {CLE_VERSION_D_AVANT_RESTE: True, "numero_court": (r.faits or {}).get("numero_court")}, ""), p)
+    return avec_le_panier(_r("OK", {CLE_VERSION_D_AVANT_RESTE: True, "numero_court": (commande_de_l_appel(p) or {}).get("numero_court")}, ""), p)
 
 
 async def tenter_la_demande_d_annulation(source: Source, p: dict[str, Any], numero: str, appel_id: str) -> bool | None:
@@ -328,11 +340,12 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
     if _revenu_a_l_origine(p, commande):
         return await _revenir_a_la_commande_d_origine(source, p, commande)
 
-    def remettre(r: Resultat) -> Resultat:
+    def remettre(r: Resultat, version_d_avant_dite: bool = True) -> Resultat:
         retirees = P.revenir_apres_un_refus(p, avant)  # T16, option C
         if retirees:
             r = Resultat(r.statut, {**(r.faits or {}), "lignes_en_attente_retirees": retirees}, r.suggestion, r.manque)
-        r = Resultat(r.statut, {**(r.faits or {}), CLE_VERSION_D_AVANT_RESTE: True}, r.suggestion, r.manque)  # CMD-11 : la version accordée reste, le modèle le sait
+        if version_d_avant_dite:
+            r = Resultat(r.statut, {**(r.faits or {}), CLE_VERSION_D_AVANT_RESTE: True}, r.suggestion, r.manque)  # CMD-11 : la version accordée reste, le modèle le sait
         return avec_le_panier(r, p)
 
     manque = _manque_pour_remplacer(source, p)
@@ -340,7 +353,9 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
         # Clôture, lot B4 (M2) : ce qui manque à la nouvelle version (passer en livraison sans adresse, retirer la seule ligne) se constate avant toute écriture
         faits = {"raison": "changement_incomplet", "manque": manque, "numero_court": commande.get("numero_court")}
         voulu = p.get("mode")
-        r = remettre(_r("INCOMPLETE", faits, "", manque))
+        # CMD-11 (second audit, P8, une seule consigne) : tout retirer, c'est l'annuler (DC4) : la question de l'annulation, avec son montant, est le seul fait dit ; « la version
+        # d'avant reste, sans prix » la contredirait
+        r = remettre(_r("INCOMPLETE", faits, "", manque), version_d_avant_dite=manque != "articles")
         if manque == "adresse":
             garder_le_mode_voulu(p, voulu=voulu, mode_d_avant=avant.get("mode"), numero=commande.get("numero"))  # la fiche suivante qui donne l'adresse sans redire le mode le reprend
         return r  # C7 B5 : le modèle dit ce qui manque (les articles : c'est une annulation ; l'adresse) d'après le manque

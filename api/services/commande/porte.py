@@ -54,7 +54,7 @@ from api.services.commande.briques import formule_a_etapes, ligne_de_formule_lim
 from api.services.commande.briques import formule as FO
 from api.services.commande import etape as ETAPE
 from api.services.mots_dits import montant_en_lettres
-from api.services.phrases.catalogue import CONFIRMATION_REGLEE, NUMERO_DE_COMMANDE_CHANGE, RENDU_DE_MONNAIE, TOTAL_APRES_CHANGEMENT
+from api.services.phrases.catalogue import CONFIRMATION_REGLEE, NUMERO_DE_COMMANDE_CHANGE, RENDU_DE_MONNAIE, TOTAL_APRES_CHANGEMENT, TOTAL_APRES_CORRECTION
 from api.services.commande import panier as P
 from api.services.actions_communes import registre_des_questions as RC
 from api.services.commande import registre as RQ
@@ -140,8 +140,13 @@ A_FAIRE_DE_LA_CONFIRMATION = (  # C6 n° 5 et 10 : le modèle confirme avec ses 
 A_FAIRE_DU_CHANGEMENT = (  # C6 n° 6 : le modèle dit que la commande enregistrée est changée ; le nouveau total et la question sont dits par le code juste après sa phrase
     "dis-lui avec tes mots que sa commande est changée, sans prix et sans question : le code dit le nouveau total et la question juste après ta phrase"
 )
-A_FAIRE_DU_CHANGEMENT_A_RELIRE = (  # CMD-11 : le changement est déjà écrit ; le client le valide ou le refuse
-    "dis-lui avec tes mots que sa commande est changée et le nouveau total (faits.changement_a_relire), puis demande-lui si c'est bon : s'il dit non, la commande reste comme avant")
+# CMD-11 (second audit, coordinateur 03/12 13 h 12) : le changement est déjà écrit et la question « c'est bon ? » attend. Quand le total change (ou le numéro), le code dit le nouveau
+# total et la question après la phrase du modèle (``A_FAIRE_DU_CHANGEMENT``, motif ``total_apres_correction``) ; sinon (RC3 : rien de ce qui se dit n'a changé, ou l'heure seule) aucune
+# phrase réglée de la liste fermée ne porte « c'est bon ? » sans total : le modèle pose la question, sans prix (question R-G rendue au coordinateur).
+A_FAIRE_DU_CHANGEMENT_A_RELIRE = "dis-lui avec tes mots que sa commande est changée, sans prix, puis demande-lui si c'est bon : si elle dit non, la commande reste comme avant"
+A_FAIRE_DE_L_HEURE_CHANGEE_A_RELIRE = (
+    "dis-lui avec tes mots que sa commande est changée et quand elle sera prête ou livrée (quand_dit du résultat, à dire tel quel), sans prix et sans numéro de téléphone, "
+    "puis demande-lui si c'est bon : si elle dit non, la commande reste comme avant")
 A_SANS_LE_NUMERO_DE_COMMANDE = "sans numéro de commande : le code dit le nouveau numéro juste après ta phrase"  # 8b-2 : le numéro change, il n'est entendu qu'une fois
 A_FAIRE_AVANT_LE_NUMERO_DICTE = (  # C6 n° 12 : DC10, le modèle dit ce que la fiche a fait ; la relecture du numéro dicté et sa question sont dites par le code après sa phrase
     "dis-lui avec tes mots ce que sa fiche a fait, sans numéro de téléphone et sans question : le code relit le numéro dicté et pose la question juste après ta phrase"
@@ -251,6 +256,12 @@ def _textes_du_changement(p: dict[str, Any], question_apres: str | None, phrase_
             "fait_accompli": {"fait": "changee", "total": total}, "a_faire": A_FAIRE_DU_CHANGEMENT}
 
 
+def _a_relire(textes: dict[str, Any], relu: bool, a_faire: str) -> dict[str, Any]:
+    """CMD-11 : un changement sans nouveau total à dire (RC3, ou l'heure seule) dont la question « c'est bon ? » naît dans ce tour : aucune phrase réglée ne la porte sans total, le
+    modèle la pose (``a_faire``), le reste de ce que le code dit (l'heure exigée, le numéro) ne change pas."""
+    return {**textes, "a_faire": a_faire} if relu else textes
+
+
 def _avec_le_nouveau_numero(textes: dict[str, Any], phrase_du_numero_de_commande: str | None) -> dict[str, Any]:
     """Reprise R1 de 8b-1b : le numéro de commande a changé avec le changement (son préfixe suit le mode) ; sa phrase réglée passe en tête de la suite du code, après la phrase du modèle."""
     if not phrase_du_numero_de_commande:
@@ -270,7 +281,7 @@ def _avec_l_adresse(textes: dict[str, Any], dernier: Resultat) -> dict[str, Any]
 def textes_du_code(p: dict[str, Any], dernier: Resultat | None, nee: dict[str, Any] | None, refus: list[dict], deja_enregistree: bool = False,
                    total_d_avant: Any = None, question_apres: str | None = None, phrase_du_total: str | None = None, phrase_du_rendu: str | None = None,
                    phrase_du_changement: str | None = None, phrase_du_numero: str | None = None, phrase_de_confirmation: str | None = None,
-                   phrase_du_numero_de_commande: str | None = None) -> dict[str, Any]:
+                   phrase_du_numero_de_commande: str | None = None, phrase_du_changement_relu: str | None = None) -> dict[str, Any]:
     """Les phrases réglées que le code dit lui-même au retour de cette fiche (vide : aucune), toujours APRÈS la phrase du modèle (``suffixe`` ; C6 n° 12 : plus rien n'est dit avant
     elle), avec ce que le modèle doit dire (``a_faire``, ``chiffres_exiges``) et le fait accompli gardé au journal. La question réglée du numéro dicté (DC10, ``QUESTIONS_DITES_PAR_LE_CODE``)
     suit la phrase du modèle, seule question, à la fin (ordre de « C6 révisée », comme la question du numéro de la réservation). ``deja_enregistree`` : la commande l'était avant cette fiche (un changement se dit, ``remplace`` ; une réponse sans
@@ -281,25 +292,25 @@ def textes_du_code(p: dict[str, Any], dernier: Resultat | None, nee: dict[str, A
     ``phrase_du_rendu`` (C6 n° 5) : la phrase réglée du rendu de monnaie, dite après la confirmation du modèle (``_textes_de_la_confirmation``) ; ``phrase_du_changement`` (C6 n° 6) : celle
     du nouveau total d'une commande enregistrée puis changée (``_textes_du_changement``). ``phrase_du_numero`` (C6 n° 10) : la phrase réglée du numéro dicté et retenu (motif
     ``numero_retenu``), dite après la phrase du modèle et avant la suite du code (le total, le rendu, M108) ; seule une suite du code la porte (sans suite, la question du modèle finit le tour).
-    ``phrase_du_numero_de_commande`` (reprise R1 de 8b-1b) : le nouveau numéro d'une commande changée dont le numéro a changé, en tête de la suite du changement."""
+    ``phrase_du_numero_de_commande`` (reprise R1 de 8b-1b) : le nouveau numéro d'une commande changée dont le numéro a changé, en tête de la suite du changement.
+    ``phrase_du_changement_relu`` (CMD-11, coordinateur 03/12 13 h 12) : le nouveau total ET la question « c'est bon ? » (motif ``total_apres_correction``), dits par le code quand la
+    question du changement naît dans ce tour, à la place du nouveau total suivi de M108."""
     textes: dict[str, str] = {}
     if dernier is None:
         return textes
 
     enregistree = dernier.statut in STATUTS_ENREGISTRES
-    if enregistree and dernier.faits.get("remplace") and nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE:
-        # CMD-11 : le MODÈLE dit le changement avec le nouveau total (exigé de sa phrase, comme le montant de l'annulation) et pose « c'est bon ? » ; M108 ne s'y ajoute pas (une seule question)
-        montant = RQ.montant_enregistre_dit(p)
-        return _avec_l_adresse({"suffixe": "", "chiffres_exiges": {"montant": montant} if montant else {}, "fait_accompli": {"fait": "changee", "total": (p.get("enregistree") or {}).get("total")},
-                                "a_faire": A_FAIRE_DU_CHANGEMENT_A_RELIRE}, dernier)
     if enregistree and dernier.faits.get("remplace"):
-        # B2 (M3, TF2) : changée après l'être : le modèle le dit, le code dit le nouveau total ; rien de ce qui se dit n'a changé, sans le total (RC3) ; l'heure a changé : la confirmation
-        if (p.get("enregistree") or {}).get("total") != total_d_avant:
-            textes_du_changement = _textes_du_changement(p, question_apres, phrase_du_changement, montant=True)
+        # B2 (M3, TF2) : changée après l'être : le modèle le dit, le code dit le nouveau total ; rien de ce qui se dit n'a changé, sans le total (RC3) ; l'heure a changé : la confirmation.
+        # CMD-11 (second audit) : la question « c'est bon ? » née de ce changement remplace M108, sur chacune de ces branches (``_a_relire``)
+        relu = nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE
+        if (p.get("enregistree") or {}).get("total") != total_d_avant or (relu and phrase_du_numero_de_commande):
+            textes_du_changement = _textes_du_changement(p, question_apres, phrase_du_changement_relu if relu else phrase_du_changement, montant=True)
         elif fait_de_la_confirmation(dernier) == J.fait_accompli(p):
-            textes_du_changement = _textes_du_changement(p, question_apres, phrase_du_changement, montant=False)
+            textes_du_changement = _a_relire(_textes_du_changement(p, question_apres, phrase_du_changement, montant=False), relu, A_FAIRE_DU_CHANGEMENT_A_RELIRE)
         else:
-            textes_du_changement = _textes_de_la_confirmation(p, dernier, question_apres, phrase_du_rendu, phrase_du_numero, phrase_de_confirmation)
+            textes_du_changement = _a_relire(_textes_de_la_confirmation(p, dernier, question_apres, phrase_du_rendu, phrase_du_numero, phrase_de_confirmation), relu,
+                                             A_FAIRE_DE_L_HEURE_CHANGEE_A_RELIRE)
         return _avec_l_adresse(_avec_le_nouveau_numero(textes_du_changement, phrase_du_numero_de_commande), dernier)
     if enregistree and not deja_enregistree:
         return _textes_de_la_confirmation(p, dernier, question_apres, phrase_du_rendu, phrase_du_numero, phrase_de_confirmation)
@@ -477,7 +488,9 @@ async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: mote
     if question["type"] == RQ.TYPE_CHANGEMENT_A_RELIRE:
         if sens == "refuse":
             return await moteur.revenir_a_la_version_d_avant(source, p, regles, appelant)  # CMD-11 : « non » : la version d'avant est remise en base et dans le panier
-        p.pop(contrat.CLE_VERSION_A_RELIRE, None)  # « oui » ou rien dit : la version écrite reste
+        if sens == "accepte":
+            p.pop(contrat.CLE_VERSION_A_RELIRE, None)  # « oui » : la version écrite devient la référence
+        # second audit (coordinateur 03/12 13 h 12) : « autre » (une fiche vide, un autre changement) n'est ni un « oui » ni un « non » : la question reste, la référence aussi
         return Resultat("OK", {"rien_ajoute": True}, "")
     if question["type"] == RQ.TYPE_ANNULATION:
         if sens == "accepte":
@@ -1743,12 +1756,26 @@ async def _changement_apres_l_enregistrement(f: LaFiche) -> None:
         return
     # RC8 : tout retirer d'une commande enregistrée, c'est l'annuler (DC4, M2) : rien ne change, la confirmation est posée
     # E10, 8b-1b (E4, T13, T18) : la commande de cet appel, déjà enregistrée, a changé (lignes, mode, adresse, note, consigne, prénom) : sa ligne est réécrite en base (ou rien ne change, avec la raison)
+    recue = copy.deepcopy(p.get("commande_enregistree"))  # CMD-11 : ce que la base a juste avant cette écriture (un « non » de la même fiche l'a déjà remise : jamais le panier d'avant la fiche)
     f.dernier = await moteur.changer_commande_enregistree(f.source, p, f.regles, f.appelant, avant)
     f.resultats.append(_resultat_public("changer_la_commande_enregistree", f.dernier))
     if f.dernier.statut == "INCOMPLETE" and f.dernier.manque == "articles":
         RQ.demander_l_annulation(p)  # B4 (M2) + DC4 : tout retirer d'une commande enregistrée, c'est l'annuler : rien n'a changé, la confirmation en deux temps est posée
-    elif f.dernier.statut in STATUTS_ENREGISTRES and f.dernier.faits.get("remplace") and moteur.retenir_la_version_d_avant(p, avant):
-        RQ.ouvrir(p, {"type": RQ.TYPE_CHANGEMENT_A_RELIRE, "texte": ""})  # CMD-11 : écrit tout de suite ; « c'est bon ? » : un « non » remet la version d'avant (en base et dans le panier)
+    elif f.dernier.statut in STATUTS_ENREGISTRES and f.dernier.faits.get("remplace") and moteur.retenir_la_version_d_avant(p, recue, question_ouverte=_changement_a_relire_ouvert(p)):
+        # CMD-11 : écrit tout de suite ; « c'est bon ? » : un « non » remet la version accordée (en base et dans le panier). Second audit : déjà ouverte (un changement de plus sans
+        # réponse), elle renaît dans ce tour : la nouvelle version se relit, la référence ne bouge pas
+        question = {"type": RQ.TYPE_CHANGEMENT_A_RELIRE, "texte": ""}
+        RQ.ouvrir(p, question)
+        RQ.redonner(p, question, f.tour)
+    if isinstance(p.get(contrat.CLE_VERSION_A_RELIRE), dict) and p[contrat.CLE_VERSION_A_RELIRE] == p.get("commande_enregistree"):
+        # CMD-11 (famille) : le changement ramène la base à la version accordée (« non, finalement une seule », ou la commande d'un autre appel retrouvée telle quelle) : il n'y a
+        # plus rien à confirmer, la question tombe avec sa garde (un « non » n'écrirait rien, ou écrirait une neuve identique)
+        p.pop(contrat.CLE_VERSION_A_RELIRE)
+
+
+def _changement_a_relire_ouvert(p: dict[str, Any]) -> bool:
+    """CMD-11 : la question « c'est bon ? » d'un changement est au registre, sans « oui » ni « non » (sa référence vaut encore)."""
+    return any(isinstance(q, dict) and q.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE for q in (CONV.de(p).get(RQ.CLE_DES_QUESTIONS) or {}).values())
 
 
 def _la_fin_est_due(f: LaFiche) -> str | None:
@@ -1888,6 +1915,15 @@ def _phrase_du_changement(ctx: Any, p: dict[str, Any], dernier: Resultat | None)
     return phrase_du_code(ctx, TOTAL_APRES_CHANGEMENT, int(p.get("version") or 0), frais_inconnus=bool(dernier.faits.get("frais_inconnus")), total=montant_en_lettres(int(total)))  # DC-1 : frais inconnus, le total est dit hors frais
 
 
+def _phrase_du_changement_relu(ctx: Any, p: dict[str, Any], dernier: Resultat | None, nee: dict[str, Any] | None) -> str | None:
+    """CMD-11 (coordinateur 03/12 13 h 12 : C6 n° 6, décision d'Evan 25/11 9 h 30, ``30-contrats.md``) : la question « c'est bon ? » d'un changement naît dans ce tour ; le CODE dit le
+    nouveau total et la pose, comme la relecture d'une correction (motif ``total_apres_correction``, ``{total}`` en lettres, rien d'autre ; frais inconnus : hors frais) ; ``None`` sinon."""
+    if nee is None or nee.get("type") != RQ.TYPE_CHANGEMENT_A_RELIRE or _phrase_du_changement(ctx, p, dernier) is None:
+        return None
+    total = int(p["enregistree"]["total"])
+    return phrase_du_code(ctx, TOTAL_APRES_CORRECTION, int(p.get("version") or 0), frais_inconnus=bool(dernier.faits.get("frais_inconnus")), total=montant_en_lettres(total))
+
+
 def _phrase_du_numero_de_commande(ctx: Any, p: dict[str, Any], dernier: Resultat | None) -> str | None:
     """Reprise R1 de 8b-1b : la phrase réglée du nouveau numéro de commande (motif ``numero_de_commande_change``, ``{numero}`` remplacé, rien d'autre), quand le changement de ce tour
     a changé le numéro court (``remplace`` : celui d'avant) ; ``None`` sinon."""
@@ -1914,7 +1950,8 @@ def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[in
                             question_apres=getattr(f.regles, "question_apres_enregistrement", None), phrase_du_total=_phrase_du_total(ctx, p, nee),
                             phrase_du_rendu=_phrase_du_rendu(ctx, p, dernier), phrase_du_changement=_phrase_du_changement(ctx, p, dernier),
                             phrase_du_numero=phrase_du_numero_retenu(ctx, dernier.faits if dernier is not None else None, int(p.get("version") or 0)),
-                            phrase_de_confirmation=_phrase_de_confirmation(ctx, p), phrase_du_numero_de_commande=_phrase_du_numero_de_commande(ctx, p, dernier))
+                            phrase_de_confirmation=_phrase_de_confirmation(ctx, p), phrase_du_numero_de_commande=_phrase_du_numero_de_commande(ctx, p, dernier),
+                            phrase_du_changement_relu=_phrase_du_changement_relu(ctx, p, dernier, nee))
     refusants = refusants_de_la_fiche(f)
     consignes: list[tuple[int, str]] = []
     if heures_a_dire(f) and nee is None:
@@ -2007,8 +2044,6 @@ def _faits_de_la_fiche(p, bloquant, dernier, refusants, heures, nee) -> dict[str
     visee = moteur.commande_visee_par_l_annulation(p)  # R1 : la commande de l'appel, ou celle qu'une allergie a gardée
     if nee is not None and nee.get("type") == RQ.TYPE_ANNULATION and (visee or {}).get("total") is not None:
         faits["annulation_a_confirmer"] = {"montant": visee["total"]}  # DC4 (Q2 = A) : le modèle pose la question, le montant est un fait que la barrière des chiffres laisse passer
-    if nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE and (p.get("enregistree") or {}).get("total") is not None:
-        faits["changement_a_relire"] = {"total": p["enregistree"]["total"]}  # CMD-11 : le modèle pose la question, le nouveau total est un fait que la barrière des chiffres laisse passer
     if nee is not None and nee.get("type") == "proposition" and nee.get("prix") and not nee.get("offerte"):
         faits["proposition_a_poser"] = {"article": nee.get("article_propose"), "prix": nee["prix"]}  # le prix, en centimes : un fait que le modèle dit seulement si on le lui demande (décision d'Evan 30/11)
     return faits
@@ -2019,8 +2054,6 @@ def _a_faire_de_la_fiche(refus, executees, nee) -> Any:
     a_faire = B.a_faire_des_refus(refus, executees)
     if nee is not None and nee.get("type") == RQ.TYPE_ANNULATION and not refus:
         a_faire = A_FAIRE_DE_L_ANNULATION
-    if nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE and not refus:
-        a_faire = A_FAIRE_DU_CHANGEMENT_A_RELIRE
     if nee is not None and nee.get("type") == contrat.TYPE_QUELLE_COMMANDE and not refus:
         a_faire = A_FAIRE_DE_QUELLE_COMMANDE
     if nee is not None and nee.get("type") == formule_a_etapes.TYPE_DE_LA_QUESTION and not refus:
