@@ -144,6 +144,10 @@ class Source(Protocol):
         la réécrit. ``OK``, ``INTERDIT`` (la ligne n'est plus ``retenue`` : rien n'est posé) ou ``INTROUVABLE``. Une panne de base lève.
         DS-2 (INV-12, 03/12 0 h 47) : ``allergie`` (celle de la commande) est écrite avec la ligne, en tête de sa note : le filet sans fiche la relit pour son alerte."""
 
+    async def noter_l_allergie(self, numero: str, allergie: str) -> bool:
+        """DS-2 (INV-12, R-G tranchée, bloc DS-2) : l'allergie de la commande écrite en tête de la note de la ligne ``numero`` encore ``retenue`` (réunie à celle qui y est). ``True`` si la
+        note a changé. Une panne de base lève."""
+
     async def annuler_une_commande(self, numero: str, *, seulement_si_retenue: bool = False, cause: str = "client") -> Resultat:
         """La commande ``numero`` de CET appel passe à « annulée » ; une commande que la caisse n'a pas reçue (« retenue », § 17) s'annule sans elle.
         ``cause`` (clôture lot 1, CMD-10) : pourquoi (``client`` par défaut : l'agent annule à la demande du client ; ``allergie`` ; ``changement_non_fait``).

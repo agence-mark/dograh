@@ -754,11 +754,23 @@ class SourceClasseur:
         if commande["statut"] != "retenue":
             return Resultat("INTERDIT", {"numero": numero, "statut_actuel": commande["statut"]})
         await liaison_db.marquer_l_accord_retire(self.c, self.lieu.etablissement_id, numero)
-        deja, _ = separer_l_allergie(commande.get("note"))
-        if allergie and not est_aucune(allergie) and not deja_dit(allergie, deja):
-            await liaison_db.completer_la_note_de_la_retenue(
-                self.c, self.lieu.etablissement_id, numero, commande.get("note"), note_avec_l_allergie(commande.get("note"), reunir_les_allergies(allergie, deja) or allergie))
+        await self._ecrire_l_allergie(numero, commande.get("note"), allergie)
         return Resultat("OK", {"numero": numero})
+
+    async def noter_l_allergie(self, numero: str, allergie: str) -> bool:
+        """DS-2 (INV-12, R-G tranchée, bloc DS-2) : tant que la ligne reste retirée, chaque allergie nouvelle est écrite dans sa note (la même écriture que ``retirer_l_accord``).
+        Une ligne qui n'est plus ``retenue`` (ou absente) n'est pas touchée : ``False``."""
+        commande = await commande_complete(self.c, self.lieu.etablissement_id, numero)
+        if commande is None or commande["statut"] != "retenue":
+            return False
+        return await self._ecrire_l_allergie(numero, commande.get("note"), allergie)
+
+    async def _ecrire_l_allergie(self, numero: str, note: str | None, allergie: str | None) -> bool:
+        """L'allergie en tête de la note de la ligne ``retenue`` (``completer_la_note_de_la_retenue`` : jamais une note qui a bougé, jamais une ligne partie) ; rien si elle y est déjà."""
+        deja, _ = separer_l_allergie(note)
+        if not allergie or est_aucune(allergie) or deja_dit(allergie, deja):
+            return False
+        return await liaison_db.completer_la_note_de_la_retenue(self.c, self.lieu.etablissement_id, numero, note, note_avec_l_allergie(note, reunir_les_allergies(allergie, deja) or allergie))
 
     async def annuler_une_commande(self, numero: str, *, seulement_si_retenue: bool = False, cause: str = "client") -> Resultat:
         """Lot 4 (E10) : la commande ``numero`` de CET établissement passe à ``annulee`` (chemin fermé du classeur, source ``agent``), puis la caisse est

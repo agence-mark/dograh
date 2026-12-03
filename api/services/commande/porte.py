@@ -48,7 +48,7 @@ from api.services.actions_communes.transfert import transfert_de_l_appel as _tra
 from api.services.commande import contrat, etat_pour_le_modele, moteur
 from api.services.commande.moteur.socle import prealable_du_metier
 from api.services.commande.moteur.socle import CLE_STATUT_LU
-from api.services.commande.moteur.changement import CLE_NUMERO_REFUSE, reprendre_la_commande_visee
+from api.services.commande.moteur.changement import CLE_NUMERO_REFUSE, noter_l_allergie_de_la_ligne_retiree, reprendre_la_commande_visee
 from api.services.commande.moteur.lecture import CLE_NUMERO_RETROUVE
 from api.services.commande.briques import formule_a_etapes, ligne_de_formule_limitee
 from api.services.commande.briques import formule as FO
@@ -2256,6 +2256,15 @@ def _prendre_les_notes_du_greffier(p: dict[str, Any], source: Any, fiche_de_l_ap
             p.pop(moteur.CLE_NOTES_DU_GREFFIER, None)
 
 
+async def _prendre_les_notes_et_l_allergie_de_la_ligne_retiree(p: dict[str, Any], source: Any, fiche_de_l_appel: Any) -> None:
+    """Les notes du greffier (``_prendre_les_notes_du_greffier``) ; puis DS-2 (INV-12, R-G tranchée par le coordinateur, bloc DS-2) : tant que la ligne de cet appel reste retirée
+    (accord retiré par une allergie, sans nouveau « oui »), chaque allergie nouvelle notée est écrite dans sa note (``changement.noter_l_allergie_de_la_ligne_retiree``) : le filet sans
+    fiche la relit. Enregistrée, le retrait l'écrit (préalable de l'allergie) ; annulée : rien."""
+    _prendre_les_notes_du_greffier(p, source, fiche_de_l_appel)
+    if p.get(ETAPE.CLE_DE_LA_LIGNE_ANNULEE) and not ETAPE.enregistree(p) and not p.get("annulee"):
+        await noter_l_allergie_de_la_ligne_retiree(source, p)
+
+
 def _la_fiche_peut_enregistrer(p: dict[str, Any], arguments: dict[str, Any]) -> bool:
     """Lu AVANT d'exécuter (A1, 8b-3) : la fiche peut mener la commande à sa fin : « c'est tout », une réponse à la relecture posée, ou une case de fin (règlement, numéro, prénom,
     consigne) sur une commande qui a des lignes et n'est pas annulée ; enregistrée, toute fiche (l'allergie dite après le « oui »). Même condition que ``_la_fin_est_due``, sans l'exécution."""
@@ -2381,7 +2390,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
                 return retour
             if action.nom == "fiche":
                 await _attendre_le_greffier_avant_la_fin(p, dict(arguments or {}), ctx)
-                _prendre_les_notes_du_greffier(p, source, ctx.fiche)
+                await _prendre_les_notes_et_l_allergie_de_la_ligne_retiree(p, source, ctx.fiche)
                 if isinstance(ctx.fiche, dict) and isinstance((ctx.reglages or {}).get(REGLAGE_DES_ISSUES), dict):
                     ctx.fiche[CLE_ISSUES_REGLEES] = dict(ctx.reglages[REGLAGE_DES_ISSUES])
                 avant = p["version"]

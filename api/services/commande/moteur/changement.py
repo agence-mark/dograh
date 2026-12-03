@@ -149,6 +149,19 @@ async def tenter_de_retirer_l_accord(source: Source, p: dict[str, Any], numero: 
     return r
 
 
+async def noter_l_allergie_de_la_ligne_retiree(source: Source, p: dict[str, Any]) -> None:
+    """DS-2 (INV-12), R-G tranchée par le coordinateur (bloc DS-2) : tant que la ligne de cet appel reste retirée (``CLE_DE_LA_LIGNE_ANNULEE``), chaque allergie nouvelle est écrite
+    dans sa note (``Source.noter_l_allergie``, la même écriture que le retrait) : le filet sans fiche la relit. Une ligne qui n'est plus ``retenue`` n'est pas touchée. Une panne de
+    base est journalisée (la fiche garde l'allergie pour la fin de l'appel) ; rien n'est dit au client."""
+    numero, allergie = p.get(ETAPE.CLE_DE_LA_LIGNE_ANNULEE), allergie_de_la_commande(p)
+    if not numero or not allergie:
+        return
+    try:
+        await source.noter_l_allergie(str(numero), allergie)
+    except PANNES_DE_BASE:
+        logger.exception("[.mark] la base est en panne à l'écriture d'une allergie nouvelle sur la ligne retirée : la fiche la garde pour la fin de l'appel")
+
+
 async def refaire_l_annulation(source: Source, p: dict[str, Any], appel_id: str | None = None) -> None:
     """T38 : retente l'annulation d'une ligne que la panne a laissée ``retenue``, tant que l'accord reste retiré (la commande n'est pas de nouveau enregistrée). Elle ne vise qu'une
     ligne encore ``retenue`` (``seulement_si_retenue`` : jamais la caisse) ; réussie, refusée, ou l'accord redonné (la marque est effacée, il ne faut plus l'annuler), elle n'est
