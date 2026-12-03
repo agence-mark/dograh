@@ -1174,9 +1174,9 @@ async def _reecrire_la_ligne(connexion: asyncpg.Connection, a: _ACommande, numer
         ancienne = await connexion.fetchrow(_LIRE_LA_LIGNE_A_REECRIRE, numero, a.etablissement_id)
         if ancienne is None:
             return None
-        # Le nouveau « oui » efface les marques « accord retiré » (T35, 056, CMD-2) et « annulée par le client » (063), et les alertes du filet de cette ligne
-        # (``resto_alerte``, 063) : une ligne alertée par le filet puis réaccordée redevient lue par le filet (sans cela, un appel planté après le nouveau « oui » ne serait plus
-        # jamais envoyé par le filet). L'âge de l'accord repart du nouveau « oui » (``accord_donne_le``, 063).
+        # Le nouveau « oui » efface les marques « accord retiré » (T35, 056, CMD-2) et « annulée par le client » (063) de la commande ; une ligne alertée par le filet puis
+        # réaccordée redevient lue par le filet (sans cela, un appel planté après le nouveau « oui » ne serait plus jamais envoyé par le filet), par la marque posée plus bas,
+        # jamais en effaçant l'alerte du portail (068). L'âge de l'accord repart du nouveau « oui » (``accord_donne_le``, 063).
         numero_court = await connexion.fetchval(
             "UPDATE mark.resto_commande SET mode = $3, heure_voulue = $4, heure_annoncee = $5, telephone = $6, prenom = $7, second_numero = $8::jsonb, adresse = $9::jsonb, "
             "zone_id = $10, remises = $11::jsonb, sous_total = $12, frais = $13, total = $14, paiement = $15::jsonb, note = $16, maj_le = $17, accord_donne_le = $17, taux_tva_frais = $18, "
@@ -1189,7 +1189,12 @@ async def _reecrire_la_ligne(connexion: asyncpg.Connection, a: _ACommande, numer
         )
         if numero_court is None:
             return None
-        await connexion.execute("DELETE FROM mark.resto_alerte WHERE site_id = $1 AND numero = $2 AND raison = ANY($3::text[])", a.etablissement_id, numero, list(ALERTES_D_UNE_RETENUE))
+        # Décision du coordinateur (03/12 21 h 33, INV-23, P3) : les alertes du filet et « accord retiré » restent au portail (avec leur « vu ») ; le « oui » note à part, sur
+        # la commande, la plus haute d'avant lui : le filet ne compte plus qu'après (``liaison.commandes_retenues_a_reprendre``), sans toucher la ligne du portail
+        await connexion.execute(
+            "UPDATE mark.resto_commande k SET derniere_alerte_avant_le_oui = a.derniere FROM (SELECT max(id) AS derniere FROM mark.resto_alerte "
+            "WHERE site_id = $1 AND numero = $2 AND raison = ANY($3::text[])) a WHERE k.site_id = $1 AND k.numero = $2 AND a.derniere IS NOT NULL",
+            a.etablissement_id, numero, list(ALERTES_D_UNE_RETENUE))
         await connexion.execute("DELETE FROM mark.resto_commande_ligne WHERE numero = $1 AND site_id = $2", numero, a.etablissement_id)
         await _ecrire_les_lignes(connexion, numero, a.etablissement_id, a.calculees)
         await connexion.execute(
@@ -1280,7 +1285,8 @@ _HORS_DU_COMPTE = (
 # Clôture lot 1 (063, CMD-10, CMD-16 ; glossaire § C) : pourquoi une commande est ``annulee``, liste fermée (la base la tient aussi)
 CAUSES_D_ANNULATION = frozenset({"client", "remplacee", "allergie", "caisse", "portail", "changement_non_fait"})
 CAUSE_PAR_SOURCE = {"caisse": "caisse", "portail": "portail"}
-# Les alertes d'une ligne ``retenue`` (``resto_alerte.raison``) : celle du filet (appel jamais fini) et celle de l'accord retiré ; un nouveau « oui » les efface
+# Les alertes d'une ligne ``retenue`` (``resto_alerte.raison``) : celle du filet (appel jamais fini) et celle de l'accord retiré ; un nouveau « oui » ne les efface plus
+# (décision du 03/12 21 h 33) : il note la dernière sur la commande (``derniere_alerte_avant_le_oui``, 068)
 ALERTES_D_UNE_RETENUE = ("filet", "accord_retire")
 
 async def changer_statut(

@@ -38,9 +38,10 @@ async def test_la_marque_non_confirmee_est_reprise_sur_sa_ligne(essai_de, monkey
     monkeypatch.setattr(L1, "_vieillir", vieillir)
     marquee = autre if marquee_sur == "la_plus_recente" else numero
     m = await maintenant(e.monde.c)
+    # décor (A-1, 068) : une marque posée par le code porte l'appel de sa commande (la 068 le recopie sur les marques d'avant)
     await e.monde.c.execute(  # R2 : marque posée, l'alerte n'est jamais partie, l'heure de reprise est passée
-        "INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, le, reprendre_le) VALUES ($1, $2::uuid, 'accord_retire', NULL, $3::timestamptz - interval '20 minutes', $3::timestamptz - interval '10 minutes')",
-        e.monde.a, marquee, m)
+        "INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, le, reprendre_le) VALUES ($1, $2::uuid, 'accord_retire', $4, $3::timestamptz - interval '20 minutes', $3::timestamptz - interval '10 minutes')",
+        e.monde.a, marquee, m, str(e.ctx.run_id))
     alertes = _alertes_recues(monkeypatch)
     libres: list = []
     await L1._le_filet_sans_fiche(e, libres)

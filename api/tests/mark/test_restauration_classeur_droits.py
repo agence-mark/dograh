@@ -33,9 +33,10 @@ PORTAIL_ECRIT = ENSEIGNE + ["resto_reglage_type", "resto_zone", "resto_client", 
                             "resto_salle", "resto_table", "resto_service", "resto_duree_groupe", "resto_regle_reservation", "resto_temps_recurrent", "resto_plan_soir"]
 PORTAIL_LIT = ["resto_rupture", "resto_etat_caisse", "resto_commande", "resto_commande_ligne", "resto_liaison", "resto_reservation",
                "resto_journal", "resto_recap_jour", "resto_recap_jour_taux", "resto_remise_offre", "resto_version_carte", "resto_ticket",
-               "resto_signalement_carte", "resto_envoi_echec"]  # 037 (E29) : lecture seule pour le portail ; 062 : les envois non partis
-PORTAIL_RIEN = ["resto_message_recu", "resto_compteur_jour", "resto_liaison_acces", "resto_imprimante", "resto_module",
-                "resto_alerte"]  # 063 : resto_droits('resto_alerte', 'aucun'), décor du même attendu que TOUTES
+               "resto_signalement_carte", "resto_envoi_echec",  # 037 (E29) : lecture seule pour le portail ; 062 : les envois non partis
+               "resto_alerte"]  # 068 (A-1, INV-23, 03 § F) : le portail lit les alertes de ses établissements (décision du 03/12) ; il y pose « vu » seulement :
+                                # test_cloture_l3_a1_alerte_au_portail.py::test_le_portail_du_site_a_ne_lit_pas_les_alertes_du_site_b_et_ne_marque_vu_que_les_siennes
+PORTAIL_RIEN = ["resto_message_recu", "resto_compteur_jour", "resto_liaison_acces", "resto_imprimante", "resto_module"]  # resto_alerte : « aucun » (063) devenu « lecture » (068, A-1)
 assert sorted(PORTAIL_ECRIT + PORTAIL_LIT + PORTAIL_RIEN) == sorted(TOUTES)
 
 # $1 site, $2 salle, $3 numéro de commande, $4 marque (unique par ligne)

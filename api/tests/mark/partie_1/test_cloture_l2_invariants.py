@@ -159,7 +159,6 @@ async def test_inv22b_une_alerte_par_appel_pour_les_lignes_non_accordees(essai_d
     assert await INV.inv22b_une_alerte_par_appel_pour_les_lignes_non_accordees(e.monde.c) == []
 
 
-@pytest.mark.xfail(strict=True, reason="A-1 (99-a-valider) : aucune alerte n'arrive au portail ; pas de lien alerte → appel pour toutes les raisons (lot 3)")
 async def test_inv23_toute_alerte_arrive_d_abord_au_portail(essai_de, monkeypatch):
     """Client « Oui, c'est bon. » / « Ah, allergique aux noix. » / l'appel coupe : l'alerte « accord retiré » doit être lisible au portail, rattachée à l'appel."""
     _alertes_recues(monkeypatch)
@@ -170,9 +169,21 @@ async def test_inv23_toute_alerte_arrive_d_abord_au_portail(essai_de, monkeypatc
     vue = await e.monde.c.fetchval(
         "SELECT count(*) FROM mark.resto_alerte WHERE numero = $1::uuid AND appel_id = $2", numero, str(e.ctx.run_id))
     assert vue == 1
-    droits = await e.monde.c.fetchval("SELECT count(*) FROM information_schema.role_table_grants WHERE table_schema = 'mark' AND table_name = 'resto_alerte' "
+    droits = await _proprietaire_lit(e, "SELECT count(*) FROM information_schema.role_table_grants WHERE table_schema = 'mark' AND table_name = 'resto_alerte' "
                                       "AND grantee LIKE '%portail' AND privilege_type = 'SELECT'")
     assert droits == 1
+
+
+async def _proprietaire_lit(e, requete: str):
+    """Décor (A-1) : les droits donnés au rôle du portail ne se lisent que par le propriétaire de la base (``information_schema`` ne montre au rôle du fork que ses propres
+    droits) ; la requête est la même."""
+    from api.db.bases_clients import connexion as schema
+
+    p = await schema.connecter_proprietaire(await e.monde.c.fetchval("SELECT current_database()"))
+    try:
+        return await p.fetchval(requete)
+    finally:
+        await p.close()
 
 
 # ------------------------------------------------------------------------------------------------------------------- B. l'allergie
@@ -193,8 +204,6 @@ def _secours_qui_note(vus: list[str]):
     return secours
 
 
-@pytest.mark.xfail(strict=True, reason="A-1 (99-a-valider) : l'alerte « allergie non transmise » n'arrive pas au portail (lot 3). La part tenue (en tête du ticket) : "
-                                       "test_p1f_correctifs_d1_26_allergie_en_tete_du_ticket.py::test_l_allergie_est_en_gras_avant_le_premier_article")
 async def test_inv10_l_allergie_qui_n_est_pas_sur_le_ticket_arrive_au_portail(essai_de):
     """Commande déjà chez la caisse / Client « Ah, allergique aux noix. » sans nouveau « oui » : l'alerte « allergie non transmise » doit être lisible au portail
     (``resto_alerte`` lue par le rôle du portail)."""
@@ -204,7 +213,7 @@ async def test_inv10_l_allergie_qui_n_est_pas_sur_le_ticket_arrive_au_portail(es
     e, numero = await _enregistree(essai_de)
     await alerter_l_allergie_de_l_appel(e.monde.c, None, str(e.ctx.run_id), numero, "noix", _secours_qui_note(vus))
     assert vus, "témoin : l'alerte est partie par le secours"
-    droits = await e.monde.c.fetchval("SELECT count(*) FROM information_schema.role_table_grants WHERE table_schema = 'mark' AND table_name = 'resto_alerte' "
+    droits = await _proprietaire_lit(e, "SELECT count(*) FROM information_schema.role_table_grants WHERE table_schema = 'mark' AND table_name = 'resto_alerte' "
                                       "AND grantee LIKE '%portail' AND privilege_type = 'SELECT'")
     assert droits == 1
 
