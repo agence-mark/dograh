@@ -398,7 +398,6 @@ async def test_inv34_pointer_seulement_a_partir_du_jour_de_la_reservation(salle)
 
 # ------------------------------------------------------------------------------------------------------------------- E. réglages, sens, portail, vente
 
-@pytest.mark.xfail(strict=True, reason="DC-1 / RE-1 : frais, minimum et délai d'une zone vides valent 0 en base (NOT NULL DEFAULT 0) au lieu d'« inconnu » (lot 3)")
 async def test_inv6_une_valeur_vide_n_est_jamais_un_zero(salle):  # noqa: F811
     """Le restaurant crée une zone sans dire ses frais ni son minimum : la base doit les garder inconnus (vides), jamais 0 que l'agent dirait « gratuit »."""
     z = await salle.c.fetchrow("INSERT INTO mark.resto_zone (site_id, nom, forme, communes) VALUES ($1, 'Centre', 'communes', '{Beauvais}') RETURNING frais, minimum, delai",

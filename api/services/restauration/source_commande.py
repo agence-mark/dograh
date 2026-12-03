@@ -807,7 +807,7 @@ class SourceClasseur:
         except LookupError:
             return None  # une zone qui n'est pas de cet établissement : jamais son délai
         fuseau = ZoneInfo(await fuseau_de(self.c, self.lieu.etablissement_id))
-        return {"prete": a["annonce"].prete, "texte": dite(a["annonce"], fuseau), "minutes": a["annonce"].minutes, "delai_zone_inconnu": a["delai_zone_inconnu"]}
+        return {"prete": a["annonce"].prete, "texte": dite(a["annonce"], fuseau), "minutes": a["annonce"].minutes, "delai_zone_inconnu": a["delai_zone_inconnu"], "delai_type_inconnu": a["delai_type_inconnu"]}
 
     async def verifier_adresse(self, texte: str) -> Resultat:
         return await verifier_l_adresse(self.c, self.lieu.etablissement_id, texte)

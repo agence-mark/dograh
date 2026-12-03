@@ -4082,6 +4082,12 @@ export type CommandeDeLAppel = {
      */
     frais: number;
     /**
+     * Frais Inconnus
+     *
+     * DC-1 : des frais non saisis sont inconnus (« à confirmer »), jamais 0
+     */
+    frais_inconnus?: boolean;
+    /**
      * Total
      */
     total: number;
@@ -27583,12 +27589,16 @@ export type ZoneDite = {
     exclues?: Array<string>;
     /**
      * Frais
+     *
+     * Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « gratuit » (DC-1).
      */
-    frais?: number;
+    frais?: number | null;
     /**
      * Minimum
+     *
+     * Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « pas de minimum » (DC-1).
      */
-    minimum?: number;
+    minimum?: number | null;
     /**
      * Gratuite Des
      */
@@ -27596,9 +27606,9 @@ export type ZoneDite = {
     /**
      * Delai
      *
-     * Minutes entières annoncées pour cette zone.
+     * Minutes entières annoncées pour cette zone ; vide ou 0 : non renseigné (jamais écrit 0).
      */
-    delai?: number;
+    delai?: number | null;
 };
 
 /**
@@ -27956,12 +27966,16 @@ export type ApiSchemasRestaurationEcranZoneRendue = {
     exclues?: Array<string>;
     /**
      * Frais
+     *
+     * Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « gratuit » (DC-1).
      */
-    frais?: number;
+    frais?: number | null;
     /**
      * Minimum
+     *
+     * Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « pas de minimum » (DC-1).
      */
-    minimum?: number;
+    minimum?: number | null;
     /**
      * Gratuite Des
      */
@@ -27969,9 +27983,9 @@ export type ApiSchemasRestaurationEcranZoneRendue = {
     /**
      * Delai
      *
-     * Minutes entières annoncées pour cette zone.
+     * Minutes entières annoncées pour cette zone ; vide ou 0 : non renseigné (jamais écrit 0).
      */
-    delai?: number;
+    delai?: number | null;
     /**
      * Rayon Km
      */

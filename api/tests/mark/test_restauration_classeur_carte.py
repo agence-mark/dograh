@@ -324,7 +324,8 @@ async def test_l_etat_combine_prend_le_plus_prudent_et_la_caisse_pour_ce_qu_elle
     # ouvert à midi, un jeudi : le délai annoncé du type
     await _reglage(c, a, "emporter", delai_annonce=20)
     e = await etat_combine(c, a, "emporter", JEUDI_MIDI)
-    assert e == {"ouvert": True, "raison": None, "reprise": None, "delai_minutes": 20, "prochaine_ouverture": None}
+    assert e == {"ouvert": True, "raison": None, "reprise": None, "delai_minutes": 20, "prochaine_ouverture": None,
+                 "delai_inconnu": False}  # DC-1 (decisions-du-coordinateur 02/12 : vide = inconnu) : l etat dit aussi si le delai est inconnu ; le cas vrai est verifie dans partie_1/test_cloture_l3_dc1_inconnu.py
     # hors des horaires (16 h) : fermé, rouvre à 18 h le même jour
     e = await etat_combine(c, a, "emporter", JEUDI_MIDI.replace(hour=16))
     assert (e["ouvert"], e["raison"], e["prochaine_ouverture"]) == (False, "ferme_horaires", JEUDI_MIDI.replace(hour=18))

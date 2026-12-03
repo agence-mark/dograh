@@ -27,6 +27,10 @@ export const euros = (centimes: number) => `${(centimes / 100).toFixed(2).replac
 export const eurosCourts = (centimes: number) => `${(centimes / 100).toFixed(centimes % 100 ? 2 : 0).replace(".", ",")} €`;
 /** « 12,5 » ou « 12 » d'un nombre d'euros tapé : en centimes (jamais de flottant gardé). */
 export const centimes = (saisie: string): number => Math.round(Number(saisie.replace(",", ".")) * 100) || 0;
+/** DC-1 (P8, « vide = inconnu, jamais 0 ») : un champ laissé vide reste vide (`null`), jamais 0 ; un 0 tapé reste un vrai 0. */
+export const centimesOuVide = (saisie: string): number | null => (saisie.trim() === "" ? null : centimes(saisie));
+/** Les euros d'un nombre de centimes, ou le champ vide quand la valeur n'est pas saisie (`null`) : pour rouvrir un champ sans le changer en 0. */
+export const saisieDeCentimes = (valeur: number | null): string => (valeur === null ? "" : String(valeur / 100));
 
 /** Le vide d'un onglet du module quand la base du client n'a aucun établissement : il dit où en créer un (le vide « premier » n'a pas de bouton). */
 export const AUCUN_ETABLISSEMENT = {
