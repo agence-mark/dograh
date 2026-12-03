@@ -23,7 +23,9 @@ from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import commande_complete
 from api.db.bases_clients.restauration_commun import maintenant
 from api.services.restauration.appel_et_memoire import flux
-from api.services.restauration.caisse.envoi_caisse import DELAI_DU_SECOURS, PARTI, RAISON_TICKET_NON_IMPRIME, Secours, marquer_puis_alerter, sans_lever, secours_par_defaut, texte_du_secours
+from api.services.restauration.caisse.envoi_caisse import (
+    DELAI_DU_SECOURS, PARTI, RAISON_TICKET_NON_IMPRIME, Secours, au_portail, marquer_puis_alerter, noter_le_courriel, sans_lever, secours_par_defaut, texte_du_secours,
+)
 from api.services.restauration.caisse.rattrapage import liaisons_de_la_base, par_base
 from api.services.restauration.caisse.synchro_caisse import dire_la_liaison
 
@@ -33,12 +35,16 @@ MINUTES_SANS_NOUVELLES = 3  # une imprimante interroge toutes les 3 à 5 seconde
 
 
 async def _dire_le_ticket_non_imprime(connexion, organization_id: int, etablissement_id: int, numero: str, secours: Secours) -> bool:
-    """Le courriel du ticket non imprimé ; ``False`` : il n'est pas parti (R2). Une commande absente : rien à dire."""
+    """Le ticket non imprimé : au portail d'abord (A-1, 068 : une ligne de ``resto_alerte``, la marque du ticket reste ``alerte_le``), puis le courriel ; ``False`` : rien n'est
+    parti, pas même le portail (R2). Une commande absente : rien à dire."""
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None:
         return True
+    alerte_id = await au_portail(connexion, etablissement_id, numero, RAISON_TICKET_NON_IMPRIME)
     sujet, texte = texte_du_secours(commande, RAISON_TICKET_NON_IMPRIME)  # D1-23 : son texte à lui (il sortira), jamais celui d'un envoi raté
-    return await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Ticket of order {numero}: the rescue message")
+    courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Ticket of order {numero}: the rescue message")
+    await noter_le_courriel(connexion, alerte_id, courriel_parti)
+    return alerte_id is not None or courriel_parti
 
 
 async def surveiller_les_tickets(_ctx=None, bases: list[tuple[int, str]] | None = None, *, secours: Secours | None = None) -> dict[str, Any]:

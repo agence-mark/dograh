@@ -201,7 +201,10 @@ def _canaux_en_panne(monkeypatch, *, courriel: bool, sms: bool) -> dict[str, boo
 
 @pytest.mark.parametrize("par_une_demande", [True, False])
 async def test_r2_les_deux_canaux_tombent_le_rejeu_alerte(essai_de, monkeypatch, par_une_demande):
-    """Le SMS et le courriel tombent sans lever : la clé de la fin est rendue (ou la marque d'allergie défaite), la fin rejouée alerte : 1 alerte, courriel et SMS."""
+    """Le SMS et le courriel tombent sans lever : l'alerte est écrite au portail, rattachée à cet appel, avec son courriel raté ; elle est partie (A-1), la fin rejouée ne la
+    redit pas.
+    Règle 2, décision du coordinateur du 03/12 (R-G de la fiche 6, A-1 ; 03-envoi-et-alertes § B : « parti » veut dire au moins écrite au portail) : l'ancien attendu
+    (« la clé est rendue, la fin rejouée alerte : 1 courriel et 1 SMS ») est remplacé par la ligne du portail vérifiée ci-dessous et l'absence de rejeu."""
     courriels, textos = _enregistreurs(monkeypatch)
     panne = _canaux_en_panne(monkeypatch, courriel=True, sms=True)
     if par_une_demande:
@@ -212,11 +215,14 @@ async def test_r2_les_deux_canaux_tombent_le_rejeu_alerte(essai_de, monkeypatch,
         e.fiche_de_l_appel["allergie"] = "noix"
     await e.finir_l_appel()
     assert (courriels, textos) == ([], [])
+    raison = "prete_changement_demande" if par_une_demande else "allergie_non_transmise"
+    lignes = [dict(r) for r in await e.monde.c.fetch("SELECT raison, courriel, reprendre_le FROM mark.resto_alerte WHERE appel_id = $1", str(e.ctx.run_id))]
+    assert lignes == [{"raison": raison, "courriel": "rate", "reprendre_le": None}], lignes  # vérification de remplacement : au portail, sur la ligne de l'appel
     panne.update(courriel=False, sms=False)
     await e.finir_l_appel()
-    assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)
     await e.finir_l_appel()
-    assert (len(courriels), len(textos)) == (1, 1), (courriels, textos)  # et la fin rejouée encore : rien de plus
+    assert (courriels, textos) == ([], []), (courriels, textos)  # partie au portail : la fin rejouée ne la redit pas
+    assert await e.monde.c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE appel_id = $1", str(e.ctx.run_id)) == 1
 
 
 @pytest.mark.parametrize("canal", ["sms", "courriel"])

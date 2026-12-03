@@ -472,9 +472,11 @@ async def _prevenir_d_un_total_non_relu(connexion, organization_id: int | None, 
     """Un message au restaurant (un seul), sans l'échelle de secours : la commande n'est pas perdue, son total n'a pas été relu. Le message ne lève jamais (``notifier``)."""
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is not None:
+        alerte_id = await au_portail(connexion, etablissement_id, numero, RAISON_TOTAL_NON_RELU)  # A-1 : au portail d'abord (03 § B, P16)
         sujet, texte = texte_du_total_non_relu(commande)
         with portee_du_secours(True):  # table 03 § B : « total non relu » est une panne de .mark
-            await secours(organization_id, sujet, texte)
+            courriel_parti = await sans_lever(secours(organization_id, sujet, texte), f"Order {numero}: the unchecked total message")
+        await noter_le_courriel(connexion, alerte_id, courriel_parti)
 
 
 async def _prevenir_d_un_ecart_de_total(connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, notre_total: int, total_caisse: int) -> None:
@@ -483,16 +485,19 @@ async def _prevenir_d_un_ecart_de_total(connexion, organization_id: int | None, 
         commande = await commande_complete(connexion, etablissement_id, numero)
         if commande is None:
             return
+        alerte_id = await au_portail(connexion, etablissement_id, numero, RAISON_ECART_DE_TOTAL, detail=f"{en_euros(notre_total)} / {en_euros(total_caisse)}")  # A-1, P16
         sujet, texte = texte_de_l_ecart_de_total(commande, notre_total, total_caisse)
-        await secours(organization_id, sujet, texte)
+        await noter_le_courriel(connexion, alerte_id, await sans_lever(secours(organization_id, sujet, texte), f"Order {numero}: the total difference message"))
     except Exception as erreur:  # noqa: BLE001 -- dire un écart ne doit pas en faire une panne
         logger.error(f"[.mark] Order {numero}: the total difference message failed: {type(erreur).__name__}")
 
 
-async def alerter_l_allergie_non_transmise(connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, allergie: str) -> bool:
+async def alerter_l_allergie_non_transmise(connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, allergie: str, *,
+                                           appel_id: str | None = None, allergie_de_la_marque: str | None = None) -> bool:
     """Second audit de Pierre (point 2) : une allergie dite au rappel, sur une commande déjà chez la caisse, que l'appel a quittée sans nouvel accord : la commande n'a pas changé, la
     cuisine ne sait pas l'allergie. Le courriel ET le SMS la disent (texte de la table) ; ni nouveau ticket ni envoi. Rien de levé. ``False`` : aucun canal n'est parti (R2)."""
-    return await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ALLERGIE_NON_TRANSMISE, detail=allergie)
+    return await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ALLERGIE_NON_TRANSMISE, detail=allergie, appel_id=appel_id,
+                         allergie_de_la_marque=allergie_de_la_marque)
 
 
 async def alerter_l_allergie_sans_base(organization_id: int | None, secours: Secours, *, court: str, allergie: str, telephone: str) -> bool:
@@ -504,12 +509,16 @@ async def alerter_l_allergie_sans_base(organization_id: int | None, secours: Sec
 
 async def alerter_sans_commande(
     connexion, organization_id: int | None, etablissement_id: int | None, raison: str, secours: Secours, *, telephone: str, cle: str,
-    avant_l_envoi: Callable[[], Awaitable[bool]] | None = None,
+    avant_l_envoi: Callable[[], Awaitable[bool]] | None = None, appel_id: str | None = None,
 ) -> bool:
     """Une raison sans commande (``RAISONS_SANS_COMMANDE`` : un client qui n'a pas retrouvé la sienne, ou que la base n'a pas pu lire) : le courriel dit le téléphone du client, le SMS
     aussi. Sans connexion (la base ne répond pas) ou sans établissement : le courriel part seul. Rien de levé. ``False`` : aucun canal n'est parti (R2) ; ``True`` aussi quand la clé
-    « une seule fois » est déjà prise (l'alerte est déjà partie ou en train de partir)."""
+    « une seule fois » est déjà prise (l'alerte est déjà partie ou en train de partir).
+    A-1 (068) : sur la base, l'alerte est écrite au portail d'abord, sans commande, avec le téléphone du client et l'appel ``appel_id`` ; écrite = partie (décision du 03/12)."""
     sujet, texte = texte_du_secours(None, raison, telephone=telephone)
+    alerte_id = None
+    if connexion is not None and etablissement_id is not None:
+        alerte_id = await au_portail(connexion, etablissement_id, None, raison, appel_id=appel_id or None, telephone=telephone.strip() or None)
     if avant_l_envoi is not None and not await avant_l_envoi():  # l'alerte est composée : la clé « une seule fois » se prend ici, jamais avant
         return True
     sms_parti = False
@@ -522,7 +531,56 @@ async def alerter_sans_commande(
         sms_parti = bilan["sms"] > 0
     with portee_du_secours(raison in RAISONS_DE_PANNE_DE_MARK):
         courriel_parti = await sans_lever(secours(organization_id, sujet, texte), f"The rescue message ({raison})")
-    return sms_parti or courriel_parti
+    if connexion is not None:
+        await noter_le_courriel(connexion, alerte_id, courriel_parti)
+    return alerte_id is not None or sms_parti or courriel_parti
+
+
+# A-1 (068) : le code de chaque raison au portail (``resto_alerte.raison``, 100 signes au plus) : les raisons de la table qui sont des phrases (envoi en caisse, filet, restée
+# nouvelle) ont un code court ; leur reste (le motif d'un refus) va dans ``detail``. Les autres raisons sont déjà des codes.
+RAISON_ECART_DE_TOTAL = "ecart_de_total"
+RAISON_TOTAL_NON_RELU = "total_non_relu"
+CODES_AU_PORTAIL: tuple[tuple[str, str], ...] = (
+    ("refus de la caisse", "refus_de_la_caisse"),
+    ("erreur de .mark, pas de la caisse", "erreur_de_mark"),
+    ("la caisse refuse notre accès", "acces_refuse"),
+    ("la caisse ne répond pas", "caisse_muette"),
+    ("commande retenue d'un appel qui n'a jamais fini", liaison_db.ALERTE_DU_FILET),
+    ("restée nouvelle depuis ", liaison_db.ALERTE_RESTEE_NOUVELLE),
+)
+
+
+def code_au_portail(raison: str) -> tuple[str, str | None]:
+    """``(code, détail)`` d'une raison d'alerte au portail. Le filet et « restée nouvelle » prennent le code de leur marque : la ligne écrite est la marque elle-même."""
+    for debut, code in CODES_AU_PORTAIL:
+        if raison.startswith(debut):
+            reste = raison[len(debut):].strip(" :")
+            return code, (reste[:500] or None) if code == "refus_de_la_caisse" else None
+    return raison[:100], None
+
+
+async def au_portail(connexion, etablissement_id: int, numero: str | None, raison: str, *, appel_id: str | None = None, allergie: str | None = None,
+                     telephone: str | None = None, detail: str | None = None) -> int | None:
+    """A-1 (INV-23, 03 § A et § B) : écrit l'alerte au portail AVANT tout autre canal, rattachée à l'appel (``liaison_db.ecrire_l_alerte_au_portail``). Ne lève jamais (dans sa
+    propre sous-transaction : une transaction de l'appelant n'est jamais rompue) ; ``None`` : rien d'écrit (la base a levé, au journal ; ou commande absente)."""
+    code, reste = code_au_portail(raison)
+    try:
+        async with connexion.transaction():
+            return await liaison_db.ecrire_l_alerte_au_portail(connexion, etablissement_id, numero, code, appel_id=appel_id, allergie=allergie, telephone=telephone,
+                                                              detail=detail or reste)
+    except Exception as erreur:  # noqa: BLE001 -- dire une alerte ne doit pas en faire une panne ; les autres canaux partent quand même
+        logger.error(f"[.mark] Order {numero}: writing the alert ({code}) to the portal failed: {type(erreur).__name__}")
+        return None
+
+
+async def noter_le_courriel(connexion, alerte_id: int | None, parti: bool) -> None:
+    """A-1 (décision du 03/12) : l'état du courriel de l'alerte, lisible au portail. Ne lève jamais."""
+    if alerte_id is None:
+        return
+    try:
+        await liaison_db.noter_le_courriel_de_l_alerte(connexion, alerte_id, parti)
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[.mark] Alert {alerte_id}: noting its email failed: {type(erreur).__name__}")
 
 
 async def sans_lever(appel: Awaitable[Any], quoi: str) -> bool:
@@ -550,6 +608,8 @@ async def marquer_puis_alerter(
     suivant reprend après le délai réglé (``reprise_de_l_alerte_min``).
     Rend ``PARTI``, ``DEJA`` (marque déjà posée et confirmée : rien à dire) ou ``PERDU`` (rien n'est parti, ou une alerte en cours ailleurs pas encore confirmée : ``marque`` rend
     ``None`` ; l'appelant ne défait pas ce qui dépend de l'alerte, ex. ``retenue`` → ``annulee``).
+    A-1 (068, décision du 03/12) : « parti » veut dire au moins écrite au portail (03 § B) ; la marque EST la ligne du portail, ``alerter`` la reprend : une marque n'est plus
+    défaite que si l'écriture au portail elle-même a échoué et qu'aucun autre canal n'est parti.
     Un test d'inventaire échoue si une marque d'alerte est posée hors d'ici."""
     async with connexion.transaction():
         pose = await marque()
@@ -589,12 +649,17 @@ def cle_de_l_alerte(etablissement_id: int, numero: str, raison: str, *, cle_d_ap
 async def alerter(
     connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, raison: str, *, nouvelle_depuis_min: int | None = None,
     delai_min: int | None = None, detail: str = "", allergie: str = "", cle_d_appel: str = "",
-    avant_l_envoi: Callable[[], Awaitable[bool]] | None = None,
+    avant_l_envoi: Callable[[], Awaitable[bool]] | None = None, appel_id: str | None = None, allergie_de_la_marque: str | None = None,
 ) -> bool:
-    """L'alerte au restaurant : ticket, SMS, courriel. ``False`` : aucun canal n'est parti (R2) ; ``True`` : au moins un, ou rien à dire (commande absente, clé déjà prise)."""
+    """L'alerte au restaurant : portail d'abord (A-1, 068), puis ticket, SMS, courriel. ``False`` : aucun canal n'est parti, pas même le portail (R2) ; ``True`` : au moins un
+    (écrite au portail = partie, décision du 03/12), ou rien à dire (commande absente, clé déjà prise).
+    La ligne du portail est rattachée à ``appel_id`` (sinon l'appel de la fin, ``cle_d_appel`` ; sinon celui de la commande) ; pour ``allergie_non_transmise`` elle porte l'allergie
+    de la marque (``allergie_de_la_marque``, sinon ``detail``)."""
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None:
         return True
+    alerte_id = await au_portail(connexion, etablissement_id, numero, raison, appel_id=appel_id or cle_d_appel or None,
+                                 allergie=(allergie_de_la_marque or detail or None) if raison == RAISON_ALLERGIE_NON_TRANSMISE else None)
     if nouvelle_depuis_min is None:
         sujet, texte = texte_du_secours(commande, raison, detail, allergie=allergie)
     else:
@@ -616,4 +681,5 @@ async def alerter(
     logger.info(f"[.mark] Order {numero}: rescue ladder {bilan}")
     with portee_du_secours(raison in RAISONS_DE_PANNE_DE_MARK):
         courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the rescue message")
-    return courriel_parti or bilan["sms"] > 0 or bilan["ticket"] == "pose"
+    await noter_le_courriel(connexion, alerte_id, courriel_parti)
+    return alerte_id is not None or courriel_parti or bilan["sms"] > 0 or bilan["ticket"] == "pose"

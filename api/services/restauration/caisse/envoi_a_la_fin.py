@@ -113,7 +113,7 @@ async def alerter_l_allergie_de_l_appel(c: Any, organization_id: int | None, app
             detail = f"{nouvelle} (déjà signalé : {', '.join(dites)})" if dites else nouvelle
             await marquer_puis_alerter(  # D1-18 : la porte unique ; rien de parti = la marque est défaite, la fin rejouée alerte
                 c, lambda: liaison_db.marquer_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle),
-                lambda: alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, detail), defaire=lambda: liaison_db.defaire_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle), confirmer=lambda: liaison_db.confirmer_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle), quoi=f"Call {appel_id}: the allergy alert of order {numero}")
+                lambda: alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, detail, appel_id=appel_id or None, allergie_de_la_marque=nouvelle), defaire=lambda: liaison_db.defaire_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle), confirmer=lambda: liaison_db.confirmer_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle), quoi=f"Call {appel_id}: the allergy alert of order {numero}")
             return
 
 

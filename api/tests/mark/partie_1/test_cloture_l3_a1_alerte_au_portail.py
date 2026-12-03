@@ -236,3 +236,30 @@ async def test_la_068_monte_descend_et_remonte(base_prete):  # noqa: F811
         assert await colonnes() == monte and await droits() >= 1
     finally:
         await c.close()
+
+
+async def test_portail_et_courriel_tombes_la_marque_est_defaite(db_session, seconde_base, sans_preparation_des_organisations, application_configuree, monkeypatch):
+    """Règle 2 (remplace l'attendu « rien parti → marque défaite » des tests D1-18 et F4) : si l'écriture au portail tombe AUSSI (la base lève) et que le courriel tombe,
+    rien n'est parti : la marque est défaite, la ligne reste ``retenue``, le passage suivant alerte."""
+    from api.db.bases_clients import restauration_liaison as lia
+
+    cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
+    numero = await commande_en_base(cas.base_a, etab, statut="retenue")
+    c = await schema.connecter(cas.base_a)
+    try:
+        ecrire = lia.ecrire_l_alerte_au_portail
+
+        async def portail_en_panne(*_a, **_k):
+            raise asyncpg.PostgresError("panne")
+
+        monkeypatch.setattr(lia, "ecrire_l_alerte_au_portail", portail_en_panne)
+        secours = _M.SecoursEnPanne(1)
+        await FIN.ne_pas_envoyer_une_retenue_sans_accord(c, cas.a, etab, numero, secours)
+        assert await c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE numero = $1", uuid.UUID(numero)) == 0
+        assert await c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) == "retenue"
+        monkeypatch.setattr(lia, "ecrire_l_alerte_au_portail", ecrire)
+        await FIN.ne_pas_envoyer_une_retenue_sans_accord(c, cas.a, etab, numero, secours)
+        assert len(secours.messages) == 1, "le passage suivant alerte"
+        assert await c.fetchval("SELECT courriel FROM mark.resto_alerte WHERE numero = $1 AND raison = 'accord_retire'", uuid.UUID(numero)) == "parti"
+    finally:
+        await c.close()

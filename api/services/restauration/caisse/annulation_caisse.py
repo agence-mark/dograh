@@ -21,9 +21,11 @@ from api.services.restauration.caisse.envoi_caisse import (
     TENTATIVES_MAX,
     TEXTES_D_ALERTE,
     Secours,
+    au_portail,
     identite_de_la_commande,
     l_heure_promise_est_proche,
     marquer_puis_alerter,
+    noter_le_courriel,
     sans_lever,
     secours_par_defaut,
 )
@@ -107,10 +109,11 @@ async def _echelle(connexion: Connexion, organization_id: int | None, etablissem
 async def _alerter(
     connexion: Connexion, organization_id: int | None, etablissement_id: int, numero: str, essais: int, secours: Secours, raison: str = RAISON_ANNULATION_PERDUE
 ) -> bool:
-    """``False`` : aucun canal n'est parti (R2) ; ``True`` : au moins un, ou rien à dire (commande absente)."""
+    """``False`` : aucun canal n'est parti, pas même le portail (R2) ; ``True`` : au moins un (A-1 : écrite au portail = partie, décision du 03/12), ou rien à dire (commande absente)."""
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None:
         return True
+    alerte_id = await au_portail(connexion, etablissement_id, numero, raison)  # A-1 (068) : au portail d'abord ; la ligne est la marque de la porte, reprise telle quelle
     echouee = raison == RAISON_ECHOUEE_TENUE_PAR_LA_CAISSE
     sujet, texte = texte_de_l_echouee_tenue_par_la_caisse(commande) if echouee else texte_de_l_annulation_perdue(commande, essais)
     # 10B-d : le SMS dit « annulez-la en caisse » (la commande, elle, EST en caisse), jamais « NON transmise » ; pas de ticket (il la ferait préparer)
@@ -122,7 +125,8 @@ async def _alerter(
             connexion, organization_id, etablissement_id, commande, RAISON_ANNULATION_PERDUE, modele_sms=TEXTES_D_ALERTE[RAISON_ANNULATION_PERDUE].sms, ticket=False, cle=cle)
     logger.info(f"[.mark] Order {numero}: cancellation rescue ladder {bilan}")
     courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the cancellation rescue message")
-    return courriel_parti or bilan["sms"] > 0
+    await noter_le_courriel(connexion, alerte_id, courriel_parti)
+    return alerte_id is not None or courriel_parti or bilan["sms"] > 0
 
 
 async def alerter_si_la_caisse_tient_une_annulee(
