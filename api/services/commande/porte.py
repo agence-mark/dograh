@@ -44,7 +44,7 @@ from api.services.actions_communes.resultat import avec_le_fait_du_numero_affich
 from api.services.actions_communes.types import ConsigneLivreur
 from api.services.actions_communes.forme import valeur_dite_par_elle
 from api.services.apres_appel.rappels import CLE_RAPPEL, ORIGINE_COMMANDE
-from api.services.etablissements.appel import CLE_NUMERO_TRANSFERT
+from api.services.actions_communes.transfert import transfert_de_l_appel as _transfert_de_l_appel  # V-7 : la même règle pour la réservation (une seule porte du transfert)
 from api.services.commande import contrat, etat_pour_le_modele, moteur
 from api.services.commande.moteur.socle import prealable_du_metier
 from api.services.commande.moteur.socle import CLE_STATUT_LU
@@ -1422,18 +1422,6 @@ async def _case_annuler_enregistree(f: LaFiche) -> tuple[Resultat, str]:
 
 
 ESSAIS_DE_RETROUVER = 2  # recherches sans résultat permises dans un appel : la première demande une donnée de plus, la seconde dit qu'il manque tout et ouvre le transfert
-
-
-def _transfert_de_l_appel(ctx: Any) -> str:
-    """10B-d : le fait ``transfert`` (``possible`` / ``impossible``) que le modèle reçoit. ``possible`` SEULEMENT si l'outil de transfert du gabarit est vraiment montré dans cet appel :
-    la MÊME porte que la liste des outils (``CustomToolManager._transfert_expose`` : numéro réglé, ouverture, un seul renvoi), jamais une seconde règle ici. Sans quoi l'agent
-    dirait « je vous passe le restaurant » devant un outil que le modèle ne voit pas (refus n° 16). Le réglage « un seul renvoi » se lit sur les réglages de l'agent de l'étape."""
-    from api.services.workflow.pipecat_engine_custom_tools import POSE_PAR_LE_GABARIT, CustomToolManager
-
-    moteur = SimpleNamespace(_call_context_vars=ctx.appel or {}, _gathered_context=ctx.fiche, reglages_appel=getattr(ctx, "configurations", None))
-    outil = SimpleNamespace(category="transfer_call", definition={"type": "transfer_call", "config": {
-        "destination_source": "static", "destination": "{{" + CLE_NUMERO_TRANSFERT + "}}", "pose_par": POSE_PAR_LE_GABARIT}})
-    return "possible" if CustomToolManager(moteur, agent=SimpleNamespace())._transfert_expose(outil) else "impossible"
 
 
 CASES_QUI_ANNULENT_LA_COMMANDE = frozenset({"annuler_une_commande_enregistree"})

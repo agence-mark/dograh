@@ -1,6 +1,6 @@
 """[.mark] Lot 7b-C3, commit 1 : les refus de la base de la réservation (``restauration_reservation``) ne portent plus de texte (lot 7b-C7, B7) ; C7 B9 : le catalogue supprimé,
 ce que disait le texte d'avant est vérifié dans leurs faits. Le modèle lit ``resultats[].faits`` (``detail``, ``maximum``, ``propositions``) ; la raison qu'il reçoit porte le même ``detail`` (``porte._raison_du_refus``).
-Le groupe trop grand garde son fait ``maximum`` (refus 14 et 17 : aucun fait neuf)."""
+V-7 (remplace RE-5, décision d'Evan 02/12) : plus de refus « groupe trop grand » ; ``grand_groupe`` dit seulement si le nombre dépasse le seuil réglé."""
 
 from __future__ import annotations
 
@@ -53,22 +53,22 @@ async def test_type_ferme(salle):
     _verifie(r, "type_ferme", {'raison': 'autre', 'detail': 'type_ferme'})
 
 
-async def test_groupe_trop_grand_a_l_enregistrement_garde_son_maximum(salle):
+async def test_un_grand_groupe_n_est_plus_refuse_a_l_enregistrement(salle):
+    """V-7 (remplace RE-5) : sept personnes dépassent le seuil (six), mais aucune règle ne les refuse ; ici aucune table de sept : c'est la place qui manque, comme pour tout groupe."""
     r = await creer(salle, couverts=7)
-    _verifie(r, "groupe_trop_grand", {'raison': 'autre', 'detail': 'groupe_trop_grand', 'maximum': 6})
-    assert r.faits["maximum"] == 6
+    assert (r.statut, r.faits["detail"]) == ("REFUSEE", "complet"), r
+    assert await salle.c.fetchval("SELECT count(*) FROM mark.resto_reservation") == 0
 
 
-async def test_groupe_trop_grand_dit_avant_le_jour_est_le_meme_texte_et_le_meme_fait(salle):
-    r = await RR.groupe_trop_grand(salle.c, salle.a, 25)
-    _verifie(r, "groupe_trop_grand", {'raison': 'autre', 'detail': 'groupe_trop_grand', 'maximum': 6})
-    assert r.faits["maximum"] == 6 and "personnes_max" not in r.faits
+async def test_grand_groupe_dit_le_seuil_et_le_reglage_sans_refuser(salle):
+    """V-7 : le nombre dit avant le jour et l'heure : un grand groupe rend le seuil réglé et le réglage « passer d'abord par une personne » (éteint par défaut) ; jamais un refus."""
+    assert await RR.grand_groupe(salle.c, salle.a, 25) == {"seuil": 6, "passer_d_abord": False}
+    assert await RR.grand_groupe(salle.c, salle.a, 6) is None and await RR.grand_groupe(salle.c, salle.a, 2) is None
 
 
-async def test_groupe_trop_grand_de_la_capacite_du_jour(salle):
+async def test_la_capacite_du_jour_d_un_grand_groupe_ne_le_refuse_pas(salle):
     r = await RR.capacite_du_jour(salle.c, salle.a, SAMEDI_20H.date(), 7)
-    _verifie(r, "groupe_trop_grand", {'raison': 'autre', 'detail': 'groupe_trop_grand', 'maximum': 6})
-    assert r.faits["maximum"] == 6
+    assert r.statut == "OK" and r.faits["complet"] is True and "detail" not in r.faits, r   # V-7 : aucune table de sept : complet, sans refus de taille
 
 
 async def test_complet_dit_ses_propositions(salle):

@@ -46,7 +46,8 @@ from api.services.actions_communes.resultat import (
 from api.services.phrases.catalogue import NUMERO_DICTE_RELU
 from api.services.reservation import etat_pour_le_modele, moteur
 from api.services.reservation import source as registre_des_sources
-from api.services.reservation.lire import a_faire_du_refus, lire
+from api.services.actions_communes.transfert import etat_du_transfert
+from api.services.reservation.lire import A_FAIRE_DE_LA_REPRISE, a_faire_du_refus, lire
 from api.services.actions_communes import du as DU
 from api.services.reservation.phrases_du_manque import valeur_du_manque
 from api.services.restauration.mesures import mesures as mesures_du_module
@@ -699,6 +700,15 @@ def _enveloppe(ctx: Any, resultats: list[dict], executees: list[str], refus: lis
     return retour
 
 
+def _avec_la_reprise(retour: dict[str, Any], e: dict[str, Any]) -> dict[str, Any]:
+    """V-7 : personne n'a décroché au transfert d'un grand groupe (réglage « passer d'abord par une personne ») et l'agent reprend l'appel : le premier retour de la reprise le dit au modèle, UNE fois
+    (``reprise_a_dire``, posée par le moteur et retirée ici) : le fait ``transfert_sans_reponse`` et sa consigne, avant celle du geste."""
+    if not e.pop("reprise_a_dire", None):
+        return retour
+    a_faire = retour.get("a_faire")
+    return {**retour, "faits": {**(retour.get("faits") or {}), "transfert_sans_reponse": True}, "a_faire": f"{A_FAIRE_DE_LA_REPRISE}. {a_faire}" if a_faire else A_FAIRE_DE_LA_REPRISE}
+
+
 def refuse_a_dire(dernier: Any) -> bool:
     """Le dernier retour du module est un refus que le modèle doit dire : un refus ou un introuvable, la capacité non réglée. Rien pour le reste."""
     if dernier is None:
@@ -770,6 +780,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
     e = moteur.etat_du_dossier(ctx.fiche)
     appelant = moteur.Appelant(numero_e164((ctx.appel or {}).get("caller_number")), str(ctx.run_id) if getattr(ctx, "run_id", None) else None)
     e["numero_affiche"] = bool(appelant.telephone_affiche)
+    e["transfert"] = etat_du_transfert(ctx)   # V-7 : ``possible``, ``echoue`` (personne n'a décroché) ou ``impossible`` : ce que le moteur sait du transfert pour un grand groupe
     try:
         async with registre_des_sources.ouvrir((ctx.reglages or {}).get(SOURCE_DE_L_OUTIL), ctx) as source:
             if action.nom == "lire":
@@ -782,7 +793,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
                                            reglages=getattr(ctx, "reglages", None), configurations=getattr(ctx, "configurations", None),
                                            phrase_du_code=getattr(ctx, "phrase_du_code", None))
                 vu_avant = DU.ce_qui_se_voit(e)
-                retour = await executer_la_fiche_de_reservation(dict(arguments or {}), contexte)
+                retour = _avec_la_reprise(await executer_la_fiche_de_reservation(dict(arguments or {}), contexte), e)
                 retour = DU.constater(retour, vu_avant, e, valeur_du_manque, seuil_de_sortie(contexte.configurations, CLE_RESERVATION_BOUCLE, DEFAULT_RESERVATION_BOUCLE_FOIS_AVANT_LA_SORTIE))  # B2 : ce qui est dû, comme la commande (même faute, même traitement)
                 _poser_l_issue_de_la_fiche(ctx, contexte.operations)
                 await _dire_au_flux(ctx, source, contexte.operations)

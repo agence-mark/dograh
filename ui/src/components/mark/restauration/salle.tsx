@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -485,7 +486,7 @@ function Creneaux({ etab, rendu, editable, apres }: { etab: number; rendu: Salle
     const { langue } = useLangue();
     const [grille, setGrille] = useState<boolean[][]>(() => grilleDe(rendu.services));
     const [tranches, setTranches] = useState<Tranche[]>(() => rendu.durees.map((d) => ({ de: d.couverts_min, a: d.couverts_max, minutes: d.duree_minutes })));
-    const [regles, setRegles] = useState(() => ({ delai: rendu.regles.delai_minimal / 60, jours: rendu.regles.jours_a_l_avance, taille: rendu.regles.couverts_max_groupe ?? 0 }));
+    const [regles, setRegles] = useState(() => ({ delai: rendu.regles.delai_minimal / 60, jours: rendu.regles.jours_a_l_avance, taille: rendu.regles.couverts_max_groupe ?? 0, passerParUnePersonne: rendu.regles.passer_d_abord_par_une_personne }));
     const [modifie, setModifie] = useState(false);
     const [enCours, setEnCours] = useState(false);
     const peinture = useRef<boolean | null>(null);
@@ -502,7 +503,7 @@ function Creneaux({ etab, rendu, editable, apres }: { etab: number; rendu: Salle
         const r = await ecrireLesCreneaux(etab, {
             services: servicesDe(grille, rendu.services),
             durees,
-            regles: { delai_minimal: Math.round(regles.delai * 60), jours_a_l_avance: regles.jours, couverts_max_groupe: regles.taille > 0 ? regles.taille : null } satisfies Partial<ReglesDeSalle>,
+            regles: { delai_minimal: Math.round(regles.delai * 60), jours_a_l_avance: regles.jours, couverts_max_groupe: regles.taille > 0 ? regles.taille : null, passer_d_abord_par_une_personne: regles.passerParUnePersonne } satisfies Partial<ReglesDeSalle>,
         });
         setEnCours(false);
         if (r.error || !r.data) {
@@ -578,7 +579,7 @@ function Creneaux({ etab, rendu, editable, apres }: { etab: number; rendu: Salle
                         {([
                             ["delai", t("Réserver au moins", "Book at least"), regles.delai, t("h à l'avance", "h ahead"), (v: number) => majRegles({ delai: v })],
                             ["jours", t("Réserver au plus", "Book at most"), regles.jours, t("jours à l'avance", "days ahead"), (v: number) => majRegles({ jours: v })],
-                            ["taille", t("Groupe le plus grand (0 : sans limite)", "Largest group (0: no limit)"), regles.taille, t("pers.", "ppl"), (v: number) => majRegles({ taille: v })],
+                            ["taille", t("Grand groupe : plus de (0 : aucun)", "Large group: more than (0: none)"), regles.taille, t("pers.", "ppl"), (v: number) => majRegles({ taille: v })],
                         ] as const).map(([id, lib, val, unite, changer]) => (
                             <div key={id} className="contents">
                                 <Label htmlFor={`regle-${id}`}>{lib}</Label>
@@ -587,6 +588,11 @@ function Creneaux({ etab, rendu, editable, apres }: { etab: number; rendu: Salle
                             </div>
                         ))}
                     </div>
+                    <div className="flex items-center gap-3 text-sm">
+                        <Switch id="regle-passer-d-abord" checked={regles.passerParUnePersonne} disabled={!editable} onCheckedChange={(v) => majRegles({ passerParUnePersonne: v })} />
+                        <Label htmlFor="regle-passer-d-abord">{t("Un grand groupe passe d'abord par une personne", "A large group goes through a person first")}</Label>
+                    </div>
+                    <p className="text-xs text-muted-foreground">{t("Éteint : l'agent réserve s'il y a la place, sinon il passe le restaurant. Allumé : il passe d'abord le restaurant ; si personne ne répond, il prend la réservation.", "Off: the agent books if there is room, otherwise it transfers to the restaurant. On: it transfers first; if nobody answers, it takes the booking.")}</p>
                 </section>
                 {editable && <div className="flex justify-end @3xl:col-span-2"><Button disabled={!modifie || enCours} onClick={() => void enregistrer()}>{t("Enregistrer", "Save")}</Button></div>}
             </div>

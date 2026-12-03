@@ -94,12 +94,14 @@ async def test_une_lecture_de_reservation_ne_touche_pas_au_fait_bloquant_d_une_c
     assert r["statut"] == "LU" and essai.fiche_de_l_appel[CLE_FAIT_BLOQUANT] == commande
 
 
-async def test_mini_dialogue_groupe_trop_grand_le_repli_offre_un_message_a_l_equipe(salle, monkeypatch):
-    """R = A. Client « On sera vingt-cinq. », le modèle se tait deux fois : le repli ne renvoie pas la personne au restaurant qu'elle a déjà au téléphone, il pose l'offre en question."""
+async def test_mini_dialogue_grand_groupe_sans_place_le_repli_offre_un_message_a_l_equipe(salle, monkeypatch):
+    """R = A, V-7 (remplace RE-5, décision d'Evan 02/12 ; avant : « groupe trop grand » à vingt-cinq). Client « On sera huit. », plus grand que le seuil, aucune table de huit, aucun numéro de transfert : le modèle se tait
+    deux fois, le repli ne renvoie pas la personne au restaurant qu'elle a déjà au téléphone, il pose l'offre en question."""
     essai = EssaiReservation(salle, monkeypatch)
-    await essai.tour(MOTS, personnes=25, jour="samedi", heure="vingt heures", nom="Alice")
+    await essai.tour(MOTS, personnes=8, jour="samedi", heure="vingt heures", nom="Alice")
     consigne = _consigne(essai)
-    assert consigne["a_dire"][0]["statut_du_module"] == "REFUSEE" and consigne["a_dire"][0]["faits"]["maximum"] == 6, consigne  # le maximum est le fait que le modèle dit
+    assert consigne["a_dire"][0]["statut_du_module"] == "REFUSEE" and consigne["a_dire"][0]["faits"]["transfert"] == "impossible", consigne  # le transfert impossible est le fait que le modèle dit
+    assert "maximum" not in consigne["a_dire"][0]["faits"], consigne
     assert "appeler le restaurant" not in str(consigne)  # le modèle propose le message à l'équipe d'après les faits, le code ne dit rien
 
 
@@ -116,9 +118,9 @@ async def test_mini_dialogue_capacite_non_reglee_la_consigne_et_le_texte_nomment
 
 
 async def test_dans_un_meme_tour_un_refus_puis_une_reservation_enregistree_le_repli_ne_redit_pas_le_refus(salle, monkeypatch):
-    """Le fait bloquant du refus ne survit pas à ce qui le remplace dans le même tour : la réservation est relue sans refus, le repli ne dit plus « groupe trop grand »."""
+    """Le fait bloquant du refus ne survit pas à ce qui le remplace dans le même tour : la réservation est relue sans refus, le repli ne dit plus « pas de place pour ce groupe » (V-7 : huit personnes, ex-« groupe trop grand »)."""
     essai = EssaiReservation(salle, monkeypatch)
-    await essai.dit(MOTS).fiche(personnes=25, jour="samedi", heure="vingt heures", nom="Alice")
+    await essai.dit(MOTS).fiche(personnes=8, jour="samedi", heure="vingt heures", nom="Alice")
     assert faits_du_fait_bloquant(essai.fiche_de_l_appel), "le refus est bien posé"
     r = await essai.fiche(personnes=4, jour="samedi", heure="vingt heures", nom="Alice")
     assert r["statut"] != "REFUSEE" and r["question"]["type"] == "recapitulatif", r
@@ -136,9 +138,9 @@ async def test_mini_dialogue_pizza_au_homard_et_table_la_commande_refusee_reste_
 
 
 async def test_une_fiche_de_commande_sans_refus_ne_retire_pas_le_refus_de_la_table(salle, monkeypatch):
-    """R5 (b), ordre inverse : le refus de la réservation reste quand la porte de la commande pose « aucun »."""
+    """R5 (b), ordre inverse : le refus de la réservation reste quand la porte de la commande pose « aucun » (V-7, remplace RE-5 : huit personnes sans place au lieu de vingt-cinq « trop grand »)."""
     essai = EssaiReservation(salle, monkeypatch)
-    await essai.dit(MOTS).fiche(personnes=25, jour="samedi", heure="vingt heures", nom="Alice")
+    await essai.dit(MOTS).fiche(personnes=8, jour="samedi", heure="vingt heures", nom="Alice")
     refus = faits_du_fait_bloquant(essai.fiche_de_l_appel)
     assert refus
     poser_le_fait_bloquant(essai.fiche_de_l_appel, None, "commande")  # ce que fait la porte de la commande au début d'une fiche (porte.py)
@@ -150,7 +152,7 @@ async def test_les_deux_refus_du_tour_sont_dits_ensemble_dans_l_ordre_d_ecriture
     essai = EssaiReservation(salle, monkeypatch)
     essai.dit(MOTS)
     poser_le_fait_bloquant(essai.fiche_de_l_appel, essai.fiche_de_l_appel[CLE_DU_TOUR], "commande", [HOMARD])
-    await essai.fiche(personnes=25, jour="samedi", heure="vingt heures", nom="Alice")
+    await essai.fiche(personnes=8, jour="samedi", heure="vingt heures", nom="Alice")   # V-7 (remplace RE-5) : huit personnes, sans place, au lieu de vingt-cinq « trop grand »
     faits = faits_du_fait_bloquant(essai.fiche_de_l_appel)
     assert len(faits) == 2 and faits[0] == HOMARD and faits[1]["statut_du_module"] != HOMARD["statut_du_module"], faits
     assert _consigne(essai)["a_dire"] == faits

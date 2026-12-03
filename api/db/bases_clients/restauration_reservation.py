@@ -6,7 +6,7 @@ connexion du rôle d'écriture, puis ``etablissement_id`` (relu côté serveur, 
 
 Règles (plan, lot 8) :
 
-- les RÈGLES d'abord (date passée, délai minimal, jour trop lointain, hors de la grille d'un service, groupe trop grand, pause), puis la
+- les RÈGLES d'abord (date passée, délai minimal, jour trop lointain, hors de la grille d'un service, pause), puis la
   CAPACITÉ calculée depuis les réservations du jour (``capacite.placer``) ; la place est REVÉRIFIÉE à l'enregistrement, dans la transaction,
   sous un verrou par établissement et par jour (deux appels simultanés ne prennent jamais la même table) ;
 - l'attribution des tables est automatique (la plus juste) ; la modification compte ses propres tables comme libres ;
@@ -39,7 +39,7 @@ NOTE_MAX = 200
 PRENOM_MAX = 60
 # Les raisons de refus (``faits.detail``), dites au portail comme à l'agent : une liste fermée.
 RAISONS = frozenset(
-    {capacite.PASSE, capacite.TROP_TOT, capacite.TROP_LOIN, capacite.HORS_SERVICE, capacite.GROUPE_TROP_GRAND, capacite.FERME, capacite.COMPLET,
+    {capacite.PASSE, capacite.TROP_TOT, capacite.TROP_LOIN, capacite.HORS_SERVICE, capacite.FERME, capacite.COMPLET,
      "type_ferme", "plus_modifiable", "passee"}
 )
 
@@ -47,16 +47,6 @@ RAISONS = frozenset(
 def _refus(detail: str, **plus: Any) -> Resultat:
     faits = {"raison": "autre", "detail": detail, **plus}
     return Resultat("REFUSEE", faits)
-
-
-def _groupe_trop_grand(maximum: int | None) -> Resultat:
-    """Le refus d'un groupe trop grand : son ``maximum`` ; la suite (l'équipe, un message proposé) est une consigne de la porte (``reservation/lire.A_FAIRE_DU_GROUPE``, C7 B9)."""
-    return _refus(capacite.GROUPE_TROP_GRAND, maximum=maximum)
-
-
-def _refus_de_place(raison: str, regles: Regles) -> Resultat:
-    """Le refus que rend ``capacite.placer`` : le groupe trop grand porte son maximum et sa suite, les autres leur seule raison."""
-    return _groupe_trop_grand(regles.effectif_max) if raison == capacite.GROUPE_TROP_GRAND else _refus(raison)
 
 
 @dataclass(frozen=True)
@@ -129,7 +119,6 @@ async def _salle(connexion: asyncpg.Connection, etablissement_id: int, debut_jou
         plans_du_soir=salle.plans,
         delai_minimal=regle["delai_minimal"] if regle else 0,
         jours_a_l_avance=regle["jours_a_l_avance"] if regle else None,
-        effectif_max=regle["couverts_max_groupe"] if regle else None,
         effectif_max_par_creneau=regle["couverts_max_creneau"] if regle else None,
         effectif_simultane=regle["couverts_simultanes"] if regle else None,
         pause_jusqu_a=type_["pause_jusqu_a"] if type_ else None,
@@ -229,23 +218,23 @@ async def capacite_du_jour(
         return Resultat("OK", {"creneaux": [], "duree_minutes": duree_minutes, "raison": "type_ferme"})
     if capacite.capacite_manquante(unites, regles):
         return Resultat("INCOMPLETE", {}, "", "capacite")
-    if regles.effectif_max is not None and couverts > regles.effectif_max:
-        return _groupe_trop_grand(regles.effectif_max)
     libres = capacite.creneaux_libres(jour, couverts, duree_minutes, unites, occupations, services, fuseau, maintenant_, regles)
     return Resultat("OK", {"creneaux": libres, "duree_minutes": duree_minutes, "complet": not libres})
 
 
-async def groupe_trop_grand(connexion: asyncpg.Connection, etablissement_id: int, couverts: int) -> Resultat | None:
-    """Le plus grand groupe que l'agent prend (règle de l'établissement) : ``REFUSEE`` (``groupe_trop_grand``, ``maximum``, la suite : l'équipe) dès que le
-    nombre est dit, avant le jour et l'heure ; ``None`` quand le groupe passe ou qu'aucun maximum n'est réglé. Lu une fois par appel (``stable``)."""
+async def grand_groupe(connexion: asyncpg.Connection, etablissement_id: int, couverts: int) -> dict[str, Any] | None:
+    """V-7 (remplace RE-5) : plus aucun refus. Dit si ``couverts`` est un grand groupe, c'est-à-dire plus que le seuil réglé (``couverts_max_groupe``) : ``{seuil, passer_d_abord}``
+    (``passer_d_abord`` : le réglage « passer d'abord par une personne », éteint par défaut). ``None`` : un groupe comme les autres (ou aucun seuil réglé). Lu une fois par appel (``stable``)."""
 
-    async def lire() -> int | None:
-        return await connexion.fetchval("SELECT couverts_max_groupe FROM mark.resto_regle_reservation WHERE site_id = $1", etablissement_id)
+    async def lire() -> tuple[int | None, bool]:
+        r = await connexion.fetchrow(
+            "SELECT couverts_max_groupe, passer_d_abord_par_une_personne FROM mark.resto_regle_reservation WHERE site_id = $1", etablissement_id)
+        return (r["couverts_max_groupe"], bool(r["passer_d_abord_par_une_personne"])) if r else (None, False)
 
-    maximum = await stable(connexion, ("groupe_max", etablissement_id), lire)
-    if maximum is None or not isinstance(couverts, int) or couverts <= maximum:
+    seuil, passer_d_abord = await stable(connexion, ("grand_groupe", etablissement_id), lire)
+    if seuil is None or not isinstance(couverts, int) or couverts <= seuil:
         return None
-    return _groupe_trop_grand(maximum)
+    return {"seuil": seuil, "passer_d_abord": passer_d_abord}
 
 
 async def creer_reservation(
@@ -301,7 +290,7 @@ async def creer_reservation(
             return Resultat("DEJA_FAIT", faits)
         raison, tables = capacite.placer(debut, duree, couverts, unites, occupations, services, fuseau, maintenant_, regles)
         if raison != "ok":
-            refus = _refus_de_place(raison, regles)
+            refus = _refus(raison)
             propositions = (
                 await _propositions(connexion, etablissement_id, debut, couverts, duree, fuseau, maintenant_, salle=salle)
                 if raison in (capacite.COMPLET, capacite.HORS_SERVICE) else []
@@ -376,7 +365,7 @@ async def modifier_reservation(
                     await _propositions(connexion, etablissement_id, nouveau_debut, couverts, duree, fuseau, maintenant_, ignorer=numero, salle=salle)
                     if raison in (capacite.COMPLET, capacite.HORS_SERVICE) else []
                 )
-                return _avec_propositions(_refus_de_place(raison, regles), propositions)
+                return _avec_propositions(_refus(raison), propositions)
             tables = list(attribuees)
         ligne = await connexion.fetchrow(
             "UPDATE mark.resto_reservation SET debut = $3, duree_minutes = $4, couverts = $5, prenom = $6, note = $7, table_ids = $8 "

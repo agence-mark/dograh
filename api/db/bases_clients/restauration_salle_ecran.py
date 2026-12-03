@@ -80,6 +80,7 @@ async def salle_pour_l_ecran(connexion: asyncpg.Connection, etablissement_id: in
     regles = {
         "delai_minimal": r["delai_minimal"] if r else 60, "jours_a_l_avance": r["jours_a_l_avance"] if r else 30,
         "couverts_max_groupe": r["couverts_max_groupe"] if r else None, "couverts_max_creneau": r["couverts_max_creneau"] if r else None,
+        "passer_d_abord_par_une_personne": bool(r["passer_d_abord_par_une_personne"]) if r else False,
     }
     reservations = []
     for x in await connexion.fetch(

@@ -63,6 +63,7 @@ export interface ReglesDeSalle {
     jours_a_l_avance: number;
     couverts_max_groupe: number | null;
     couverts_max_creneau: number | null;
+    passer_d_abord_par_une_personne: boolean;
 }
 export type StatutReservation = "confirmee" | "honoree" | "absente";
 export interface ReservationLue {
