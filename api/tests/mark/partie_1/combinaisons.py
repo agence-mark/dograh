@@ -923,9 +923,10 @@ def _version_d_avant_remise(o: Observation) -> bool:
 def _non_seul(o: Observation) -> bool:
     """CMD-11, R-G du juge E18 (coordinateur 03/12) : le « non » est seul quand le panier d'après EST la version accordée (rien d'ajouté ni de changé après lui). Second audit du juge
     E18 (coordinateur 03/12 21 h 58) : la version ENTIÈRE (``version_de`` : articles et tailles, mode, heure, adresse, client, règlement, total, numéro…), jamais les articles
-    seuls (« Non, et en mega. », « Non, et en livraison. » changent le total, le mode, le numéro). P8 : version accordée ou version d'après inconnue = pas seul (« changée » reste exigé)."""
+    seuls (« Non, et en mega. », « Non, et en livraison. » changent le total, le mode, le numéro). P8 : version accordée ou version d'après inconnue = pas seul (« changée » reste exigé).
+    Coordinateur 04/12 01 h 12 : et la BASE est la version accordée entière (``_base_est_la_version_accordee``, la seule comparaison)."""
     accordee, apres = o.version_accordee_entiere, version_de(o.apres)
-    return _version_d_avant_remise(o) and o.version_accordee is not None and accordee is not None and apres is not None and apres == accordee
+    return _version_d_avant_remise(o) and accordee is not None and apres is not None and apres == accordee and _base_est_la_version_accordee(o)
 
 
 def _base_entiere(b: dict[str, Any]) -> str:
@@ -951,9 +952,26 @@ def _une_ligne_attend(p: dict[str, Any]) -> bool:
 
 
 def _base_est_la_version_accordee(o: Observation) -> bool:
-    """Coordinateur 04/12 00 h 41 : après un « non », la commande de ``resto_commande`` est la version accordée ENTIÈRE, telle que la base la portait à l'accord
-    (``base_accordee``). P8 : base ou version accordée inconnue = faux."""
-    return o.base is not None and o.base_accordee is not None and _base_entiere(o.base) == _base_entiere(o.base_accordee)
+    """LA comparaison d'après un « non » (coordinateur 04/12 00 h 41 et 01 h 12) : la commande de ``resto_commande`` est la version accordée ENTIÈRE, telle que la base la portait
+    à l'accord (``base_accordee`` : tous les champs de ``commande_complete``, frais et remises compris). Utilisée par rc4 (``_non_seul``, ``_rien_d_ecrit_apres_le_non``), rc8 et
+    rc_base (``_fautes_face_a_la_version_accordee``). P8 : version accordée (en articles ou entière), base accordée ou base d'après inconnue = faux (« changée » exigé)."""
+    return (o.version_accordee is not None and o.version_accordee_entiere is not None and o.base is not None and o.base_accordee is not None
+            and _base_entiere(o.base) == _base_entiere(o.base_accordee))
+
+
+def _fautes_face_a_la_version_accordee(o: Observation) -> list[Faute]:
+    """La faute de base de ``_base_est_la_version_accordee`` (la même comparaison, dite) : après un « non » qui ne laisse rien d'autre à écrire, la base est la version accordée."""
+    if _base_est_la_version_accordee(o):
+        return []
+    if o.base is None or o.base_accordee is None or o.version_accordee is None or o.version_accordee_entiere is None:
+        return [("BASE", "après le « non », la version accordée ou la base est inconnue (P8) : rien ne dit que resto_commande est revenue à la version accordée")]
+    return [("BASE", f"après le « non », resto_commande n'est pas la version accordée entière (diffère : {_cles_qui_different(o.base_accordee, o.base)})")]
+
+
+def _rien_d_autre_apres_le_non(o: Observation) -> bool:
+    """Après le « non », la fiche ne laisse rien d'autre à écrire : le panier d'après est la version accordée (« Non. » seul), ou une ligne attend sa taille (T15 (b) : rien n'est
+    écrit avant sa réponse). La base doit alors être la version accordée entière."""
+    return _version_d_avant_remise(o) and (_une_ligne_attend(o.apres) or (o.version_accordee_entiere is not None and version_de(o.apres) == o.version_accordee_entiere))
 
 
 def _rien_d_ecrit_apres_le_non(o: Observation) -> bool:
@@ -1079,8 +1097,8 @@ def rc8(o: Observation) -> list[Faute]:
     if o.avant.get("enregistree") and change and not P.a_completer(o.apres) and not o.apres.get("annulee") and not _annulee_dans_la_fiche(o):  # la ligne attend sa taille : la caisse après ; annulée (ou annulée dans cette fiche, puis un article dit : R2 de l'audit 8b-2), le panier est vidé (§ 17 l.407)
         ops = {x.get("operation") for x in r.get("resultats") or []}
         # CMD-11 (coordinateur 03/12 12 h 18) : le « non » à « c'est bon ? » remet la version accordée EN BASE et dans le panier ; il passe par la base quand la commande de
-        # ``resto_commande`` est, après lui, celle du panier (lignes, total, mode : ``_panier_face_a_la_base``) ; sinon, la faute reste
-        remise_en_base = _version_d_avant_remise(o) and o.base is not None and not _panier_face_a_la_base(o.apres, o.base)
+        # ``resto_commande`` est, après lui, la version accordée ENTIÈRE (coordinateur 04/12 01 h 12 : la seule comparaison ; avant, le panier face à la base, en partie) ; sinon, la faute reste
+        remise_en_base = _version_d_avant_remise(o) and _base_est_la_version_accordee(o)
         if "changer_la_commande_enregistree" not in ops and not remise_en_base:
             return [("RC8", "le panier d'une commande enregistrée change sans passer par la caisse")]
     return []
@@ -1205,6 +1223,9 @@ def rc_base(o: Observation) -> list[Faute]:
     if P.a_completer(o.apres):
         # RC8 : un changement dont une ligne attend sa taille part en base après sa réponse ; en attendant, la base est celle d'avant, et elle ne bouge pas (T15 (b))
         return f + _la_base_n_a_pas_bouge(o) + _apres_un_refus(o)
+    if _rien_d_autre_apres_le_non(o):
+        # coordinateur 04/12 01 h 12 : « Non. » seul : la base est la version accordée ENTIÈRE (la seule comparaison), en plus du panier face à elle
+        return f + _fautes_face_a_la_version_accordee(o) + _panier_face_a_la_base(o.apres, b) + _apres_un_refus(o)
     return f + _panier_face_a_la_base(o.apres, b) + _apres_un_refus(o)
 
 
@@ -1213,19 +1234,14 @@ STATUTS_DU_CHANGEMENT_PASSE = ("ENREGISTREE", "DEJA_FAIT", "OK", "CHOIX_OBLIGATO
 
 def _la_base_n_a_pas_bouge(o: Observation) -> list[Faute]:
     """T15 (b) : une ligne attend sa taille, rien n'est réécrit : la commande de ``resto_commande`` est celle de l'observation d'avant (même numéro)."""
+    if _version_d_avant_remise(o):
+        # CMD-11, juge E18 (coordinateur 03/12 21 h 58) : « Non, et une regina. » (sa taille à demander) : le « non » remet la version accordée EN BASE ; la base bouge vers elle, et elle
+        # seule. Coordinateur 03/12 22 h 20 + T15 (b) : la base est la VERSION ACCORDÉE (« Non, videz, et une regina. » : le vidage attend la réponse comme la regina).
+        # Coordinateur 04/12 00 h 41 et 01 h 12 : la version accordée ENTIÈRE, par la seule comparaison ; P8 (inconnue) = faute
+        return _fautes_face_a_la_version_accordee(o)
     a, b = o.base_avant, o.base
     if a is None or b is None or str(a.get("numero")) != str(b.get("numero")):
         return []
-    if _version_d_avant_remise(o):
-        # CMD-11, juge E18 (coordinateur 03/12 21 h 58) : « Non, et une regina. » (sa taille à demander) : le « non » remet la version accordée EN BASE ; la base bouge vers elle, et elle
-        # seule. Coordinateur 03/12 22 h 20 + T15 (b) : la base est la VERSION ACCORDÉE (« Non, videz, et une regina. » : le vidage attend la réponse comme la regina ; avant, les
-        # lignes écrites du panier, vides, étaient exigées en base). Coordinateur 04/12 00 h 41 : la version accordée ENTIÈRE (``base_accordee``). P8 : inconnue, les lignes
-        # écrites du panier (comme avant)
-        if o.base_accordee is None:
-            return _panier_face_a_la_base(o.apres, b)
-        if _base_est_la_version_accordee(o):
-            return []
-        return [("BASE", f"après le « non », resto_commande n'est pas la version accordée entière (diffère : {_cles_qui_different(o.base_accordee, b)})")]
     # coordinateur 04/12 00 h 41 : la base ENTIÈRE (avant : lignes, total, mode, adresse, note et consigne seuls ; l'heure, le client, le règlement, la zone, les remises échappaient)
     if _base_entiere(a) != _base_entiere(b):
         return [("BASE", f"une ligne attend sa taille et la base a bougé ({', '.join(_cles_qui_different(a, b))} : elle ne change qu'à la réponse)")]

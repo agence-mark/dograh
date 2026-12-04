@@ -199,9 +199,11 @@ def _non_au_changement(faits: dict, a_faire: str | None, textes: dict | None = N
     apres = {"enregistree": {"numero": "n1", "numero_court": "T1", "total": 1090}, "lignes": [ligne], "mode": "emporter"}
     base = {"numero": "n1", "statut": "retenue", "total": base_total, "mode": "emporter", "lignes": [{"code_caisse": "PIZ-MARGHERITA-NORMALE", "quantite": base_lignes}]}
     retour = {"resultats": [{"operation": "reponse", "faits": faits}], "a_faire": a_faire}
-    # décor : la version accordée que le juge tenait (une margherita, à emporter, T1, 10,90 €), en articles et entière (juge E18, coordinateur 03/12 21 h 58)
+    # décor : la version accordée que le juge tenait (une margherita, à emporter, T1, 10,90 €), en articles et entière (juge E18, coordinateur 03/12 21 h 58), et telle que la base
+    # la portait à l'accord (coordinateur 04/12 01 h 12 : la base se compare à elle, entière)
+    accordee = {**base, "total": 1090, "lignes": [{"code_caisse": "PIZ-MARGHERITA-NORMALE", "quantite": 1}]}
     return _observation(geste="G24", avant=avant, apres=apres, retour=retour, textes=textes or {}, fiche={"reponse": {"question_id": "Q-4", "sens": sens}}, base=base,
-                        version_accordee=C.Counter({C.MARGHERITA: 1}), version_accordee_entiere=C.version_de(apres))
+                        version_accordee=C.Counter({C.MARGHERITA: 1}), version_accordee_entiere=C.version_de(apres), base_accordee=accordee)
 
 
 def test_cmd11_le_non_au_changement_se_juge_par_son_fait_et_par_la_base_vu_rouge(monkeypatch):
@@ -325,6 +327,8 @@ def test_cmd11_non_vider_et_une_ligne_qui_attend_sa_taille_vu_rouge(monkeypatch)
     assert C.rc4(pas_revenue), "la base n'est pas la version accordée : le « non » n'est pas « sans rien après », « changée » reste exigé"
     # règle 2 (coordinateur 04/12 00 h 41 : la base se compare à la version accordée ENTIÈRE, ``base_accordee``) : l'inconnu P8 est celui de la base accordée
     assert C.rc4(dataclasses.replace(juste, base_accordee=None)), "P8 : base de la version accordée inconnue, « changée » reste exigé"
+    # coordinateur 04/12 01 h 12 : l'attendu P8 retiré (e3856c27d) est remis
+    assert C.rc4(dataclasses.replace(juste, version_accordee_entiere=None)), "P8 : version accordée inconnue, « changée » reste exigé"
 
 
 @pytest.mark.parametrize("cle,valeur", [("heure_voulue", "20:00"), ("paiement", {"moyens": [{"moyen": "especes", "montant": 2180}]}), ("note", "sans oignons"),
