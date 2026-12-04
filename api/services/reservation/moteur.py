@@ -219,10 +219,12 @@ async def _places_du_changement(source: Source, etat: dict[str, Any], grand: dic
     """F18 (Q-N6, en attendant Pierre ; famille : réglage éteint, allumé, après un transfert raté) : un changement vers un grand groupe lit ses places AVANT la relecture, ses propres tables
     comptées libres (``disponibilites_pour_un_changement``), comme créer (second audit V-7 (1)) : aucune place du jour, le chemin « pas de place » ; l'heure prise, l'horaire libre le plus proche
     (Pierre 03/12) ; la place inconnue (durée non réglée) : le transfert d'abord reste s'il est à proposer (13 h 02). Jamais « Je prends : quatorze, c'est bon ? » puis « pas de place ».
-    ``None`` : la relecture suit. Un groupe ordinaire, ou une source qui ne sait pas compter ses tables libres : la règle d'avant (transfert d'abord seul, place revérifiée à l'écriture)."""
+    ``None`` : la relecture suit. Un groupe ordinaire (Q-N6, Pierre 04/12 10 h 19) : la même lecture avant la relecture ; l'heure prise, les horaires libres les plus proches
+    (« Cinq à vingt heures, c'est complet, j'ai vingt heures trente, ça vous va ? »), aucun libre du jour, « complet » sans horaire ; une base qui ne répond pas « OK » : la relecture suit,
+    la place revérifiée à l'écriture (règle d'avant). Une source qui ne sait pas compter ses tables libres : la règle d'avant."""
     lire = getattr(source, "disponibilites_pour_un_changement", None)
     debut, personnes = changements.get("debut") or r.get("debut"), changements.get("personnes", r.get("personnes"))
-    if grand is None or lire is None or not r.get("numero") or not isinstance(debut, datetime):
+    if lire is None or not r.get("numero") or not isinstance(debut, datetime):
         return _a_passer_d_abord(etat, grand)
     # le jour au fuseau du lieu : celui de l'heure dite (résolue à l'heure du lieu), sinon celui de la réservation, relu par la source
     jour = changements["debut"].date() if changements.get("debut") else jour_de(await source.resoudre_une_date(str(r.get("jour_dit") or ""), None))
@@ -232,11 +234,13 @@ async def _places_du_changement(source: Source, etat: dict[str, Any], grand: dic
     duree = None if "personnes" in changements else r.get("duree_minutes")
     libres = await lire(r["numero"], jour, personnes, duree)
     if libres.statut != "OK":
+        if grand is None:
+            return None   # groupe ordinaire : la relecture suit, l'écriture revérifie la place (règle d'avant)
         return _a_passer_d_abord(etat, grand) if _transfert_a_proposer(etat, grand) else _suite_du_grand_groupe(etat, grand, libres)
     creneaux = libres.faits.get("creneaux") or []
     if not any(c["debut"] == debut for c in creneaux):
         etat.pop(TRANSFERT_D_ABORD_DEMANDE, None)   # le transfert qui suit (client qui refuse l'horaire, ou pas de place) est un transfert ordinaire
-        return _sans_place(etat, grand) if not creneaux else _complet(creneaux, debut, etat, grand)
+        return (_sans_place(etat, grand) if not creneaux else None) or _complet(creneaux, debut, etat, grand)
     return _a_passer_d_abord(etat, grand)
 
 

@@ -35,6 +35,7 @@ from api.services.commande import registre as RQ
 from api.services.restauration.caisse.prises import hubrise_traduction as HT
 from api.services.restauration.caisse.prises import ticket as TICKET
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
+from api.tests.mark.partie_1.aides_canaux_du_restaurant import allumer_sms_et_courriel
 from api.tests.mark.partie_1.porte_essai import Essai
 from api.tests.mark.partie_1.test_p1f_lot10b_c_audit_pierre import CASE_GARDER
 from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import (
@@ -215,8 +216,11 @@ async def test_ticket_d_une_commande_annulee_ne_s_imprime_pas(essai_de):
 
 
 async def test_portail_l_ancienne_annulee_sans_alerte(essai_de, monkeypatch):
-    """Le portail (le classeur est maître) : l'ancienne annulée chez nous est annulée partout ; rien n'est gardé « à dire » à une caisse, aucune alerte au restaurant."""
+    """Le portail (le classeur est maître) : l'ancienne annulée chez nous est annulée partout ; rien n'est gardé « à dire » à une caisse, aucune alerte au restaurant.
+    P14 (lot 3) : SMS et courriel au restaurant sont éteints par défaut ; le décor les allume (règle 2 : décor) et l'alerte est aussi cherchée au portail (A-1, toujours
+    allumé) : sans quoi « aucune alerte » passait même si une alerte partait (plan du lot 4 § 2 bis, « test vidé par P14 »)."""
     alertes = _alertes(monkeypatch)
+    allumer_sms_et_courriel(monkeypatch)
     e1, ancienne, _ = await premiere_commande(essai_de, envoyer=False)
     await e1.monde.c.execute(
         "INSERT INTO mark.resto_liaison (site_id, prise) VALUES ($1, 'portail') ON CONFLICT (site_id) DO UPDATE SET prise = 'portail'", e1.monde.a)
@@ -227,6 +231,8 @@ async def test_portail_l_ancienne_annulee_sans_alerte(essai_de, monkeypatch):
     apres = await ligne(e2, ancienne)
     assert apres["statut"] == "annulee" and apres["annulation_a_dire_le"] is None, apres
     assert alertes == []
+    au_portail = await e1.monde.c.fetch("SELECT raison, numero FROM mark.resto_alerte WHERE site_id = $1", e1.monde.a)
+    assert [dict(r) for r in au_portail] == [], au_portail
 
 
 # --------------------------------------------------------------------------- point 13

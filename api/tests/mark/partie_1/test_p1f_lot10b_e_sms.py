@@ -13,7 +13,7 @@ en chaînes (jamais par les constantes neuves) : le test est rouge par son asser
 |---|---|---|
 | X22 | ``test_sms_du_changement_suit_la_confirmation`` | éteint : rien ; allumé : un ``commande_modifiee`` (texte en base, sinon défaut), jamais ``commande_enregistree`` en plus |
 | X22 | ``test_sms_du_changement_une_fois_par_neuve`` | fin, filet, fin rejouée : un SMS ; deux changements : deux ; ancienne retirée : jamais « annulée » (C4) ; annulation d'un autre appel sur l'ancienne : un seul, « modifiée » (C6) |
-| X22 | ``test_sms_rien_si_la_neuve_ne_part_pas`` | ancienne relue prête : neuve annulée, aucun SMS ; neuve sans heure annoncée : aucun (C8) |
+| X22 | ``test_sms_rien_si_la_neuve_ne_part_pas`` | ancienne relue prête : neuve annulée, aucun SMS ; neuve sans heure annoncée : « modifiée » avec « heure à confirmer » (Q4-3 remplace C8) |
 | X22 | ``test_sms_au_telephone_de_la_commande`` | retrouvée depuis un autre téléphone : « modifiée » et « annulée » au téléphone de la commande, jamais celui de l'appelant ni le numéro redit sur la neuve (C5) ; non mobile : refusé |
 | X22 | ``test_sms_de_l_annulation_d_un_autre_appel`` | réglée à la fin : un SMS ; prête, ou caisse qui n'a pas reçu : aucun ; jamais envoyée : un ; commande de CET appel : aucun ; filet puis fin : un seul |
 | X22 | ``test_sms_cloisonne`` | l'interrupteur et le texte d'un autre établissement ne servent pas celui-ci (``site_id``) |
@@ -163,7 +163,8 @@ async def test_sms_rien_si_la_neuve_ne_part_pas(essai_de, envoyes, monkeypatch):
 
 
 async def test_sms_rien_si_pas_d_heure_annoncee(essai_de, envoyes):
-    """C8 : une neuve sans heure annoncée ne dit pas « prête à . » : pas de SMS « modifiée »."""
+    """C8 : une neuve sans heure annoncée ne dit jamais « prête à . ». Changé par décision (règle 2) : Q4-3 (Pierre, 03/12 15 h 05) et V-6 (Evan) : la commande sans heure a son SMS
+    « modifiée », la même phrase réglée avec « heure à confirmer » à la place de l'heure (plus le silence d'avant) ; jamais un trou vide ni une heure inventée."""
     e1, ancienne, _ = await premiere_commande(essai_de)
     await _allumer_la_confirmation(e1)
     envoyes.clear()
@@ -171,7 +172,10 @@ async def test_sms_rien_si_pas_d_heure_annoncee(essai_de, envoyes):
     await changer(e3)
     await e1.monde.c.execute("UPDATE mark.resto_commande SET heure_annoncee = NULL WHERE appel_id = $1", str(e3.ctx.run_id))
     await e3.finir_l_appel()
-    assert _de(envoyes, MODIFIEE) == [] and _de(envoyes, ENREGISTREE) == [], envoyes
+    (modifiee,) = _de(envoyes, MODIFIEE)
+    assert _de(envoyes, ENREGISTREE) == [], envoyes
+    assert modifiee["fiche"]["heure"] == FIN.HEURE_A_CONFIRMER and "heure à confirmer" in modifiee["fiche"]["heure"], modifiee
+    assert not re.search(r"\d", modifiee["fiche"]["heure"]), modifiee   # jamais une heure inventée
 
 
 async def test_sms_au_telephone_de_la_commande(essai_de, envoyes):

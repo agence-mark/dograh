@@ -113,9 +113,11 @@ def _appels(nom: str) -> list[tuple[str, ast.Call]]:
 
 
 def _corps_de_base(raison: str) -> str:
+    # Changé par décision (règle 2) : V-6 (Evan, commande sans heure) et Q4-3 (Pierre, 03/12 15 h 05, jamais une heure inventée) : une commande sans heure annoncée dit
+    # « à confirmer », plus « dès que possible » ; vérification de remplacement : ``test_ta2_lecteurs_sans_heure.py::test_courriel_du_secours_dit_heure_a_confirmer``
     return (f"La commande L12 n'a pas pu être transmise à la caisse ({raison}). Elle est enregistrée ; il faut la saisir à la main.\n"
             f"Order L12 could not be sent to the till ({raison}). It is saved; please enter it by hand.\n\n"
-            "Mode : emporter\nHeure annoncée : dès que possible\nTéléphone : +33611111111\nTotal : 12,50 €\n\n  1 x Margherita\n  2 x Tiramisu (sans cacao)\n")
+            "Mode : emporter\nHeure annoncée : à confirmer\nTéléphone : +33611111111\nTotal : 12,50 €\n\n  1 x Margherita\n  2 x Tiramisu (sans cacao)\n")
 
 
 # --------------------------------------------------------------------------- les textes par raison

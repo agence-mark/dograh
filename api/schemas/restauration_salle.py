@@ -165,6 +165,7 @@ class CommandeDeLAppel(BaseModel):
     mode: str
     heure_voulue: str | None
     heure_annoncee: str | None
+    heure_a_confirmer: bool = False  # V-6 : commande prise sans heure (ni annoncée ni voulue) ; le restaurant confirme l'heure au client
     adresse: dict[str, Any] | None
     consigne_livreur: str | None
     paiement: dict[str, Any]
