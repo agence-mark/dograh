@@ -233,11 +233,16 @@ async def _jouer(c, nom: str) -> None:
 async def test_migration_reversible(base_prete):  # noqa: F811
     """T19 : la 074 est la tête unique ; elle retire les colonnes et la table ; sa descente les recrée VIDES, exactement comme les ont créées la 026, la 030 et
     la 045 (la forme d'origine est relue sur une base remontée jusqu'à la 073 seulement) ; elle se rejoue ; la montée retire de nouveau."""
+    # Q-N10 (c), Pierre 04/12 22 h 58 (attendu changé par décision) : la 075 vient au-dessus ; la 074 n'est plus la tête (la tête unique est vérifiée par
+    # ``test_ta2_reprise1_l4_5.test_q_n10_c_migration_075``) ; décor : les plus hautes descendent d'abord, comme ``test_co1_meilleures_ventes`` (L4-3)
     numeros = [m.version for m in schema.migrations()]
-    assert numeros[-1] == RETRAIT and numeros.count(RETRAIT) == 1 and len(list(DESCENTES.parent.glob(f"{RETRAIT:03d}-*.sql"))) == 1, numeros[-3:]
+    hautes = [v for v in numeros if v > RETRAIT]
+    assert numeros.count(RETRAIT) == 1 and len(list(DESCENTES.parent.glob(f"{RETRAIT:03d}-*.sql"))) == 1, numeros[-3:]
     assert (DESCENTES / f"{RETRAIT:03d}-descente.sql").exists()
     c = await schema.connecter_proprietaire(base_prete)
     try:
+        for v in reversed(hautes):
+            await _jouer(c, f"{v:03d}-descente.sql")
         assert (await _versions(c))[-1] == RETRAIT
         retiree = await _forme(c)
         assert all(v == [] for v in retiree["colonnes"].values()), retiree["colonnes"]
@@ -256,15 +261,17 @@ async def test_migration_reversible(base_prete):  # noqa: F811
         assert all(origine["colonnes"].values()) and origine["index"] and origine["declencheurs"] and origine["securite"] and origine["politiques"], origine
 
         # Montée, descente : la forme d'origine revient, vide ; la descente se rejoue ; la montée retire de nouveau.
-        assert await schema.appliquer_migrations(c) == [RETRAIT]
+        assert await schema.appliquer_migrations(c) == [RETRAIT, *hautes]
         assert await _forme(c) == retiree
+        for v in reversed(hautes):
+            await _jouer(c, f"{v:03d}-descente.sql")
         await _jouer(c, f"{RETRAIT:03d}-descente.sql")
         assert (await _versions(c))[-1] == RETRAIT - 1
         assert await _forme(c) == origine
         assert await c.fetchval(f"SELECT count(*) FROM mark.{TABLE}") == 0
         await _jouer(c, f"{RETRAIT:03d}-descente.sql")
         assert await _forme(c) == origine
-        assert await schema.appliquer_migrations(c) == [RETRAIT]
+        assert await schema.appliquer_migrations(c) == [RETRAIT, *hautes]
         assert await _forme(c) == retiree
     finally:
         await c.close()
@@ -402,8 +409,11 @@ async def test_migration_074_un_zero_enregistre_devient_vide(base_prete):  # noq
     import asyncpg
     import pytest
 
+    hautes = [m.version for m in schema.migrations() if m.version > RETRAIT]  # décor, Q-N10 (c) : la 075 au-dessus descend d'abord et remonte avec la 074
     c = await schema.connecter_proprietaire(base_prete)
     try:
+        for v in reversed(hautes):
+            await _jouer(c, f"{v:03d}-descente.sql")
         await _jouer(c, f"{RETRAIT:03d}-descente.sql")
         origine = await _contrainte_du_delai(c)
         # faible de l'audit 3 : la contrainte « d'origine » se compare au texte de la 026 (``delai_annonce IS NULL OR delai_annonce >= 0``), pas à elle-même
@@ -413,16 +423,18 @@ async def test_migration_074_un_zero_enregistre_devient_vide(base_prete):  # noq
             "INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'z', 'z', 'Europe/Paris' FROM e RETURNING id"
         )
         await c.execute("INSERT INTO mark.resto_reglage_type (site_id, type, delai_annonce) VALUES ($1, 'emporter', 0), ($1, 'sur_place', 25)", site)
-        assert await schema.appliquer_migrations(c) == [RETRAIT]
+        assert await schema.appliquer_migrations(c) == [RETRAIT, *hautes]
         lus = {r["type"]: r["delai_annonce"] for r in await c.fetch("SELECT type, delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1", site)}
         assert lus == {"emporter": None, "sur_place": 25}, lus
         with pytest.raises(asyncpg.CheckViolationError):
             async with c.transaction():
                 await c.execute("UPDATE mark.resto_reglage_type SET delai_annonce = 0 WHERE site_id = $1 AND type = 'sur_place'", site)
+        for v in reversed(hautes):
+            await _jouer(c, f"{v:03d}-descente.sql")
         await _jouer(c, f"{RETRAIT:03d}-descente.sql")
         assert await _contrainte_du_delai(c) == ["CHECK (((delai_annonce IS NULL) OR (delai_annonce >= 0)))"]  # la contrainte de la 026 revient
         assert await c.fetchval("SELECT delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'", site) is None  # le NULL reste NULL
-        assert await schema.appliquer_migrations(c) == [RETRAIT]
+        assert await schema.appliquer_migrations(c) == [RETRAIT, *hautes]
     finally:
         await c.close()
 

@@ -90,7 +90,8 @@ async def test_donnee_b_saisie_apres_installation_passe_au_vert(db_session, base
             "genere-donnee-reservation-creneaux"} <= {s.replace("_", "-").replace(".", "-") for s in avant}, avant
     c = await schema.connecter_proprietaire(base_essai)
     try:
-        await c.execute("UPDATE mark.resto_reglage_type SET delai_annonce = 20 WHERE site_id = $1 AND type IN ('emporter', 'livraison')", etab)
+        # décor, Q-N10 (b) (Pierre 04/12 22 h 58) : le chiffre de l'emporter et du sur place ouverts est saisi
+        await c.execute("UPDATE mark.resto_reglage_type SET delai_annonce = 20 WHERE site_id = $1 AND type IN ('emporter', 'livraison', 'sur_place')", etab)
         await c.execute("INSERT INTO mark.resto_regle_reservation (site_id, couverts_simultanes) VALUES ($1, 20) ON CONFLICT (site_id) DO UPDATE SET couverts_simultanes = 20", etab)
         await c.execute("INSERT INTO mark.resto_duree_groupe (site_id, couverts_min, couverts_max, duree_minutes) VALUES ($1, 1, 20, 90)", etab)
         await c.execute("INSERT INTO mark.resto_service (site_id, nom, jours, debut, fin, pas_minutes) VALUES ($1, 'Soir', '{1,2,3}', '19:00', '22:00', 30)", etab)

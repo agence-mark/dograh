@@ -942,7 +942,9 @@ A_FAIRE_DE_LA_CHANGEE = "sa commande est changée"  # le fait accompli « chang�
 # ici à la main (jamais lu de ``porte.A_FAIRE_DES_FAITS``) ; tout autre texte (une question avec n'importe quels mots, une phrase en plus) est une faute. Avant : « demande-lui »,
 # puis une liste de mots, qui laissait passer des questions et en inventait
 TEXTES_DES_FAITS_SANS_QUESTION = {
-    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), sans prix",
+    # Q-N10 (a), Pierre 04/12 22 h 58 (attendu changé par décision, accord de Pierre) : la consigne fait citer les plats gardés ; celle d'avant (sans eux) est une faute RC4
+    # (vérification de remplacement : ``test_cloture_l4_5_reprise1_porte.test_q_n10_a_le_juge_voit_la_consigne_d_avant_fautive``)
+    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), en citant les plats gardés (faits.articles_gardes), sans prix",
     "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste",
     "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée",
 }
@@ -973,6 +975,28 @@ def _consigne_de_la_version_d_avant(a_faire: str) -> list[Faute]:
         f.append(("RC4", f"« reste comme avant » n'est pas le texte du fait seul (« {morceau} ») : le fait se dit seul, la question est celle de l'outil"))
     if A_FAIRE_DE_LA_CHANGEE in a_faire and a_faire.index(A_FAIRE_DE_LA_VERSION_D_AVANT) > a_faire.index(A_FAIRE_DE_LA_CHANGEE):
         f.append(("RC4", f"« non » puis un changement : « changée » est donné avant « reste comme avant » (a_faire : « {a_faire} »)"))
+    return f
+
+
+CONSIGNE_DES_PLATS_GARDES = "faits.articles_gardes"  # Q-N10 (a) : le fait que la consigne du « non » fait citer, écrit ici à la main (``changement.CLE_ARTICLES_GARDES``)
+
+
+def _plats_gardes_cites(o: Observation, a_faire: str, seul: bool) -> list[Faute]:
+    """Q-N10 (a), Pierre 04/12 22 h 58 et 23 h (attendu changé par décision) : au « non » à « c'est bon ? », les plats gardés sont CITÉS, jamais par une phrase exacte :
+    la consigne du fait fait citer ``faits.articles_gardes`` (le modèle les dit avec ses mots) et, le « non » seul, chaque article écrit de la version revenue (le panier
+    d'après, sans les lignes qui attendent leur taille) est présent dans ``articles_gardes`` du retour. Ex. Client « Non, finalement non. » / Agent « D'accord, je garde
+    votre margherita. »"""
+    f: list[Faute] = []
+    morceau = next((m for m in a_faire.split(" ; ") if A_FAIRE_DE_LA_VERSION_D_AVANT in m), "")
+    if morceau and CONSIGNE_DES_PLATS_GARDES not in morceau:
+        f.append(("RC4", f"« non » : la consigne ne fait pas citer les plats gardés ({CONSIGNE_DES_PLATS_GARDES}) (« {morceau} »)"))
+    if not seul:
+        return f
+    reponses = [x.get("faits") or {} for x in (o.retour or {}).get("resultats") or [] if x.get("operation") == "reponse" and (x.get("faits") or {}).get("version_d_avant_reste") is True]
+    gardes = {str(a.get("nom")) for r in reponses for a in r.get("articles_gardes") or [] if isinstance(a, dict)}
+    attendus = sorted({str(l["nom"]) for l in o.apres.get("lignes") or [] if l.get("nom") and l.get("code") and not l.get("attente")})
+    if manquants := [n for n in attendus if n not in gardes]:
+        f.append(("RC4", f"« non » : des plats gardés ne sont pas dans faits.articles_gardes : {manquants}"))
     return f
 
 
@@ -1098,6 +1122,7 @@ def rc4(o: Observation) -> list[Faute]:
         if not _version_d_avant_remise(o):
             f.append(("RC4", "un « non » à « c'est bon ? » : le retour ne porte pas le fait « version_d_avant_reste » (la version revenue n'est pas dite)"))
         f += _consigne_de_la_version_d_avant(str(r.get("a_faire") or ""))  # le fait dit, sans question, avant « changée » (coordinateur 03/12 22 h 58 et 23 h 05 bis)
+        f += _plats_gardes_cites(o, str(r.get("a_faire") or ""), seul=False)  # Q-N10 (a) : la consigne fait citer les plats gardés
     elif o.fiche is not None and apres_e and non_sans_rien_apres:
         # CMD-11 (coordinateur 03/12 12 h 18 et 13 h 12, grave : « un seul fait juste ») : au « non » SEUL à « c'est bon ? », la commande revient à la version accordée ; ce retour se dit par
         # UN seul fait au modèle, ``version_d_avant_reste``, avec sa consigne (« Je garde votre margherita. »), jamais par un fait accompli « changée » en plus.
@@ -1105,6 +1130,7 @@ def rc4(o: Observation) -> list[Faute]:
         if dit_fait := (o.textes or {}).get("fait_accompli"):
             f.append(("RC4", f"la version d'avant est remise : un fait accompli « {dit_fait} » est donné en plus de « version_d_avant_reste » (un seul fait)"))
         f += _consigne_de_la_version_d_avant(str(r.get("a_faire") or ""))  # le fait dit, sans question (coordinateur 03/12 23 h 05 bis : « Très bien, je garde votre margherita. »)
+        f += _plats_gardes_cites(o, str(r.get("a_faire") or ""), seul=True)  # Q-N10 (a) : chaque plat gardé est dans articles_gardes, la consigne les fait citer
         fait = None
     if o.fiche is not None:
         f += _fautes_des_faits_sans_question(r)  # coordinateur 04/12 03 h 26 : tout fait sans question rendu se dit par son texte seul

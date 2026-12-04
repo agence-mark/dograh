@@ -195,14 +195,15 @@ async def faits_de_l_etablissement(connexion: asyncpg.Connection, etablissement_
     les moyens de paiement et les allergènes (voir plus bas), dont la base porte une valeur par défaut qu'on ne distingue pas d'une saisie."""
     id_ = etablissement_id
     un = connexion.fetchval
-    types_ouverts_sans_delai = await un(
-        "SELECT count(*) FROM mark.resto_reglage_type WHERE site_id = $1 AND ouvert AND type IN ('emporter', 'livraison') AND delai_annonce IS NULL", id_)
-    types_ouverts = await un("SELECT count(*) FROM mark.resto_reglage_type WHERE site_id = $1 AND ouvert AND type IN ('emporter', 'livraison')", id_)
+    # Q-N10 (b), Pierre 04/12 22 h 58 : le chiffre (``delai_annonce``) est exigé pour l'emporter ET le sur place ouverts ; la livraison ne regarde que ses zones
+    # (``zones.frais_et_delai``), son ``delai_annonce`` n'est plus lu (TA-14 : la zone porte le chiffre). Aucun de ces deux types ouvert : rien à exiger ici.
+    types_au_chiffre_sans_chiffre = await un(
+        "SELECT count(*) FROM mark.resto_reglage_type WHERE site_id = $1 AND ouvert AND type IN ('emporter', 'sur_place') AND delai_annonce IS NULL", id_)
     zones = await un("SELECT count(*) FROM mark.resto_zone WHERE site_id = $1", id_)
     faits = {
         "carte": bool(await un("SELECT count(*) FROM mark.resto_produit WHERE site_id = $1 AND NOT masque", id_)),
         "horaires": bool(await horaires_du_classeur(connexion, id_)),  # 10B-f2 (D2) : ceux que lit l'état d'ouverture (la caisse quand elle fait foi, sinon la fiche)
-        "temps_de_preparation": bool(types_ouverts) and not types_ouverts_sans_delai,
+        "temps_de_preparation": not types_au_chiffre_sans_chiffre,
         "transfert": bool((await un("SELECT numero_transfert FROM mark.site WHERE id = $1", id_) or "").strip()),
         "reservation.capacite": await un("SELECT couverts_simultanes FROM mark.resto_regle_reservation WHERE site_id = $1", id_) is not None,
         "reservation.duree": bool(await un("SELECT count(*) FROM mark.resto_duree_groupe WHERE site_id = $1", id_)),

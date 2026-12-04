@@ -149,6 +149,12 @@ A_FAIRE_DE_LA_CONFIRMATION = (  # C6 n° 5 et 10 : le modèle confirme avec ses 
     "est donné : une estimation, jamais une promesse), sans prix, sans numéro de téléphone et sans question : "
     "le code dit le numéro noté s'il y en a un, le rendu de monnaie et la question juste après ta phrase"
 )
+# Faible 3 de l'audit 1 de L4-5 (coordinateur 04/12 22 h 58 ; V-6) : sans heure (aucun ``quand_dit``), la confirmation ne demande pas de dire quand elle sera prête ;
+# ce qui se dit de l'heure est la consigne du fait ``delai_renseigne`` faux (``CONSIGNE_DELAI_INCONNU``)
+A_FAIRE_DE_LA_CONFIRMATION_SANS_HEURE = (
+    "dis-lui avec tes mots que sa commande est enregistrée, sans prix, sans numéro de téléphone et sans question : "
+    "le code dit le numéro noté s'il y en a un, le rendu de monnaie et la question juste après ta phrase"
+)
 A_FAIRE_DU_CHANGEMENT = (  # C6 n° 6 : le modèle dit que la commande enregistrée est changée ; le nouveau total et la question sont dits par le code juste après sa phrase
     "dis-lui avec tes mots que sa commande est changée, sans prix et sans question : le code dit le nouveau total et la question juste après ta phrase"
 )
@@ -187,7 +193,8 @@ A_FAIRE_DES_FAITS = {  # second audit de Pierre (point 14) : un fait de 10B-c qu
     # V-6 (Evan, 02/12 ; remplace DC-1 ``heure_sans_le_delai`` et I2 ``heure_sans_le_trajet``) : le chiffre est vide, la commande est prise sans heure ; dit quand le fait est FAUX
     "delai_renseigne": INFO.CONSIGNE_DELAI_INCONNU,
     "changement_annule": "dis-lui avec tes mots que le changement est annulé : sa commande reste comme avant",
-    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), sans prix",  # 23 h 05 bis : le fait seul
+    # 23 h 05 bis : le fait seul ; Q-N10 (a), Pierre 04/12 22 h 58 : en citant les plats gardés (F16), avec ses mots
+    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), en citant les plats gardés (faits.articles_gardes), sans prix",
     CLE_HEURE_REVENUE: "dis-lui avec tes mots quand sa commande sera prête ou livrée, comme avant (faits.heure_revenue, à dire tel quel)",  # F13 (Q-N6) : l'heure qui revient au « non »
     "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste",  # 23 h 05 bis : le fait seul
     "commande_rechargee": "dis-lui avec tes mots que sa commande ne peut plus être rechargée : ne dis pas qu'elle peut encore changer",
@@ -273,7 +280,8 @@ def _textes_de_la_confirmation(p: dict[str, Any], dernier: Resultat, question_ap
     apres = (question_apres or "").strip() if CONV.question_de(p) is None else ""
     quand = (dernier.faits or {}).get("quand_dit")
     return {"suffixe": " ".join(x for x in (phrase_du_numero, phrase_du_rendu, apres) if x), "chiffres_exiges": {"quand": str(quand)} if quand else {},
-            "fait_accompli": fait_de_la_confirmation(dernier), "a_faire": A_FAIRE_DE_LA_CONFIRMATION, "confirmation_reglee": phrase_de_confirmation or ""}
+            "fait_accompli": fait_de_la_confirmation(dernier), "a_faire": A_FAIRE_DE_LA_CONFIRMATION if quand else A_FAIRE_DE_LA_CONFIRMATION_SANS_HEURE,
+            "confirmation_reglee": phrase_de_confirmation or ""}
 
 
 def _textes_du_changement(p: dict[str, Any], question_apres: str | None, phrase_du_changement: str | None, montant: bool) -> dict[str, Any]:
@@ -339,8 +347,9 @@ def textes_du_code(p: dict[str, Any], dernier: Resultat | None, nee: dict[str, A
             textes_du_changement = _a_relire(_textes_du_changement(p, question_apres, phrase_du_changement, montant=False), relu, A_FAIRE_DU_CHANGEMENT_A_RELIRE)
         else:
             # F5 (RC3) : le total n'a pas changé, le rendu de monnaie non plus : il n'est pas redit ; dit par le code après la question que le modèle pose, il la faisait tomber
+            # Faible 3 (famille, V-6) : la nouvelle heure est vide (mode sans chiffre) : la question « c'est bon ? » se pose sans demander l'heure
             textes_du_changement = _a_relire(_textes_de_la_confirmation(p, dernier, question_apres, None if relu else phrase_du_rendu, phrase_du_numero, phrase_de_confirmation), relu,
-                                             A_FAIRE_DE_L_HEURE_CHANGEE_A_RELIRE)
+                                             A_FAIRE_DE_L_HEURE_CHANGEE_A_RELIRE if (dernier.faits or {}).get("quand_dit") else A_FAIRE_DU_CHANGEMENT_A_RELIRE)
         return _avec_l_adresse(_avec_le_nouveau_numero(textes_du_changement, phrase_du_numero_de_commande), dernier)
     if enregistree and not deja_enregistree:
         return _textes_de_la_confirmation(p, dernier, question_apres, phrase_du_rendu, phrase_du_numero, phrase_de_confirmation)

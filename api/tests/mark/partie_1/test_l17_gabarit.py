@@ -173,7 +173,7 @@ FORMULAIRE_COMPLET = {
     "services": ["emporter", "livraison", "sur_place"],
     "zones": [{"nom": "Pont", "communes": ["60509"], "minimum": 1500, "frais": 0, "delai": 30}],
     "horaires": {str(j): [["00:00", "23:59"]] for j in range(1, 8)},
-    "temps_de_preparation": {"emporter": 20, "livraison": 40},
+    "temps_de_preparation": {"emporter": 20, "livraison": 40, "sur_place": 20},  # décor, Q-N10 (b) (Pierre 04/12 22 h 58) : le sur place ouvert porte son chiffre
     "moyens_paiement": ["carte", "especes"],
     "reservation": {"capacite": 20, "duree_minutes": 90, "creneaux": [{"nom": "Soir", "jours": [1, 2, 3, 4, 5, 6, 7], "debut": "19:00", "fin": "22:00", "pas_minutes": 30}]},
     "allergenes": "renvoyer_vers_le_restaurant",

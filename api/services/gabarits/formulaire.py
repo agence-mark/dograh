@@ -400,8 +400,11 @@ def _b_present(cle: str, f: Mapping[str, Any], faits: Mapping[str, Any]) -> bool
         h = f.get("horaires")  # par jour (1 = lundi) : [["11:00", "14:00"], ...]
         return isinstance(h, Mapping) and any(h.values())
     if cle == "temps_de_preparation":
+        # Q-N10 (b), Pierre 04/12 22 h 58 : le chiffre de l'emporter ET du sur place ouverts ; la livraison ne regarde que ses zones (``zones.frais_et_delai``).
+        # Un 0 saisi est vide (la règle du bouton, ``restauration_temps.chiffre_saisi``) : il manque.
         t = f.get("temps_de_preparation") or {}
-        return isinstance(t, Mapping) and all(isinstance(t.get(s), int) for s in set(f.get("services") or ()) & {"emporter", "livraison"})
+        return isinstance(t, Mapping) and all(
+            isinstance(t.get(s), int) and not isinstance(t.get(s), bool) and t[s] > 0 for s in set(f.get("services") or ()) & {"emporter", "sur_place"})
     if cle == "zones.frais_et_delai":
         zones = f.get("zones") or []
         return bool(zones) and all(isinstance(z.get("frais"), int) and isinstance(z.get("delai"), int) and z["delai"] > 0 for z in zones)  # R5 : 0 = non renseigné, pas complet
