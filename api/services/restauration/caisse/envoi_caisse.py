@@ -30,7 +30,7 @@ from api.db.bases_clients import connexion as base_client
 from api.db.bases_clients import restauration
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import OU_EN_EST, commande_complete, remplacee_est_annulee
-from api.db.bases_clients.restauration_commun import Connexion, fuseau_de, maintenant
+from api.db.bases_clients.restauration_commun import STATUTS_MORTS, Connexion, fuseau_de, maintenant
 from api.services.actions_communes.euros import en_euros
 from api.services.base_client.rattachement import organisations_rattachees
 from api.services.commande.note import reunir_les_allergies, separer_l_allergie
@@ -53,6 +53,7 @@ DELAI_DE_LA_RECHERCHE = 8.0  # D1-21 : secondes laissées à la recherche en cai
 # 10B-c : la raison de l'alerte quand l'ancienne version d'une commande remplacée ne peut pas être retirée par la caisse (elle ne sait pas annuler : l'imprimante)
 RAISON_RETIRER_L_ANCIEN_TICKET = "retirer_l_ancien_ticket"
 RAISON_ANNULEE_RETIRER_LE_TICKET = "annulee_retirer_le_ticket"  # D1-23 : une simple annulation sur une imprimante seule (rien ne remplace le ticket)
+RAISON_NEUVE_NON_PRISE = "neuve_non_prise"  # décision du coordinateur du 04/12 : la neuve annulée ou refusée par la caisse à l'envoi, l'ancienne reste (03 § B)
 RAISON_TICKET_NON_IMPRIME = "ticket_non_imprime"  # D1-23 : le ticket est posé et sortira ; ce n'est pas une commande à saisir
 
 Secours = Callable[[int | None, str, str], Awaitable[Any]]
@@ -151,6 +152,11 @@ TEXTES_D_ALERTE: dict[str, TexteDAlerte] = {
         "Commande {court} : allergie dite au rappel, {detail}. La commande est déjà en caisse sans elle : prévenez la cuisine. Rien à ressaisir.",
         "Order {court}: allergy said on the call back, {detail}. The order is already in the till without it: tell the kitchen. Nothing to enter again.",
         "Client {{telephone}} : ALLERGIE {{detail}}, prévenez la cuisine. Commande {{numero_court}} déjà en caisse sans elle."),
+    RAISON_NEUVE_NON_PRISE: TexteDAlerte(
+        "Commande {court} : la nouvelle version n'est pas prise, l'ancienne reste / new version not taken, the old one stays",
+        "La nouvelle version de la commande {court} n'a pas été prise par la caisse ({detail}) : l'ancienne reste en caisse, rien n'est changé. Vérifiez avec le client. Client {telephone}",
+        "The new version of order {court} was not taken by the till ({detail}): the old one stays in the till, nothing is changed. Check with the customer. Customer {telephone}",
+        "Client {{telephone}} : commande {{numero_court}}, la nouvelle version n'a pas été prise par la caisse, l'ancienne reste. Vérifiez avec lui."),
     "echouee_tenue_par_la_caisse": TexteDAlerte(  # CMD-12 (décision « suite CMD-12 rendue », 03/12) : la caisse tient une commande que nous avons marquée échouée
         "Commande {court} tenue par la caisse : à ne pas saisir deux fois / held by the till",
         "La caisse tient la commande {court}, que nous avons marquée échouée : vérifiez qu'elle n'est pas saisie deux fois.",
@@ -331,13 +337,9 @@ async def envoyer_la_commande(
                 await flux.emettre(organization_id, etablissement_id, "commande.heure", {"numero": numero_s, "heure_annoncee": apres["heure_annoncee"]})
             await prevenir_l_appelant(c, organization_id, etablissement_id, numero_s, apres["heure_annoncee"])
         await _suites_de_l_envoi(c, organization_id, etablissement_id, prise, numero_s, avant, issue, secours)
-        if issue.annulee_par_la_caisse:
-            # décision du 04/12 01 h 27 (famille de CMD-13) : le client l'apprend par le geste public de l'annulation par la caisse (SMS si la confirmation est allumée, clé
-            # ``{numero}:annulee`` : jamais deux SMS, même si la caisse le redit ensuite par un message)
-            from api.services.restauration.caisse.envoi_a_la_fin import dire_la_commande_annulee_par_la_caisse
-
-            await dire_la_commande_annulee_par_la_caisse(c, organization_id, etablissement_id, numero_s)
-        if issue.issue == "refusee":
+        if issue.issue == "refusee" and avant["remplace"]:
+            pass  # décision du 04/12 : une neuve refusée laisse l'ancienne ; sa seule alerte (« neuve_non_prise ») est dite par ``_suites_de_l_envoi``
+        elif issue.issue == "refusee":
             await alerter(c, organization_id, etablissement_id, numero_s, secours, f"refus de la caisse : {issue.resultat.raison if issue.resultat else 'autre'}")
         elif issue.issue == "echec_code":
             # Lot 16 : une erreur de NOTRE code : alerte tout de suite au restaurant et à .mark, sans les cinq essais d'une panne de caisse
@@ -383,8 +385,18 @@ async def _suites_de_l_envoi(connexion, organization_id: int | None, etablisseme
     """Ce qui suit l'envoi, quelle qu'en soit l'issue : 10B-c (X8) la neuve est en caisse, ALORS l'ancienne qu'elle remplace est retirée (créer puis annuler ; un envoi raté
     la laisse intacte ; une coupure entre les deux : le filet la retire, ``retirer_l_ancienne``) ; puis le restaurant est prévenu d'un écart de total ou d'un total que
     la caisse n'a pas relu."""
-    if issue.issue == "envoyee" and avant["remplace"]:
+    if avant["remplace"] and (issue.issue == "refusee" or issue.annulee_par_la_caisse):
+        # décision du coordinateur du 04/12 : la neuve n'a pas été prise par la caisse (refusée, ou rendue annulée) : l'ancienne reste, le restaurant le sait UNE fois ; le client,
+        # dont la commande (l'ancienne) tient, n'apprend aucune « annulation »
+        await _dire_la_neuve_non_prise(connexion, organization_id, etablissement_id, numero, issue, secours)
+    elif issue.issue == "envoyee" and avant["remplace"] and issue.statut not in STATUTS_MORTS:  # décision du 04/12 : l'ancienne n'est retirée que si la neuve est reçue
         await retirer_l_ancienne(connexion, organization_id, etablissement_id, prise, str(avant["remplace"]), secours)
+    elif issue.annulee_par_la_caisse:
+        # décision du 04/12 01 h 27 (famille de CMD-13) : le client l'apprend par le geste public de l'annulation par la caisse (SMS si la confirmation est allumée, clé
+        # ``{numero}:annulee`` : jamais deux SMS, même si la caisse le redit ensuite par un message)
+        from api.services.restauration.caisse.envoi_a_la_fin import dire_la_commande_annulee_par_la_caisse
+
+        await dire_la_commande_annulee_par_la_caisse(connexion, organization_id, etablissement_id, numero)
     if issue.ecart_de_total is not None:
         await _prevenir_d_un_ecart_de_total(connexion, organization_id, etablissement_id, numero, secours, *issue.ecart_de_total)
     if issue.total_non_relu:
@@ -424,6 +436,16 @@ async def annuler_en_caisse(connexion, organization_id: int | None, etablissemen
         # D1-23 : sur une imprimante seule, une version remplacée se retire (« le nouveau la remplace »), une simple annulation se retire sans nouveau ticket
         await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_RETIRER_L_ANCIEN_TICKET if remplacee else RAISON_ANNULEE_RETIRER_LE_TICKET)
     return True
+
+
+async def _dire_la_neuve_non_prise(connexion, organization_id: int | None, etablissement_id: int, numero: str, issue: EnvoiApplique, secours: Secours) -> None:
+    """Décision du coordinateur du 04/12 : la neuve ``numero`` n'a pas été prise par la caisse ; une alerte par ``marquer_puis_alerter`` (au portail d'abord, A-1 ; avec l'allergie de
+    la commande, DS-2, lue par ``alerter``), une fois par commande."""
+    detail = "annulée par la caisse" if issue.annulee_par_la_caisse else f"refusée : {issue.resultat.raison if issue.resultat and issue.resultat.raison else 'autre'}"
+    await marquer_puis_alerter(
+        connexion, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(connexion, etablissement_id, numero, RAISON_NEUVE_NON_PRISE),
+        lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_NEUVE_NON_PRISE, detail=detail),
+        defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(connexion, etablissement_id, numero, RAISON_NEUVE_NON_PRISE), confirmer=lambda: liaison_db.confirmer_l_alerte_de_la_commande(connexion, etablissement_id, numero, RAISON_NEUVE_NON_PRISE), quoi=f"Order {numero}: its new version was not taken by the till, the old one stays")
 
 
 async def retirer_l_ancienne(connexion, organization_id: int | None, etablissement_id: int, prise: Prise | None, numero: str, secours: Secours) -> None:
