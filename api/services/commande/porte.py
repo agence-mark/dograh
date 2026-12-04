@@ -960,6 +960,7 @@ class LaFiche:
     fiche_qui_vide: bool = False  # T43 : le vidage ou l'annulation de cette fiche a vidé quelque chose (des lignes, des articles gardés, une commande enregistrée) ; l'annulation d'un panier déjà vide n'est pas un fait (M2 : « on vide et on annule » en est un)
     article_deja_note: list[dict[str, Any]] = field(default_factory=list)  # T36 : les articles redits, déjà au panier, que la fiche n'a pas ajoutés ; rendus au modèle (``faits.article_deja_note``)
     sous_condition: set[str] = field(default_factory=set)  # 10B-d (G2) : les cases des lignes lues parce que la fiche cherche une commande ; gardées si elle est PRÊTE, sinon écartées (``case_sans_objet``)
+    cle_du_changement: str | None = None  # L4-0b : ce que la fiche DITE fait au panier (``_cle_du_changement``), rangé avec ``cle`` ; ``_fiche_redite`` le relit au tour d'après
     cle: str = ""  # la clé de la fiche DITE (``_cle_de_la_fiche``) : ``_case_ajouter`` la range quand un article est pris (``_ranger_l_article_redit`` aussi, T36), ``_fiche_redite`` la relit au tour d'après
     du_modele: dict[str, Any] = field(default_factory=dict)  # F61 : la fiche telle que le modèle l'a passée (sans les cases déjà reçues), pour noter ce qui est reçu avant une confirmation
     recues_avant: dict[str, Any] = field(default_factory=dict)  # F61 : les cases reçues au premier passage, retirées de la fiche repassée avec ``confirme`` (jamais rejouées)
@@ -1228,6 +1229,7 @@ def _fiche_dite(du_modele: dict[str, Any], lue: dict[str, Any], reponse_ecartee:
     return dite
 
 
+FICHES_GARDEES = 12  # L4-0b : trois clés par fiche qui change le panier (la fiche, sa case ``ajouter``, son changement, ``_cle_du_changement``), deux sinon
 CLE_DES_FICHES_AJOUTEES = "fiches_ajoutees"  # les clés des fiches, et des cases ``ajouter`` du tour, dont un article a été pris (le tour d'avant en fait partie) ; un article refusé n'y entre pas
 CASES_QUI_CHANGENT_LE_PANIER = tuple(c for c in ORDRE_DES_CASES[:ORDRE_DES_CASES.index("ajouter")] if c not in ("reponse", contrat.CASE_RETROUVER))  # T34 : avec l'une d'elles, l'article redit n'est pas « le même » ; retrouver une commande passée ne touche pas au panier (X6)
 
@@ -1268,7 +1270,20 @@ def _fiche_redite(p: dict[str, Any], tour: Any, fiche: dict[str, Any]) -> bool:
     articles_seuls = not any(fiche.get(c) not in (None, "", [], False) for c in CASES_QUI_CHANGENT_LE_PANIER)
     sans_confirme = {k: v for k, v in fiche.items() if k != contrat.CASE_CONFIRME}
     mot_pour_mot = any(_cle_de_la_fiche(tour - 1, f) in ajoutees for f in (sans_confirme, {**sans_confirme, contrat.CASE_CONFIRME: True}))
-    return mot_pour_mot or (articles_seuls and cle_de_la_case(tour - 1, "ajouter", fiche["ajouter"]) in ajoutees)
+    if mot_pour_mot:
+        return True
+    return cle_de_la_case(tour - 1, "ajouter", fiche["ajouter"]) in ajoutees if articles_seuls else _cle_du_changement(tour - 1, fiche) in ajoutees
+
+
+def _cle_du_changement(tour: Any, fiche: dict[str, Any]) -> str | None:
+    """L4-0b (T34, Pierre 27/11 10 h 49 ; coordinateur 04/12 13 h 01) : ce que la fiche qui change le panier FAIT au panier (ses cases qui le changent et ses articles), sans les autres
+    cases (paiement, prénom, mode, réponse, « c'est tout », ``confirme``). « Enlevez-la, une regina » puis « Enlevez-la, une regina, c'est tout » : le même changement redit, le modèle
+    demande (jamais deux reginas) ; « Une regina » puis « Remplacez la margherita par une regina » : un autre changement (un remplacement n'est jamais une redite). ``None`` : la fiche ne
+    change pas le panier, ou n'ajoute rien."""
+    changement = {c: fiche[c] for c in CASES_QUI_CHANGENT_LE_PANIER if fiche.get(c) not in (None, "", [], False)}
+    if not changement or not fiche.get("ajouter"):
+        return None
+    return cle_d_idempotence(tour, "changement_du_panier", {**changement, "ajouter": fiche["ajouter"]})
 
 
 def _cases_non_prises(fiche: dict[str, Any]) -> list[str]:
@@ -1318,7 +1333,7 @@ def _ranger_l_article_redit(p: dict[str, Any], tour: Any, cle: str, dite: dict[s
     (la fiche écartée n'étant pas rangée par ``_ranger_la_fiche_ajoutee``, ``_fiche_redite`` ne la retrouverait plus)."""
     ajoutees = CONV.de(p).setdefault(CLE_DES_FICHES_AJOUTEES, [])
     ajoutees.extend((cle, cle_de_la_case(tour, "ajouter", dite["ajouter"])))
-    del ajoutees[:-8]
+    del ajoutees[:-FICHES_GARDEES]
 
 
 def _articles_completes_par_la_reponse(p: dict[str, Any], fiche: dict[str, Any], doubles: set[int]) -> set[int]:
@@ -1376,6 +1391,7 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
     f.d01 = d01
     f.sous_condition = sous_condition
     f.du_modele, f.recues_avant = fiche_du_modele, recues_avant
+    f.cle_du_changement = _cle_du_changement(tour, dite)
     f.article_deja_note = redits
     f.refus = [x for x in (reponse_ecartee, case_ecartee) if x is not None]
     await _refus_des_cases(f, f.refus)
@@ -1449,8 +1465,8 @@ def _ranger_la_fiche_ajoutee(f: LaFiche, articles: int) -> None:
     sa case déjà faite, est la même au tour d'après (``_ranger_la_fiche_refaite``)."""
     if any(r.statut in ("OK", "CHOIX_OBLIGATOIRE") for r in f.bruts[-articles:]):
         ajoutees = CONV.de(f.p).setdefault(CLE_DES_FICHES_AJOUTEES, [])
-        ajoutees.extend((f.cle, cle_de_la_case(f.tour, "ajouter", f.fiche["ajouter"])))
-        del ajoutees[:-8]
+        ajoutees.extend((f.cle, cle_de_la_case(f.tour, "ajouter", f.fiche["ajouter"]), *([f.cle_du_changement] if f.cle_du_changement else [])))
+        del ajoutees[:-FICHES_GARDEES]
 
 
 def _ranger_la_fiche_refaite(f: LaFiche) -> None:
@@ -1458,7 +1474,7 @@ def _ranger_la_fiche_refaite(f: LaFiche) -> None:
     dans ce tour, la fiche refaite est rangée comme la première (le modèle la redit au tour d'après : un de plus ou le même ?)."""
     ajoutees = CONV.de(f.p).setdefault(CLE_DES_FICHES_AJOUTEES, [])
     if cle_de_la_case(f.tour, "ajouter", f.fiche["ajouter"]) in ajoutees and f.cle not in ajoutees:
-        ajoutees.append(f.cle)
+        ajoutees.extend((f.cle, *([f.cle_du_changement] if f.cle_du_changement and f.cle_du_changement not in ajoutees else [])))
 
 
 def _rouvrir_la_commande_annulee(p: dict[str, Any]) -> None:
