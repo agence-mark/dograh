@@ -20,11 +20,14 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from api.services.actions_communes.forme import (
+    _PETITS_MOTS_D_UN_DELAI,
     CASE_D_UN_NOMBRE,
     CASE_DE_L_ARGENT,
     DIZAINES,
     SEPARATEUR,
     UNITES,
+    _est_un_delai,
+    _minutes_apres_l_heure,
     _mots_avec_les_petits_mots,
     heures,
     lecture_a_virgule_decimale,
@@ -167,10 +170,62 @@ def _sans_midi_ni_minuit(mots: list[str]) -> list[str]:
     return ["~" if m in ("midi", "minuit") and not (m == "midi" and mots[i - 1:i] == ["apres"]) else m for i, m in enumerate(mots)]
 
 
+# L4-1b (coordinateur, 04/12 16 h 34 et 16 h 46) : la mise en forme collée à un mot d'heure (« **vingt heures quinze** », « *dix-neuf* heures », « `…` »,
+# « ~…~ ») ne cache pas l'heure. Reprise 1 (04/12 17 h 3x) : aucun signe ne colle deux nombres ; parenthèse, crochet, barre oblique, tiret seul,
+# guillemet, points de suspension SÉPARENT (« dix-neuf heures (45 minutes) » : 19 h, pas 19 h 45). « _ » reste une espace (lecteur commun, comme avant).
+_SIGNES_LUS = frozenset("'’,;.!?:_")
+_MISE_EN_FORME = frozenset("*`~")
+_SEPARATION = " ; "
+
+
+def _signe_lu(texte: str, k: int) -> str:
+    """Le signe ``texte[k]`` tel que la barrière le lit pour les heures : tel quel (lettre, chiffre, espace, apostrophe, ponctuation, « : », trait
+    d'union entre deux lettres ou chiffres) ; effacé (« * », « ` », « ~ » collés à la fin d'un mot : « *dix-neuf* heures ») ; une séparation sinon
+    (« ( », « / », « — », « … », et la mise en forme qui ouvre après une espace : « dix-neuf heures *15 minutes* » n'est pas 19 h 15)."""
+    c = texte[k]
+    if c.isalnum() or c.isspace() or c in _SIGNES_LUS or (c == "-" and texte[k - 1:k].isalnum() and texte[k + 1:k + 2].isalnum()):
+        return c
+    debut = k
+    while debut > 0 and texte[debut - 1] in _MISE_EN_FORME:
+        debut -= 1
+    if c in _MISE_EN_FORME and debut > 0 and not texte[debut - 1].isspace():
+        return ""
+    return _SEPARATION
+
+
+def _sans_mise_en_forme(texte: str) -> str:
+    texte = str(texte or "")
+    return "".join(_signe_lu(texte, k) for k in range(len(texte)))
+
+
+def _ici_ou_en_devant_une_heure(mots: list[str]) -> set[int]:
+    """L4-1b (coordinateur, 04/12 16 h 34) : une heure de 13 à 23, ou suivie de minutes, après « d'ici » ou « en » (« d'ici dix-neuf heures quinze »,
+    « en vingt heures ») n'est pas un délai : c'est une heure dite. ``forme.heures`` la lit comme un délai (« d'ici deux heures ») ; la barrière seule
+    retire ce « ici » ou ce « en » (``forme`` n'est pas touché : d'autres le lisent). « dans deux heures », « d'ici deux heures », « il y a » restent des délais."""
+    places = set()
+    for i, m in enumerate(mots):
+        if not (m.isdigit() and mots[i + 1:i + 2] == ["h"] and _est_un_delai(mots, i)):
+            continue  # « il y a dix-neuf heures » : le mot avant l'heure est « a », jamais « ici » ni « en » ; reste un délai
+        j = i - 1
+        while j >= 0 and mots[j] in _PETITS_MOTS_D_UN_DELAI:
+            j -= 1
+        if mots[j] in ("ici", "en") and (13 <= int(m) <= 23 or _minutes_apres_l_heure(mots, i + 2)):
+            places.add(j)
+    return places
+
+
+def _mots_d_heure(texte: str) -> list[str]:
+    """La lecture des heures, la même pour la phrase du modèle et pour ses sources (une seule norme) : les mots du lecteur commun, la mise en forme
+    collée ôtée (``_sans_mise_en_forme``), et l'heure dite après « d'ici » ou « en » gardée comme une heure (``_ici_ou_en_devant_une_heure``)."""
+    mots = _mots_avec_les_petits_mots(_sans_mise_en_forme(texte), ponctuation=True)
+    places = _ici_ou_en_devant_une_heure(mots)
+    return [("~" if k in places else m) for k, m in enumerate(mots)]
+
+
 def _heures_dites_une_par_une(texte: str) -> list[set[tuple[int, int]]]:
     """Chaque heure dite EN NOMBRES, à part (« vingt heures, ou vingt heures dix » : deux heures), avec le lecteur commun (``forme.heures``, ses sens
     compris). Un mot d'heure sans nombre (« ce soir », « tout à l'heure », « midi ») n'est pas une heure dite."""
-    mots = _sans_midi_ni_minuit(_mots_avec_les_petits_mots(texte, ponctuation=True))
+    mots = _sans_midi_ni_minuit(_mots_d_heure(texte))
     reperes = [i for i, m in enumerate(mots) if m.isdigit() and mots[i + 1:i + 2] == ["h"]]
     bornes = [0, *(i + 2 for i in reperes[:-1])], [*reperes[1:], len(mots)]
     return [heures(mots[debut:fin]) for debut, fin in zip(*bornes, strict=True)]
@@ -179,7 +234,7 @@ def _heures_dites_une_par_une(texte: str) -> list[set[tuple[int, int]]]:
 def heure_hors_des_sources(texte: str, sources: list[str]) -> bool:
     """P8 (coordinateur, 04/12 14 h 59) : une heure dite par le modèle est une heure des faits ou des paroles, heures ET minutes ; sinon la phrase est
     retenue. Ex. ``quand_dit`` « dix-neuf heures quarante-cinq » : « vers dix-neuf heures quinze » est retenue (avant, seul le 19 était jugé)."""
-    connues = set().union(*(heures(_mots_avec_les_petits_mots(s, ponctuation=True)) for s in sources))
+    connues = set().union(*(heures(_mots_d_heure(s)) for s in sources))
     return any(dite and not dite & connues for dite in _heures_dites_une_par_une(texte))
 
 
