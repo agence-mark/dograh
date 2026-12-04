@@ -631,3 +631,89 @@ def test_rc6_et_rc9_lisent_la_question_par_sa_structure_vu_rouge():
     q2_meme_numero = {**q2, "id": "Q-1"}
     assert C.rc6(trois_fois(q1, q2_meme_numero, q1)), "même question (même structure), texte changé : trois fois la même chose"
     assert not C.rc6(trois_fois(q1, {**autre, "id": "Q-1"}, q1)), "même texte, autre objet : pas trois fois la même chose"
+
+
+# --------------------------------------------------------------------------- faibles du lot 3, lot 7 « Oracle » (cloture/faibles-lot-3-lots.md, F61, F62 et l'audit b8)
+
+
+def _non_enlevez_tout_confirme(refus_de_la_reponse: bool = True):
+    """F61 (coordinateur 03/12 22 h 58, faible) : E18 + « Non, enlevez tout. » (G12+G24) : la réponse est reçue au premier passage (``version_d_avant_reste``), « vider » attend sa
+    confirmation (T80) ; la fiche repassée avec ``confirme`` vide, puis refuse la réponse déjà reçue (« aucune question n'attend, ne mets pas reponse ») : le retour que le juge lit
+    (``_avec_la_reponse_recue_avant``) porte les deux consignes, contraires. Décor : le retour relevé sur le moteur (sonde du lot 7)."""
+    recue = {"operation": "reponse", "statut_du_module": "OK", "faits": {"version_d_avant_reste": True, "numero_court": "T1"}}
+    refus = [{"raison": "question_inconnue", "cases": ["reponse"], "a_faire": "rien n'est changé : aucune question n'attend, ne mets pas reponse, dis le changement dans sa case"}]
+    confirme = {"statut": "PARTIEL", "resultats": [{"operation": "vider_le_panier", "statut_du_module": "OK", "faits": {"vide": True}}],
+                "refus": refus if refus_de_la_reponse else [], "a_faire": "le reste de la fiche est déjà fait (vider_le_panier)", "cases_executees": ["vider_le_panier"]}
+    retour = C._avec_la_reponse_recue_avant({"resultats": [recue], "a_faire": CONSIGNE_DU_NON_SEUL}, confirme)
+    return _observation(geste="G12+G24", fiche={"vider_le_panier": True, "reponse": {"question_id": "Q-4", "sens": "refuse"}}, retour=retour)
+
+
+def test_f61_la_reponse_recue_puis_refusee_au_second_passage_vu_rouge():
+    """F61 : la réponse reçue au premier passage, puis refusée par la fiche repassée après la confirmation : deux consignes contraires au modèle (« sa commande reste comme avant »
+    puis « aucune question n'attend, ne mets pas reponse… rien n'est changé »). L'aide de l'oracle qui réunit les deux retours ne doit pas cacher ce refus."""
+    assert not C.rc5(_non_enlevez_tout_confirme(refus_de_la_reponse=False)), C.rc5(_non_enlevez_tout_confirme(refus_de_la_reponse=False))
+    assert C.rc5(_non_enlevez_tout_confirme()), "la réponse reçue est refusée au second passage : deux consignes contraires, l'oracle ne le voit pas"
+
+
+@pytest.mark.xfail(strict=True, reason="F61, défaut du MOTEUR (porte.py, lot 1) : la fiche repassée avec ``confirme`` refuse la réponse déjà reçue au premier passage (question_inconnue)")
+@pytest.mark.parametrize("codes", [("G12", "G24"), ("G23", "G12")], ids=["non-enlevez-tout", "oui-enlevez-tout"])
+async def test_f61_le_moteur_ne_refuse_pas_la_reponse_deja_recue(faire_monde, monkeypatch, codes):
+    """F61 sur la vraie porte : E18 (« c'est bon ? » attend) + « Non, enlevez tout. » ou « Oui, et enlevez tout. » : aucune faute du juge (dont la réponse reçue puis refusée)."""
+    partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
+    assert await partie.recette("E18")
+    o = await partie.fusion(codes)
+    assert o is not None, codes
+    fautes = C.juger(partie, o)
+    assert not fautes, fautes
+
+
+@pytest.mark.parametrize("question", [", puis pose-lui la question de ce qu'elle veut", ", puis redemande-lui ce qu'elle veut", ", et propose-lui une autre pizza",
+                                      " : vous voulez autre chose ?", ", puis demande à la cliente ce qu'elle veut", ", veut-elle autre chose"])
+def test_f62_le_fait_de_la_version_d_avant_ne_porte_aucune_question_quels_que_soient_les_mots_vu_rouge(question):
+    """F62 : l'oracle ne voyait une question dans le fait « reste comme avant » que par « demande-lui » ; une question posée avec d'autres mots (pose-lui, redemande, propose,
+    un point d'interrogation, « demande à ») passait (coordinateur 03/12 23 h 05 bis : le fait se dit seul, la question est celle de l'outil)."""
+    assert not C._consigne_de_la_version_d_avant(CONSIGNE_DU_NON_SEUL), C._consigne_de_la_version_d_avant(CONSIGNE_DU_NON_SEUL)
+    assert not C._consigne_de_la_version_d_avant(CONSIGNES_DU_NON_PUIS_CHANGEMENT), C._consigne_de_la_version_d_avant(CONSIGNES_DU_NON_PUIS_CHANGEMENT)
+    assert C._consigne_de_la_version_d_avant(CONSIGNE_DU_NON_SEUL + question), f"« reste comme avant{question} » : la question n'est pas vue"
+
+
+@pytest.mark.parametrize("inconnue", ["version_accordee_entiere", "apres_sans_numero_court"])
+def test_rc_base_non_seul_p8_version_accordee_inconnue_vu_rouge(monkeypatch, inconnue):
+    """Audit b8 (faible, combinaisons.py:974) : « Non. » seul avec la version accordée entière (ou la version d'après) inconnue : rc_base ne disait rien (il ne comparait que le
+    panier à la base). Coordinateur 04/12 01 h 12 (P8) : version accordée inconnue = rien ne dit que la base est revenue à la version accordée : faute."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    juste = _non_seul_base_accordee()
+    assert not C.rc_base(juste), C.rc_base(juste)
+    if inconnue == "version_accordee_entiere":
+        o = dataclasses.replace(juste, version_accordee_entiere=None)
+    else:
+        o = dataclasses.replace(juste, apres={**juste.apres, "enregistree": {"numero": "n1", "total": 1090}})
+    assert C.rc_base(o), f"P8 : {inconnue}, rc_base ne signale rien"
+
+
+@pytest.mark.parametrize("cle,valeur", [("note", "sans oignons"), ("heure_annoncee", "2026-11-12 20:00:00+00:00"), ("client", {"telephone": "+33600000000", "prenom": "Léo", "second_numero": None}),
+                                        ("paiement", {"moyens": [{"moyen": "especes", "montant": 1090}]}), ("consigne_livreur", "code 1234"), ("numero_court", "T9")])
+async def test_a_la_fin_la_prise_a_recu_la_base_entiere_vu_rouge(faire_monde, monkeypatch, cle, valeur):
+    """Audit b8 (faible, combinaisons.py:1337-1343) : à la fin de l'appel, ce que la prise a reçu n'était comparé à la base que par les lignes, le total et le mode ; une note, une
+    heure, un client, un règlement, une consigne ou un numéro reçus autres que ceux de resto_commande passaient (coordinateur 04/12 00 h 41 : aucune comparaison partielle)."""
+    partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
+    assert await partie.recette("E16")
+    assert await partie.finir_l_appel() == []
+    partie.e.source.prise.recues[-1] = {**partie.e.source.prise.recues[-1], cle: valeur}
+    assert any("la prise a reçu" in d for r, d in await partie.juger_la_fin() if r == "BASE"), f"la prise a reçu {cle} = {valeur!r}, la base porte autre chose : rien n'est vu"
+
+
+async def test_a_la_fin_avec_une_ligne_en_attente_la_base_est_comparee_vu_rouge(faire_monde, monkeypatch):
+    """Audit b8 (faible, combinaisons.py:1331) : une ligne attend sa taille à la fin de l'appel ; la base finale n'était comparée à rien (ni au panier, qui porte la ligne en
+    attente, ni à la base d'avant). T15 (b) et RC8 : tant que la ligne attend, la base ne bouge pas ; c'est elle qui part : la base finale est celle de la dernière observation
+    (hors ce que l'envoi écrit : statut, référence, essais, heures d'envoi)."""
+    partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
+    assert await partie.recette("E16")
+    assert await partie.geste("G2") and C._une_ligne_attend(partie.p), "la regina attend sa taille"
+    assert await partie.finir_l_appel() == [], "rien de faux : la base d'avant part"
+
+    faussee = C.Partie(await faire_monde("casa-italia"), monkeypatch)
+    assert await faussee.recette("E16")
+    o = await faussee.geste("G2")
+    await faussee.e.monde.c.execute("UPDATE mark.resto_commande SET note = 'sans oignons' WHERE numero = $1::uuid", o.base["numero"])
+    assert any(r == "BASE" for r, _ in await faussee.finir_l_appel()), "une ligne attend, la base a bougé avant la fin (note écrite) : rien n'est vu"
