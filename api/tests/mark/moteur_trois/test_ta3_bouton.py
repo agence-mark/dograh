@@ -303,3 +303,61 @@ async def test_reglage_meilleure_vente_a_l_ecran(db_session, seconde_base, sans_
         assert await meilleures_ventes(base, etab, MOMENT) == {"REGINA": 4, "MARGHE-S": 2}  # décor : le même calcul à 4 semaines compte la regina
     finally:
         await base.close()
+
+
+# --------------------------------------------------------------------------------------------------------------------------------- reprise 1 (coordinateur, 04/12 13 h 55)
+
+
+async def test_bouton_refuse_seulement_quand_la_caisse_porte_le_temps(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+    """TA-4 (décision du coordinateur, 04/12 13 h 55) : le bouton de l'emporter n'est refusé QUE si l'état est lu dans la caisse ET que la caisse porte
+    ``temps_preparation``. Une caisse sans temps de préparation ne bloque pas le bouton ; l'écran le sait par type (``chiffre_de_la_caisse``)."""
+    cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
+    etab = cas.sites_a[0]
+    delai = "SELECT delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'"
+    await _executer(cas.base_a, "INSERT INTO mark.resto_etat_caisse (site_id, mode, source) VALUES ($1, 'normal', 'caisse')", etab)
+    async with client_http() as c:
+        r = await c.put(_url(etab), json={"type": "emporter", "minutes": 30}, headers=_cle(cas.cle_a))
+        assert r.status_code == 200, r.text
+        assert _type(r.json(), "emporter")["chiffre_de_la_caisse"] is False
+        assert await _lire(cas.base_a, delai, etab) == 30
+    await _executer(cas.base_a, "UPDATE mark.resto_etat_caisse SET temps_preparation = 25 WHERE site_id = $1", etab)
+    async with client_http() as c:
+        r = await c.put(_url(etab), json={"type": "emporter", "minutes": 35}, headers=_cle(cas.cle_a))
+        assert r.status_code == 409, r.text
+        assert _type((await c.get(_url(etab), headers=_cle(cas.cle_a))).json(), "emporter")["chiffre_de_la_caisse"] is True
+    assert await _lire(cas.base_a, delai, etab) == 30
+
+
+async def test_bouton_accepte_quand_l_etat_est_tenu_ici(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+    """TA-4 (décision du coordinateur, 04/12 13 h 55) : restaurant réglé « Ici » pour l'état (F4) : la caisse porte un temps, mais il n'est pas lu ;
+    le bouton marche. Client « C'est long ? » / Agent « Environ trente-cinq minutes. »"""
+    cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
+    etab = cas.sites_a[0]
+    await _executer(cas.base_a, "INSERT INTO mark.resto_etat_caisse (site_id, mode, temps_preparation, source) VALUES ($1, 'normal', 25, 'caisse')", etab)
+    await _executer(cas.base_a, "INSERT INTO mark.resto_reglage (site_id, sources) VALUES ($1, '{\"etat\": \"ici\"}'::jsonb)", etab)
+    async with client_http() as c:
+        r = await c.put(_url(etab), json={"type": "emporter", "minutes": 35}, headers=_cle(cas.cle_a))
+    assert r.status_code == 200, r.text
+    emporter = _type(r.json(), "emporter")
+    assert (emporter["delai_minutes"], emporter["chiffre_de_la_caisse"]) == (35, False)
+    assert await _lire(cas.base_a, "SELECT delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'", etab) == 35
+
+
+async def test_format_et_delais_memes_bornes_que_le_bouton(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+    """Décision du coordinateur (04/12 13 h 55 ; P10, piège 38) : la section « Format et délais » de l'écran écrit ``delai_annonce`` avec les bornes du
+    bouton (5 à 240, pas de 5) ou vide (NULL), jamais 0. Le restaurateur efface le délai : NULL, « le restaurant vous confirmera l'heure »."""
+    cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
+    _, jeton = await creer_compte(db_session, f"ta3r-{uuid.uuid4().hex[:8]}@example.com", role="Administrateur", organisations=[cas.a])
+    session = entetes(jeton)
+    etab = cas.sites_a[0]
+    url = f"{RACINE}/{etab}/reglages"
+    delai = "SELECT delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'"
+    async with client_http() as c:
+        assert (await c.put(url, json={"types": [{"type": "emporter", "delai_annonce": 25}]}, headers=session)).status_code == 200
+        assert await _lire(cas.base_a, delai, etab) == 25
+        for mauvais in (0, 3, 27, 245, 600):
+            r = await c.put(url, json={"types": [{"type": "emporter", "delai_annonce": mauvais}]}, headers=session)
+            assert r.status_code == 422, (mauvais, r.status_code, r.text)
+        assert await _lire(cas.base_a, delai, etab) == 25
+        assert (await c.put(url, json={"types": [{"type": "emporter", "delai_annonce": None}]}, headers=session)).status_code == 200
+    assert await _lire(cas.base_a, delai, etab) is None
