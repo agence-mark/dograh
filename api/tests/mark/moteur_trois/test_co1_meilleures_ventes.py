@@ -8,6 +8,7 @@ Sur la vraie base, l'horloge passée en argument (piège 10). La meilleure vente
 | C1 | migration 073 : montée, descente (rejouée deux fois), montée ; ``schema_version`` juste ; ``NOT NULL DEFAULT 4 CHECK (1..52)`` | ``test_migration_073`` |
 | C2 | par catégorie, la plus grosse quantité sur N semaines ; égalité : l'ordre de la carte ; 0 vente jamais gagnant | ``test_par_categorie`` |
 | C3 | historique plus court que N semaines : ``{}`` | ``test_historique_trop_court`` |
+| C3 bis | pile à N semaines : ``{}`` (« PLUS de N semaines », borne stricte ; décision du coordinateur, 04/12 12 h 42) | ``test_historique_pile_a_n_semaines`` |
 | C4 | ni ``retenue``, ni annulée, ni refusée, ni échec, ni ligne offerte, ni commande remplacée (CO-6, piège 24) | ``test_ce_qui_ne_compte_pas`` |
 | C4 bis | une commande remplacée par une neuve qui ne compte pas (échec, annulée, refusée, retenue) compte ; décision du coordinateur, 04/12 12 h 28 | ``test_remplacee_par_une_neuve_qui_ne_compte_pas`` |
 | C5 | cloisonnement (INV-53, P17) : les ventes et l'historique d'un autre établissement ne comptent jamais | ``test_autre_etablissement`` |
@@ -174,6 +175,17 @@ async def test_historique_trop_court(deux_sites):
     assert await RV.meilleures_ventes(c, a, MOMENT) == {}
     # la même base, deux semaines plus tard (horloge passée en argument) : l'historique a 5 semaines, il suffit ; la première commande sort de la fenêtre
     assert await RV.meilleures_ventes(c, a, MOMENT + timedelta(weeks=2)) == {"REGINA": 4, "MARGHE-S": 2}
+
+
+async def test_historique_pile_a_n_semaines(deux_sites):
+    """Table CO-6 (« seulement si la première commande a PLUS de N semaines ») : pile à N semaines, pas encore de meilleure vente (borne stricte,
+    décision du coordinateur, 04/12 12 h 42) ; une seconde de plus, elle existe."""
+    RV = _rv()
+    c, a, _b = deux_sites
+    await poser(c, a, timedelta(weeks=4), [("REGINA", 4)])  # N = 4, le défaut : la première commande a exactement 4 semaines
+    await poser(c, a, timedelta(days=1), [("MARGHE-S", 2)])
+    assert await RV.meilleures_ventes(c, a, MOMENT) == {}
+    assert await RV.meilleures_ventes(c, a, MOMENT + timedelta(seconds=1)) == {"MARGHE-S": 2}
 
 
 # ---------------------------------------------------------------------------------------------------------------- C4
