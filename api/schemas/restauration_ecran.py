@@ -10,7 +10,6 @@ from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from api.db.bases_clients.restauration_temps import CHIFFRE_MAX_MINUTES, CHIFFRE_MIN_MINUTES, PAS_DU_BOUTON
 
 TypeDeCommande = Literal["emporter", "livraison", "sur_place", "reservation"]
 MoyenDePaiement = Literal["carte", "especes", "titre_restaurant", "cheque", "en_ligne", "carte_livraison"]
@@ -252,14 +251,13 @@ class TypeChange(BaseModel):
     planifiee_permise: bool | None = None
     delai_minimal: int | None = Field(default=None, ge=0, le=1440)
     jours_a_l_avance: int | None = Field(default=None, ge=0, le=365)
-    # Décision du coordinateur (04/12 13 h 55 ; P10, piège 38) : les bornes du bouton (``restauration_temps``), vide = NULL, jamais 0 ni 600
-    delai_annonce: int | None = Field(default=None, ge=CHIFFRE_MIN_MINUTES, le=CHIFFRE_MAX_MINUTES, multiple_of=PAS_DU_BOUTON)
     annonce: Annonce | None = None
 
     @model_validator(mode="after")
     def _pas_de_null_sur_une_colonne_non_nulle(self):
-        """F58 : seul ``delai_annonce`` est nullable (« non renseigné »)."""
-        _refuser_les_null(self, frozenset({"delai_annonce"}))
+        """F58 : aucun champ de ce schéma n'est nullable. ``delai_annonce`` n'y est plus (décision du coordinateur du 04/12 16 h 4x, V-5 et P10) : le chiffre
+        n'a qu'un écrivain, le bouton du temps d'attente (``PUT …/temps``) ; envoyé ici, c'est un champ inconnu (422)."""
+        _refuser_les_null(self)
         return self
 
 

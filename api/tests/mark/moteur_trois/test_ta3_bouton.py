@@ -343,24 +343,8 @@ async def test_bouton_accepte_quand_l_etat_est_tenu_ici(db_session, seconde_base
     assert await _lire(cas.base_a, "SELECT delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'", etab) == 35
 
 
-async def test_format_et_delais_memes_bornes_que_le_bouton(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
-    """Décision du coordinateur (04/12 13 h 55 ; P10, piège 38) : la section « Format et délais » de l'écran écrit ``delai_annonce`` avec les bornes du
-    bouton (5 à 240, pas de 5) ou vide (NULL), jamais 0. Le restaurateur efface le délai : NULL, « le restaurant vous confirmera l'heure »."""
-    cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
-    _, jeton = await creer_compte(db_session, f"ta3r-{uuid.uuid4().hex[:8]}@example.com", role="Administrateur", organisations=[cas.a])
-    session = entetes(jeton)
-    etab = cas.sites_a[0]
-    url = f"{RACINE}/{etab}/reglages"
-    delai = "SELECT delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'"
-    async with client_http() as c:
-        assert (await c.put(url, json={"types": [{"type": "emporter", "delai_annonce": 25}]}, headers=session)).status_code == 200
-        assert await _lire(cas.base_a, delai, etab) == 25
-        for mauvais in (0, 3, 27, 245, 600):
-            r = await c.put(url, json={"types": [{"type": "emporter", "delai_annonce": mauvais}]}, headers=session)
-            assert r.status_code == 422, (mauvais, r.status_code, r.text)
-        assert await _lire(cas.base_a, delai, etab) == 25
-        assert (await c.put(url, json={"types": [{"type": "emporter", "delai_annonce": None}]}, headers=session)).status_code == 200
-    assert await _lire(cas.base_a, delai, etab) is None
+# Décision du coordinateur (04/12 16 h 4x, V-5, P10 ; règle 2) : « Format et délais » n'écrit plus le chiffre ; ``test_format_et_delais_memes_bornes_que_le_bouton``
+# (reprise 1) est supprimé avec cette écriture, remplacé par ``test_la_route_des_reglages_n_ecrit_plus_le_chiffre`` (reprise 4).
 
 
 # --------------------------------------------------------------------------------------------------------------------------------- reprise 2 (coordinateur, 04/12 14 h 5x)
@@ -422,6 +406,8 @@ async def test_migration_074_un_zero_enregistre_devient_vide(base_prete):  # noq
     try:
         await _jouer(c, f"{RETRAIT:03d}-descente.sql")
         origine = await _contrainte_du_delai(c)
+        # faible de l'audit 3 : la contrainte « d'origine » se compare au texte de la 026 (``delai_annonce IS NULL OR delai_annonce >= 0``), pas à elle-même
+        assert origine == ["CHECK (((delai_annonce IS NULL) OR (delai_annonce >= 0)))"], origine
         site = await c.fetchval(
             "WITH e AS (INSERT INTO mark.entreprise (raison_sociale) VALUES ('E') RETURNING id) "
             "INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'z', 'z', 'Europe/Paris' FROM e RETURNING id"
@@ -434,7 +420,7 @@ async def test_migration_074_un_zero_enregistre_devient_vide(base_prete):  # noq
             async with c.transaction():
                 await c.execute("UPDATE mark.resto_reglage_type SET delai_annonce = 0 WHERE site_id = $1 AND type = 'sur_place'", site)
         await _jouer(c, f"{RETRAIT:03d}-descente.sql")
-        assert await _contrainte_du_delai(c) == origine  # la contrainte d'origine revient
+        assert await _contrainte_du_delai(c) == ["CHECK (((delai_annonce IS NULL) OR (delai_annonce >= 0)))"]  # la contrainte de la 026 revient
         assert await c.fetchval("SELECT delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'", site) is None  # le NULL reste NULL
         assert await schema.appliquer_migrations(c) == [RETRAIT]
     finally:

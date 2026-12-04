@@ -195,9 +195,9 @@ async def _temps_lu_dans_la_caisse(connexion: asyncpg.Connection, etablissement_
 
 
 async def poser_le_chiffre(connexion: asyncpg.Connection, etablissement_id: int, type_: str, minutes: int | None, moment: datetime) -> None:
-    """LA seule écriture de ``resto_reglage_type.delai_annonce`` (le bouton et la section « Format et délais » de l'écran, décision du coordinateur du
-    04/12 13 h 55) : le chiffre (5 à 240, pas de 5) ou ``None`` (vide = « non renseigné », jamais 0 : P10, piège 38). Dans la transaction de l'appelant,
-    sa session posée. ``ValueError`` hors bornes : rien d'écrit."""
+    """LA seule écriture de ``resto_reglage_type.delai_annonce``, appelée par le bouton (``ecrire_temps``) seulement : la section « Format et délais » ne
+    l'écrit plus (décision du coordinateur du 04/12 16 h 4x, V-5, P10 : une donnée, un écrivain). Le chiffre (5 à 240, pas de 5) ou ``None`` (vide =
+    « non renseigné », jamais 0 : piège 38). Dans la transaction de l'appelant, sa session posée. ``ValueError`` hors bornes : rien d'écrit."""
     if minutes is not None and chiffre_invalide(minutes):
         raise ValueError(f"Chiffre hors bornes : {minutes!r}")
     await connexion.execute(

@@ -23737,10 +23737,6 @@ export type TypeChange = {
      */
     jours_a_l_avance?: number | null;
     /**
-     * Delai Annonce
-     */
-    delai_annonce?: number | null;
-    /**
      * Annonce
      */
     annonce?: 'heure_fixe' | 'tranche' | 'duree' | null;

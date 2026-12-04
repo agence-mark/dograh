@@ -1,7 +1,7 @@
 // [.mark] Lot 4, L4-3, reprise 2 (coordinateur, 04/12 14 h 5x) : le bouton du chiffre (TA-13) et la section « Format et délais ».
 import { describe, expect, it } from "vitest";
 
-import { chiffreApresUnClic, chiffreValide } from "./chiffre-du-bouton";
+import { chiffreApresUnClic } from "./chiffre-du-bouton";
 
 describe("le bouton du chiffre", () => {
     it("un clic ajoute ou retire 5 minutes", () => {
@@ -21,10 +21,4 @@ describe("le bouton du chiffre", () => {
         expect(chiffreApresUnClic(null, -1)).toBeNull();
     });
 });
-
-describe("la section « Format et délais » : les bornes du bouton, sans arrondi silencieux", () => {
-    it("accepte 5 à 240 par pas de 5, refuse le reste", () => {
-        for (const v of [5, 25, 240]) expect(chiffreValide(v)).toBe(true);
-        for (const v of [0, 3, 22, 245, 600, Number.NaN]) expect(chiffreValide(v)).toBe(false);
-    });
-});
+// Décision du coordinateur (04/12 16 h 4x, V-5, P10) : « Format et délais » n'écrit plus le chiffre ; ses bornes (chiffreValide) sont retirées avec lui.

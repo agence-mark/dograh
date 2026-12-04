@@ -30,7 +30,7 @@ import { BlocChamp as Bloc, Champs, FenetreOnglets, LigneChamp as Ligne, Section
 import { Info, Marque, PointEtat } from "../studio/marques";
 import { Cellule, Ligne as LigneT, Tableau, TitreTableau } from "../studio/tableau";
 import { AUCUN_ETABLISSEMENT,centimes, EcranDonnees, Nombre, SelecteurEtab, useTexte } from "./commun";
-import { CHIFFRE_MAX, CHIFFRE_MIN, chiffreApresUnClic, chiffreValide } from "./chiffre-du-bouton";
+import { chiffreApresUnClic } from "./chiffre-du-bouton";
 import { useCharge, useModuleRestauration } from "./contexte";
 import {
     ecrireLesReglages,
@@ -467,30 +467,34 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
 const FORMATS: { v: FormatAnnonce; fr: string; en: string }[] = [{ v: "heure_fixe", fr: "Heure fixe", en: "Fixed time" }, { v: "tranche", fr: "Tranche", en: "Slot" }, { v: "duree", fr: "Durée", en: "Duration" }];
 const TYPES_AU_CHIFFRE: TypeDeCommande[] = ["emporter", "sur_place"];
 
+/** Le chiffre d'un type en lecture seule, lu de l'état du temps (jamais d'un champ gardé à part) : le bouton en est le seul écrivain (V-5, P10). */
+function ChiffreLu({ ligne }: { ligne: TempsRendu["types"][number] | undefined }) {
+    const t = useTexte();
+    const montre = ligne?.chiffre_de_la_caisse ? ligne.delai_minutes : (ligne?.chiffre ?? null);
+    return (
+        <span className="text-sm text-muted-foreground">
+            <b className="tabular-nums text-foreground">{montre === null || montre === undefined ? "–" : `${montre} min`}</b>{" "}
+            {ligne?.chiffre_de_la_caisse ? t("· réglé dans la caisse", "· set in the till") : t("· réglé par le bouton du temps d'attente", "· set by the waiting-time button")}
+        </span>
+    );
+}
+
 function Attente({ etab, r, temps, poser, poserTemps }: { etab: number; r: ReglagesRendus; temps: TempsRendu | null; poser: (r: ReglagesRendus) => void; poserTemps: (t: TempsRendu) => void }) {
     const t = useTexte();
     const { langue } = useLangue();
     const tempsDeLaCaisse = temps?.types.some((x) => x.chiffre_de_la_caisse) ?? false;
     const [formats, setFormats] = useState<Record<string, FormatAnnonce>>(Object.fromEntries(r.types.map((x) => [x.type, x.annonce])));
-    const [delais, setDelais] = useState<Record<string, string>>(Object.fromEntries(r.types.map((x) => [x.type, x.delai_annonce === null ? "" : String(x.delai_annonce)])));
 
     const poserChiffre = async (type: TypeDeCommande, minutes: number) => {
         const rendu = await poserLeTemps(etab, { type, minutes });
         if (rendu.error || !rendu.data) return void echecAffiche(rendu.error, ECHECS.restaurationTemps);
         poserTemps(rendu.data);
-        setDelais({ ...delais, [type]: String(minutes) });
         notifier.succes({ fr: `Temps d'attente : ${minutes} min. Les commandes déjà annoncées gardent leur heure.`, en: `Waiting time: ${minutes} min. Orders already announced keep their time.` });
     };
     const sauverFormats = () => {
-        // Coordinateur (04/12 14 h 5x) : un délai hors des bornes du bouton est refusé clairement, jamais arrondi en silence
-        const invalides = (["emporter", "sur_place"] as TypeDeCommande[]).filter((type) => delais[type] !== "" && delais[type] !== undefined && !chiffreValide(Number(delais[type])));
-        if (invalides.length) return void notifier.avertissement({ fr: `Délai refusé (${invalides.map((x) => NOM_TYPE[x][0]).join(", ")}) : de ${CHIFFRE_MIN} à ${CHIFFRE_MAX} minutes, par 5. Vide : non renseigné.`, en: `Time refused (${invalides.map((x) => NOM_TYPE[x][1]).join(", ")}): ${CHIFFRE_MIN} to ${CHIFFRE_MAX} minutes, in steps of 5. Empty: not set.` });
-        const types = (["emporter", "livraison", "sur_place"] as TypeDeCommande[]).map((type) => ({
-            type, annonce: formats[type],
-            // décision du coordinateur (04/12 13 h 55) : les bornes du bouton (5 à 240, pas de 5) ; vide = non renseigné (null), jamais 0
-            ...(type !== "livraison" ? { delai_annonce: (delais[type] ?? "") === "" ? null : Number(delais[type]) } : {}),
-        }));
-        void enregistrer(etab, { types: types as ReglagesChanges["types"] }, poser, { fr: "Format et délais enregistrés.", en: "Format and times saved." });
+        // Décision du coordinateur (04/12 16 h 4x, V-5, P10) : le format seul ; le chiffre n'a qu'un écrivain, le bouton du temps d'attente
+        const types = (["emporter", "livraison", "sur_place"] as TypeDeCommande[]).map((type) => ({ type, annonce: formats[type] }));
+        void enregistrer(etab, { types: types as ReglagesChanges["types"] }, poser, { fr: "Format enregistré.", en: "Format saved." });
     };
     return (
         <>
@@ -526,19 +530,18 @@ function Attente({ etab, r, temps, poser, poserTemps }: { etab: number; r: Regla
                 ))}
                 {temps && temps.types.some((x) => !x.ouvert && x.type !== "reservation") && <p className="text-xs text-muted-foreground">{t("Un type fermé ou en pause ne s'annonce pas.", "A closed or paused type announces nothing.")}</p>}
             </div>
-            <Section titre={t("Format de l'heure annoncée et délai, par type", "Announced time format and time, by type")} info={t("Heure fixe (« à 20 h 35 »), tranche (« entre 20 h 30 et 20 h 45 ») ou durée (« dans 25 minutes »). Le délai de la livraison est celui de la zone.", "Fixed time (“at 8:35 pm”), slot (“between 8:30 and 8:45”) or duration (“in 25 minutes”). Delivery time is the zone's.")}>
+            <Section titre={t("Format de l'heure annoncée, par type", "Announced time format, by type")} info={t("Heure fixe (« à 20 h 35 »), tranche (« entre 20 h 30 et 20 h 45 ») ou durée (« dans 25 minutes »). Le délai se règle par le bouton du temps d'attente ; celui de la livraison est celui de la zone.", "Fixed time (“at 8:35 pm”), slot (“between 8:30 and 8:45”) or duration (“in 25 minutes”). The time is set by the waiting-time button; delivery time is the zone's.")}>
                 <Champs>
                     {(["emporter", "livraison", "sur_place"] as TypeDeCommande[]).map((type) => (
                         <Ligne key={type} libelle={NOM_TYPE[type][langue === "en" ? 1 : 0]}>
                             <span className="inline-flex items-center gap-3">
-                                {type !== "livraison" && <Nombre valeur={delais[type] ?? ""} changer={(v) => setDelais({ ...delais, [type]: v })} unite="min" min={CHIFFRE_MIN} max={CHIFFRE_MAX} libelle={`${t("Délai", "Time")} ${NOM_TYPE[type][langue === "en" ? 1 : 0]}`} />}
+                                {type !== "livraison" && <ChiffreLu ligne={temps?.types.find((x) => x.type === type)} />}
                                 <Segmente valeur={FORMATS.find((f) => f.v === formats[type])![langue === "en" ? "en" : "fr"]} options={FORMATS.map((f) => (langue === "en" ? f.en : f.fr))} changer={(v) => setFormats({ ...formats, [type]: FORMATS.find((f) => f.fr === v || f.en === v)!.v })} />
                             </span>
                         </Ligne>
                     ))}
                 </Champs>
-                {tempsDeLaCaisse && <p className="pt-1 text-xs text-muted-foreground">{t("Le temps de préparation de la caisse prime sur le délai réglé ici.", "The till's preparation time takes precedence over the time set here.")}</p>}
-                <div className="flex justify-end pt-2"><Button size="sm" variant="outline" className="cursor-pointer" onClick={sauverFormats}>{t("Enregistrer le format et les délais", "Save format and times")}</Button></div>
+                <div className="flex justify-end pt-2"><Button size="sm" variant="outline" className="cursor-pointer" onClick={sauverFormats}>{t("Enregistrer le format", "Save format")}</Button></div>
             </Section>
         </>
     );

@@ -34,7 +34,6 @@ from api.db.bases_clients.horaires_caisse import notifier_le_referentiel
 from api.db.bases_clients.restauration_liaison import horaires_de_l_etablissement
 from api.db.bases_clients.restauration_reglage import PAR_DEFAUT_DU_MODULE
 from api.db.bases_clients.restauration_synonymes import LONGUEUR_SYNONYME, MAX_SYNONYMES
-from api.db.bases_clients.restauration_temps import poser_le_chiffre
 from api.db.bases_clients.restauration_zone import centre_de_l_etablissement
 from api.services.actions_communes.moyens_de_paiement import MOYENS_PAR_DEFAUT
 from api.services.communes.base import obtenir_base
@@ -312,7 +311,8 @@ _TYPE_PAR_DEFAUT = {
     "ouvert": True, "pause_jusqu_a": None, "fin_par_jour": {}, "planifiee_permise": False, "delai_minimal": 0, "jours_a_l_avance": 0,
     "delai_annonce": None, "annonce": "duree",
 }
-_COLONNES_TYPE = ("ouvert", "fin_par_jour", "planifiee_permise", "delai_minimal", "jours_a_l_avance", "delai_annonce", "annonce")
+# ``delai_annonce`` n'en est pas : le bouton du temps d'attente est son seul écrivain (décision du coordinateur du 04/12 16 h 4x, V-5, P10)
+_COLONNES_TYPE = ("ouvert", "fin_par_jour", "planifiee_permise", "delai_minimal", "jours_a_l_avance", "annonce")
 
 
 async def reglages_pour_l_ecran(connexion: asyncpg.Connection, etablissement_id: int) -> dict[str, Any]:
@@ -404,13 +404,11 @@ async def ecrire_les_reglages(connexion: asyncpg.Connection, etablissement_id: i
 
 
 async def _ecrire_les_types(connexion: asyncpg.Connection, etablissement_id: int, types: list[dict[str, Any]]) -> None:
-    """Les réglages par type que l'écran a changés, dans la transaction de ``ecrire_les_reglages``. ``delai_annonce`` passe par ``poser_le_chiffre`` (décision
-    du coordinateur du 04/12 13 h 55 : la même écriture et les mêmes bornes que le bouton, vide = NULL, jamais 0)."""
+    """Les réglages par type que l'écran a changés, dans la transaction de ``ecrire_les_reglages``. Jamais le chiffre (``delai_annonce``) : le bouton du temps
+    d'attente en est le seul écrivain (décision du coordinateur du 04/12 16 h 4x)."""
     for t in types:
-        champs = {k: t[k] for k in _COLONNES_TYPE if k in t and k != "delai_annonce"}
+        champs = {k: t[k] for k in _COLONNES_TYPE if k in t}
         await connexion.execute("INSERT INTO mark.resto_reglage_type (site_id, type) VALUES ($1, $2) ON CONFLICT DO NOTHING", etablissement_id, t["type"])
-        if "delai_annonce" in t:
-            await poser_le_chiffre(connexion, etablissement_id, t["type"], t["delai_annonce"], await maintenant(connexion))
         if champs:
             if "fin_par_jour" in champs:
                 champs["fin_par_jour"] = json.dumps(champs["fin_par_jour"])

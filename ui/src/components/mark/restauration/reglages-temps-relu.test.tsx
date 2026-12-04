@@ -1,7 +1,7 @@
 /**
  * [.mark] Lot 4, L4-3, reprise 3 (coordinateur, 04/12 16 h 1x ; P13, P10) : toute écriture de l'écran des réglages qui touche ce que montre le temps
  * d'attente (le chiffre, l'état d'un type) fait relire l'état du temps : le bouton et « Ce que l'agent annonce » montrent ce que l'agent dit.
- * Bouton 30, on enregistre 40 dans « Format et délais » : l'écran montre 40, et un clic − écrit 35 (jamais 25).
+ * Reprise 4 (16 h 4x, V-5, P10) : le bouton seul écrit le chiffre ; clic + (35), autre onglet, retour, « Enregistrer le format » : 35 reste partout.
  * (L'écran s'affiche en anglais sous jsdom : les libellés cherchés sont les anglais.)
  * Et « Meilleure vente » refuse clairement une saisie hors de 1 à 4, sans la ramener en silence.
  */
@@ -86,15 +86,8 @@ describe("l'écran des réglages relit le temps après une écriture qui le touc
     });
     afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-    it("« Format et délais » à 40 : le bouton montre 40 et un clic − écrit 35", async () => {
-        await ouvrir(/^Waiting time$/);
-        expect(screen.getByText("30 min")).toBeTruthy();
-        fireEvent.change(screen.getByLabelText("Time Pickup"), { target: { value: "40" } });
-        await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Save format and times/ })); });
-        expect(screen.getByText("40 min")).toBeTruthy();
-        await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Minus 5 minutes · Pickup/ })); });
-        expect(poserLeTemps).toHaveBeenCalledWith(1, { type: "emporter", minutes: 35 });
-    });
+    // Décision du coordinateur (04/12 16 h 4x, V-5, P10 ; règle 2) : « Format et délais » n'écrit plus le chiffre ; le test « Format et délais à 40 »
+    // (reprise 3) est retiré avec cette écriture, remplacé par le test de la reprise 4 ci-dessous.
 
     it("reprise 4 (V-5, P10 : le bouton seul écrit le chiffre) : clic +, autre onglet, retour, « Enregistrer le format » : le chiffre reste 35", async () => {
         await ouvrir(/^Waiting time$/);

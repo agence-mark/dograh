@@ -5,9 +5,6 @@ export const CHIFFRE_MIN = 5;
 export const CHIFFRE_MAX = 240;
 export const PAS = 5;
 
-/** Un chiffre que le serveur accepte : un entier de 5 à 240, multiple de 5 (la section « Format et délais » refuse le reste, sans arrondir). */
-export const chiffreValide = (v: number) => Number.isInteger(v) && v >= CHIFFRE_MIN && v <= CHIFFRE_MAX && v % PAS === 0;
-
 /** Le chiffre après un clic (``sens`` : +1 ou -1). Un chiffre ancien hors du pas (33) va au multiple de 5 suivant dans le sens du clic (35 ou 30),
  *  jamais un refus ; borné de 5 à 240. Sans chiffre : le clic + donne le minimum, le clic - ne fait rien (``null``). */
 export function chiffreApresUnClic(courant: number | null, sens: 1 | -1): number | null {

@@ -75,15 +75,17 @@ async def test_un_null_explicite_sur_un_champ_du_type_est_un_422(nom, db_session
     assert await _donnees(cas.base_a, "SELECT 1 FROM mark.resto_reglage_type WHERE site_id = $1", cas.sites_a[0]) == []  # rien d'écrit, pas même la ligne du type
 
 
-async def test_le_delai_annonce_reste_effacable_par_un_null(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
-    """Le témoin : seule colonne nullable du type, ``null`` y veut dire « non renseigné » et reste permis."""
+async def test_le_delai_annonce_n_est_plus_ecrit_par_l_ecran_des_reglages(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+    """Décision du coordinateur (04/12 16 h 4x, V-5, P10 ; règle 2) : le chiffre n'a qu'un écrivain, le bouton du temps d'attente. Le témoin d'avant
+    (« ``delai_annonce`` reste effaçable par un null » à l'écran des réglages) est retiré avec cette écriture ; à la place : envoyé ici, ``delai_annonce``
+    est un champ inconnu (422), avec un nombre comme avec ``null``, et rien n'est écrit."""
     cas = await _cas(db_session, seconde_base)
     url = f"{RACINE}/etablissements/{cas.sites_a[0]}/reglages"
     async with client_http() as c:
-        assert (await c.put(url, json={"types": [{"type": "emporter", "delai_annonce": 25}]}, headers=cas.session)).status_code == 200
-        r = await c.put(url, json={"types": [{"type": "emporter", "delai_annonce": None}]}, headers=cas.session)
-        assert r.status_code == 200, r.text[:300]
-        assert next(t for t in r.json()["types"] if t["type"] == "emporter")["delai_annonce"] is None
+        for valeur in (25, None):
+            r = await c.put(url, json={"types": [{"type": "emporter", "delai_annonce": valeur}]}, headers=cas.session)
+            assert r.status_code == 422 and any(e.get("type") == "extra_forbidden" for e in r.json()["detail"]), (valeur, r.text[:300])
+    assert await _donnees(cas.base_a, "SELECT 1 FROM mark.resto_reglage_type WHERE site_id = $1", cas.sites_a[0]) == []
 
 
 # --------------------------------------------------------------------------- les seuils de la liaison (resto_liaison) et l'imprimante (resto_imprimante)
