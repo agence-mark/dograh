@@ -84,3 +84,38 @@ def test_sans_durees_couvertes():
     assert sans_durees_couvertes("Comptez trois quarts d'heure.", ["35"]) == "Comptez trois quarts d'heure."  # rien de couvert : le texte tel quel
     assert sans_durees_couvertes("Une demi-heure.", ["30"]) == ""
     assert sans_durees_couvertes("Et trois quarts d'heure.", ["45"]) == "Et"  # « et » ne bloque que « un » et « une »
+
+
+@pytest.mark.parametrize(
+    ("phrase", "faits"),
+    [
+        # Audit de L4-1 (décision du coordinateur, 04/12 13 h 53) : une durée en mots n'est retirée que COMPLÈTE (ni « et … », ni un nombre derrière).
+        ("Comptez une heure et demi.", {"delai_minutes": 60}),
+        ("Comptez une heure trente, vers vingt heures trente.", {"delai_minutes": 60, "quand_dit": "vingt heures trente"}),
+        ("Comptez une heure quinze, vers vingt heures quinze.", {"delai_minutes": 60, "quand_dit": "vingt heures quinze"}),
+        # La même règle pour toutes les entrées de la table.
+        ("Comptez une demi-heure et dix.", {"delai_minutes": 30}),
+        ("Comptez trois quarts d'heure trente.", {"delai_minutes": 45}),
+        ("Comptez un quart d'heure 5.", {"delai_minutes": 15}),
+        ("Comptez une heure et quart et cinq.", {"delai_minutes": 75}),
+        # « une heure » d'horloge n'est pas une durée couverte.
+        ("Nous fermons à une heure.", {"delai_minutes": 60}),
+        ("Vers une heure, c'est prêt.", {"delai_minutes": 60}),
+        ("Ouvert jusqu'à une heure.", {"delai_minutes": 60}),
+        ("Ce sera prêt à une heure et quart.", {"delai_minutes": 75}),
+    ],
+)
+def test_une_duree_incomplete_ou_d_horloge_reste_retenue(phrase, faits):
+    assert chiffre_dans_la_phrase(phrase, faits=faits), phrase
+
+
+@pytest.mark.parametrize(
+    ("phrase", "faits"),
+    [
+        ("Comptez une heure, vers vingt heures trente.", {"delai_minutes": 60, "quand_dit": "vingt heures trente"}),
+        ("C'est prêt dans une heure.", {"delai_minutes": 60}),
+        ("Une heure et quart environ.", {"delai_minutes": 75}),
+    ],
+)
+def test_une_duree_complete_couverte_passe(phrase, faits):
+    assert not chiffre_dans_la_phrase(phrase, faits=faits), phrase
