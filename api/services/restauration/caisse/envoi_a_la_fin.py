@@ -38,6 +38,7 @@ from api.services.restauration.caisse.qui_prevenir import (
     ALERTER_PUIS_ANNULER, ANNULER_SANS_ALERTE, RetenueLue, Sort, la_retenue_part, le_restaurant_l_a_recue, ligne_de_l_alerte_unique, sort_d_une_retenue_qui_ne_part_pas,
 )
 from api.services.restauration.caisse.envoi_caisse import (
+    PARTI,
     PERDU,
     RAISON_ACCORD_RETIRE,
     Secours,
@@ -48,10 +49,12 @@ from api.services.restauration.caisse.envoi_caisse import (
     envoyer_la_commande,
     marquer_puis_alerter,
     ou_en_est_chez_la_caisse,
+    sans_lever,
     secours_par_defaut,
 )
 from api.services.restauration.caisse.prises.prise import ContexteDePrise, Prise, prise_de_l_etablissement
 from api.services.restauration.envois_et_sms import envois
+from api.services.restauration.envois_et_sms.une_fois import oublier_une_fois, une_seule_fois
 
 logger = logging.getLogger(__name__)  # le journal standard (repris par celui de l'application) : l'échec y est écrit avec sa pile
 # 10B-c (X15) : les raisons d'alerte quand la caisse a déjà fini (ou presque) la commande qu'un appel change ou annule ; le texte par raison s'écrit en 10B-d
@@ -112,10 +115,22 @@ async def alerter_l_allergie_de_l_appel(c: Any, organization_id: int | None, app
             if not nouvelle:
                 return
             detail = f"{nouvelle} (déjà signalé : {', '.join(dites)})" if dites else nouvelle
-            await marquer_puis_alerter(  # D1-18 : la porte unique ; rien de parti = la marque est défaite, la fin rejouée alerte
+            parti = await marquer_puis_alerter(  # D1-18 : la porte unique ; rien de parti = la marque est défaite, la fin rejouée alerte
                 c, lambda: liaison_db.marquer_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle),
                 lambda: alerter_l_allergie_non_transmise(c, organization_id, etablissement_id, numero, secours, detail, appel_id=appel_id or None, allergie_de_la_marque=nouvelle), defaire=lambda: liaison_db.defaire_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle), confirmer=lambda: liaison_db.confirmer_l_allergie_alertee(c, etablissement_id, numero, appel_id, nouvelle), quoi=f"Call {appel_id}: the allergy alert of order {numero}")
+            if parti == PARTI:
+                await _confirmer_les_marques_dites(c, etablissement_id, numero, appel_id, nouvelle)
             return
+
+
+async def _confirmer_les_marques_dites(c: Any, etablissement_id: int, numero: str, appel_id: str, dite: str) -> None:
+    """F29 (faibles du lot 3, R2) : une marque d'allergie de cet appel jamais confirmée (le processus s'est arrêté entre la marque et l'envoi) dont l'allergie entière vient d'être dite
+    par une alerte plus large (``deja_dit``) : elle est confirmée, son allergie est arrivée ; aucune autre ne la reprendra (``elements_nouveaux`` la tient pour dite)."""
+    if not appel_id:
+        return
+    for en_attente in await liaison_db.allergies_en_attente(c, etablissement_id, numero, appel_id):
+        if en_attente and en_attente != dite and deja_dit(en_attente, dite):
+            await liaison_db.confirmer_l_allergie_alertee(c, etablissement_id, numero, appel_id, en_attente)
 
 
 async def dire_ce_qui_n_est_pas_parti(c: Any, organization_id: int | None, etablissement_id: int, numero: str, fiche: dict | None) -> None:
@@ -162,15 +177,17 @@ async def alerter_l_accord_retire(c: Any, organization_id: int | None, fiche: di
 
 async def envoyer_la_commande_de_l_appel(organization_id: int | None, run_id: Any, fiche: dict | None) -> None:
     """Voir le module. Une fiche sans commande (``None``, ou sans panier) : la base n'est pas ouverte."""
-    if not isinstance(fiche, dict) or not isinstance(fiche.get(P.CLE), dict) or not run_id:
+    if not isinstance(fiche, dict) or not isinstance(fiche.get(P.CLE), dict):
         return
-    if not organization_id:
-        logger.error(f"[.mark] Call {run_id} ended without its organization: its retained order is not sent")
+    if not run_id or not organization_id:
+        logger.error(f"[.mark] Call {run_id} ended without its organization or id: its retained order is not sent")
+        await _prevenir_mark_d_une_commande_restee(run_id, fiche, "sans organisation" if not organization_id else "sans identifiant")
         return
     try:
         nom_base = await rattachement.nom_de_la_base(organization_id)
         if not nom_base:
             logger.error(f"[.mark] Call {run_id} ended: its organization has no attached database, its retained order is not sent")
+            await _prevenir_mark_d_une_commande_restee(run_id, fiche, "sans base rattachée")
             return
         c = await base_client.connecter(nom_base)
     except Exception:  # R1 : la fin de l'appel ne casse jamais ; la ligne reste « retenue »
@@ -182,6 +199,31 @@ async def envoyer_la_commande_de_l_appel(organization_id: int | None, run_id: An
         logger.exception(f"[.mark] Call {run_id}: sending its order at the end failed")
     finally:
         await c.close()
+
+
+async def _prevenir_mark_d_une_commande_restee(run_id: Any, fiche: dict, pourquoi: str) -> None:
+    """F38 (faibles du lot 3 ; décision du coordinateur du 03/12 13 h 07, A-3 suite) : une vraie fin d'appel sans organisation (ou sans identifiant, ou sans base rattachée) alors
+    que l'appel a écrit une commande : elle ne part pas et le restaurant ne peut pas le savoir ; c'est une panne de notre code : .mark seul, UNE fois (clé ``fin:`` de l'appel, sinon
+    du numéro écrit). Rien d'écrit dans l'appel : rien n'est perdu, personne n'est dérangé. Ne lève jamais (R1) ; rien de parti : la clé est rendue, la fin rejouée prévient."""
+    from api.services.apres_appel import notification
+
+    numero = str((P.du_dossier(fiche).get("enregistree") or {}).get("numero") or "")
+    if not numero:
+        return
+    cle = f"fin:-:{run_id or 'sans-id:' + numero}:commande_restee"
+    try:
+        if not await une_seule_fois(cle):
+            return
+    except Exception as erreur:  # noqa: BLE001 -- la clé tombée ne tait jamais l'alerte : elle part, au pire deux fois (R1)
+        logger.error(f"[.mark] Call {run_id}: the once-only key is unavailable, .mark is told anyway: {type(erreur).__name__}")
+    sujet = f"Fin d'appel {pourquoi} : une commande n'est pas partie en caisse / call ended, an order was not sent"
+    texte = (f"Un appel ({run_id or 'sans identifiant'}) a fini {pourquoi} : la commande qu'il a écrite (numéro {numero[:8]}) n'est pas partie en caisse. C'est une erreur de .mark.\n"
+             f"A call ({run_id or 'no id'}) ended ({pourquoi}): the order it wrote (number {numero[:8]}) was not sent to the till. This is a .mark error.\n")
+    if not await sans_lever(notification.notifier(None, sujet, texte, portee="mark"), f"Call {run_id}: telling .mark about an order left behind"):
+        try:
+            await oublier_une_fois(cle)
+        except Exception:  # noqa: BLE001
+            logger.error(f"[.mark] Call {run_id}: the once-only key could not be given back")
 
 
 async def envoyer_les_commandes_retenues(c: Any, organization_id: int | None, nom_base: str, appel_id: str, fiche: dict) -> None:

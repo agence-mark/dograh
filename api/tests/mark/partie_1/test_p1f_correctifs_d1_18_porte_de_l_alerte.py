@@ -80,7 +80,8 @@ async def _valeur(base: str, requete: str, *args):
         await c.close()
 
 
-async def test_restee_nouvelle_rien_ne_part_au_premier_passage_l_alerte_part_au_second(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
+async def test_restee_nouvelle_courriel_en_panne_ecrite_au_portail_des_le_premier_passage(  # F53 : renommé (A-1, 03 § B : au portail dès le premier passage)
+    db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
     numero = await _envoyee_sans_reponse(cas.base_a, etab)
     secours = SecoursEnPanne(1)
@@ -99,7 +100,8 @@ async def test_restee_nouvelle_rien_ne_part_au_premier_passage_l_alerte_part_au_
     assert secours.messages == [], "témoin : une fois partie, jamais deux fois"
 
 
-async def test_ticket_non_imprime_rien_ne_part_au_premier_passage_l_alerte_part_au_second(db_session, seconde_base, sans_preparation_des_organisations):
+async def test_ticket_non_imprime_courriel_en_panne_ecrit_au_portail_des_le_premier_passage(  # F53 : renommé (A-1)
+    db_session, seconde_base, sans_preparation_des_organisations):
     cas, etab, _ = await _avec_imprimante(db_session, seconde_base)
     numero = await _ticket(cas.base_a, cas.a, etab)
     await _vieillir_le_ticket(cas.base_a, numero, 10)
@@ -115,7 +117,8 @@ async def test_ticket_non_imprime_rien_ne_part_au_premier_passage_l_alerte_part_
     assert secours.messages == []
 
 
-async def test_filet_d_une_retenue_sans_accord_rien_ne_part_la_ligne_reste_retenue_puis_alerte(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
+async def test_filet_d_une_retenue_sans_accord_courriel_en_panne_ecrite_au_portail_la_ligne_annulee(  # F53 : renommé (A-1)
+    db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
     numero = await commande_en_base(cas.base_a, etab, statut="retenue")
     c = await schema.connecter(cas.base_a)
@@ -133,7 +136,8 @@ async def test_filet_d_une_retenue_sans_accord_rien_ne_part_la_ligne_reste_reten
         await c.close()
 
 
-async def test_annulation_perdue_rien_ne_part_au_dernier_essai_l_alerte_part_au_suivant(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
+async def test_annulation_perdue_courriel_en_panne_ecrite_au_portail_des_le_dernier_essai(  # F53 : renommé (A-1)
+    db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
     numero = await commande_en_base(cas.base_a, etab, statut="annulee", tentatives=1)
     prise = SimpleNamespace(capacites=SimpleNamespace(annulation=True), annuler_commande=_refusee)
@@ -205,7 +209,7 @@ def test_inventaire_la_porte_est_utilisee_a_chaque_endroit_connu():  # renommé 
     # Clôture lot 3, CMD-12 (99-a-valider.md) : un onzième endroit, l'alerte « annulation perdue » quand la caisse tient une annulée (``alerter_si_la_caisse_tient_une_annulee``, seconde porte de ``annulation_caisse.py``)
     # Suite de CMD-12 (décision du coordinateur, 03/12, bloc « CMD-12/13 rendus » de decisions-du-coordinateur.md) : un douzième, l'alerte « la caisse tient une commande échouée »
     # (``alerter_si_la_caisse_tient_une_echouee``, troisième porte de ``annulation_caisse.py``), vérifiée par ``test_cloture_l3_cmd12_suite_reception_caisse.py``
-    assert sorted(utilises) ==sorted(["rattrapage.py"] * 2 + ["annulation_caisse.py"] * 3 + ["envoi_caisse.py"] * 2 + ["envoi_a_la_fin.py"] * 5 + ["tickets.py"]), utilises
+    assert sorted(utilises) == sorted(["rattrapage.py"] * 2 + ["annulation_caisse.py"] * 3 + ["envoi_caisse.py"] * 2 + ["envoi_a_la_fin.py"] * 5 + ["tickets.py"]), utilises
 
 
 async def test_un_courriel_qui_pend_est_coupe_la_marque_n_est_pas_posee_le_passage_suivant_alerte(db_session, seconde_base, sans_preparation_des_organisations, application_configuree, monkeypatch):

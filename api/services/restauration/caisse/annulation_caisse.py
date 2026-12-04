@@ -39,19 +39,17 @@ from loguru import logger
 RAISON_ANNULATION_PERDUE = "annulation_perdue"  # sa clé dans ``TEXTES_D_ALERTE`` : le SMS ; le courriel est ``texte_de_l_annulation_perdue``
 
 
-RAISON_ECHOUEE_TENUE_PAR_LA_CAISSE = "echouee_tenue_par_la_caisse"  # sa propre marque (CMD-9) ; le texte et le SMS sont ici, pas dans ``TEXTES_D_ALERTE``
-SMS_ECHOUEE_TENUE_PAR_LA_CAISSE = "Client {{telephone}} : commande {{numero_court}} marquée échouée chez nous mais la caisse la tient, vérifiez qu'elle n'est pas saisie deux fois."
+# sa propre marque (CMD-9). F51 (faibles du lot 3, décision du 03/12 18 h 58 « à la fusion ») : son sujet, son texte et son SMS sont lus dans ``TEXTES_D_ALERTE``, une seule écriture
+RAISON_ECHOUEE_TENUE_PAR_LA_CAISSE = "echouee_tenue_par_la_caisse"
 
 
 def texte_de_l_echouee_tenue_par_la_caisse(commande: dict) -> tuple[str, str]:
-    """Le sujet et le texte : la commande est échouée (ou refusée) chez nous, la caisse la tient : la saisie à la main ferait deux commandes."""
+    """Le sujet et le texte : la commande est échouée (ou refusée) chez nous, la caisse la tient : la saisie à la main ferait deux commandes. Lus dans ``TEXTES_D_ALERTE`` (F51)."""
     court, telephone = identite_de_la_commande(commande)
-    corps = (
-        f"La caisse tient la commande {court}, que nous avons marquée échouée : vérifiez qu'elle n'est pas saisie deux fois.\n"
-        f"The till holds order {court}, which we marked as failed: check it is not entered twice.\n\n"
-        f"Téléphone : {(commande.get('client') or {}).get('telephone') or NUMERO_MASQUE}\n"
-    )
-    return f"Commande {court} tenue par la caisse : à ne pas saisir deux fois / held by the till", corps
+    entree = TEXTES_D_ALERTE[RAISON_ECHOUEE_TENUE_PAR_LA_CAISSE]
+    valeurs = {"court": court, "telephone": telephone, "detail": ""}
+    corps = f"{entree.fr.format(**valeurs)}\n{entree.en.format(**valeurs)}\n\nTéléphone : {(commande.get('client') or {}).get('telephone') or NUMERO_MASQUE}\n"
+    return entree.sujet.format(**valeurs), corps
 
 
 def texte_de_l_annulation_perdue(commande: dict, essais: int) -> tuple[str, str]:
@@ -122,12 +120,9 @@ async def _alerter(
     texte += ligne_d_allergie(allergie)
     # 10B-d : le SMS dit « annulez-la en caisse » (la commande, elle, EST en caisse), jamais « NON transmise » ; pas de ticket (il la ferait préparer)
     cle = f"alerte:{etablissement_id}:{numero}:{raison}"
-    if echouee:  # sa raison n'est pas dans ``TEXTES_D_ALERTE`` (``envoi_caisse.py``, A-3 en pause) : son SMS est écrit ici
-        bilan: Any = await _echelle(connexion, organization_id, etablissement_id, commande, raison, SMS_ECHOUEE_TENUE_PAR_LA_CAISSE, cle, allergie)
-    else:
-        bilan = await secours_de_la_commande(
-            connexion, organization_id, etablissement_id, commande, RAISON_ANNULATION_PERDUE, modele_sms=TEXTES_D_ALERTE[RAISON_ANNULATION_PERDUE].sms, ticket=False, cle=cle, allergie=allergie)
-    logger.info(f"[.mark] Order {numero}: cancellation rescue ladder {bilan}")
+    bilan: Any = await _echelle(connexion, organization_id, etablissement_id, commande, raison, TEXTES_D_ALERTE[raison].sms, cle, allergie)  # F51 : le SMS de la table
+    # F48 : le journal dit de quelle alerte il s'agit (l'échouée tenue par la caisse n'est pas une annulation)
+    logger.info(f"[.mark] Order {numero}: {'failed order held by the till' if echouee else 'cancellation'} rescue ladder {bilan}")
     courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the cancellation rescue message")
     await noter_le_courriel(connexion, alerte_id, courriel_parti)
     return alerte_id is not None or courriel_parti or bilan["sms"] > 0
