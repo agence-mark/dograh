@@ -19,6 +19,7 @@ import copy
 import itertools
 import json
 import random
+import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
@@ -885,6 +886,13 @@ def _annule_la_commande_rouverte(o: Observation) -> bool:
 A_FAIRE_DE_LA_VERSION_D_AVANT = "dis-lui avec tes mots que sa commande reste comme avant"
 A_FAIRE_DE_LA_CHANGEE = "sa commande est changée"  # le fait accompli « changée » (``porte.A_FAIRE_DU_CHANGEMENT`` et ses variantes), écrit ici à la main
 QUESTION_DANS_UNE_CONSIGNE = "demande-lui"  # coordinateur 03/12 23 h 05 bis : la marque d'une question dans une consigne, écrite ici à la main
+# F62 (faibles du lot 3, lot 7) : une question se voit par toutes ses marques, pas par « demande-lui » seul : un point d'interrogation, demander (redemande, « demande à »),
+# poser ou reposer, proposer, interroger, « la question », « veut-elle », « souhaite » ; « sans question » n'en est pas une (écrites ici à la main)
+MARQUES_D_UNE_QUESTION = re.compile(r"\?|\b(re)?demand|\b(re)?pos(e|er|es)\b|\bpropos|\binterroge|\bquestion|\bveut-(elle|il)\b|\bsouhait", re.IGNORECASE)
+
+
+def _porte_une_question(consigne: str) -> bool:
+    return QUESTION_DANS_UNE_CONSIGNE in consigne or bool(MARQUES_D_UNE_QUESTION.search(re.sub(r"\bsans question\b", "", consigne, flags=re.IGNORECASE)))
 
 
 def _consigne_de_la_version_d_avant(a_faire: str) -> list[Faute]:
@@ -895,7 +903,7 @@ def _consigne_de_la_version_d_avant(a_faire: str) -> list[Faute]:
         return [("RC4", f"la version d'avant est remise et le modèle n'a pas la consigne de le dire (a_faire : « {a_faire} »)")]
     f: list[Faute] = []
     morceau = next(m for m in a_faire.split(" ; ") if A_FAIRE_DE_LA_VERSION_D_AVANT in m)
-    if QUESTION_DANS_UNE_CONSIGNE in morceau:
+    if _porte_une_question(morceau):
         f.append(("RC4", f"« reste comme avant » porte une question (« {morceau} ») : le fait se dit seul, la question est celle de l'outil"))
     if A_FAIRE_DE_LA_CHANGEE in a_faire and a_faire.index(A_FAIRE_DE_LA_VERSION_D_AVANT) > a_faire.index(A_FAIRE_DE_LA_CHANGEE):
         f.append(("RC4", f"« non » puis un changement : « changée » est donné avant « reste comme avant » (a_faire : « {a_faire} »)"))
