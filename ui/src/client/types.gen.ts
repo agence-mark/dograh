@@ -4054,6 +4054,10 @@ export type CommandeDeLAppel = {
      */
     heure_annoncee: string | null;
     /**
+     * Heure A Confirmer
+     */
+    heure_a_confirmer?: boolean;
+    /**
      * Adresse
      */
     adresse: {
