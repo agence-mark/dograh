@@ -34,6 +34,7 @@ from api.db.bases_clients.horaires_caisse import notifier_le_referentiel
 from api.db.bases_clients.restauration_liaison import horaires_de_l_etablissement
 from api.db.bases_clients.restauration_reglage import PAR_DEFAUT_DU_MODULE
 from api.db.bases_clients.restauration_synonymes import LONGUEUR_SYNONYME, MAX_SYNONYMES
+from api.db.bases_clients.restauration_temps import chiffre_saisi  # plan du lot 4 § 2 bis : le délai d'une zone suit la règle du bouton (un 0 est vide)
 from api.db.bases_clients.restauration_zone import centre_de_l_etablissement
 from api.services.actions_communes.moyens_de_paiement import MOYENS_PAR_DEFAUT
 from api.services.communes.base import obtenir_base
@@ -290,7 +291,7 @@ async def ecrire_les_zones(connexion: asyncpg.Connection, etablissement_id: int,
         for rang, z in enumerate(zones):
             valeurs = (
                 z["nom"], z["forme"], list(z["communes"]) if z["forme"] == "communes" else [], z["cercle_km"] if z["forme"] == "rayon" else None,
-                list(z["exclues"]), z["frais"], z["minimum"], z["gratuite_des"], z.get("delai") or None, z["cercle_km"], min(rang + 1, MAX_ZONES), rang,
+                list(z["exclues"]), z["frais"], z["minimum"], z["gratuite_des"], chiffre_saisi(z.get("delai")), z["cercle_km"], min(rang + 1, MAX_ZONES), rang,
             )
             if z.get("id") is None:
                 await connexion.execute(

@@ -2,7 +2,7 @@
 
 Hors des 17 fonctions du contrat (elles lisent et écrivent ce que le comptoir, la route du temps et le portail réclament) :
 
-- ``annonce_pour``    : l'heure que le code annoncerait MAINTENANT pour un type (et une zone) : le chiffre en entier, attente de capacité
+- ``annonce_pour``    : l'heure que le code annoncerait MAINTENANT pour un type (et une zone) : le chiffre seul, en entier (V-5, D6), ``None`` sans chiffre (V-6)
 - ``temps_par_type``  : l'état de chaque type (ouvert, pause) et ce que l'agent annonce, par zone pour la livraison (lu par la puce)
 - ``ecrire_temps``    : le bouton d'un type : le chiffre (``delai_annonce``) et la pause ; refusé quand la caisse porte l'état (E-49, TA-4) ; journalisé
 - ``ecrire_chiffre_de_la_zone`` : le bouton d'une zone de livraison : son chiffre (``resto_zone.delai``) ; jamais porté par la caisse
@@ -69,37 +69,28 @@ async def _charges_par_quart(
 
 
 async def annonce_pour(
-    connexion: asyncpg.Connection, etablissement_id: int, type_: str, moment: datetime | None = None, zone_id: int | None = None,
-    *, etat: dict | None = None, sans: uuid.UUID | None = None,
+    connexion: asyncpg.Connection, etablissement_id: int, type_: str, moment: datetime | None = None, zone_id: int | None = None, *, etat: dict | None = None,
 ) -> dict[str, Any]:
-    """Ce que le code annonce maintenant pour ce type (et cette zone pour la livraison) : ``{annonce, format, delai_minutes, attente_minutes}``. Le délai est
-    celui du type, ou celui de la ZONE, EN ENTIER (E-42) ; rien ne s'y ajoute (V-5 : plus de durée ajoutée ni de soir chargé) ; l'attente vient de la
-    capacité par quart d'heure (``sans`` : comme ``_charges_par_quart``). Une zone d'un autre établissement : ``LookupError`` (jamais le délai d'une autre)."""
+    """Ce que le code annonce maintenant pour ce type (et cette zone pour la livraison) : ``{annonce, delai_minutes, delai_renseigne}``. D2, D5 (Evan) et TA-14 : le
+    chiffre est celui du type (le bouton, ou la caisse qui le porte : ``etat_combine``), ou celui de la ZONE pour une livraison, EN ENTIER (E-42) ; rien ne s'y ajoute
+    (V-5 : plus de durée ajoutée ni de soir chargé ; D6 : ni l'attente de capacité, qui appartient au mode automatique, ni le format réglé, TA-6). L'heure est
+    ``annonce_heure.estimer`` (minute pleine + chiffre, arrondie à 5). TA-8, V-6 : un chiffre vide rend ``annonce`` ``None`` et ``delai_renseigne`` faux, jamais 0.
+    Une zone d'un autre établissement : ``LookupError`` (jamais le délai d'une autre)."""
     if type_ not in TYPES or type_ == "reservation":
         raise ValueError(f"Pas d'heure annoncée pour le type {type_!r}")
     moment = moment or await maintenant(connexion)
     etat = etat or await etat_combine(connexion, etablissement_id, type_, moment)
-    reglage = await reglage_du_type(connexion, etablissement_id, type_)
-    base_du_type = etat["delai_minutes"]  # V-5 : le chiffre du type (ou de la caisse), rien d'autre
-    delai_zone = None  # C2 (point 29) : ``None`` = « non renseigné », jamais dit comme un fait ; le calcul ne compte alors que le délai du type
-    if type_ == "livraison" and zone_id:
-        zone = await zone_de_l_etablissement(connexion, etablissement_id, zone_id)
-        if zone is None:
-            raise LookupError("Zone inconnue de cet établissement.")
-        delai_zone = zone["delai"]
-    base = base_du_type + (delai_zone or 0)
-    format_ = reglage["annonce"] if reglage else "duree"
-    capacite = reglage["capacite_quart_heure"] if reglage else None
-    attente = 0
-    if capacite:
-        prete = moment + timedelta(minutes=base)
-        attente = annonce_heure.attente_par_quart(prete, await _charges_par_quart(connexion, etablissement_id, type_, prete, sans), capacite)
-    return {
-        "annonce": annonce_heure.annoncer(moment, base, 0, attente, format_),  # V-5 : aucune durée ajoutée
-        "delai_type_inconnu": bool(etat.get("delai_inconnu")),  # DC-1 (P8) : le temps de préparation du type n'est pas saisi (ni au réglage ni par la caisse) : l'heure ne compte aucun délai
-        "delai_zone_inconnu": type_ == "livraison" and bool(zone_id) and delai_zone is None,  # I2 (audit C2) : l'heure annoncée ne compte pas le trajet ; le modèle doit le savoir
-        "format": format_, "delai_minutes": base, "delai_zone": delai_zone, "attente_minutes": attente,
-    }
+    delai = etat["delai_minutes"]  # le chiffre du type (ou de la caisse), ``None`` si vide
+    if type_ == "livraison":
+        delai = None
+        if zone_id:
+            zone = await zone_de_l_etablissement(connexion, etablissement_id, zone_id)
+            if zone is None:
+                raise LookupError("Zone inconnue de cet établissement.")
+            delai = zone["delai"]  # le chiffre de la zone, en entier (E-42) ; ``None`` si vide (C2 point 29)
+    if delai is None:
+        return {"annonce": None, "delai_minutes": None, "delai_renseigne": False}
+    return {"annonce": annonce_heure.estimer(moment, delai), "delai_minutes": delai, "delai_renseigne": True}
 
 
 async def creneau_complet(connexion: asyncpg.Connection, etablissement_id: int, type_: str, heure: datetime, sans: uuid.UUID | None = None) -> datetime | None:
@@ -151,11 +142,11 @@ async def temps_par_type(connexion: asyncpg.Connection, etablissement_id: int, m
                 a = await annonce_pour(connexion, etablissement_id, type_, moment, zone["id"], etat=etat)
                 ligne["par_zone"].append({
                     "zone_id": zone["id"], "nom": zone["nom"], "delai_zone": zone["delai"],
-                    "annonce": _rendre(a["annonce"], fuseau) if zone["delai"] is not None else None,  # TA-8 : sans chiffre, rien d'annoncé
+                    "annonce": None if a["annonce"] is None else _rendre(a["annonce"], fuseau),  # TA-8 : sans chiffre, rien d'annoncé (l'écran dit « à renseigner »)
                 })
         elif type_ != "reservation":
             a = await annonce_pour(connexion, etablissement_id, type_, moment, None, etat=etat)
-            if chiffre is not None or ligne["chiffre_de_la_caisse"]:  # TA-8 : sans chiffre (ni temps de la caisse), ni délai ni annonce, jamais 0
+            if a["annonce"] is not None:  # TA-8, geste 3 : sans chiffre (ni temps de la caisse), ni délai ni annonce, jamais 0 ; l'écran montre ce que l'agent dit (P13)
                 ligne["delai_minutes"], ligne["annonce"] = a["delai_minutes"], _rendre(a["annonce"], fuseau)
         types.append(ligne)
     return {
@@ -195,8 +186,9 @@ async def _temps_lu_dans_la_caisse(connexion: asyncpg.Connection, etablissement_
 
 
 async def poser_le_chiffre(connexion: asyncpg.Connection, etablissement_id: int, type_: str, minutes: int | None, moment: datetime) -> None:
-    """LA seule écriture de ``resto_reglage_type.delai_annonce``, appelée par le bouton (``ecrire_temps``) seulement : la section « Format et délais » ne
-    l'écrit plus (décision du coordinateur du 04/12 16 h 4x, V-5, P10 : une donnée, un écrivain). Le chiffre (5 à 240, pas de 5) ou ``None`` (vide =
+    """LA seule écriture de ``resto_reglage_type.delai_annonce`` : le bouton (``ecrire_temps``) et l'installation (``restauration_formulaire``, son chiffre passé par
+    ``chiffre_saisi`` : plan du lot 4 § 2 bis, coordinateur 04/12 14 h 30) ; la section « Format et délais » ne l'écrit plus (décision du coordinateur du 04/12 16 h 4x,
+    V-5, P10 : une donnée, une écriture). Le chiffre (5 à 240, pas de 5) ou ``None`` (vide =
     « non renseigné », jamais 0 : piège 38). Dans la transaction de l'appelant, sa session posée. ``ValueError`` hors bornes : rien d'écrit."""
     if minutes is not None and chiffre_invalide(minutes):
         raise ValueError(f"Chiffre hors bornes : {minutes!r}")
@@ -214,6 +206,16 @@ def chiffre_invalide(minutes: Any) -> bool:
         not isinstance(minutes, int) or isinstance(minutes, bool)
         or not CHIFFRE_MIN_MINUTES <= minutes <= CHIFFRE_MAX_MINUTES or minutes % PAS_DU_BOUTON != 0
     )
+
+
+def chiffre_saisi(valeur: Any) -> int | None:
+    """Plan du lot 4 § 2 bis (coordinateur 04/12 14 h 30 ; P10, piège 38) : un chiffre SAISI hors du bouton (installation, écran Livraison) suit la règle du bouton :
+    vide ou 0 = ``None`` (non renseigné, jamais écrit 0) ; sinon le chiffre du bouton (5 à 240, pas de 5) ; tout autre : ``ValueError``, rien n'est écrit."""
+    if valeur is None or (isinstance(valeur, int) and not isinstance(valeur, bool) and valeur == 0):
+        return None
+    if chiffre_invalide(valeur):
+        raise ValueError(f"Chiffre hors bornes : {valeur!r}")
+    return valeur
 
 
 _BORNES_DU_CHIFFRE = {"minimum": CHIFFRE_MIN_MINUTES, "maximum": CHIFFRE_MAX_MINUTES, "pas": PAS_DU_BOUTON}

@@ -12,3 +12,15 @@ export function chiffreApresUnClic(courant: number | null, sens: 1 | -1): number
     const suivant = sens > 0 ? Math.floor(courant / PAS) * PAS + PAS : Math.ceil(courant / PAS) * PAS - PAS;
     return Math.min(CHIFFRE_MAX, Math.max(CHIFFRE_MIN, suivant));
 }
+
+/** Lot 4, L4-5 (plan du lot 4, § 2 bis ; coordinateur 04/12 14 h 30, P10, piège 38) : le délai d'une zone saisi à l'écran Livraison suit la règle du bouton
+ *  (``restauration_temps.chiffre_saisi``) : vide ou 0 = non renseigné (``null``, jamais 0) ; sinon un entier de 5 à 240, multiple de 5 ; tout autre est refusé. */
+export function delaiDeZoneSaisi(texte: string): { valide: boolean; delai: number | null } {
+    const net = texte.trim();
+    if (net === "") return { valide: true, delai: null };
+    if (!/^\d+$/.test(net)) return { valide: false, delai: null };
+    const n = Number(net);
+    if (n === 0) return { valide: true, delai: null };
+    const valide = n >= CHIFFRE_MIN && n <= CHIFFRE_MAX && n % PAS === 0;
+    return { valide, delai: valide ? n : null };
+}

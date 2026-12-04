@@ -25,7 +25,7 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 
-from api.db.bases_clients.annonce_heure import dite, heure_dite
+from api.db.bases_clients.annonce_heure import heure_dite
 from api.services.actions_communes.moyens_de_paiement import ABREGES
 from api.services.mots_dits import montant_en_lettres
 from api.db.bases_clients.dates_futures import jour_dit
@@ -862,19 +862,20 @@ async def _zone_et_frais(connexion: asyncpg.Connection, etablissement_id: int, m
 
 async def _heure_annoncee(
     connexion: asyncpg.Connection, etablissement_id: int, mode: str, heure_voulue: datetime | None, maintenant_: datetime, zone: dict | None, etat: Any,
-    sans: uuid.UUID | None = None, remplacee: asyncpg.Record | None = None,
-) -> tuple[dict | None, datetime]:
-    """``(annonce, heure annoncée)`` : l'heure voulue quand il y en a une, sinon l'annonce du délai (type, zone, attente de capacité) dans le format réglé ; ``sans`` : la
-    racine d'une commande remplacée, qui ne prend pas la place de sa neuve (point 11). Second audit de Pierre (petits lus) : sans heure voulue, une commande changée garde l'heure
-    annoncée de la remplacée (le client l'a entendue, la cuisine travaille dessus) tant que le mode est le même et qu'elle n'est pas passée."""
+    remplacee: asyncpg.Record | None = None,
+) -> tuple[dict | None, datetime | None]:
+    """``(annonce, heure annoncée)`` : l'heure voulue quand il y en a une, sinon l'annonce du chiffre (``annonce_pour`` : le type ou la zone, rien d'autre, V-5, D6).
+    Second audit de Pierre (petits lus) : sans heure voulue, une commande changée garde l'heure annoncée de la remplacée (le client l'a entendue, la cuisine travaille
+    dessus) tant que le mode est le même et qu'elle n'est pas passée. V-6 (Evan, 02/12 ; TA-8) : un chiffre vide : la commande s'écrit SANS heure (``None``), jamais
+    « dans zéro minute »."""
     if heure_voulue is not None:
         return None, heure_voulue
     if remplacee is not None and remplacee["mode"] == mode and remplacee["heure_annoncee"] is not None and remplacee["heure_annoncee"] > maintenant_:
         return None, remplacee["heure_annoncee"]
-    annonce = await annonce_pour(connexion, etablissement_id, mode, maintenant_, zone["id"] if zone else None, etat=etat, sans=sans)
+    annonce = await annonce_pour(connexion, etablissement_id, mode, maintenant_, zone["id"] if zone else None, etat=etat)
     if remplacee is not None and remplacee["mode"] == mode and remplacee["heure_annoncee"] is not None:
         annonce = {**annonce, "promesse_passee": True}  # reprise 5 : la promesse entendue est passée : le délai repart de maintenant, et le modèle le sait (``_enregistree``)
-    return annonce, annonce["annonce"].prete
+    return annonce, (annonce["annonce"].prete if annonce["annonce"] is not None else None)
 
 
 def _frais_inconnus(a: Any) -> bool:
@@ -900,11 +901,13 @@ async def _remises_et_total(
 
 
 def _enregistree(faits: dict, annonce: dict | None, mode: str, maintenant_: datetime, fuseau: ZoneInfo) -> Resultat:
-    """La réponse d'une commande enregistrée : ses faits, dont ``quand_dit`` (l'annonce du délai dans le format réglé, ou l'heure voulue) et le mode. C6 n° 5 (décision d'Evan
-    25/11 9 h 30) : le modèle dit la confirmation d'après ces faits ; aucune phrase."""
+    """La réponse d'une commande enregistrée : ses faits, dont ``quand_dit`` (l'heure dite) et le mode. C6 n° 5 (décision d'Evan 25/11 9 h 30) : le modèle dit la
+    confirmation d'après ces faits ; aucune phrase. TA-9 (fiche du temps d'attente) : une annonce du chiffre donne ``quand_dit`` (l'heure arrondie, ``heure_dite``),
+    ``delai_minutes`` (le chiffre) et ``delai_renseigne`` ; V-6 : sans chiffre, ``delai_renseigne`` faux, ni heure ni durée (la consigne ``CONSIGNE_DELAI_INCONNU``
+    est celle de ce fait, ``porte.A_FAIRE_DES_FAITS``)."""
     # M121 : l'heure annoncée d'une livraison compte le délai de la zone en entier (E-42) : c'est son ARRIVÉE, pas l'heure où elle est prête.
     faits["mode"] = mode
-    if faits["heure_annoncee"] < maintenant_:
+    if faits["heure_annoncee"] is not None and faits["heure_annoncee"] < maintenant_:
         faits["heure_annoncee_passee"] = True  # 10B-c (audit de Pierre, point 11) : l'heure gardée d'une commande changée est déjà passée ; le modèle le sait
     if annonce is not None and annonce.get("promesse_passee"):
         faits["heure_annoncee_passee"] = True
@@ -912,13 +915,14 @@ def _enregistree(faits: dict, annonce: dict | None, mode: str, maintenant_: date
         # Chantier Partie 1, lot 6 (L06-41, ``banc-b2/guichet_candidat.py`` ``_enregistrer``) : la même forme que l'annonce d'un délai.
         faits["quand_dit"] = f"pour {quand_dit(faits['heure_annoncee'], maintenant_, fuseau)}"
         return Resultat("ENREGISTREE", faits)
-    if annonce.get("delai_zone_inconnu"):
-        faits["heure_sans_le_trajet"] = True  # I2 (audit C2) : zone sans délai connu : l'heure ne compte pas le trajet
-    if annonce.get("delai_type_inconnu"):
-        faits["heure_sans_le_delai"] = True  # DC-1 : le temps de préparation n'est pas saisi : l'heure ne compte aucun délai, jamais une promesse ferme
     a = annonce["annonce"]
-    faits["annonce"] = {"format": a.format, "minutes": a.minutes, "debut": a.debut, "fin": a.fin, "dite": dite(a, fuseau)}
-    faits["quand_dit"] = dite(a, fuseau)
+    if a is None:
+        faits["delai_renseigne"] = False  # V-6 : commande prise sans heure ; le portail est prévenu quand elle part (Q4-1, ``qui_prevenir.heure_a_confirmer``)
+        return Resultat("ENREGISTREE", faits)
+    faits["annonce"] = {"format": a.format, "minutes": a.minutes}  # TA-12, INV-50 : plus de phrase composée (``dite``) dans les faits
+    faits["quand_dit"] = heure_dite(a.prete, fuseau)
+    faits["delai_minutes"] = a.minutes
+    faits["delai_renseigne"] = True
     return Resultat("ENREGISTREE", faits)
 
 
@@ -932,7 +936,7 @@ class _ACommande:
     client: dict
     cree_par: str
     heure_voulue: datetime | None
-    heure_annoncee: datetime
+    heure_annoncee: datetime | None  # V-6 : ``None`` = commande prise sans heure (chiffre vide)
     zone: dict | None
     retenues: list[dict]
     calculees: list[dict]
@@ -1246,7 +1250,7 @@ async def _controler_la_commande(
     if erreur:
         return erreur, None, None
     paiement, moyens, reste = _reglement_du_brouillon(brouillon)
-    annonce, heure_annoncee = await _heure_annoncee(connexion, etablissement_id, mode, heure_voulue, maintenant_, zone, etat, remplacee["racine"] if remplacee else None, figee)  # écrite ici, sur la demande : la puce ne la touche plus
+    annonce, heure_annoncee = await _heure_annoncee(connexion, etablissement_id, mode, heure_voulue, maintenant_, zone, etat, figee)  # écrite ici, sur la demande : la puce ne la touche plus
     a = _ACommande(
         etablissement_id, brouillon, mode, brouillon.get("client") or {}, brouillon.get("cree_par", "agent"), heure_voulue, heure_annoncee, zone, retenues, calculees,
         sous_total, frais, total, paiement, moyens, reste, _cle_doublon(brouillon, calculees), maintenant_, fuseau, reglages, statut,

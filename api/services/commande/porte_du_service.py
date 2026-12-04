@@ -187,10 +187,11 @@ async def executer_un_outil_de_l_accueil(nom: str, source: Any, p: dict[str, Any
     faits = {k: v for k, v in (r.faits or {}).items() if k != "panier"}
     resultats = [{"operation": nom, "statut_du_module": r.statut}]
     if nom != "envoyer_un_sms":
+        consigne = faits.pop("a_faire", None)  # TA-9 (geste 6) : ce que la lecture propose au modèle (« environ », le délai inconnu) : une consigne, jamais un fait, comme ``lire``
         # Les trois lectures : le fait lu va au modèle tel quel (fermé, en pause, heure non calculée) ; seul un mode ou une zone qui manque se précise.
         if r.statut == "INCOMPLETE":
-            return Enveloppe("A_PRECISER", resultats=resultats, faits=faits, plus={"manque": r.manque}).vers_json()
-        return Enveloppe("LU", resultats=resultats, faits=faits).vers_json()
+            return Enveloppe("A_PRECISER", resultats=resultats, faits=faits, a_faire=consigne, plus={"manque": r.manque}).vers_json()
+        return Enveloppe("LU", resultats=resultats, faits=faits, a_faire=consigne).vers_json()
     if r.statut in ("OK", "RETENU", "TROUVE", "LU"):
         return Enveloppe("LU", resultats=resultats, faits=faits).vers_json()
     # ligne 87 : un statut de l'envoi hors de l'enveloppe (éteint, déjà parti, refusé) est dit au modèle, jamais une erreur levée (panne dite au client)

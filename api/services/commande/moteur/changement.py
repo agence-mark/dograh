@@ -44,6 +44,12 @@ CLE_ANNULATION_DEMANDEE_A_REFAIRE = "annulation_demandee_a_refaire"
 
 
 CLE_VERSION_D_AVANT_RESTE = "version_d_avant_reste"  # CMD-11 : le fait rendu au modèle quand le changement n'a pas abouti ou est refusé : la version accordée (en base) reste
+CLE_ARTICLES_GARDES = "articles_gardes"  # F16 (Q-N6) : avec ``version_d_avant_reste``, les articles de la version accordée remise, ``[{nom, quantite, choix}]``, sans prix
+
+
+def articles_gardes(p: dict[str, Any]) -> list[dict[str, Any]]:
+    """F16 (Q-N6) : les articles du panier (la version accordée qui revient au « non »), tels que le modèle les dit : le nom, la quantité, les choix ; jamais un prix."""
+    return [{"nom": l["nom"], "quantite": P.pieces(l), "choix": [c["nom"] for c in l.get("choix") or [] if c.get("nom")]} for l in p.get("lignes") or []]
 CLE_NUMERO_REFUSE = "numero_du_changement_refuse"  # CMD-11 reprise 3 : au « non », le numéro court de la version refusée, quand celui qui revient est autre (gardé du modèle)
 # F13 (Q-N6, appliquée en attendant Pierre ; RC3) : au « non », l'heure de la version qui revient, quand elle n'est pas celle de la version refusée ; le modèle la redit (« Je garde votre
 # commande comme avant, pour vingt heures. »). Une heure qui ne change pas n'est pas redite
@@ -88,7 +94,9 @@ async def revenir_a_la_version_d_avant(source: Source, p: dict[str, Any], regles
         return _r(r.statut, {**faits, "version_d_avant_non_remise": True, "numero_court": commande.get("numero_court")}, r.suggestion, r.manque)
     revenue = commande_de_l_appel(p) or {}
     revenu = revenue.get("numero_court")
-    faits = {CLE_VERSION_D_AVANT_RESTE: True, "numero_court": revenu}
+    # F16 (Q-N6, Pierre 04/12 10 h 19 : filets oui, rails non) : aucune phrase du code ; le fait du « non » porte les articles gardés (la version accordée, remise au panier),
+    # sans prix, et le modèle les dit avec ses mots (« D'accord, je garde votre margherita et votre coca. »)
+    faits = {CLE_VERSION_D_AVANT_RESTE: True, CLE_ARTICLES_GARDES: articles_gardes(p), "numero_court": revenu}
     if revenue.get("quand_dit") and revenue.get("heure_annoncee") != commande.get("heure_annoncee"):
         faits[CLE_HEURE_REVENUE] = revenue["quand_dit"]  # F13 : l'heure change avec le « non » : elle est redite
     if revenu and commande.get("numero_court") and revenu != commande.get("numero_court"):

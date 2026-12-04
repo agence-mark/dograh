@@ -229,7 +229,7 @@ def test_cmd11_le_non_au_changement_se_juge_par_son_fait_et_par_la_base_vu_rouge
 
 # Décor (coordinateur 03/12 22 h 58 et 23 h 05 bis) : les consignes que le moteur donne au « non » : « reste comme avant », le fait seul, sans question ; suivi d'un changement,
 # PUIS « changée » ; la seule question du tour est celle de l'outil (« c'est bon ? »)
-CONSIGNE_DU_NON_SEUL = C.A_FAIRE_DE_LA_VERSION_D_AVANT + " (la version d'avant est gardée), sans prix"
+CONSIGNE_DU_NON_SEUL = C.A_FAIRE_DE_LA_VERSION_D_AVANT + " (la version d'avant est gardée), en citant les plats gardés (faits.articles_gardes), sans prix"  # Q-N10 (a), Pierre 04/12 22 h 58
 CONSIGNES_DU_NON_PUIS_CHANGEMENT = (CONSIGNE_DU_NON_SEUL + " ; dis-lui avec tes mots que "
                                     + C.A_FAIRE_DE_LA_CHANGEE + ", sans prix et sans question : le code dit le nouveau total et la question juste après ta phrase")
 
@@ -725,7 +725,8 @@ async def test_a_la_fin_avec_une_ligne_en_attente_la_base_est_comparee_vu_rouge(
 # Audit du lot 7 NON PRÊT (coordinateur 04/12 03 h 26, F62) : une liste de mots laisse passer des questions et en invente ; le morceau de consigne d'un fait sans question
 # est ÉGAL au texte du fait, écrit ici à la main (jamais recopié de porte.py) ; tout autre texte est une faute
 TEXTES_DES_FAITS_SANS_QUESTION = {
-    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), sans prix",
+    # Q-N10 (a), Pierre 04/12 22 h 58 : la consigne fait citer les plats gardés (vérification de remplacement : ``test_q_n10_a_le_juge_voit_la_consigne_d_avant_fautive``)
+    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), en citant les plats gardés (faits.articles_gardes), sans prix",
     "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste",
     "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée",
 }

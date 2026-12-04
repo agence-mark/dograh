@@ -6,6 +6,8 @@
 
 Ces règles décident ; elles n'écrivent rien et n'envoient rien : ``alerter`` (``envoi_caisse``) reste le seul envoyeur, ``marquer_puis_alerter`` la seule porte avant
 un envoi. Table de référence : ``labo-agent-vocal/plans/modele-des-traitements/01-commande.md`` (§ B, E4, E8, E9) et ``03-envoi-et-alertes.md``.
+- ``heure_a_confirmer`` (V-6 d'Evan, Q4-1 tranchée par Pierre le 03/12 15 h 05) : une commande prise sans heure (chiffre vide) est dite au PORTAIL seul (ni grave ni panne : ni
+  ticket, ni SMS, ni courriel), une fois par commande, quand elle part (la fin de l'appel ou le filet).
 Lot 3 (CMD-5, R3/R4 du 02/12 14 h 27 et décision du 03/12 0 h 47) : une alerte « accord retiré » par appel au plus (``ligne_de_l_alerte_unique``) : sur la ligne de la fiche,
 sinon la plus récente ; les autres lignes sont annulées sans alerte.
 """
@@ -18,6 +20,15 @@ from datetime import datetime
 PARTIR = "partir"
 ANNULER_SANS_ALERTE = "annuler_sans_alerte"
 ALERTER_PUIS_ANNULER = "alerter_puis_annuler"
+
+
+RAISON_HEURE_A_CONFIRMER = "heure_a_confirmer"  # Q4-1 : la raison au portail d'une commande prise sans heure
+
+
+def heure_a_confirmer(commande: dict) -> bool:
+    """V-6, Q4-1 : la commande n'a ni heure annoncée ni heure voulue (le chiffre était vide) : le restaurant confirmera l'heure au client ; le portail le dit. La même règle
+    marque la ligne de l'appel (flux ``commande.creee``, écran de salle)."""
+    return commande.get("heure_annoncee") is None and commande.get("heure_voulue") is None
 
 
 def le_restaurant_l_a_recue(etat: dict) -> bool:

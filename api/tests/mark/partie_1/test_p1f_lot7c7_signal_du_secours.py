@@ -224,7 +224,8 @@ async def _fermeture(appel, mp):
 
 async def _heure_annoncee(appel, mp):
     async def annonce(_mode, _zone):
-        return {"prete": "2026-11-25T20:00:00+01:00", "texte": "à vingt heures", "minutes": 20}
+        # décor : la forme de ``Source.annonce`` depuis TA-9 (L4-5) : l'heure dite et le chiffre, plus la phrase « à vingt heures »
+        return {"prete": "2026-11-25T20:00:00+01:00", "quand_dit": "vingt heures", "delai_minutes": 20, "delai_renseigne": True}
     mp.setattr(appel.source, "annonce", annonce)
     return await moteur.heure_annoncee(appel.source, appel.p, appel.regles, "emporter")
 
@@ -290,7 +291,7 @@ CAS_DE_LA_COMMANDE: list[Cas] = [
     Cas("offre_presque_atteinte", _offre_presque, "L", [("Dessert offert", "Dessert offert"), ("1", "un")], "offre_presque_atteinte"),
     Cas("seuil_presque_atteint", _seuil, "L", [("Frites offertes", "Frites offertes"), ("50", "cinquante centimes")], "seuil_presque_atteint"),
     Cas("pas_de_commande_en_ce_moment", _fermeture, "F", [], "ferme"),
-    Cas("ce_sera_pret", _heure_annoncee, "L", pareilles("à vingt heures"), "OK"),
+    Cas("ce_sera_pret", _heure_annoncee, "L", pareilles("vingt heures", "20"), "OK"),  # règle 2, TA-9 (INV-50) : l'heure dite et le chiffre, plus la phrase du code ; vérification de remplacement : test_ta2_faits_du_delai::test_deux_chemins_meme_forme
     Cas("commande_pour", _commande_pour, "F", pareilles("demain à dix-neuf heures"), "FERME_PLANIFIABLE"),
     Cas("preparer_pour_l_ouverture", _proposition_d_ouverture, "F", pareilles("dix-huit heures"), "heure_proposee"),
     Cas("quel_jour_et_quelle_heure", _quel_jour_et_quelle_heure, "F", [], "a_planifier"),

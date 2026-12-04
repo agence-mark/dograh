@@ -16,7 +16,8 @@ import asyncpg
 
 from api.db.bases_clients.horaires_caisse import horaires_du_classeur
 from api.db.bases_clients.restauration_carte import importer_carte
-from api.db.bases_clients.restauration_commun import poser_session
+from api.db.bases_clients.restauration_commun import maintenant, poser_session
+from api.db.bases_clients.restauration_temps import chiffre_saisi, poser_le_chiffre
 
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 TYPES_DES_SERVICES = ("emporter", "livraison", "sur_place")
@@ -98,7 +99,8 @@ async def _ecrire_les_services(connexion: asyncpg.Connection, site: int, f: Mapp
             site, type_, ouvert,
         )
         if isinstance(preparation.get(type_), int):
-            await connexion.execute("UPDATE mark.resto_reglage_type SET delai_annonce = $3 WHERE site_id = $1 AND type = $2", site, type_, preparation[type_])
+            # Plan du lot 4 § 2 bis (coordinateur 04/12 14 h 30 ; P10, piège 38) : la même écriture que le bouton ; un 0 saisi est vide, hors bornes : ``ValueError``, rien d'écrit
+            await poser_le_chiffre(connexion, site, type_, chiffre_saisi(preparation[type_]), await maintenant(connexion))
         plus_tard = (f.get("precommande") or {}).get(type_)
         if isinstance(plus_tard, Mapping):
             # Lot 19 (passe de mesure, conversation 7) : la commande pour plus tard, rubrique « precommande » du formulaire (C), jamais écrite avant :
@@ -112,12 +114,12 @@ async def _ecrire_les_services(connexion: asyncpg.Connection, site: int, f: Mapp
     if zones:
         for rang, z in enumerate(zones):
             forme = "rayon" if z.get("rayon_km") else "communes"
-            valeurs = (z["nom"], forme, list(z.get("communes") or []), z.get("rayon_km"), z["minimum"], z.get("frais"), z.get("delai") or None, z.get("gratuite_des"), rang)
+            valeurs = (z["nom"], forme, list(z.get("communes") or []), z.get("rayon_km"), z["minimum"], z.get("frais"), chiffre_saisi(z.get("delai")), z.get("gratuite_des"), rang)
             existante = await connexion.fetchval("SELECT id FROM mark.resto_zone WHERE site_id = $1 AND nom = $2", site, z["nom"])
             if existante is None:  # lot 19 bis (K-reinst) : une zone déjà là est gardée telle quelle (réglée au portail : minimum, frais, gratuité), jamais supprimée ; seule une zone neuve entre
                 await connexion.execute(
                     "INSERT INTO mark.resto_zone (site_id, nom, forme, communes, rayon_km, minimum, frais, delai, gratuite_des, ordre, couleur) "
-                    "VALUES ($1, $2, $3, $4::text[], $5, $6, $7, $8, $9, $10, $10 + 1)",  # frais ($7) et délai ($8) restent NULL s'ils sont inconnus (DC-1, C2 point 29) ; un 0 saisi reste 0
+                    "VALUES ($1, $2, $3, $4::text[], $5, $6, $7, $8, $9, $10, $10 + 1)",  # frais ($7) restent NULL s'ils sont inconnus (DC-1), un 0 saisi reste 0 (gratuit) ; le délai ($8) suit la règle du bouton (5 à 240, pas de 5), un 0 saisi est vide (piège 38)
                     site, *valeurs,
                 )
 
@@ -193,14 +195,15 @@ async def faits_de_l_etablissement(connexion: asyncpg.Connection, etablissement_
     les moyens de paiement et les allergènes (voir plus bas), dont la base porte une valeur par défaut qu'on ne distingue pas d'une saisie."""
     id_ = etablissement_id
     un = connexion.fetchval
-    types_ouverts_sans_delai = await un(
-        "SELECT count(*) FROM mark.resto_reglage_type WHERE site_id = $1 AND ouvert AND type IN ('emporter', 'livraison') AND delai_annonce IS NULL", id_)
-    types_ouverts = await un("SELECT count(*) FROM mark.resto_reglage_type WHERE site_id = $1 AND ouvert AND type IN ('emporter', 'livraison')", id_)
+    # Q-N10 (b), Pierre 04/12 22 h 58 : le chiffre (``delai_annonce``) est exigé pour l'emporter ET le sur place ouverts ; la livraison ne regarde que ses zones
+    # (``zones.frais_et_delai``), son ``delai_annonce`` n'est plus lu (TA-14 : la zone porte le chiffre). Aucun de ces deux types ouvert : rien à exiger ici.
+    types_au_chiffre_sans_chiffre = await un(
+        "SELECT count(*) FROM mark.resto_reglage_type WHERE site_id = $1 AND ouvert AND type IN ('emporter', 'sur_place') AND delai_annonce IS NULL", id_)
     zones = await un("SELECT count(*) FROM mark.resto_zone WHERE site_id = $1", id_)
     faits = {
         "carte": bool(await un("SELECT count(*) FROM mark.resto_produit WHERE site_id = $1 AND NOT masque", id_)),
         "horaires": bool(await horaires_du_classeur(connexion, id_)),  # 10B-f2 (D2) : ceux que lit l'état d'ouverture (la caisse quand elle fait foi, sinon la fiche)
-        "temps_de_preparation": bool(types_ouverts) and not types_ouverts_sans_delai,
+        "temps_de_preparation": not types_au_chiffre_sans_chiffre,
         "transfert": bool((await un("SELECT numero_transfert FROM mark.site WHERE id = $1", id_) or "").strip()),
         "reservation.capacite": await un("SELECT couverts_simultanes FROM mark.resto_regle_reservation WHERE site_id = $1", id_) is not None,
         "reservation.duree": bool(await un("SELECT count(*) FROM mark.resto_duree_groupe WHERE site_id = $1", id_)),

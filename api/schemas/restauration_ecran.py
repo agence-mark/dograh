@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 TypeDeCommande = Literal["emporter", "livraison", "sur_place", "reservation"]
 MoyenDePaiement = Literal["carte", "especes", "titre_restaurant", "cheque", "en_ligne", "carte_livraison"]
@@ -185,11 +185,33 @@ class ZoneDite(BaseModel):
     frais: int | None = Field(default=None, ge=0, le=100_000, description="Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « gratuit » (DC-1).")
     minimum: int | None = Field(default=None, ge=0, le=1_000_000, description="Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « pas de minimum » (DC-1).")
     gratuite_des: int | None = Field(default=None, ge=0, le=1_000_000)
-    delai: int | None = Field(default=None, ge=0, le=600, description="Minutes entières annoncées pour cette zone ; vide ou 0 : non renseigné (jamais écrit 0).")
+    delai: int | None = Field(default=None, ge=0, le=240, description="Minutes annoncées pour cette zone : de 5 à 240 par pas de 5 (la règle du bouton) ; vide ou 0 : non renseigné (jamais écrit 0).")
+
+    @field_validator("delai")
+    @classmethod
+    def _delai_du_bouton(cls, delai: int | None) -> int | None:
+        """Plan du lot 4 § 2 bis (coordinateur 04/12 14 h 30 ; P10, piège 38) : l'écran Livraison suit la règle du bouton (``restauration_temps.chiffre_saisi``) ; 600, 3, 33 : 422."""
+        from api.db.bases_clients.restauration_temps import chiffre_saisi
+
+        chiffre_saisi(delai)  # ``ValueError`` hors bornes : refusé par le schéma
+        return delai
 
 
-class ZoneRendue(ZoneDite):
+class ZoneRendue(BaseModel):
+    """Une zone telle que la base la porte. Audit 1 de L4-5 (moyen, coordinateur 04/12 22 h 58) : la règle d'ENTRÉE (``ZoneDite`` : délai du bouton, bornes, longueurs) ne
+    s'applique jamais au rendu ; le portail écrit directement dans la base, une zone ancienne à 33 ou 600 se lit (sinon l'écran Livraison fait 500 et le restaurateur ne
+    peut ni voir ni corriger ses zones). Mêmes champs que ``ZoneDite``, sans ses contrôles."""
+
     id: int
+    nom: str
+    forme: Literal["communes", "rayon"]
+    cercle_km: float | None = Field(default=None, description="Le cercle du schéma ; pour une zone par rayons, c'est le rayon.")
+    communes: list[str] = Field(default_factory=list, description="Codes INSEE (zone par communes).")
+    exclues: list[str] = Field(default_factory=list, description="Codes INSEE refusés : jamais livrés, même dans la zone.")
+    frais: int | None = Field(default=None, description="Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « gratuit » (DC-1).")
+    minimum: int | None = Field(default=None, description="Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « pas de minimum » (DC-1).")
+    gratuite_des: int | None = None
+    delai: int | None = Field(default=None, description="Minutes annoncées pour cette zone, telles qu'en base ; vide : non renseigné (jamais 0).")
     rayon_km: float | None = None
     ordre: int = 0
 
@@ -399,6 +421,16 @@ class FermetureExceptionnelle(BaseModel):
         return self
 
 
+class FermetureRendue(BaseModel):
+    """Une fermeture telle que la base la porte (``_fermetures_a_venir``). Famille du moyen de l'audit 1 de L4-5 : le rendu n'hérite pas des contrôles d'entrée de
+    ``FermetureExceptionnelle`` (motif de 120 au plus, fin après le début) ; la colonne ``motif`` est libre, une fermeture écrite ailleurs se lit."""
+
+    id: int | None = None
+    du: date
+    au: date
+    motif: str | None = None
+
+
 class SourceDeObjet(BaseModel):
     objet: Literal["carte", "ruptures", "etat", "horaires", "remises", "clients"]
     reglable: bool = Field(default=False, description="Le restaurant peut choisir de le tenir ici alors que la caisse le porte.")
@@ -409,7 +441,7 @@ class SourceDeObjet(BaseModel):
 class ReglagesRendus(BaseModel):
     types: list[TypeReglage]
     reglage: ReglageDuModule
-    fermetures: list[FermetureExceptionnelle] = Field(default_factory=list, description="Les fermetures exceptionnelles en cours ou à venir.")
+    fermetures: list[FermetureRendue] = Field(default_factory=list, description="Les fermetures exceptionnelles en cours ou à venir.")
     envoi_heure_changee: EnvoiHeureChangee
     seuils: Seuils | None = Field(default=None, description="Vide : aucune caisse n'est reliée.")
     imprimante: ImprimanteReglage | None = None

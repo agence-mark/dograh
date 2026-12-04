@@ -371,7 +371,8 @@ async def test_la_fermeture_n_est_plus_dite_par_le_code_meme_quand_la_source_a_u
 
 async def test_l_heure_annoncee_dit_ce_sera_pret(appel, monkeypatch):
     async def annonce(_mode, _zone):
-        return {"prete": "2026-11-25T20:00:00+01:00", "texte": "à vingt heures", "minutes": 20}
+        # décor : la forme de ``Source.annonce`` depuis TA-9 (L4-5) : l'heure dite et le chiffre, plus la phrase « à vingt heures »
+        return {"prete": "2026-11-25T20:00:00+01:00", "quand_dit": "vingt heures", "delai_minutes": 20, "delai_renseigne": True}
     monkeypatch.setattr(appel.source, "annonce", annonce)
     r = await moteur.heure_annoncee(appel.source, appel.p, appel.regles, "emporter")
     assert r.statut == "OK"

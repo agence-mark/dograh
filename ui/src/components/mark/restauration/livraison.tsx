@@ -26,6 +26,7 @@ import { ECHECS } from "../notifications/phrases-echec";
 import { Champs, FenetreOnglets, LigneChamp as Ligne, Section } from "../studio/fenetre-onglets";
 import { Info, Marque } from "../studio/marques";
 import { Cellule, Ligne as LigneT, Tableau, TitreTableau } from "../studio/tableau";
+import { CHIFFRE_MAX, CHIFFRE_MIN, delaiDeZoneSaisi, PAS } from "./chiffre-du-bouton";
 import { AUCUN_ETABLISSEMENT,centimes, centimesOuVide, Confirmer, EcranDonnees, euros, Nombre, saisieDeCentimes, Segment3, SelecteurEtab, useTexte } from "./commun";
 import { useCharge, useModuleRestauration } from "./contexte";
 import { type CommuneTrouvee, ecrireLesZones, lireLaLivraison, type LivraisonRendue, type Zone } from "./donnees";
@@ -218,7 +219,8 @@ function PanneauZone({ z, fermer, enregistrer, retirer }: { z: ZoneL; fermer: ()
     const [v, setV] = useState(initial);
     const champ = (k: keyof typeof v) => (x: string) => setV({ ...v, [k]: x });
     const km = Number(v.km);
-    const valide = v.nom.trim().length > 0 && km > 0 && km <= RAYON_LU_KM && Number(v.delai) >= 0; // un délai vide vaut 0 ici : « non saisi »
+    const delai = delaiDeZoneSaisi(v.delai); // L4-5 (§ 2 bis du plan du lot 4) : la règle du bouton, 5 à 240 par pas de 5 ; vide ou 0 : « non saisi », jamais 0
+    const valide = v.nom.trim().length > 0 && km > 0 && km <= RAYON_LU_KM && delai.valide;
     return (
         <FenetreOnglets
             fermer={fermer}
@@ -229,7 +231,7 @@ function PanneauZone({ z, fermer, enregistrer, retirer }: { z: ZoneL; fermer: ()
             modifie={JSON.stringify(v) !== JSON.stringify(initial)}
             pied={<Button variant="ghost" size="sm" className="cursor-pointer text-destructive" onClick={retirer}><Trash2 className="size-3.5" /> {t("Retirer le cercle", "Remove circle")}</Button>}
             onValider={() =>
-                enregistrer({ ...z, nom: v.nom.trim(), cercle_km: km, frais: centimesOuVide(v.frais), minimum: centimesOuVide(v.min), delai: v.delai.trim() === "" ? null : Math.round(Number(v.delai)) || null, gratuite_des: v.offre ? centimes(v.seuil || "0") : null })
+                enregistrer({ ...z, nom: v.nom.trim(), cercle_km: km, frais: centimesOuVide(v.frais), minimum: centimesOuVide(v.min), delai: delai.delai, gratuite_des: v.offre ? centimes(v.seuil || "0") : null })
             }
         >
             <Section titre={t("Règles du cercle", "Circle rules")}>
@@ -240,9 +242,14 @@ function PanneauZone({ z, fermer, enregistrer, retirer }: { z: ZoneL; fermer: ()
                     <Ligne libelle={t("Rayon", "Radius")} info={t(`Jusqu'à ${RAYON_LU_KM} km.`, `Up to ${RAYON_LU_KM} km.`)}><Nombre valeur={v.km} changer={champ("km")} unite="km" min={1} max={RAYON_LU_KM} libelle={t("Rayon", "Radius")} /></Ligne>
                     <Ligne libelle={t("Frais de livraison", "Delivery fee")}><Nombre valeur={v.frais} changer={champ("frais")} unite="€" min={0} libelle={t("Frais de livraison", "Delivery fee")} /></Ligne>
                     <Ligne libelle={t("Minimum de commande", "Order minimum")}><Nombre valeur={v.min} changer={champ("min")} unite="€" min={0} libelle={t("Minimum de commande", "Order minimum")} /></Ligne>
-                    <Ligne libelle={t("Délai de livraison", "Delivery time")} info={t("Ce que l'agent annonce pour cette zone : « livrée dans 40 minutes ». Le temps ajouté pendant le service vient par-dessus.", "What the agent says for this zone: “delivered in 40 minutes”. Time added during service comes on top.")}>
-                        <Nombre valeur={v.delai} changer={champ("delai")} unite="min" min={0} libelle={t("Délai de livraison", "Delivery time")} />
+                    <Ligne libelle={t("Délai de livraison", "Delivery time")} info={t(`Ce que l'agent annonce pour cette zone : « environ 40 minutes ». De ${CHIFFRE_MIN} à ${CHIFFRE_MAX} minutes, par pas de ${PAS} ; vide : « le restaurant vous confirmera l'heure ».`, `What the agent says for this zone: “about 40 minutes”. From ${CHIFFRE_MIN} to ${CHIFFRE_MAX} minutes, in steps of ${PAS}; empty: “the restaurant will confirm the time”.`)}>
+                        <Nombre valeur={v.delai} changer={champ("delai")} unite="min" min={0} max={CHIFFRE_MAX} libelle={t("Délai de livraison", "Delivery time")} />
                     </Ligne>
+                    {!delai.valide && (
+                        <p role="alert" className="text-xs text-destructive">
+                            {t(`Le délai va de ${CHIFFRE_MIN} à ${CHIFFRE_MAX} minutes, par pas de ${PAS} (ou vide).`, `The time goes from ${CHIFFRE_MIN} to ${CHIFFRE_MAX} minutes, in steps of ${PAS} (or empty).`)}
+                        </p>
+                    )}
                     <Ligne libelle={t("Livraison offerte au-dessus d'un seuil", "Free delivery above a threshold")}>
                         <Switch checked={v.offre} onCheckedChange={(x) => setV({ ...v, offre: x, seuil: v.seuil || "35" })} aria-label={t("Livraison offerte au-dessus d'un seuil", "Free delivery above a threshold")} />
                     </Ligne>

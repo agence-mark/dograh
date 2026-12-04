@@ -33,20 +33,25 @@ async def _lecture(commerce, zone_id: int):
 async def test_la_lecture_de_l_heure_annoncee_dit_au_modele_que_le_trajet_n_y_est_pas_pour_une_zone_sans_delai(commerce):
     await commerce.c.execute("UPDATE mark.resto_zone SET delai = NULL WHERE id = $1", commerce.zones["Senlis"])
     r = await _lecture(commerce, commerce.zones["Senlis"])
-    assert r.statut == "OK" and r.faits.get("heure_sans_le_trajet") is True, r
-    assert len(consignes_des_faits([Resultat("OK", {"heure_sans_le_trajet": True}, "")])) == 1  # le fait a sa consigne : le modèle ne la dit pas comme une heure ferme
+    # Règle 2, V-6 d'Evan (02/12 ; plan du lot 4 § 4) : plus d'heure sans le trajet (``heure_sans_le_trajet``) : ni heure ni durée, ``delai_renseigne`` faux et sa consigne ;
+    # vérification de remplacement : ``moteur_trois/test_ta2_annonce_manuelle.py::test_sans_chiffre_zone``
+    assert r.statut == "OK" and r.faits.get("delai_renseigne") is False and "quand_dit" not in r.faits and "heure_annoncee" not in r.faits, r
+    assert len(consignes_des_faits([Resultat("OK", {"delai_renseigne": False}, "")])) == 1  # le fait a sa consigne : le restaurant confirmera l'heure
 
 
 async def test_temoin_une_zone_avec_son_delai_ne_porte_pas_la_marque(commerce):
     r = await _lecture(commerce, commerce.zones["Proches"])
-    assert r.statut == "OK" and "heure_sans_le_trajet" not in r.faits, r
+    assert r.statut == "OK" and r.faits.get("delai_renseigne") is True and r.faits.get("delai_minutes") == 40, r  # règle 2, V-6 : le fait toujours présent
 
 
 async def test_la_commande_enregistree_porte_la_marque_pour_une_zone_sans_delai(commerce):
     await commerce.c.execute("UPDATE mark.resto_zone SET delai = NULL WHERE id = $1", commerce.zones["Senlis"])
     annonce = await annonce_pour(commerce.c, commerce.a, "livraison", JEUDI_MIDI, commerce.zones["Senlis"])
-    r = RC._enregistree({"heure_annoncee": annonce["annonce"].prete}, annonce, "livraison", JEUDI_MIDI, ZoneInfo("Europe/Paris"))
-    assert r.faits.get("heure_sans_le_trajet") is True, r.faits
+    # Règle 2, V-6 : la commande est prise SANS heure (``heure_annoncee`` vide), ``delai_renseigne`` faux, aucun ``quand_dit`` ; vérification de remplacement :
+    # ``moteur_trois/test_ta2_faits_du_delai.py::test_enregistrement_sans_chiffre``
+    assert annonce["annonce"] is None, annonce
+    r = RC._enregistree({"heure_annoncee": None}, annonce, "livraison", JEUDI_MIDI, ZoneInfo("Europe/Paris"))
+    assert r.faits.get("delai_renseigne") is False and "quand_dit" not in r.faits, r.faits
     temoin = await annonce_pour(commerce.c, commerce.a, "livraison", JEUDI_MIDI, commerce.zones["Proches"])
     t = RC._enregistree({"heure_annoncee": temoin["annonce"].prete}, temoin, "livraison", JEUDI_MIDI, ZoneInfo("Europe/Paris"))
-    assert "heure_sans_le_trajet" not in t.faits, t.faits
+    assert t.faits.get("delai_renseigne") is True and t.faits.get("delai_minutes") == 40 and t.faits.get("quand_dit"), t.faits

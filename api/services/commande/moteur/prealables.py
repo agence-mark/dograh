@@ -17,6 +17,7 @@ from api.services.mots_dits import montant_en_lettres
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
 from api.services.actions_communes import journal_du_dit as J
+from api.services.actions_communes import phrases_d_information as INFO
 from api.services.actions_communes.types import Adresse, MomentVoulu
 from api.services.commande.moteur.socle import Reglages, avec_le_panier, _r, _sans_accent
 
@@ -284,7 +285,7 @@ async def etat_ouverture(source: Source, p: dict[str, Any], regles: Reglages, mo
 
 async def heure_annoncee(source: Source, p: dict[str, Any], regles: Reglages, mode: str | None = None) -> Resultat:
     """L'heure que le code annoncerait maintenant pour ce mode (le mode de la commande par défaut) ; quand le mode exige une zone, selon la zone. Rien n'est
-    promis : seul l'enregistrement fixe l'heure. Le texte vient du code, jamais d'un calcul du modèle."""
+    promis : seul l'enregistrement fixe l'heure. L'heure dite et le chiffre viennent du code, jamais d'un calcul du modèle (TA-9)."""
     choisi = _mode_dit(source, mode) if mode else p.get("mode")
     if choisi is None:
         return avec_le_panier(_r("INCOMPLETE", _faits_des_modes(source), "", "mode"), p)
@@ -296,11 +297,12 @@ async def heure_annoncee(source: Source, p: dict[str, Any], regles: Reglages, mo
     annonce = await source.annonce(choisi, _zone_id(p))
     if annonce is None:
         return _r("INDISPONIBLE", {"mode": choisi}, "")
-    faits = {"mode": choisi, "heure_annoncee": annonce["prete"], "texte": annonce["texte"], "minutes": annonce.get("minutes")}
-    if annonce.get("delai_zone_inconnu"):
-        faits["heure_sans_le_trajet"] = True  # I2 (audit C2) : le délai de la zone est inconnu : l'heure donnée ne compte pas le trajet, jamais une arrivée ferme
-    if annonce.get("delai_type_inconnu"):
-        faits["heure_sans_le_delai"] = True  # DC-1 (P8) : le temps de préparation n'est pas saisi : l'heure donnée ne compte aucun délai, jamais une promesse ferme
+    if not annonce.get("delai_renseigne"):
+        # TA-8, V-6 (remplace DC-1 : plus d'heure sans délai ni sans trajet) : le chiffre est vide : ni heure ni durée, une consigne ; ce n'est pas une panne
+        return _r("OK", {"mode": choisi, "delai_renseigne": False, "a_faire": INFO.CONSIGNE_DELAI_INCONNU}, "")
+    # TA-9 : la même forme sur les trois chemins ; la consigne « environ » est une consigne, jamais un fait (``a_faire``)
+    faits = {"mode": choisi, "heure_annoncee": annonce["prete"], "quand_dit": annonce["quand_dit"], "delai_minutes": annonce["delai_minutes"], "delai_renseigne": True,
+             "a_faire": INFO.CONSIGNE_ESTIMATION}
     return _r("OK", faits, "")
 
 

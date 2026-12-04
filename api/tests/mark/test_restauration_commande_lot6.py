@@ -146,9 +146,10 @@ async def test_l_heure_annoncee_vient_du_code_et_compte_la_duree_ajoutee(appel_d
     sans_mode = await jouer("heure_annoncee")
     assert sans_mode["statut"] == "INCOMPLETE" and sans_mode["manque"] == "mode"
     r = await jouer("heure_annoncee", mode="à emporter")
-    assert r["statut"] == "OK" and r["faits"]["minutes"] == 20 and r["suggestion"] == "" and r["faits"]["texte"] == "dans vingt minutes"
+    # Règle 2, fiche du temps d'attente TA-9 (D5 d'Evan ; INV-50) : ``texte`` (phrase « dans … minutes » du code) et ``minutes`` sortent des faits ; l'heure arrondie ``quand_dit`` et le chiffre ``delai_minutes`` les remplacent ; vérification de remplacement : ``moteur_trois/test_ta2_faits_du_delai.py::test_deux_chemins_meme_forme``
+    assert r["statut"] == "OK" and r["faits"]["delai_minutes"] == 20 and r["suggestion"] == "" and r["faits"]["quand_dit"] == "douze heures vingt"
     await ecrire_temps(commerce.c, commerce.a, "emporter", 35, source="portail")  # décor (TA-13, V-5) : le bouton pose le chiffre 35 (avant : + 15 sur 20)
-    assert (await jouer("heure_annoncee", mode="à emporter"))["faits"]["texte"] == "dans trente-cinq minutes"
+    assert (await jouer("heure_annoncee", mode="à emporter"))["faits"]["delai_minutes"] == 35  # règle 2, TA-9 (au lieu de « dans trente-cinq minutes »)
     await jouer("choisir_mode", mode="sur place")
     assert (await jouer("heure_annoncee"))["faits"]["mode"] == "sur_place"  # le mode de la commande par défaut
 
@@ -161,9 +162,9 @@ async def test_une_livraison_exige_sa_zone_et_annonce_celle_de_la_zone(appel_de_
     assert sans_zone["statut"] == "INCOMPLETE" and sans_zone["manque"] == "zone"
     assert (await jouer("verifier_adresse", adresse="12 rue de la République à Senlis"))["statut"] == "RETENU"
     assert appel_de_test.fiche[panier.CLE]["zone"]["id"] == ids["Centre"]
-    assert (await jouer("heure_annoncee"))["faits"]["minutes"] == 30  # le délai de la zone en entier
+    assert (await jouer("heure_annoncee"))["faits"]["delai_minutes"] == 30  # le délai de la zone en entier (règle 2, TA-9 : ``delai_minutes`` remplace ``minutes``)
     await jouer("verifier_adresse", adresse="je suis à Chantilly")
-    assert (await jouer("heure_annoncee"))["faits"]["minutes"] == 45
+    assert (await jouer("heure_annoncee"))["faits"]["delai_minutes"] == 45
 
 
 # --------------------------------------------------------------------------- #
