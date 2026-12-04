@@ -331,6 +331,12 @@ async def envoyer_la_commande(
                 await flux.emettre(organization_id, etablissement_id, "commande.heure", {"numero": numero_s, "heure_annoncee": apres["heure_annoncee"]})
             await prevenir_l_appelant(c, organization_id, etablissement_id, numero_s, apres["heure_annoncee"])
         await _suites_de_l_envoi(c, organization_id, etablissement_id, prise, numero_s, avant, issue, secours)
+        if issue.annulee_par_la_caisse:
+            # décision du 04/12 01 h 27 (famille de CMD-13) : le client l'apprend par le geste public de l'annulation par la caisse (SMS si la confirmation est allumée, clé
+            # ``{numero}:annulee`` : jamais deux SMS, même si la caisse le redit ensuite par un message)
+            from api.services.restauration.caisse.envoi_a_la_fin import dire_la_commande_annulee_par_la_caisse
+
+            await dire_la_commande_annulee_par_la_caisse(c, organization_id, etablissement_id, numero_s)
         if issue.issue == "refusee":
             await alerter(c, organization_id, etablissement_id, numero_s, secours, f"refus de la caisse : {issue.resultat.raison if issue.resultat else 'autre'}")
         elif issue.issue == "echec_code":

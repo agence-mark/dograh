@@ -50,6 +50,7 @@ class EnvoiApplique:
     renvoi_evite: bool = False  # la prise connaissait déjà la commande (recherche par notre numéro)
     ecart_de_total: tuple[int, int] | None = None  # (notre total, celui de la caisse) en centimes, quand ils diffèrent après l'envoi (lot 19 bis, K4)
     total_non_relu: bool = False  # la commande est en caisse mais sa réponse n'a pas pu être lue : son total n'a pas été comparé (une personne le vérifie)
+    annulee_par_la_caisse: bool = False  # décision du 04/12 01 h 27 (famille de CMD-13) : CET envoi l'a passée ``annulee`` parce que la caisse la dit annulée (le client l'apprend)
 
 
 async def envoyer_une_commande(connexion: Connexion, etablissement_id: int, prise: Prise, numero: str | uuid.UUID) -> EnvoiApplique:
@@ -151,12 +152,16 @@ async def _appliquer(connexion, etablissement_id, prise: Prise, numero: str, dep
             await garder_le_motif_du_refus(connexion, etablissement_id, numero, resultat.motif)  # N6 : le motif n'est plus perdu
     vers = "refusee" if resultat.statut == "REFUSEE" else STATUT_DE_L_ETAPE.get(resultat.etape or "inconnu")
     statut = depart
+    annulee_par_la_caisse = False
     if vers and vers != depart:
-        pas = await restauration.changer_statut(connexion, etablissement_id, numero, depart, vers, SOURCE)
+        # décision du 04/12 01 h 27 (famille de CMD-13, 01 § D) : la caisse la dit annulée à l'envoi ou à la recherche : c'est une annulation PAR LA CAISSE (cause ``caisse``)
+        cause = "caisse" if vers == "annulee" else None
+        pas = await restauration.changer_statut(connexion, etablissement_id, numero, depart, vers, SOURCE, cause=cause)
         statut = vers if pas.statut in ("OK", "DEJA_FAIT") else pas.faits.get("statut_actuel", depart)
+        annulee_par_la_caisse = vers == "annulee" and pas.statut == "OK"
     if resultat.statut == "REFUSEE":
         return EnvoiApplique("refusee", statut, None, resultat, renvoi_evite)
-    return EnvoiApplique("envoyee", statut, adaptation.statut_pour_l_outil(prise.capacites, resultat.etape), resultat, renvoi_evite)
+    return EnvoiApplique("envoyee", statut, adaptation.statut_pour_l_outil(prise.capacites, resultat.etape), resultat, renvoi_evite, annulee_par_la_caisse=annulee_par_la_caisse)
 
 
 def declencheur_vers_la_prise(connexion: Connexion, etablissement_id: int, prise: Prise) -> Callable[[uuid.UUID], Awaitable[None]]:
