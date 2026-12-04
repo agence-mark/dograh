@@ -5,7 +5,7 @@ Sur la vraie base, l'horloge passée en argument (piège 10). La meilleure vente
 
 | N° | Exigence | Test |
 |---|---|---|
-| C1 | migration 073 : montée, descente (rejouée deux fois), montée ; ``schema_version`` juste ; ``NOT NULL DEFAULT 4 CHECK (1..52)`` | ``test_migration_073`` |
+| C1 | migration 073 : montée, descente (rejouée deux fois), montée ; ``schema_version`` juste ; ``NOT NULL DEFAULT 4 CHECK (1..4)`` (Q-N7 : 52 avant le 04/12) | ``test_migration_073`` |
 | C2 | par catégorie, la plus grosse quantité sur N semaines ; égalité : l'ordre de la carte ; 0 vente jamais gagnant | ``test_par_categorie`` |
 | C3 | historique plus court que N semaines : ``{}`` | ``test_historique_trop_court`` |
 | C3 bis | pile à N semaines : ``{}`` (« PLUS de N semaines », borne stricte ; décision du coordinateur, 04/12 12 h 42) | ``test_historique_pile_a_n_semaines`` |
@@ -105,11 +105,11 @@ async def test_migration_073(base_prete):
         )
         await c.execute("INSERT INTO mark.resto_reglage (site_id) VALUES ($1)", site)
         assert await c.fetchval("SELECT meilleure_vente_semaines FROM mark.resto_reglage WHERE site_id = $1", site) == 4
-        for hors in (0, 53, None):
+        for hors in (0, 5, 53, None):
             with pytest.raises((asyncpg.CheckViolationError, asyncpg.NotNullViolationError)):
                 async with c.transaction():
                     await c.execute("UPDATE mark.resto_reglage SET meilleure_vente_semaines = $2 WHERE site_id = $1", site, hors)
-        for bornes in (1, 52):
+        for bornes in (1, 4):  # Q-N7 (04/12) : borné à 4, le détail des commandes n'est gardé que 30 jours (règle 2 ; 5 refusé ci-dessus)
             await c.execute("UPDATE mark.resto_reglage SET meilleure_vente_semaines = $2 WHERE site_id = $1", site, bornes)
 
         sql = (DESCENTES / "073-descente.sql").read_text(encoding="utf-8")
