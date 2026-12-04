@@ -23859,6 +23859,12 @@ export type TypeRendu = {
      */
     pause_jusqu_a?: string | null;
     /**
+     * Chiffre
+     *
+     * Le chiffre du bouton de ce type (``delai_annonce``), celui que le bouton change ; ``None`` : non renseigné (jamais 0).
+     */
+    chiffre?: number | null;
+    /**
      * Chiffre De La Caisse
      *
      * Le chiffre de ce type vient de la caisse (état lu dans la caisse, temps de préparation porté) : le bouton est en lecture seule.
@@ -23871,7 +23877,7 @@ export type TypeRendu = {
     /**
      * Delai Minutes
      *
-     * Le délai du type (jamais pour la livraison, portée par chaque zone, ni la réservation).
+     * Le délai annoncé du type (le chiffre, ou le temps de la caisse) ; ``None`` sans chiffre (jamais 0), pour la livraison (portée par chaque zone) et la réservation.
      */
     delai_minutes?: number | null;
     annonce?: AnnonceRendue | null;
@@ -27994,7 +28000,10 @@ export type ApiSchemasRestaurationZoneRendue = {
      * Le délai de la zone, EN ENTIER, en minutes ; ``None`` : non renseigné (jamais 0).
      */
     delai_zone?: number | null;
-    annonce: AnnonceRendue;
+    /**
+     * Ce que l'agent annoncerait ; ``None`` quand la zone n'a pas de délai (TA-8).
+     */
+    annonce?: AnnonceRendue | null;
 };
 
 /**

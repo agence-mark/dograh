@@ -320,12 +320,14 @@ export interface TempsRendu {
         ouvert: boolean;
         raison: string | null;
         pause_jusqu_a: string | null;
+        /** TA-13 : le chiffre du bouton de ce type (``delai_annonce``), celui que le bouton change ; ``null`` : non renseigné (jamais 0). */
+        chiffre: number | null;
         /** TA-4 : le chiffre de ce type vient de la caisse (état lu dans la caisse, temps de préparation porté) : le bouton est en lecture seule. */
         chiffre_de_la_caisse: boolean;
         format: FormatAnnonce;
         delai_minutes: number | null;
         annonce: { phrase: string; minutes: number | null } | null;
-        par_zone: { zone_id: number; nom: string; delai_zone: number | null; annonce: { phrase: string; minutes: number | null } }[];
+        par_zone: { zone_id: number; nom: string; delai_zone: number | null; annonce: { phrase: string; minutes: number | null } | null }[];
     }[];
     lecture_seule: boolean;
     source_de_l_etat: "caisse" | "portail";

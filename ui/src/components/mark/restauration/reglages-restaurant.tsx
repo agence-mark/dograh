@@ -30,6 +30,7 @@ import { BlocChamp as Bloc, Champs, FenetreOnglets, LigneChamp as Ligne, Section
 import { Info, Marque, PointEtat } from "../studio/marques";
 import { Cellule, Ligne as LigneT, Tableau, TitreTableau } from "../studio/tableau";
 import { AUCUN_ETABLISSEMENT,centimes, EcranDonnees, Nombre, SelecteurEtab, useTexte } from "./commun";
+import { CHIFFRE_MAX, CHIFFRE_MIN, chiffreApresUnClic, chiffreValide } from "./chiffre-du-bouton";
 import { useCharge, useModuleRestauration } from "./contexte";
 import {
     ecrireLesReglages,
@@ -457,12 +458,7 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
 // ---- Temps d'attente : le bouton du chiffre (TA-13 : ce que l'équipe voit est ce que le client entend, V-5), l'aperçu, le format ---------------------
 
 const FORMATS: { v: FormatAnnonce; fr: string; en: string }[] = [{ v: "heure_fixe", fr: "Heure fixe", en: "Fixed time" }, { v: "tranche", fr: "Tranche", en: "Slot" }, { v: "duree", fr: "Durée", en: "Duration" }];
-// Les bornes du bouton, celles du serveur (``restauration_temps.CHIFFRE_MIN_MINUTES``, ``CHIFFRE_MAX_MINUTES``, ``PAS_DU_BOUTON``) : un clic = 5 minutes.
-const CHIFFRE_MIN = 5;
-const CHIFFRE_MAX = 240;
-const PAS = 5;
 const TYPES_AU_CHIFFRE: TypeDeCommande[] = ["emporter", "sur_place"];
-const chiffreBorne = (v: number) => Math.min(CHIFFRE_MAX, Math.max(CHIFFRE_MIN, Math.round((Number.isFinite(v) ? v : CHIFFRE_MIN) / PAS) * PAS));
 
 function Attente({ etab, r, temps, poser, poserTemps }: { etab: number; r: ReglagesRendus; temps: TempsRendu | null; poser: (r: ReglagesRendus) => void; poserTemps: (t: TempsRendu) => void }) {
     const t = useTexte();
@@ -479,10 +475,13 @@ function Attente({ etab, r, temps, poser, poserTemps }: { etab: number; r: Regla
         notifier.succes({ fr: `Temps d'attente : ${minutes} min. Les commandes déjà annoncées gardent leur heure.`, en: `Waiting time: ${minutes} min. Orders already announced keep their time.` });
     };
     const sauverFormats = () => {
+        // Coordinateur (04/12 14 h 5x) : un délai hors des bornes du bouton est refusé clairement, jamais arrondi en silence
+        const invalides = (["emporter", "sur_place"] as TypeDeCommande[]).filter((type) => delais[type] !== "" && delais[type] !== undefined && !chiffreValide(Number(delais[type])));
+        if (invalides.length) return void notifier.avertissement({ fr: `Délai refusé (${invalides.map((x) => NOM_TYPE[x][0]).join(", ")}) : de ${CHIFFRE_MIN} à ${CHIFFRE_MAX} minutes, par 5. Vide : non renseigné.`, en: `Time refused (${invalides.map((x) => NOM_TYPE[x][1]).join(", ")}): ${CHIFFRE_MIN} to ${CHIFFRE_MAX} minutes, in steps of 5. Empty: not set.` });
         const types = (["emporter", "livraison", "sur_place"] as TypeDeCommande[]).map((type) => ({
             type, annonce: formats[type],
             // décision du coordinateur (04/12 13 h 55) : les bornes du bouton (5 à 240, pas de 5) ; vide = non renseigné (null), jamais 0
-            ...(type !== "livraison" ? { delai_annonce: delais[type] === "" ? null : chiffreBorne(Number(delais[type])) } : {}),
+            ...(type !== "livraison" ? { delai_annonce: (delais[type] ?? "") === "" ? null : Number(delais[type]) } : {}),
         }));
         void enregistrer(etab, { types: types as ReglagesChanges["types"] }, poser, { fr: "Format et délais enregistrés.", en: "Format and times saved." });
     };
@@ -493,16 +492,18 @@ function Attente({ etab, r, temps, poser, poserTemps }: { etab: number; r: Regla
             <Champs>
                 {TYPES_AU_CHIFFRE.map((type) => {
                     const ligneDuType = temps?.types.find((x) => x.type === type);
-                    const courant = ligneDuType?.delai_minutes ?? null;
                     const deLaCaisse = ligneDuType?.chiffre_de_la_caisse ?? false;  // TA-4 : en lecture seule seulement quand la caisse porte le temps
-                    const vers = (sens: number) => Math.min(CHIFFRE_MAX, Math.max(CHIFFRE_MIN, (courant ?? 0) + sens * PAS));
+                    const chiffre = ligneDuType?.chiffre ?? null;  // le bouton lit SON chiffre, jamais un total (coordinateur, 04/12 14 h 5x)
+                    const montre = deLaCaisse ? (ligneDuType?.delai_minutes ?? null) : chiffre;
+                    const moins = chiffreApresUnClic(chiffre, -1);
+                    const plus = chiffreApresUnClic(chiffre, 1);
                     const n = NOM_TYPE[type][langue === "en" ? 1 : 0];
                     return (
                         <Ligne key={type} libelle={`${t("Temps d'attente", "Waiting time")} · ${n}`}>
                             <span className="inline-flex items-center gap-2">
-                                <Button variant="outline" size="sm" className="cursor-pointer" disabled={deLaCaisse || !temps || courant === null || courant <= CHIFFRE_MIN} onClick={() => void poserChiffre(type, vers(-1))} aria-label={`${t("Moins 5 minutes", "Minus 5 minutes")} · ${n}`}>−</Button>
-                                <b className="w-16 text-center tabular-nums">{courant === null ? "–" : `${courant} min`}</b>
-                                <Button variant="outline" size="sm" className="cursor-pointer" disabled={deLaCaisse || !temps || (courant ?? 0) >= CHIFFRE_MAX} onClick={() => void poserChiffre(type, vers(1))} aria-label={`${t("Plus 5 minutes", "Plus 5 minutes")} · ${n}`}>+</Button>
+                                <Button variant="outline" size="sm" className="cursor-pointer" disabled={deLaCaisse || !temps || moins === null || moins === chiffre} onClick={() => moins !== null && void poserChiffre(type, moins)} aria-label={`${t("Moins 5 minutes", "Minus 5 minutes")} · ${n}`}>−</Button>
+                                <b className="w-16 text-center tabular-nums">{montre === null ? "–" : `${montre} min`}</b>
+                                <Button variant="outline" size="sm" className="cursor-pointer" disabled={deLaCaisse || !temps || plus === null || plus === chiffre} onClick={() => plus !== null && void poserChiffre(type, plus)} aria-label={`${t("Plus 5 minutes", "Plus 5 minutes")} · ${n}`}>+</Button>
                             </span>
                         </Ligne>
                     );
@@ -514,7 +515,7 @@ function Attente({ etab, r, temps, poser, poserTemps }: { etab: number; r: Regla
                     <p key={x.type} className="flex justify-between gap-3"><span>{NOM_TYPE[x.type][langue === "en" ? 1 : 0]}</span><b>{x.annonce?.phrase ?? "–"}</b></p>
                 ))}
                 {temps?.types.find((x) => x.type === "livraison")?.par_zone.map((z) => (
-                    <p key={z.zone_id} className="flex justify-between gap-3"><span>{t("Livraison", "Delivery")} · {z.nom} <span className="text-muted-foreground">{z.delai_zone === null ? t("(délai de la zone non renseigné)", "(zone time not set)") : t(`(délai de la zone ${z.delai_zone} min)`, `(zone time ${z.delai_zone} min)`)}</span></span><b>{z.annonce.phrase}</b></p>
+                    <p key={z.zone_id} className="flex justify-between gap-3"><span>{t("Livraison", "Delivery")} · {z.nom} <span className="text-muted-foreground">{z.delai_zone === null ? t("(délai de la zone non renseigné)", "(zone time not set)") : t(`(délai de la zone ${z.delai_zone} min)`, `(zone time ${z.delai_zone} min)`)}</span></span><b>{z.annonce?.phrase ?? "–"}</b></p>
                 ))}
                 {temps && temps.types.some((x) => !x.ouvert && x.type !== "reservation") && <p className="text-xs text-muted-foreground">{t("Un type fermé ou en pause ne s'annonce pas.", "A closed or paused type announces nothing.")}</p>}
             </div>

@@ -59,7 +59,7 @@ class ZoneRendue(BaseModel):
     zone_id: int
     nom: str
     delai_zone: int | None = Field(default=None, description="Le délai de la zone, EN ENTIER, en minutes ; ``None`` : non renseigné (jamais 0).")
-    annonce: AnnonceRendue
+    annonce: AnnonceRendue | None = Field(default=None, description="Ce que l'agent annoncerait ; ``None`` quand la zone n'a pas de délai (TA-8).")
 
 
 class TypeRendu(BaseModel):
@@ -68,10 +68,13 @@ class TypeRendu(BaseModel):
     raison: str | None = Field(default=None, description="Pourquoi fermé (liste fermée du classeur), vide quand ouvert.")
     reprise: datetime | None = None
     pause_jusqu_a: datetime | None = None
+    chiffre: int | None = Field(
+        default=None, description="Le chiffre du bouton de ce type (``delai_annonce``), celui que le bouton change ; ``None`` : non renseigné (jamais 0).")
     chiffre_de_la_caisse: bool = Field(
         default=False, description="Le chiffre de ce type vient de la caisse (état lu dans la caisse, temps de préparation porté) : le bouton est en lecture seule.")
     format: Literal["heure_fixe", "tranche", "duree"]
-    delai_minutes: int | None = Field(default=None, description="Le délai du type (jamais pour la livraison, portée par chaque zone, ni la réservation).")
+    delai_minutes: int | None = Field(
+        default=None, description="Le délai annoncé du type (le chiffre, ou le temps de la caisse) ; ``None`` sans chiffre (jamais 0), pour la livraison (portée par chaque zone) et la réservation.")
     annonce: AnnonceRendue | None = None
     par_zone: list[ZoneRendue] = Field(default_factory=list, description="Livraison seulement : ce que l'agent annoncerait maintenant, par zone.")
 

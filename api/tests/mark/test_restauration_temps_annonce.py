@@ -325,4 +325,4 @@ async def test_la_zone_d_un_autre_etablissement_n_est_jamais_utilisee_et_la_puce
     # décor (TA-13, règle 2) : le chiffre posé chez A ; celui de B ne bouge pas (la durée ajoutée n'existe plus, V-5)
     assert await commerce.c.fetchval("SELECT count(*) FROM mark.resto_reglage_type WHERE site_id = $1 AND delai_annonce = 30", commerce.b) == 0
     etat_b = await temps_par_type(commerce.c, commerce.b)
-    assert next(t for t in etat_b["types"] if t["type"] == "emporter")["delai_minutes"] != 30
+    assert next(t for t in etat_b["types"] if t["type"] == "emporter")["delai_minutes"] is None  # B n'a pas de chiffre (TA-8, jamais 0)

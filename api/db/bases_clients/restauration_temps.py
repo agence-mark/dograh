@@ -134,11 +134,14 @@ async def temps_par_type(connexion: asyncpg.Connection, etablissement_id: int, m
     for type_ in ORDRE_DES_TYPES:
         etat = await etat_combine(connexion, etablissement_id, type_, moment)
         reglage = await reglage_du_type(connexion, etablissement_id, type_)
+        # TA-13 et TA-8 (coordinateur, 04/12 14 h 5x) : le bouton lit SON chiffre (``delai_annonce``), jamais un total ; vide = ``None``, jamais 0
+        chiffre = reglage["delai_annonce"] if reglage is not None and type_ in TYPES_AU_CHIFFRE else None
         ligne: dict[str, Any] = {
             "type": type_, "ouvert": etat["ouvert"], "raison": etat["raison"], "reprise": etat["reprise"],
             "pause_jusqu_a": reglage["pause_jusqu_a"] if reglage and reglage["pause_jusqu_a"] and reglage["pause_jusqu_a"] > moment else None,
             # TA-4 (coordinateur, 04/12 13 h 55) : le chiffre de ce type vient de la caisse ; le bouton est en lecture seule pour lui seulement
             "chiffre_de_la_caisse": temps_de_la_caisse and type_ in TYPES_AU_CHIFFRE,
+            "chiffre": chiffre,
             "format": reglage["annonce"] if reglage else "duree", "delai_minutes": None, "annonce": None, "par_zone": [],
             # E6 : la fin posée pour aujourd'hui seulement (``None`` un autre jour : effacée seule à minuit du lieu)
             "fin_aujourd_hui": fin_d_aujourd_hui(reglage, moment, fuseau),
@@ -147,11 +150,13 @@ async def temps_par_type(connexion: asyncpg.Connection, etablissement_id: int, m
             for zone in zones:
                 a = await annonce_pour(connexion, etablissement_id, type_, moment, zone["id"], etat=etat)
                 ligne["par_zone"].append({
-                    "zone_id": zone["id"], "nom": zone["nom"], "delai_zone": zone["delai"], "annonce": _rendre(a["annonce"], fuseau),
+                    "zone_id": zone["id"], "nom": zone["nom"], "delai_zone": zone["delai"],
+                    "annonce": _rendre(a["annonce"], fuseau) if zone["delai"] is not None else None,  # TA-8 : sans chiffre, rien d'annoncé
                 })
         elif type_ != "reservation":
             a = await annonce_pour(connexion, etablissement_id, type_, moment, None, etat=etat)
-            ligne["delai_minutes"], ligne["annonce"] = a["delai_minutes"], _rendre(a["annonce"], fuseau)
+            if chiffre is not None or ligne["chiffre_de_la_caisse"]:  # TA-8 : sans chiffre (ni temps de la caisse), ni délai ni annonce, jamais 0
+                ligne["delai_minutes"], ligne["annonce"] = a["delai_minutes"], _rendre(a["annonce"], fuseau)
         types.append(ligne)
     return {
         "types": types,

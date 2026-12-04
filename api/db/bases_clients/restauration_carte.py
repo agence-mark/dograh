@@ -350,7 +350,8 @@ def fin_du_jour_du_type(reglage: Any, local: datetime, debut_du_jour: time | Non
 def _delai_annonce(type_: str, moment: datetime, reglage, caisse) -> tuple[int, bool]:
     """Le délai annoncé d'un type et s'il est connu ; tiré de ``etat_combine``. V-5 (Evan, 02/12) et TA-3 : le chiffre du bouton seul (``delai_annonce``),
     rien ne s'y ajoute (ni durée ajoutée, ni soir chargé : retirés par la 074). TA-4 (caisse maître, D3) : quand la caisse porte ``temps_preparation``, c'est
-    lui, plus ses minutes de débordement quand elle se dit débordée (le bouton de la caisse, pas un ajout de chez nous)."""
+    lui, plus ses minutes de débordement quand elle se dit débordée (le bouton de la caisse, pas un ajout de chez nous) ; sans temps de préparation, le
+    débordement ne compte pas."""
     delai = 0
     delai_connu = False  # DC-1 (P8) : un temps de préparation non saisi est INCONNU ; ``delai`` reste 0 pour le calcul, ``delai_inconnu`` le dit
     if reglage is not None and reglage["delai_annonce"] is not None and type_ != "livraison":
@@ -359,8 +360,10 @@ def _delai_annonce(type_: str, moment: datetime, reglage, caisse) -> tuple[int, 
     if caisse is not None and caisse["temps_preparation"] is not None and type_ not in ("livraison", "reservation"):
         delai = caisse["temps_preparation"]  # la caisse prime pour ce qu'elle porte
         delai_connu = True
-    if caisse is not None and caisse["mode"] == "deborde" and (caisse["reprise"] is None or caisse["reprise"] > moment):
-        delai += caisse["minutes_en_plus"]
+        # Décision du coordinateur (04/12 14 h 5x, TA-4, V-5) : le débordement est le bouton de la caisse ; il ne s'ajoute QU'À son temps de préparation,
+        # jamais au chiffre de notre bouton (sinon l'écran part d'un total et l'agent annonce plus que ce que l'équipe voit)
+        if caisse["mode"] == "deborde" and (caisse["reprise"] is None or caisse["reprise"] > moment):
+            delai += caisse["minutes_en_plus"]
     return delai, delai_connu
 
 

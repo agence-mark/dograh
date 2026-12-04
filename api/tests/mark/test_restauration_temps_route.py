@@ -74,7 +74,10 @@ async def test_sans_cle_401_et_la_lecture_rend_l_etat_des_quatre_types(db_sessio
     corps = r.json()
     assert [t["type"] for t in corps["types"]] == ["emporter", "livraison", "sur_place", "reservation"]
     assert corps["lecture_seule"] is False and corps["source_de_l_etat"] == "portail" and corps["etat_caisse"] is None
-    assert _type(corps, "emporter")["annonce"]["format"] == "duree" and _type(corps, "reservation")["annonce"] is None
+    # TA-8 (coordinateur, 04/12 14 h 5x ; règle 2) : sans chiffre, aucune annonce (avant : « dans zéro minute ») ; le format reste lu sur le type
+    emporter = _type(corps, "emporter")
+    assert emporter["format"] == "duree" and (emporter["chiffre"], emporter["delai_minutes"], emporter["annonce"]) == (None, None, None)
+    assert _type(corps, "reservation")["annonce"] is None
 
 
 async def test_la_puce_pose_le_chiffre_qui_se_lit_tout_de_suite_et_remplace_le_precedent(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
@@ -91,7 +94,7 @@ async def test_la_puce_pose_le_chiffre_qui_se_lit_tout_de_suite_et_remplace_le_p
             emporter = _type(r.json(), "emporter")
             assert (emporter["delai_minutes"], emporter["annonce"]["minutes"]) == (15, 15)
             assert "minutes_ajoutees" not in emporter and "ajout_actif" not in emporter
-            assert _type(r.json(), "sur_place")["delai_minutes"] != 15  # par type
+            assert _type(r.json(), "sur_place")["delai_minutes"] is None  # par type : le sur place n'a pas de chiffre (TA-8, jamais 0)
             relue = await c.get(_url(etab), headers=_cle(cas.cle_a))
             assert _type(relue.json(), "emporter")["delai_minutes"] == 15
             r = await c.put(_url(etab), json={"type": "emporter", "minutes": 20}, headers=_cle(cas.cle_a))
@@ -205,7 +208,10 @@ async def test_quand_la_caisse_porte_l_etat_la_puce_est_en_lecture_seule(db_sess
     async with client_http() as c:
         lue = await c.get(_url(etab), headers=_cle(cas.cle_a))
         assert lue.json()["lecture_seule"] is True and lue.json()["source_de_l_etat"] == "caisse"
-        assert lue.json()["etat_caisse"]["mode"] == "deborde" and _type(lue.json(), "emporter")["annonce"]["minutes"] in (10, 11)  # la caisse prime (arrondi vers le haut à la minute)
+        # Décision du coordinateur (04/12 14 h 5x, TA-4 et TA-8 ; règle 2) : sans temps de préparation, le débordement de la caisse ne s'ajoute à rien ;
+        # sans chiffre, ni délai ni annonce (avant : « 10 minutes », le débordement dit seul comme un délai)
+        emporter = _type(lue.json(), "emporter")
+        assert lue.json()["etat_caisse"]["mode"] == "deborde" and (emporter["delai_minutes"], emporter["annonce"]) == (None, None)
         # Décision du coordinateur (04/12 13 h 55, TA-4 ; règle 2) : une caisse SANS temps de préparation ne bloque plus le chiffre (vérifié par
         # ``moteur_trois/test_ta3_bouton.py::test_bouton_refuse_seulement_quand_la_caisse_porte_le_temps``) ; la pause du type reste en lecture seule (E-49).
         r = await c.put(_url(etab), json={"type": "emporter", "pause": {"minutes": 30}}, headers=_cle(cas.cle_a))
@@ -249,7 +255,7 @@ async def test_le_meme_numero_d_etablissement_chez_deux_organisations_ne_se_mela
         # les deux bases partagent peut-être le même identifiant de site : chaque clé ne voit et ne change que SA base
         await c.put(_url(cas.sites_a[0]), json={"type": "emporter", "minutes": 25}, headers=_cle(cas.cle_a))
         b = await c.get(_url(cas.sites_b[0]), headers=_cle(cas.cle_b))
-    assert _type(b.json(), "emporter")["delai_minutes"] != 25  # TA-13 (règle 2) : le chiffre de B n'a pas bougé (la durée ajoutée n'existe plus, V-5)
+    assert _type(b.json(), "emporter")["delai_minutes"] is None  # TA-13, TA-8 (règle 2) : le chiffre de B n'a pas bougé (la durée ajoutée n'existe plus, V-5)
 
 
 # --------------------------------------------------------------------------- #
