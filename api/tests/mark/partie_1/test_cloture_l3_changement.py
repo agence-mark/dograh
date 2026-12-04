@@ -322,6 +322,8 @@ async def test_cmd11_tout_retirer_d_une_commande_enregistree_une_seule_consigne_
     assert C.question(partie.p).get("type") == "annulation_enregistree", C.question(partie.p)
     vu = json.dumps(o.retour, ensure_ascii=False)
     assert PORTE.A_FAIRE_DES_FAITS["version_d_avant_reste"] not in vu, vu
+    # Assertion retirée par décision (coordinateur 03/12 23 h 05 bis, 4e refus du juge E18 : on simplifie, commit 2c61e9e45) : elle vérifiait l'absence de la forme
+    # « sans question » (``A_FAIRE_DES_FAITS_SANS_QUESTION``), retirée du code avec la décision ; il ne reste qu'une forme du fait, vérifiée par l'assertion ci-dessus.
 
 
 async def test_cmd11_la_base_refuse_de_remettre_la_version_d_avant_un_seul_fait(faire_monde, monkeypatch):

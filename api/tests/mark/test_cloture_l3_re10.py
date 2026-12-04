@@ -281,5 +281,89 @@ async def test_apres_appel_eteint_le_rendez_vous_pose_est_ecrit_sans_adresse(
         await connexion.close()
 
 
+# --------------------------------------------------------------------------- #
+# Faible F59 (lot 4 des faibles du lot 3) : le test ci-dessus recopie les filtres des vues du portail au lieu de les lire
+# avec le rôle du portail, et retrouve l'intervenant par la « personne » nommée, jamais par son agenda. Celui-ci lit
+# ``v_portail_rappels`` et ``v_portail_kpi`` avec le compte du portail (RLS comprise) et retrouve l'intervenant par
+# l'agenda où le rendez-vous est posé (H7, ``hub._intervenant``). Le test ci-dessus reste tel quel.
+# --------------------------------------------------------------------------- #
+
+import uuid  # noqa: E402
+
+MOT_DE_PASSE_PORTAIL_F59 = "essai-re10-" + uuid.uuid4().hex[:8]
+
+
+async def _lu_par_le_portail(base: str, requete: str):
+    """Le portail se connecte pour de bon (son compte de connexion, son rôle, tous ses établissements) et lit ``requete``."""
+    import os
+    from urllib.parse import urlsplit
+
+    import asyncpg
+
+    from api.db.bases_clients import connexion as schema
+
+    proprietaire = await schema.connecter_proprietaire(base)
+    try:
+        assert await proprietaire.fetchval("SELECT mark.donner_connexion_portail($1)", MOT_DE_PASSE_PORTAIL_F59) == f"{base}_portail_c"
+    finally:
+        await proprietaire.close()
+    hote = urlsplit(os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://", 1)).netloc.rsplit("@", 1)[-1]
+    c = await asyncpg.connect(f"postgresql://{base}_portail_c:{MOT_DE_PASSE_PORTAIL_F59}@{hote}/{base}", timeout=5)
+    try:
+        await c.execute(f'SET ROLE "{base}_portail"')
+        await c.execute("SELECT set_config('mark.sites_portail', '*', false)")
+        return await c.fetchval(requete)
+    finally:
+        await c.close()
+
+
+async def test_f59_rendez_vous_par_l_agenda_et_vues_lues_par_le_portail(
+    base_v4, smtp, modele, db_session, async_session
+):
+    """Client : « Un rendez-vous mardi à 10 h. » (après-appel éteint), posé dans l'agenda de Camille sans la nommer ->
+    l'intervenant est Camille (par son agenda) ; le portail, avec son propre compte, ne voit rien « à rappeler » ni « transmis »."""
+    from unittest.mock import patch
+
+    from api.db.bases_clients import connexion as schema
+    from api.db.bases_clients.equipe import ecrire_equipe
+    from api.schemas.base_client import Equipe, Personne
+    from api.tasks.workflow_completion import process_workflow_completion
+    from api.tests.mark import test_apres_appel as t
+
+    org = await t._organisation(async_session, db_session, actif=False)
+    await t._regler(db_session, org, base_v4, smtp)
+    await t._equipe(base_v4)
+    connexion = await schema.connecter(base_v4)
+    try:
+        await ecrire_equipe(connexion, Equipe(personnes=[
+            Personne(cle="camille", prenom="Camille", mail="camille@example.org",
+                     agendas={"google_agenda": "camille@example.org"})]), "test")
+    finally:
+        await connexion.close()
+    run = await t._run(db_session, org)
+    poses = [{  # aucune « personne » nommée : seul l'agenda dit qui reçoit
+        "systeme": "google_agenda", "agenda": "camille@example.org", "id_externe": "evt-f59",
+        "debut": "2030-01-08T10:00:00+01:00", "fin": "2030-01-08T11:00:00+01:00", "motif": "visite",
+    }]
+    await db_session.update_workflow_run(run.id, gathered_context={**run.gathered_context, "hub_rendez_vous": poses})
+    file: list[dict] = []
+    with patch("api.tasks.arq.enqueue_job", await t._executer_tout_de_suite(file)):
+        await process_workflow_completion(None, run.id)
+
+    connexion = await schema.connecter(base_v4)
+    try:
+        assert await connexion.fetchval("SELECT count(*) FROM mark.rendez_vous") == 1
+        assert await connexion.fetchval(
+            "SELECT p.cle FROM mark.rendez_vous r JOIN mark.personne p ON p.id = r.intervenant_id") == "camille"
+    finally:
+        await connexion.close()
+    assert await _lu_par_le_portail(base_v4, "SELECT coalesce(sum(demandes), 0)::int FROM mark.v_portail_rappels") >= 1, (
+        "témoin : la demande du rendez-vous est vue par le portail (sinon les zéros plus bas ne prouvent rien)")
+    assert await _lu_par_le_portail(base_v4, "SELECT coalesce(sum(ouvertes), 0)::int FROM mark.v_portail_rappels") == 0
+    assert await _lu_par_le_portail(base_v4, "SELECT coalesce(sum(appels), 0)::int FROM mark.v_portail_kpi") == 1, (
+        "témoin : l'appel est vu par le portail")
+    assert await _lu_par_le_portail(base_v4, "SELECT coalesce(sum(transmis), 0)::int FROM mark.v_portail_kpi") == 0
+
+
 from api.tests.mark.test_apres_appel import base_v4, modele, smtp  # noqa: E402, F401
 from api.tests.mark.test_base_client import base_essai, base_prete  # noqa: E402, F401
