@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
 
 from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes import parole as PAROLE
