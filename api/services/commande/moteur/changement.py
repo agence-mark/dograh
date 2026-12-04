@@ -271,6 +271,9 @@ async def reprendre_la_commande_visee(
     lue = await source.commande_pour_le_panier(numero)
     if lue is None or not lue["lignes"]:  # introuvable, ou plus aucune ligne à recharger : rien n'est repris (m3 : « gardez-la » le dit)
         return False
+    if ETAPE.courante(p) == ETAPE.A_CLORE:
+        # R-G F1 tranchée (coordinateur 04/12 02 h 00), famille : « à clore » sur un panier vide (« c'est tout » dit sans article) repart « en cours » avant la reprise (CMD-7)
+        ETAPE.transition(p, ETAPE.PANIER_TOUCHE)
     for cle in _REPRISES_DE_LA_COMMANDE:
         p[cle] = copy.deepcopy(lue[cle])
     p["lignes"] = [{**copy.deepcopy(l), "n": 0, "attente": None} for l in lue["lignes"]]

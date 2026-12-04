@@ -73,7 +73,7 @@ async def _e18(faire_monde, monkeypatch):
 # --------------------------------------------------------------------------- F1 (CMD-7/8)
 
 
-@pytest.mark.xfail(strict=True, reason="R-G F1, rendue au coordinateur : « à clore » + panier vidé + reprise n'est pas dans la table (01-commande, cases 3 et 6)")
+# R-G F1 tranchée (coordinateur 04/12 02 h 00) : un panier vidé en « à clore » repart « en cours » ; le xfail strict est retiré
 async def test_f1_panier_vide_a_clore_puis_gardez_la_commande_d_un_autre_appel(essai_de, monkeypatch):
     """F1 : commande d'un autre appel reprise puis annulée (« oui ») ; fermé, Client « Une regina, c'est tout. » (à clore : l'heure proposée attend) / « Non, on recommence. »
     (panier vidé, toujours à clore) / « Finalement, gardez ma commande de tout à l'heure. » / avant : la reprise lève une erreur que la porte ne rattrape pas (à clore +
@@ -98,7 +98,7 @@ async def test_f1_panier_vide_a_clore_puis_gardez_la_commande_d_un_autre_appel(e
     r = await e2.tour("non, on recommence tout", vider_le_panier=True)
     if r.get("refus"):
         await e2.tour("oui, on recommence tout", vider_le_panier=True, confirme=True)
-    assert ETAPE.courante(e2.p) == ETAPE.A_CLORE and not e2.p.get("lignes"), (ETAPE.courante(e2.p), e2.p.get("lignes"))
+    assert ETAPE.courante(e2.p) == ETAPE.EN_COURS and not e2.p.get("lignes"), (ETAPE.courante(e2.p), e2.p.get("lignes"))  # R-G F1 tranchée
     r = await e2.tour("finalement, gardez ma commande de tout à l'heure", **{CASE_GARDER: True})
     assert str((e2.p.get("enregistree") or {}).get("numero")) == ancienne, (ETAPE.courante(e2.p), r)
 
@@ -325,3 +325,17 @@ async def test_f15_un_oui_au_numero_dicte_ne_vaut_que_pour_sa_relecture_entendue
     assert _question(e.p).get("type") == RQ.TYPE_DU_NUMERO_DICTE and _textes(e).get("suffixe") == relecture, (_question(e.p), _textes(e))
     await e.tour("oui", reponse={"question_id": _question(e.p)["id"], "sens": "accepte"})
     assert e.p.get("numero_dicte_accepte") == tel, e.retours[-1]
+
+
+def test_f1_a_clore_panier_vide_repart_en_cours_avec_un_article_reste_a_clore():
+    """R-G F1 tranchée (coordinateur 04/12 02 h 00) : à clore, le panier vidé repart « en cours » ; un article de plus garde « à clore » (01-commande, case 6)."""
+    from api.services.commande import panier as P
+
+    vide = P.nouveau()
+    ETAPE.transition(vide, ETAPE.C_EST_TOUT_DIT)
+    ETAPE.transition(vide, ETAPE.PANIER_TOUCHE)
+    assert ETAPE.courante(vide) == ETAPE.EN_COURS
+    plein = {**P.nouveau(), "lignes": [{"n": 1}]}
+    ETAPE.transition(plein, ETAPE.C_EST_TOUT_DIT)
+    ETAPE.transition(plein, ETAPE.PANIER_TOUCHE)
+    assert ETAPE.courante(plein) == ETAPE.A_CLORE

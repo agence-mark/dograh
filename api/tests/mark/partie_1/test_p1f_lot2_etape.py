@@ -280,6 +280,7 @@ def test_c_est_tout_dit_est_une_etape_que_l_heure_proposee_lit_sans_drapeau():
     assert not E.c_est_tout_dit(p)
     E.transition(p, E.C_EST_TOUT_DIT)
     assert E.c_est_tout_dit(p) and p["etape"] == E.A_CLORE
+    p["lignes"] = [{"n": 1}]  # décor (R-G F1 tranchée, coordinateur 04/12 02 h 00) : « un article de plus » ; un panier vidé en « à clore » repart « en cours » (test_cloture_l3_faibles_commande)
     E.transition(p, E.PANIER_TOUCHE)
     assert E.c_est_tout_dit(p), "un article de plus ne rouvre pas la prise : « c'est tout » reste dit"
     E.transition(p, E.RELECTURE_POSEE, relecture={"x": 1}, l_accord_vaut=False)
