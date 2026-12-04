@@ -39,8 +39,9 @@ class Source(Protocol):
     async def apres_le_geste(self, geste: str, r: Resultat, ctx: Any) -> None:
         """Ce que le portail apprend en direct après un geste réussi (facultatif)."""
 
-    async def disponibilites_pour_un_changement(self, numero: str, jour: date, personnes: int) -> Resultat:
-        """F18 : les créneaux du jour pour ``personnes``, les tables de la réservation ``numero`` comptées libres (son propre changement) ; même forme que ``disponibilites``
+    async def disponibilites_pour_un_changement(self, numero: str, jour: date, personnes: int, duree_minutes: int | None = None) -> Resultat:
+        """F18 : les créneaux du jour pour ``personnes``, les tables de la réservation ``numero`` comptées libres (son propre changement), sur ``duree_minutes`` (celle de la réservation quand
+        le nombre ne change pas ; sinon la règle par taille) ; même forme que ``disponibilites``
         (facultatif : sans elle, le moteur ne lit pas la place d'un changement avant sa relecture, la source la revérifie à l'écriture)."""
 
     async def grand_groupe(self, personnes: int) -> dict[str, Any] | None:

@@ -76,14 +76,15 @@ class SourceReservation:
     async def disponibilites(self, jour: date, personnes: int) -> Resultat:
         return _resultat_vers_le_moteur(await restauration.disponibilites_capacite(self.c, self.lieu.etablissement_id, jour, personnes))  # position, pas de nom : la couche d'accès dit « couverts »
 
-    async def disponibilites_pour_un_changement(self, numero: str, jour: date, personnes: int) -> Resultat:
+    async def disponibilites_pour_un_changement(self, numero: str, jour: date, personnes: int, duree_minutes: int | None = None) -> Resultat:
         """F18 (Q-N6) : les créneaux du jour pour ``personnes``, les tables de la réservation ``numero`` comptées libres (son propre changement), lus AVANT la relecture du changement. La même
-        capacité que l'écriture (``capacite_du_jour``, ``ignorer``). Un numéro illisible : ``ARGUMENT_INVALIDE``."""
+        capacité que l'écriture (``capacite_du_jour``, ``ignorer``) ; ``duree_minutes`` : celle de la réservation quand le nombre ne change pas (comme ``modifier_reservation``), sinon la règle
+        par taille (reprise du 04/12 02 h 44, moyen 1). Un numéro illisible : ``ARGUMENT_INVALIDE``."""
         try:
             ignorer = uuid.UUID(str(numero))
         except ValueError:
             return Resultat("ARGUMENT_INVALIDE", manque="numero")
-        return _resultat_vers_le_moteur(await capacite_du_jour(self.c, self.lieu.etablissement_id, jour, personnes, None, ignorer))
+        return _resultat_vers_le_moteur(await capacite_du_jour(self.c, self.lieu.etablissement_id, jour, personnes, duree_minutes, ignorer))
 
     async def grand_groupe(self, personnes: int) -> dict[str, Any] | None:
         return await grand_groupe(self.c, self.lieu.etablissement_id, personnes)

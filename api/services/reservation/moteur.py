@@ -189,7 +189,7 @@ async def _aucune_place_du_jour(source: Source, resolu: Resultat, personnes: int
     « OK » (durée non réglée : on ne sait pas, le transfert d'abord reste)."""
     if resolu.statut not in ("RETENU", "INCOMPLETE") or (resolu.statut == "INCOMPLETE" and resolu.manque != "heure"):
         return False
-    le_jour = _jour_de(resolu)
+    le_jour = jour_de(resolu)
     if le_jour is None:
         return False
     libres = await source.disponibilites(le_jour, personnes)
@@ -225,10 +225,12 @@ async def _places_du_changement(source: Source, etat: dict[str, Any], grand: dic
     if grand is None or lire is None or not r.get("numero") or not isinstance(debut, datetime):
         return _a_passer_d_abord(etat, grand)
     # le jour au fuseau du lieu : celui de l'heure dite (résolue à l'heure du lieu), sinon celui de la réservation, relu par la source
-    jour = changements["debut"].date() if changements.get("debut") else _jour_de(await source.resoudre_une_date(str(r.get("jour_dit") or ""), None))
+    jour = changements["debut"].date() if changements.get("debut") else jour_de(await source.resoudre_une_date(str(r.get("jour_dit") or ""), None))
     if jour is None:
         return _a_passer_d_abord(etat, grand)
-    libres = await lire(r["numero"], jour, personnes)
+    # reprise du 04/12 02 h 44 (moyen 1) : le nombre ne change pas, la durée est celle de la réservation (même capacité que l'écriture, ``modifier_reservation``) ; sinon la règle par taille
+    duree = None if "personnes" in changements else r.get("duree_minutes")
+    libres = await lire(r["numero"], jour, personnes, duree)
     if libres.statut != "OK":
         return _a_passer_d_abord(etat, grand) if _transfert_a_proposer(etat, grand) else _suite_du_grand_groupe(etat, grand, libres)
     creneaux = libres.faits.get("creneaux") or []
@@ -243,7 +245,7 @@ async def _autres_horaires_si_l_heure_est_prise(source: Source, resolu: Resultat
     ``(heure dite, créneaux libres)``. ``None`` : pas d'heure précise dite, l'heure a de la place, la journée n'en a aucune (traité avant) ou la base ne répond pas « OK » : le transfert d'abord reste."""
     if resolu.statut != "RETENU" or not resolu.faits.get("heure_voulue"):
         return None
-    le_jour = _jour_de(resolu)
+    le_jour = jour_de(resolu)
     if le_jour is None:
         return None
     libres = await source.disponibilites(le_jour, personnes)
@@ -297,7 +299,7 @@ def _le_doute(resolu: Resultat) -> Resultat:
     return _r(resolu.statut, {**resolu.faits, "jours_possibles": dits} if dits else resolu.faits, resolu.manque)
 
 
-def _jour_de(resolu: Resultat) -> date | None:
+def jour_de(resolu: Resultat) -> date | None:
     jour = resolu.faits.get("jour") or (resolu.faits.get("heure_voulue") or "")[:10]
     try:
         return date.fromisoformat(jour)
@@ -327,7 +329,7 @@ async def disponibilites(source: Source, etat: dict[str, Any], jour: str | None,
         return await _transfert_apres_les_places(source, etat, grand, resolu, personnes, jour, heure)
     if resolu.statut not in ("RETENU", "INCOMPLETE") or (resolu.statut == "INCOMPLETE" and resolu.manque != "heure"):
         return _le_doute(resolu)
-    le_jour = _jour_de(resolu)
+    le_jour = jour_de(resolu)
     if le_jour is None:
         return _r("INTROUVABLE", manque="jour")
     libres = await source.disponibilites(le_jour, personnes)
@@ -511,7 +513,7 @@ async def retrouver_une_reservation(source: Source, etat: dict[str, Any], appela
     jours_a_chercher: list[date] = []
     if jour:
         resolu = await source.resoudre_une_date(jour, None)
-        le_jour = _jour_de(resolu) if resolu.statut in ("RETENU", "INCOMPLETE") else None
+        le_jour = jour_de(resolu) if resolu.statut in ("RETENU", "INCOMPLETE") else None
         if le_jour is None:
             candidats = resolu.faits.get("candidats") if resolu.statut == "AMBIGU" else None
             if isinstance(candidats, list) and candidats and (nom or appelant.telephone_affiche):
@@ -626,7 +628,7 @@ async def modifier(
         if voulu.statut not in ("RETENU", "INCOMPLETE"):
             doute_leve_sur(m, voulu)
             return _le_doute(voulu)
-        if _jour_de(voulu) == _jour_de(await source.resoudre_une_date(r["jour_dit"], None)):
+        if jour_de(voulu) == jour_de(await source.resoudre_une_date(r["jour_dit"], None)):
             m.pop("jour")  # le jour redit tel qu'il est n'est pas un changement
     if m.get("jour") and not m.get("heure"):
         return _r("INCOMPLETE", {"reservation": r["quand_dit"]}, manque="heure")

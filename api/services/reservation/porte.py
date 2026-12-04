@@ -47,6 +47,7 @@ from api.services.actions_communes.resultat import (
 )
 from api.services.phrases.catalogue import NUMERO_DICTE_RELU
 from api.services.reservation import etat_pour_le_modele, moteur
+from api.services.reservation.moteur import jour_de
 from api.services.reservation import source as registre_des_sources
 from api.services.actions_communes.transfert import etat_du_transfert
 from api.services.reservation.lire import A_FAIRE_DE_LA_DEMANDE_A_RAPPELER, a_faire_du_refus, lire
@@ -545,7 +546,7 @@ def _la_mise_de_cote_avec_ce_que_le_oui_dit(mise: dict[str, Any], fiche: dict[st
     perdu, P8). Une valeur redite à l'identique (le numéro sous une autre forme compris) ne change rien."""
     def propre(k: str, v: Any) -> str:
         if k == "telephone":
-            return moteur._vers_e164(str(v)) or " ".join(str(v).split()) if v not in (None, "") else ""
+            return numero_e164(str(v)) or " ".join(str(v).split()) if v not in (None, "") else ""
         return " ".join(str(v).split()).casefold() if v is not None else ""
 
     rendue = dict(mise)
@@ -589,6 +590,8 @@ def _transmettre_la_demande_a_l_equipe(ctx: Any, demande: Any, *, a_la_fin: bool
               CLE_DE_LA_DEMANDE: _cle_de_la_demande(d, numero, maintenant), JOUR_DE_LA_DEMANDE: d.get("jour") or None}
     if apres_un_transfert_rate:
         entree[APRES_UN_TRANSFERT_RATE] = True
+        if d.get("reservation"):
+            entree[RESERVATION_DE_LA_DEMANDE] = str(d["reservation"])   # F19 resserré : la réservation dont le changement a été demandé (aucune : une réservation à prendre)
     liste = ctx.fiche.get(CLE_RAPPEL)
     if not isinstance(liste, list):
         liste = ctx.fiche[CLE_RAPPEL] = []
@@ -610,25 +613,28 @@ def _transmettre_la_demande_a_l_equipe(ctx: Any, demande: Any, *, a_la_fin: bool
 CLE_DE_LA_DEMANDE = "demande_lue"   # F25 : ce qui distingue deux demandes (jour, heure, nombre, numéro, lus) ; aucune donnée de plus que l'objet et le numéro
 JOUR_DE_LA_DEMANDE = "jour_demande"   # F19 : le jour tel que dit, relu par la source quand une réservation est prise
 APRES_UN_TRANSFERT_RATE = "apres_un_transfert_rate"   # F19 : la demande écrite après le transfert raté d'un grand groupe, retirée quand la réservation de ce jour est prise
+RESERVATION_DE_LA_DEMANDE = "reservation_visee"   # F19 resserré (04/12 02 h 44) : le numéro de la réservation dont la demande est un changement ; seul son changement la retire
 
 
 def _cle_de_la_demande(d: dict[str, Any], numero: str | None, maintenant: Any) -> str:
     """F25 : le jour et l'heure LUS (``dates_futures``, pur ; l'heure complétée par le moment dit avec le jour, « samedi soir » + « huit heures »), le nombre et le numéro. Ce qui ne se lit pas
     reste son texte normalisé (jamais deviné). Deux textes qui disent la même chose donnent la même clé."""
-    from api.db.bases_clients import dates_futures as DF
+    from api.db.bases_clients.dates_futures import (
+        AMBIGU, CLE_DU_MOMENT, INTROUVABLE, RETENU, heure_avec_le_moment, moment_du_jour, normaliser, resoudre_l_heure, resoudre_une_date,
+    )
 
     jour, heure = str(d.get("jour") or ""), str(d.get("heure") or "")
-    lu_jour = DF.resoudre_une_date(jour, maintenant) if jour.strip() else None
-    if lu_jour is not None and lu_jour.statut == DF.RETENU:
+    lu_jour = resoudre_une_date(jour, maintenant) if jour.strip() else None
+    if lu_jour is not None and lu_jour.statut == RETENU:
         cle_jour = lu_jour.jour.isoformat()
-    elif lu_jour is not None and lu_jour.statut == DF.AMBIGU and lu_jour.candidats:
+    elif lu_jour is not None and lu_jour.statut == AMBIGU and lu_jour.candidats:
         cle_jour = "|".join(j.isoformat() for j in lu_jour.candidats)
     else:
-        cle_jour = DF._normaliser(jour)
-    moment = DF.moment_du_jour(jour)
-    avec_moment = DF.heure_avec_le_moment({DF.CLE_DU_MOMENT: {"moment": moment}} if moment else {}, heure) if heure.strip() else ""
-    lue = DF.resoudre_l_heure(avec_moment) if avec_moment else None
-    cle_heure = "|".join(h.isoformat() for h in lue.candidats) if lue is not None and lue.statut != DF.INTROUVABLE and lue.candidats else DF._normaliser(heure)
+        cle_jour = normaliser(jour)
+    moment = moment_du_jour(jour)
+    avec_moment = heure_avec_le_moment({CLE_DU_MOMENT: {"moment": moment}} if moment else {}, heure) if heure.strip() else ""
+    lue = resoudre_l_heure(avec_moment) if avec_moment else None
+    cle_heure = "|".join(h.isoformat() for h in lue.candidats) if lue is not None and lue.statut != INTROUVABLE and lue.candidats else normaliser(heure)
     return json.dumps([cle_jour, cle_heure, lire_un_entier(d.get("personnes")), numero or ""], ensure_ascii=False)
 
 
@@ -784,7 +790,7 @@ def _la_demande_en_cours(e: dict[str, Any]) -> dict[str, Any]:
         return {"jour": b.get("jour"), "heure": b.get("heure"), "personnes": lire_un_entier(b.get("personnes")), "prenom": b.get("prenom"), "telephone": b.get("telephone_dit")}
     m, visee = e.get("modification") or {}, e.get(etat_pour_le_modele.CLE_VISEE) or {}
     return {"jour": m.get("jour") or visee.get("quand_dit"), "heure": m.get("heure"), "personnes": lire_un_entier(m.get("personnes", visee.get("personnes"))),
-            "prenom": m.get("prenom") or visee.get("prenom"), "telephone": None}
+            "prenom": m.get("prenom") or visee.get("prenom"), "telephone": None, "reservation": e.get("cible")}
 
 
 def refuse_a_dire(dernier: Any) -> bool:
@@ -845,12 +851,14 @@ def _poser_l_issue_de_la_fiche(ctx: Any, operations: list[tuple[str, Resultat]])
 
 
 async def _retirer_le_rappel_du_jour(ctx: Any, source: Any, operations: list[tuple[str, Resultat]]) -> None:
-    """F19 (Q-N6, en attendant Pierre) : une réservation prise (enregistrée, ou changée : famille) dans cet appel retire la demande à rappeler de CE jour laissée par le transfert raté d'un grand
-    groupe (``APRES_UN_TRANSFERT_RATE``) : une seule trace pour l'équipe. Les jours sont relus par la source (au fuseau du lieu) ; un jour qui ne se lit pas d'une seule façon garde son rappel
-    (zéro faux sûr). Les autres demandes (une réservation de plus, une mise de côté) ne sont jamais retirées. ⛔ Ne lève jamais."""
+    """F19 (Q-N6, en attendant Pierre ; resserré le 04/12 02 h 44) : la demande à rappeler de CE jour laissée par le transfert raté d'un grand groupe (``APRES_UN_TRANSFERT_RATE``) est retirée par
+    une réservation PRISE dans cet appel, ou par le changement de LA réservation que la demande visait (``RESERVATION_DE_LA_DEMANDE``) ; le changement d'une AUTRE réservation du même jour ne la
+    retire pas. Une seule trace pour l'équipe. Les jours sont relus par la source (au fuseau du lieu) ; un jour qui ne se lit pas d'une seule façon garde son rappel (zéro faux sûr). Les autres
+    demandes (une réservation de plus, une mise de côté) ne sont jamais retirées. ⛔ Ne lève jamais."""
     try:
         liste = ctx.fiche.get(CLE_RAPPEL) if isinstance(ctx.fiche, dict) else None
-        prises = [r for op, r in operations if (op == "reserver" and r.statut == "ENREGISTREE") or (op == "modifier" and r.statut == "OK" and not r.manque)]
+        prises = [(None, r) for op, r in operations if op == "reserver" and r.statut == "ENREGISTREE"]
+        prises += [(str((r.faits or {}).get("numero")), r) for op, r in operations if op == "modifier" and r.statut == "OK" and not r.manque]
         if not isinstance(liste, list) or not prises or not any(isinstance(x, dict) and x.get(APRES_UN_TRANSFERT_RATE) for x in liste):
             return
 
@@ -858,15 +866,17 @@ async def _retirer_le_rappel_du_jour(ctx: Any, source: Any, operations: list[tup
             if not texte:
                 return None
             lu = await source.resoudre_une_date(str(texte), None)
-            return moteur._jour_de(lu) if lu.statut in ("RETENU", "INCOMPLETE") else None
+            return jour_de(lu) if lu.statut in ("RETENU", "INCOMPLETE") else None
 
-        jours = {j for r in prises if (j := await jour_lu((r.faits or {}).get("jour_dit")))}
-        garder = []
-        for x in liste:
-            if isinstance(x, dict) and x.get(APRES_UN_TRANSFERT_RATE) and x.get("origine") == ORIGINE_RESERVATION and (await jour_lu(x.get(JOUR_DE_LA_DEMANDE))) in jours:
-                continue
-            garder.append(x)
-        liste[:] = garder
+        jours = [(numero, j) for numero, r in prises if (j := await jour_lu((r.faits or {}).get("jour_dit")))]
+
+        async def retiree(x: Any) -> bool:
+            if not (isinstance(x, dict) and x.get(APRES_UN_TRANSFERT_RATE) and x.get("origine") == ORIGINE_RESERVATION):
+                return False
+            jour = await jour_lu(x.get(JOUR_DE_LA_DEMANDE))
+            return any(j == jour and (numero is None or numero == x.get(RESERVATION_DE_LA_DEMANDE)) for numero, j in jours)
+
+        liste[:] = [x for x in liste if not await retiree(x)]
     except Exception as erreur:  # noqa: BLE001 -- une trace n'est jamais une raison de couper l'appel
         logger.error(f"[.mark] Reservation: callback request of the booked day not removed: {erreur!r}")
 
