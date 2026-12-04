@@ -439,3 +439,25 @@ async def test_migration_074_un_zero_enregistre_devient_vide(base_prete):  # noq
         assert await schema.appliquer_migrations(c) == [RETRAIT]
     finally:
         await c.close()
+
+
+# --------------------------------------------------------------------------------------------------------------------------------- reprise 4 (coordinateur, 04/12 16 h 4x)
+
+
+async def test_la_route_des_reglages_n_ecrit_plus_le_chiffre(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+    """V-5 (le bouton seul compte) et P10 (une donnée, un écrivain) : la route des réglages refuse ``delai_annonce`` (422, champ inconnu) et n'y touche
+    pas ; le chiffre posé par le bouton reste. L'équipe clique + (35), enregistre le format : l'agent dit « environ trente-cinq minutes »."""
+    cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
+    _, jeton = await creer_compte(db_session, f"ta3r4-{uuid.uuid4().hex[:8]}@example.com", role="Administrateur", organisations=[cas.a])
+    session = entetes(jeton)
+    etab = cas.sites_a[0]
+    delai = "SELECT delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'"
+    async with client_http() as c:
+        assert (await c.put(_url(etab), json={"type": "emporter", "minutes": 35}, headers=_cle(cas.cle_a))).status_code == 200
+        for valeur in (30, None):
+            r = await c.put(f"{RACINE}/{etab}/reglages", json={"types": [{"type": "emporter", "annonce": "duree", "delai_annonce": valeur}]}, headers=session)
+            assert r.status_code == 422, (valeur, r.status_code, r.text)
+        assert await _lire(cas.base_a, delai, etab) == 35
+        r = await c.put(f"{RACINE}/{etab}/reglages", json={"types": [{"type": "emporter", "annonce": "heure_fixe"}]}, headers=session)  # le format, seul
+        assert r.status_code == 200, r.text
+    assert await _lire(cas.base_a, delai, etab) == 35

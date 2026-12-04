@@ -96,6 +96,19 @@ describe("l'écran des réglages relit le temps après une écriture qui le touc
         expect(poserLeTemps).toHaveBeenCalledWith(1, { type: "emporter", minutes: 35 });
     });
 
+    it("reprise 4 (V-5, P10 : le bouton seul écrit le chiffre) : clic +, autre onglet, retour, « Enregistrer le format » : le chiffre reste 35", async () => {
+        await ouvrir(/^Waiting time$/);
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Plus 5 minutes · Pickup/ })); });
+        expect(poserLeTemps).toHaveBeenCalledWith(1, { type: "emporter", minutes: 35 });
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Orders$/ })); });
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Waiting time$/ })); });
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Save format/ })); });
+        for (const [, changes] of ecrireLesReglages.mock.calls as [number, { types?: Record<string, unknown>[] }][]) {
+            for (const t of changes.types ?? []) expect("delai_annonce" in t).toBe(false);  // « Format et délais » n'écrit jamais le chiffre
+        }
+        expect(screen.getAllByText("35 min").length).toBeGreaterThan(0);
+    });
+
     it("« Meilleure vente » hors de 1 à 4 : refus clair, rien n'est écrit, la saisie n'est pas ramenée en silence", async () => {
         await ouvrir(/^Orders$/);
         const champ = screen.getByLabelText("Best seller counted over") as HTMLInputElement;
