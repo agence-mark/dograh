@@ -217,11 +217,45 @@ def _non(avant: Counter, p) -> Counter | None:
     return Counter(accordee) if accordee is not None else None
 
 
+CLE_LIGNES_ACCORDEES_DU_JUGE = "__lignes_accordees_du_juge"  # Q-N9 (Pierre, 04/12) : posée par ``Partie`` : les lignes (numéro, article, quantité) de la version accordée tenue par le JUGE
+
+
+def _compte_des_lignes(lignes: list[dict[str, Any]]) -> Counter:
+    c: Counter = Counter()
+    for l in lignes:
+        c[l.get("ref")] += int(l.get("quantite") or 0)
+    return +c
+
+
+def _lignes_numerotees(p: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Q-N9 : les lignes prêtes du panier avec leur numéro (``n``) ; une ligne sans numéro : inconnues (``None``, P8)."""
+    lignes = [l for l in p.get("lignes") or [] if not l.get("attente")]
+    if any(l.get("n") is None for l in lignes):
+        return None
+    return [{"n": int(l["n"]), "ref": l.get("ref"), "quantite": int(l.get("quantite") or 0)} for l in lignes]
+
+
+def _par_numero_apres_le_non(ef, fragment: dict[str, Any]):
+    """Q-N9 (Pierre, 04/12) : après un « non » qui a remis la version accordée, la suite de la fiche vise les lignes PAR LEUR NUMÉRO (lu avant le « non ») dans cette version ;
+    un numéro absent est refusé, le reste passe (« Non, enlevez la première. » : la ligne 2 n'existe plus, la version accordée reste). Les lignes de la version, avec leurs numéros, ne
+    sont connues que si le juge les a tenues (``CLE_LIGNES_ACCORDEES_DU_JUGE``) ; sinon l'effet du geste reste le sien (Q-N8 c)."""
+
+    def effet(avant: Counter, vu: dict[str, Any]) -> Counter | None:
+        if vu.get("lignes") != vu.get(CLE_LIGNES_ACCORDEES_DU_JUGE):
+            return ef(avant, vu)
+        return _effet_par_numero(fragment, avant, vu)
+
+    return effet
+
+
 def _panier_revenu(p: dict[str, Any], version: Counter, lignes_visees: bool = True) -> dict[str, Any] | None:
     """Juge E18 (coordinateur 03/12 21 h 58) : le panier vu par la suite d'une fiche dont le « non » vient de remettre la version accordée (``version``, en articles) : chaque ligne
     porte la quantité de la version. Un article sur plusieurs lignes, ou absent du panier : la ligne revenue n'est pas sûre, effet inconnu (``None``, le cas échoue).
     Q-N8 (c) (Pierre, 04/12 14 h 14) : quand la suite de la fiche ne vise aucune ligne (``lignes_visees`` faux : des ajouts seuls), ses ajouts se comptent sur la version accordée sans
     chercher de numéro de ligne (« Non, une margherita et une regina. » : la margherita accordée, plus une margherita et une regina)."""
+    accordees = p.get(CLE_LIGNES_ACCORDEES_DU_JUGE)
+    if accordees is not None and _compte_des_lignes(accordees) == +version:
+        return {**p, "lignes": [dict(l) for l in accordees]}  # Q-N9 (Pierre, 04/12) : les lignes de la version accordée, avec LEURS numéros, tenues par le juge
     lignes = p.get("lignes") or []
     refs = [l.get("ref") for l in lignes]
     if len(refs) != len(set(refs)) or set(+version) - set(refs):
@@ -485,6 +519,7 @@ class Partie:
         self.version_accordee: Counter | None = None  # CMD-11 : le panier de la commande enregistrée quand aucun changement n'attendait son « c'est bon ? » (tenu par le juge)
         self.version_accordee_entiere: dict[str, Any] | None = None  # juge E18 (coordinateur 03/12 21 h 58) : la même version, entière (``version_de``)
         self.base_accordee: dict[str, Any] | None = None  # coordinateur 04/12 00 h 41 : la même version telle que ``resto_commande`` la portait (la base ENTIÈRE)
+        self.lignes_accordees: list[dict[str, Any]] | None = None  # Q-N9 (Pierre, 04/12) : la même version, ligne par ligne avec son numéro (``_lignes_numerotees``)
         for x in [*monde.carte.get("produits", []), *(monde.carte.get("formules") or [])]:
             cle = str(x["nom"]).casefold()
             REFS_DE_LA_CARTE[cle] = x["id"] if REFS_DE_LA_CARTE.get(cle, x["id"]) == x["id"] else ""  # deux articles du même nom : pas de ref sûre
@@ -552,7 +587,7 @@ class Partie:
         retour, textes, decision, consigne, duree, nombre_de_fins = None, {}, None, None, 0.0, 0
         identique = self._identique_au_tour_d_avant(fiche, avant)
         effet_juge = _inchange if identique else effet
-        attendu = effet_juge(lignes_de(avant), {**avant, CLE_VERSION_ACCORDEE_DU_JUGE: self.version_accordee}) if effet_juge is not None else None
+        attendu = effet_juge(lignes_de(avant), {**avant, CLE_VERSION_ACCORDEE_DU_JUGE: self.version_accordee, CLE_LIGNES_ACCORDEES_DU_JUGE: self.lignes_accordees}) if effet_juge is not None else None
         # « appliquée » : le juge attend qu'un article de la case ``ajouter`` soit PRIS (T45 : le drapeau du code, ``porte._ranger_la_fiche_ajoutee``, jamais l'écart net du panier) ;
         # une fiche identique, refusée en entier ou à l'effet inconnu ne prend rien ; un retrait seul, ou un article inconnu, n'en fait pas une
         pris = attendu is not None and not identique and not isinstance(attendu, FicheRefuseeEntiere) and _un_article_pris(fiche, avant)
@@ -590,9 +625,10 @@ class Partie:
         # CMD-11 (second audit, coordinateur 03/12 13 h 12) : la version de référence ne bouge qu'à un « oui » (ou quand la question du changement tombe) : tant que « c'est bon ? » attend,
         # la version accordée gardée reste ; enregistrée sans question de changement ouverte, le panier est la version accordée
         if not self.p.get("enregistree") or self.p.get("annulee"):
-            self.version_accordee = self.version_accordee_entiere = self.base_accordee = None
+            self.version_accordee = self.version_accordee_entiere = self.base_accordee = self.lignes_accordees = None
         elif not _changement_a_relire_ouvert(self.p):
             self.version_accordee, self.version_accordee_entiere, self.base_accordee = lignes_de(self.p), version_de(self.p), copy.deepcopy(base)
+            self.lignes_accordees = _lignes_numerotees(self.p)
         # C6 n° 5 (décision d'Evan 25/11 9 h 30) : un fait accompli neuf est dit par le modèle, suivi de la question M108 du code ; ce que la personne entend de neuf est ce fait (gardé au journal)
         fait = (o.textes or {}).get("fait_accompli")  # B9 : les faits du fait accompli (plus une phrase) ; deux fois les mêmes faits = redit
         self.journal.append(" ".join(x for x in ((json.dumps(fait, sort_keys=True, ensure_ascii=False) if fait else None), o.dit_par_le_code) if x))
@@ -676,11 +712,13 @@ class Partie:
         """Plusieurs choses dites à la fois : les fiches de 2 ou 3 gestes réunies dans UNE fiche (là où sont nés C2, C3, C8, C9 et l'appel 450)."""
         fiche: dict[str, Any] = {}
         dits, effets = [], []
+        fragments: dict[str, dict[str, Any]] = {}  # Q-N9 : la part de la fiche de chaque geste (ses numéros de ligne, lus AVANT le « non »)
         for code in codes:
             g = GESTES[code]
             f = g.fiche(self.p)
             if not isinstance(f, dict) or not f:
                 return None
+            fragments[code] = f
             for cle, valeur in f.items():
                 if cle in fiche and isinstance(valeur, list):
                     fiche[cle] = fiche[cle] + valeur
@@ -716,6 +754,7 @@ class Partie:
                         c = ef(c, p)
                 return c
             c, vu = Counter(avant), p
+            revenu = False  # Q-N9 : un « non » a remis la version accordée dans cette fiche
             reponse = fiche.get("reponse") if isinstance(fiche.get("reponse"), dict) else {}
             accord = reponse.get("sens") == "accepte" and question(p).get("type") == "relecture" and reponse.get("question_id") == question(p).get("id")
             # D8 (``cases_liees.DEPEND_DE_TOUT``, dit au retour) : une case de la fin (règlement, numéro, prénom) avant l'accord à la relecture est refusée, et « vider » (qui agit
@@ -733,7 +772,7 @@ class Partie:
                         if c is None:
                             return None
                         if ef is _non and c != lignes_de(vu):
-                            vu = _panier_revenu(vu, c, lignes_visees)
+                            vu, revenu = _panier_revenu(vu, c, lignes_visees), True
                             if vu is None:
                                 return None
                         faites.add(code)
@@ -748,11 +787,12 @@ class Partie:
                     # juge E18 : le « oui » comme le « non » (avant : le « oui » seul ; les autres réponses étaient sans effet)
                     continue
                 ef = sans_conflit.get(code, ef) if conflit else ef
+                ef = _par_numero_apres_le_non(ef, fragments[code]) if revenu and not conflit and code in _GESTES_QUI_VISENT_UNE_LIGNE else ef  # Q-N9
                 c = ef(c, vu)
                 if c is None:
                     return None
                 if ef is _non and c != lignes_de(vu):
-                    vu = _panier_revenu(vu, c, lignes_visees)  # juge E18 : « Non, et mettez-en deux. » : la ligne visée ensuite est celle de la version revenue (une margherita), plus celle d'avant le « non »
+                    vu, revenu = _panier_revenu(vu, c, lignes_visees), True  # juge E18 : « Non, et mettez-en deux. » : la ligne visée ensuite est celle de la version revenue (une margherita), plus celle d'avant le « non »
                     if vu is None:
                         return None
             if vider and not annule_ici and p.get("enregistree") and not +c:
