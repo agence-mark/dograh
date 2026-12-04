@@ -20,12 +20,12 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from api.services.actions_communes.forme import (
+    _PETITS_MOTS_D_UN_DELAI,
     CASE_D_UN_NOMBRE,
     CASE_DE_L_ARGENT,
     DIZAINES,
     SEPARATEUR,
     UNITES,
-    _PETITS_MOTS_D_UN_DELAI,
     _est_un_delai,
     _minutes_apres_l_heure,
     _mots_avec_les_petits_mots,
@@ -171,12 +171,31 @@ def _sans_midi_ni_minuit(mots: list[str]) -> list[str]:
 
 
 # L4-1b (coordinateur, 04/12 16 h 34 et 16 h 46) : la mise en forme collée à un mot d'heure (« **vingt heures quinze** », « *dix-neuf* heures », « `…` »,
-# « ~…~ », une parenthèse) ne cache pas l'heure ; seuls restent les signes que le lecteur commun sait lire (lettres, chiffres, apostrophe, tiret, ponctuation, « : »).
-_SIGNES_LUS = frozenset("'’,;.!?:-")
+# « ~…~ ») ne cache pas l'heure. Reprise 1 (04/12 17 h 3x) : aucun signe ne colle deux nombres ; parenthèse, crochet, barre oblique, tiret seul,
+# guillemet, points de suspension SÉPARENT (« dix-neuf heures (45 minutes) » : 19 h, pas 19 h 45). « _ » reste une espace (lecteur commun, comme avant).
+_SIGNES_LUS = frozenset("'’,;.!?:_")
+_MISE_EN_FORME = frozenset("*`~")
+_SEPARATION = " ; "
+
+
+def _signe_lu(texte: str, k: int) -> str:
+    """Le signe ``texte[k]`` tel que la barrière le lit pour les heures : tel quel (lettre, chiffre, espace, apostrophe, ponctuation, « : », trait
+    d'union entre deux lettres ou chiffres) ; effacé (« * », « ` », « ~ » collés à la fin d'un mot : « *dix-neuf* heures ») ; une séparation sinon
+    (« ( », « / », « — », « … », et la mise en forme qui ouvre après une espace : « dix-neuf heures *15 minutes* » n'est pas 19 h 15)."""
+    c = texte[k]
+    if c.isalnum() or c.isspace() or c in _SIGNES_LUS or (c == "-" and texte[k - 1:k].isalnum() and texte[k + 1:k + 2].isalnum()):
+        return c
+    debut = k
+    while debut > 0 and texte[debut - 1] in _MISE_EN_FORME:
+        debut -= 1
+    if c in _MISE_EN_FORME and debut > 0 and not texte[debut - 1].isspace():
+        return ""
+    return _SEPARATION
 
 
 def _sans_mise_en_forme(texte: str) -> str:
-    return "".join(c if c.isalnum() or c.isspace() or c in _SIGNES_LUS else " " for c in str(texte or ""))
+    texte = str(texte or "")
+    return "".join(_signe_lu(texte, k) for k in range(len(texte)))
 
 
 def _ici_ou_en_devant_une_heure(mots: list[str]) -> set[int]:
@@ -185,8 +204,8 @@ def _ici_ou_en_devant_une_heure(mots: list[str]) -> set[int]:
     retire ce « ici » ou ce « en » (``forme`` n'est pas touché : d'autres le lisent). « dans deux heures », « d'ici deux heures », « il y a » restent des délais."""
     places = set()
     for i, m in enumerate(mots):
-        if not (m.isdigit() and mots[i + 1:i + 2] == ["h"] and _est_un_delai(mots, i)) or mots[max(0, i - 3):i] == ["il", "y", "a"]:
-            continue
+        if not (m.isdigit() and mots[i + 1:i + 2] == ["h"] and _est_un_delai(mots, i)):
+            continue  # « il y a dix-neuf heures » : le mot avant l'heure est « a », jamais « ici » ni « en » ; reste un délai
         j = i - 1
         while j >= 0 and mots[j] in _PETITS_MOTS_D_UN_DELAI:
             j -= 1
