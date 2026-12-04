@@ -19,6 +19,13 @@ ALTER TABLE resto_reglage_type DROP COLUMN IF EXISTS minutes_ajoutees;
 ALTER TABLE resto_zone DROP COLUMN IF EXISTS ajout_jusqu_a;
 ALTER TABLE resto_zone DROP COLUMN IF EXISTS minutes_ajoutees;
 
+-- Le chiffre du bouton (``delai_annonce``) : un 0 déjà enregistré (la 026 accepte ``>= 0``) veut dire « non renseigné » ; il devient NULL, et la base
+-- refuse 0 désormais (piège 38, TA-8, décision du coordinateur du 04/12 16 h 1x, comme ``resto_zone.delai`` à la 061). Un restaurant qui avait 0
+-- entend « le restaurant vous confirmera l'heure », jamais « dans zéro minute ».
+UPDATE resto_reglage_type SET delai_annonce = NULL WHERE delai_annonce = 0;
+ALTER TABLE resto_reglage_type DROP CONSTRAINT IF EXISTS resto_reglage_type_delai_annonce_check;
+ALTER TABLE resto_reglage_type ADD CONSTRAINT resto_reglage_type_delai_annonce_check CHECK (delai_annonce IS NULL OR delai_annonce > 0);
+
 INSERT INTO schema_version (version, description) VALUES
     (74, 'Module Restauration : retrait des anciens ajouts au temps annoncé (durée ajoutée du type et de la zone, soirs toujours chargés), V-5')
 ON CONFLICT (version) DO NOTHING;

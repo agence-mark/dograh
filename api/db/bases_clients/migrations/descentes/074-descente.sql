@@ -15,6 +15,11 @@ ALTER TABLE IF EXISTS resto_reglage_type ADD COLUMN IF NOT EXISTS ajout_jusqu_a 
 ALTER TABLE IF EXISTS resto_zone ADD COLUMN IF NOT EXISTS minutes_ajoutees integer NOT NULL DEFAULT 0 CHECK (minutes_ajoutees BETWEEN 0 AND 240);
 ALTER TABLE IF EXISTS resto_zone ADD COLUMN IF NOT EXISTS ajout_jusqu_a timestamptz;
 
+-- La contrainte d'origine du chiffre (026 : ``>= 0``). Les 0 passés à NULL par la montée restent NULL (« non renseigné ») : rien ne les distingue d'un
+-- chiffre jamais saisi, et un 0 ne veut jamais dire autre chose (piège 38).
+ALTER TABLE IF EXISTS resto_reglage_type DROP CONSTRAINT IF EXISTS resto_reglage_type_delai_annonce_check;
+ALTER TABLE IF EXISTS resto_reglage_type ADD CONSTRAINT resto_reglage_type_delai_annonce_check CHECK (delai_annonce IS NULL OR delai_annonce >= 0);
+
 -- La table des soirs toujours chargés, telle que la 030 l'a créée (seulement si la base porte encore le module : ``site`` et les fonctions de la 025).
 DO $$
 BEGIN

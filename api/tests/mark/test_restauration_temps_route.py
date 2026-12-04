@@ -76,7 +76,8 @@ async def test_sans_cle_401_et_la_lecture_rend_l_etat_des_quatre_types(db_sessio
     assert corps["lecture_seule"] is False and corps["source_de_l_etat"] == "portail" and corps["etat_caisse"] is None
     # TA-8 (coordinateur, 04/12 14 h 5x ; règle 2) : sans chiffre, aucune annonce (avant : « dans zéro minute ») ; le format reste lu sur le type
     emporter = _type(corps, "emporter")
-    assert emporter["format"] == "duree" and (emporter["chiffre"], emporter["delai_minutes"], emporter["annonce"]) == (None, None, None)
+    assert emporter["format"] == "duree" and (emporter["delai_minutes"], emporter["annonce"]) == (None, None)  # d'abord ce que l'agent dirait (jamais 0)
+    assert emporter.get("chiffre", "absent") is None  # puis le chiffre du bouton (coordinateur, 04/12 16 h 1x : l'ordre fait voir l'ancien défaut)
     assert _type(corps, "reservation")["annonce"] is None
 
 

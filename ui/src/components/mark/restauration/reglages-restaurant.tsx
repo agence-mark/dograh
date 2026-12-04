@@ -64,6 +64,9 @@ export function OngletReglagesRestaurant() {
     const noms: Record<Partie, string> = { sources: t("Sources", "Sources"), horaires: t("Horaires", "Hours"), commandes: t("Commandes", "Orders"), attente: t("Temps d'attente", "Waiting time"), envois: t("Envois SMS", "SMS sending"), historique: t("Historique", "History") };
     const etat = etab === null ? "pret" : reglages.etat === "erreur" || temps.etat === "erreur" ? "erreur" : reglages.etat === "chargement" || temps.etat === "chargement" ? "chargement" : "pret";
     const r = reglages.donnee;
+    // P13, P10 (coordinateur, 04/12 16 h 1x) : toute écriture des réglages peut changer ce que montre le temps d'attente (le chiffre, l'état d'un type,
+    // la source de l'état) : on relit l'état du temps à chaque fois, jamais un bouton ou un aperçu qui garde l'ancien chiffre.
+    const poserReglages = (rendu: ReglagesRendus) => { reglages.poser(rendu); void temps.relire(); };
     return (
         <EcranDonnees etat={etat} relire={() => { void reglages.relire(); void temps.relire(); }} vide={etab === null} iconeVide={Settings2} titreVide={t(AUCUN_ETABLISSEMENT.fr, AUCUN_ETABLISSEMENT.en)}>
             <div className="flex flex-wrap items-center gap-3 pt-2"><SelecteurEtab /></div>
@@ -76,11 +79,11 @@ export function OngletReglagesRestaurant() {
             </Defileur>
             {r && etab !== null && (
                 <>
-                    {partie === "sources" && <Sources key={etab} etab={etab} r={r} poser={reglages.poser} />}
-                    {partie === "horaires" && <Horaires key={etab} etab={etab} r={r} poser={reglages.poser} />}
-                    {partie === "commandes" && <Commandes key={etab} etab={etab} r={r} temps={temps.donnee} poser={reglages.poser} relireTemps={temps.relire} />}
-                    {partie === "attente" && <Attente key={etab} etab={etab} r={r} temps={temps.donnee} poser={reglages.poser} poserTemps={temps.poser} />}
-                    {partie === "envois" && <Envois key={etab} etab={etab} r={r} poser={reglages.poser} />}
+                    {partie === "sources" && <Sources key={etab} etab={etab} r={r} poser={poserReglages} />}
+                    {partie === "horaires" && <Horaires key={etab} etab={etab} r={r} poser={poserReglages} />}
+                    {partie === "commandes" && <Commandes key={etab} etab={etab} r={r} temps={temps.donnee} poser={poserReglages} relireTemps={temps.relire} />}
+                    {partie === "attente" && <Attente key={etab} etab={etab} r={r} temps={temps.donnee} poser={poserReglages} poserTemps={temps.poser} />}
+                    {partie === "envois" && <Envois key={etab} etab={etab} r={r} poser={poserReglages} />}
                     {partie === "historique" && <Historique key={etab} etab={etab} />}
                 </>
             )}
@@ -228,6 +231,7 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
     const { langue } = useLangue();
     const [types, setTypes] = useState<TypeReglage[]>(r.types);
     const [reglage, setReglage] = useState(r.reglage);
+    const [semaines, setSemaines] = useState(String(r.reglage.meilleure_vente_semaines));
     const [plafond, setPlafond] = useState(r.reglage.plafond_titre_restaurant === null ? "" : String(r.reglage.plafond_titre_restaurant / 100));
     const [seuils, setSeuils] = useState(r.seuils);
     const [imprimante, setImprimante] = useState(r.imprimante);
@@ -245,6 +249,9 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
         await relireTemps();
     };
     const sauver = () => {
+        // Coordinateur (04/12 16 h 1x) : une saisie hors de 1 à 4 est refusée clairement, jamais ramenée en silence (comme « Format et délais »)
+        const n = Number(semaines);
+        if (!Number.isInteger(n) || n < 1 || n > 4) return void notifier.avertissement({ fr: "Meilleure vente : de 1 à 4 semaines.", en: "Best seller: 1 to 4 weeks." });
         const changes: ReglagesChanges = {
             types: types.filter((x) => x.type !== "reservation").map((x) => ({ type: x.type, ouvert: x.ouvert, fin_par_jour: x.fin_par_jour, planifiee_permise: x.planifiee_permise, delai_minimal: x.delai_minimal, jours_a_l_avance: x.jours_a_l_avance })) as ReglagesChanges["types"],
             reglage: {
@@ -254,7 +261,7 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
                 quantite_max: reglage.quantite_max, nombre_de_propositions: reglage.nombre_de_propositions,
                 tolerance_heure_voulue_min: reglage.tolerance_heure_voulue_min, communes_livrees_max: reglage.communes_livrees_max,
                 sms_au_restaurant: reglage.sms_au_restaurant, courriel_au_restaurant: reglage.courriel_au_restaurant,
-                meilleure_vente_semaines: reglage.meilleure_vente_semaines,
+                meilleure_vente_semaines: n,
             },
             ...(seuils ? { seuils: { alerte_sans_reponse_min: seuils.alerte_sans_reponse_min, releve_messages_min: seuils.releve_messages_min } } : {}),
             ...(imprimante ? { imprimante } : {}),
@@ -426,7 +433,7 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
             <Section titre={t("Meilleure vente", "Best seller")} info={t("Quand un client hésite, l'agent peut citer le plat le plus vendu de chaque catégorie, compté sur ce nombre de semaines. Réglable de 1 à 4 semaines.", "When a caller hesitates, the agent may name the best-selling dish of each category, counted over this many weeks. Adjustable from 1 to 4 weeks.")}>
                 <Champs>
                     <Ligne libelle={t("Meilleure vente calculée sur", "Best seller counted over")}>
-                        <Nombre valeur={String(reglage.meilleure_vente_semaines)} changer={(v) => setReglage({ ...reglage, meilleure_vente_semaines: Math.min(4, Math.max(1, Math.round(Number(v)) || 1)) })} unite={t("semaines", "weeks")} min={1} max={4} libelle={t("Meilleure vente calculée sur", "Best seller counted over")} />
+                        <Nombre valeur={semaines} changer={setSemaines} unite={t("semaines", "weeks")} min={1} max={4} libelle={t("Meilleure vente calculée sur", "Best seller counted over")} />
                     </Ligne>
                 </Champs>
             </Section>
