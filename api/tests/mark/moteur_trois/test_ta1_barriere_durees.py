@@ -80,9 +80,12 @@ def test_une_duree_non_couverte_reste_retenue():
 
 
 def test_sans_durees_couvertes():
-    assert sans_durees_couvertes("Comptez 12 €, puis trois quarts d'heure.", ["45"]).split() == ["Comptez", "12", "€,", "puis"]  # la durée part avec sa ponctuation collée
+    # Décision du coordinateur (04/12 14 h, « liste blanche ») : la durée doit suivre un début de phrase ou un mot de durée (« puis » n'en est pas un) ;
+    # seuls les mots de la durée partent, sa ponctuation reste (le « € » et le point aussi).
+    assert sans_durees_couvertes("Comptez 12 €, puis trois quarts d'heure.", ["45"]) == "Comptez 12 €, puis trois quarts d'heure."
+    assert sans_durees_couvertes("C'est 12 € pour la pizza. Comptez trois quarts d'heure.", ["45"]).split() == ["C", "est", "12", "€", "pour", "la", "pizza.", "Comptez", "."]
     assert sans_durees_couvertes("Comptez trois quarts d'heure.", ["35"]) == "Comptez trois quarts d'heure."  # rien de couvert : le texte tel quel
-    assert sans_durees_couvertes("Une demi-heure.", ["30"]) == ""
+    assert sans_durees_couvertes("Une demi-heure.", ["30"]) == "."
     # Décision du coordinateur (04/12 13 h 53, audit de L4-1) : après « et », aucune durée n'est couverte (la fin d'un nombre ou d'une durée plus longue).
     assert sans_durees_couvertes("Et trois quarts d'heure.", ["45"]) == "Et trois quarts d'heure."
     assert chiffre_dans_la_phrase("Comptez deux heures et trois quarts d'heure.", faits={"delai_minutes": 45})
