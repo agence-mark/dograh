@@ -122,3 +122,52 @@ def test_une_duree_incomplete_ou_d_horloge_reste_retenue(phrase, faits):
 )
 def test_une_duree_complete_couverte_passe(phrase, faits):
     assert not chiffre_dans_la_phrase(phrase, faits=faits), phrase
+
+
+# Deuxième audit de L4-1, décision du coordinateur (04/12 14 h, « liste blanche ») : une durée en mots n'est couverte que dans une forme sûre
+# (après un début de phrase ou un mot de durée d'une liste fermée ; suivie d'une fin, d'une ponctuation ou d'un mot sûr ; aucun nombre autour).
+@pytest.mark.parametrize(
+    ("phrase", "faits"),
+    [
+        ("Elle sera prête dans une heure moins le quart.", {"delai_minutes": 60}),
+        ("Comptez une heure moins dix.", {"delai_minutes": 60}),
+        ("Comptez une heure plus dix.", {"delai_minutes": 60}),
+        ("Comptez une heure ou deux.", {"delai_minutes": 60}),
+        ("Comptez une heure, à deux près.", {"delai_minutes": 60}),
+        ("Comptez un quart d'heure moins cinq.", {"delai_minutes": 15}),
+        ("Comptez une demi-heure moins cinq.", {"delai_minutes": 30}),
+        ("Livrée une heure du matin.", {"delai_minutes": 60}),
+        ("Comptez une heure de l'après-midi.", {"delai_minutes": 60}),
+        ("Il sera une heure.", {"delai_minutes": 60}),
+        ("Prête vers les une heure.", {"delai_minutes": 60}),
+        ("Ouvert à partir d'une heure.", {"delai_minutes": 60}),
+        ("Comptez une heure ½.", {"delai_minutes": 60}),
+        ("Comptez une heure 1/2.", {"delai_minutes": 60}),
+        ("Comptez trois demi-heure.", {"delai_minutes": 30}),
+        ("Comptez deux fois une demi-heure.", {"delai_minutes": 30}),
+        ("Nous fermons à une heure du matin.", {"delai_minutes": 60}),
+        ("Comptez trois quarts d'heure ou une heure.", {"delai_minutes": 45}),
+        ("Dans une heure à une heure et demie.", {"delai_minutes": 60}),
+        ("Comptez une heure... et demie.", {"delai_minutes": 60}),
+        ("Comptez une heure et des poussières.", {"delai_minutes": 60}),
+        ("Comptez une heure, deux au plus.", {"delai_minutes": 60}),
+        ("Comptez trois quarts d'heure, à cinq près.", {"delai_minutes": 45}),
+        ("Comptez une heure et quart, à dix près.", {"delai_minutes": 75}),
+    ],
+)
+def test_une_duree_hors_forme_sure_reste_retenue(phrase, faits):
+    assert chiffre_dans_la_phrase(phrase, faits=faits), phrase
+
+
+@pytest.mark.parametrize(
+    ("phrase", "faits"),
+    [
+        ("Comptez environ une heure.", {"delai_minutes": 60}),
+        ("Il faut une heure environ.", {"delai_minutes": 60}),
+        ("D'ici une demi-heure, c'est prêt.", {"delai_minutes": 30}),
+        ("C'est noté. Une heure et quart environ, vers vingt heures trente-cinq.", {"delai_minutes": 75, "quand_dit": "vingt heures trente-cinq"}),
+        ("Comptez trois quarts d'heure, vers dix-neuf heures quarante-cinq.", {"delai_minutes": 45, "quand_dit": "dix-neuf heures quarante-cinq"}),
+    ],
+)
+def test_une_duree_de_forme_sure_passe(phrase, faits):
+    assert not chiffre_dans_la_phrase(phrase, faits=faits), phrase
