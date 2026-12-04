@@ -1258,12 +1258,17 @@ def _fiche_redite(p: dict[str, Any], tour: Any, fiche: dict[str, Any]) -> bool:
     compte (``_ranger_la_fiche_ajoutee`` la range, ``_ranger_l_article_redit`` aussi) : le même article inconnu redit n'est pas « un de plus », il reste refusé comme avant (journal des
     refus, sortie). ``fiche`` : la fiche DITE (``_fiche_dite``, T31 : ses cases écartées seules comprises). T34 (Pierre, 27/11 10 h 49) : la comparaison se fait sur les ARTICLES SEULS
     (la case ``ajouter``), avec ou sans les autres cases (paiement, prénom, mode, réponse, « c'est tout ») : « une margherita, par carte » puis « une margherita » est la même fiche. Sauf la
-    fiche qui change aussi le panier (vider, annuler, retirer, changer une ligne : « annulez tout, une regina à la place ») : l'article redit y a un autre sens, elle reste comparée mot pour mot."""
+    fiche qui change aussi le panier (vider, annuler, retirer, changer une ligne : « annulez tout, une regina à la place ») : l'article redit y a un autre sens, elle reste comparée mot pour mot
+    (mise en œuvre de T34, ``63c111367``, juge aligné ``fa4be5757`` gardé par Pierre le 27/11 11 h 22).
+    L4-0 (coordinateur 04/12 12 h 44) : « mot pour mot » ne compte pas ``confirme`` (T80) : c'est la réponse du client à « vous êtes sûr ? », pas un mot de la fiche. « On recommence tout,
+    une regina », confirmée, puis redite au tour suivant (sans ``confirme``) est la même fiche : le modèle demande « une deuxième regina, ou c'était la même ? »."""
     if not fiche.get("ajouter") or not isinstance(tour, int):
         return False
     ajoutees = CONV.de(p).get(CLE_DES_FICHES_AJOUTEES) or []
     articles_seuls = not any(fiche.get(c) not in (None, "", [], False) for c in CASES_QUI_CHANGENT_LE_PANIER)
-    return _cle_de_la_fiche(tour - 1, fiche) in ajoutees or (articles_seuls and cle_de_la_case(tour - 1, "ajouter", fiche["ajouter"]) in ajoutees)
+    sans_confirme = {k: v for k, v in fiche.items() if k != contrat.CASE_CONFIRME}
+    mot_pour_mot = any(_cle_de_la_fiche(tour - 1, f) in ajoutees for f in (sans_confirme, {**sans_confirme, contrat.CASE_CONFIRME: True}))
+    return mot_pour_mot or (articles_seuls and cle_de_la_case(tour - 1, "ajouter", fiche["ajouter"]) in ajoutees)
 
 
 def _cases_non_prises(fiche: dict[str, Any]) -> list[str]:
@@ -1274,7 +1279,13 @@ def _cases_non_prises(fiche: dict[str, Any]) -> list[str]:
 
 def _info_neuve(fiche: dict[str, Any]) -> bool:
     """T36 (Evan, 29/11 20 h 55) : la fiche apporte une information neuve (paiement, prénom, numéro, adresse, heure…) : une case dite en plus de l'article, hors ``reponse`` et ``c_est_tout`` (Pierre 4) ;
-    une réponse sans valeur neuve ne justifie pas de prendre l'article pour le même."""
+    une réponse sans valeur neuve ne justifie pas de prendre l'article pour le même.
+    L4-0 : la fiche qui change aussi le panier (vider, annuler, retirer, changer une ligne) n'est redite que mot pour mot (``_fiche_redite`` : T34 de Pierre, 27/11 10 h 49, compare
+    les articles seuls ; sa mise en œuvre ``63c111367`` garde cette fiche-là mot pour mot) : tout y a déjà été lu au tour d'avant, rien n'y est neuf. Une ligne changée n'est pas une
+    information (T36 : paiement, prénom, adresse, heure) : refaite, elle viserait le panier d'après (« mettez-en deux, et encore une margherita » redit : la ligne fusionnée à trois
+    remise à deux, un article perdu)."""
+    if any(fiche.get(c) not in (None, "", [], False) for c in CASES_QUI_CHANGENT_LE_PANIER):
+        return False
     return any(c not in ("reponse", "c_est_tout") for c in _cases_non_prises(fiche))  # Pierre 4 : « une autre margherita, c'est tout » n'apporte rien sur l'article redit
 
 
@@ -1290,7 +1301,9 @@ def _fiche_identique_au_tour_d_avant(p: dict[str, Any], tour: Any, fiche: dict[s
     question. La fiche dont la réponse complète TOUS ses articles n'arrive pas ici (``_articles_completes_par_la_reponse``, T34 R1). Rend l'enveloppe du refus, ou ``None``."""
     if not _fiche_redite(p, tour, fiche) or _info_neuve(fiche):
         return None
-    non_prises = _cases_non_prises(fiche)  # T34 R2 : rien de la fiche n'est appliqué ; ses cases dites (ici la seule réponse) sont rendues au modèle, qui les remet dans la fiche refaite
+    # T34 R2 : rien de la fiche n'est appliqué ; ses cases dites (ici la seule réponse) sont rendues au modèle, qui les remet dans la fiche refaite ; L4-0 : jamais une case qui change le
+    # panier, déjà faite au tour d'avant (la fiche est redite mot pour mot) : la remettre la referait sur le panier d'après
+    non_prises = [c for c in _cases_non_prises(fiche) if c not in CASES_QUI_CHANGENT_LE_PANIER]
     refus = B.refus("fiche_identique_au_tour_d_avant", ["ajouter"], a_faire=(  # une consigne entière dans chaque cas, jamais deux collées (8b-2 R4)
         "rien n'est ajouté, ni l'article ni les autres cases de la fiche (faits.cases_non_prises) : demande-lui avec tes mots si c'est un de plus ou le même (faits.articles), "
         "et refais la fiche avec ces cases seules, sans l'article, tant que le client n'a pas répondu à « un de plus ou le même ? »" if non_prises else
