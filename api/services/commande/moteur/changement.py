@@ -45,6 +45,9 @@ CLE_ANNULATION_DEMANDEE_A_REFAIRE = "annulation_demandee_a_refaire"
 
 CLE_VERSION_D_AVANT_RESTE = "version_d_avant_reste"  # CMD-11 : le fait rendu au modèle quand le changement n'a pas abouti ou est refusé : la version accordée (en base) reste
 CLE_NUMERO_REFUSE = "numero_du_changement_refuse"  # CMD-11 reprise 3 : au « non », le numéro court de la version refusée, quand celui qui revient est autre (gardé du modèle)
+# F13 (Q-N6, appliquée en attendant Pierre ; RC3) : au « non », l'heure de la version qui revient, quand elle n'est pas celle de la version refusée ; le modèle la redit (« Je garde votre
+# commande comme avant, pour vingt heures. »). Une heure qui ne change pas n'est pas redite
+CLE_HEURE_REVENUE = "heure_revenue"
 
 
 def retenir_la_version_d_avant(p: dict[str, Any], recue: Any, *, question_ouverte: bool) -> bool:
@@ -83,8 +86,11 @@ async def revenir_a_la_version_d_avant(source: Source, p: dict[str, Any], regles
     remise = r.statut == "ENREGISTREE" or (r.statut == "OK" and bool((r.faits or {}).get("changement_annule")))  # revenue à la commande d'origine : la base est revenue aussi
     if not remise:
         return _r(r.statut, {**faits, "version_d_avant_non_remise": True, "numero_court": commande.get("numero_court")}, r.suggestion, r.manque)
-    revenu = (commande_de_l_appel(p) or {}).get("numero_court")
+    revenue = commande_de_l_appel(p) or {}
+    revenu = revenue.get("numero_court")
     faits = {CLE_VERSION_D_AVANT_RESTE: True, "numero_court": revenu}
+    if revenue.get("quand_dit") and revenue.get("heure_annoncee") != commande.get("heure_annoncee"):
+        faits[CLE_HEURE_REVENUE] = revenue["quand_dit"]  # F13 : l'heure change avec le « non » : elle est redite
     if revenu and commande.get("numero_court") and revenu != commande.get("numero_court"):
         # reprise 3 (coordinateur 03/12 15 h 08, moyen 2) : le « non » ramène un autre numéro (le mode d'avant, son préfixe) : le numéro refusé est gardé pour que le code dise la
         # phrase du numéro (``porte._phrase_du_numero_de_commande``) ; jamais montré au modèle
@@ -265,6 +271,9 @@ async def reprendre_la_commande_visee(
     lue = await source.commande_pour_le_panier(numero)
     if lue is None or not lue["lignes"]:  # introuvable, ou plus aucune ligne à recharger : rien n'est repris (m3 : « gardez-la » le dit)
         return False
+    if ETAPE.courante(p) == ETAPE.A_CLORE:
+        # R-G F1 tranchée (coordinateur 04/12 02 h 00), famille : « à clore » sur un panier vide (« c'est tout » dit sans article) repart « en cours » avant la reprise (CMD-7)
+        ETAPE.transition(p, ETAPE.PANIER_TOUCHE)
     for cle in _REPRISES_DE_LA_COMMANDE:
         p[cle] = copy.deepcopy(lue[cle])
     p["lignes"] = [{**copy.deepcopy(l), "n": 0, "attente": None} for l in lue["lignes"]]

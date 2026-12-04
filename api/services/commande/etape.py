@@ -198,6 +198,10 @@ def transition(p: dict[str, Any], evenement: str, **donnees: Any) -> str:
         raise ValueError(f"évènement inconnu de la commande : {evenement!r} depuis {avant!r}")
     _EFFETS[evenement](p, donnees)
     arrivee = _ARRIVEE[(avant, evenement)]
+    if (avant, evenement) == (A_CLORE, PANIER_TOUCHE) and not p.get("lignes") and not p.get("dits_en_attente"):
+        # R-G F1 tranchée (coordinateur 04/12 02 h 00 ; 01-commande A.3, CMD-7) : un panier vidé en « à clore » repart « en cours » : « c'est tout » ne vaut plus pour un panier vide
+        # (la reprise d'une commande d'un autre appel part de « en cours »)
+        arrivee = EN_COURS
     if arrivee is None:
         garde_l_accord = evenement == RELECTURE_POSEE and avant == ACCORDEE and bool(donnees.get("l_accord_vaut"))
         arrivee = ACCORDEE if garde_l_accord else _selon_la_relecture(p)
