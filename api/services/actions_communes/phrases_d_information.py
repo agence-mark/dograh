@@ -16,6 +16,10 @@ NON_GARANTI = "je ne peux pas le garantir : l'équipe peut vous le confirmer."
 CONSIGNE_NON_GARANTI = "dis-lui que tu ne peux pas le garantir et que l'équipe pourra le confirmer"
 # Consigne donnée AU MODÈLE, posée par ``consigne_si_liste`` quand une lecture rend plus d'un nom (rubriques, « sans », ingrédient, régime) : la liste complète est dans les faits, il en dit quelques-uns avec ses mots (aucun nombre écrit).
 CONSIGNE_QUELQUES_NOMS = "dis-lui quelques noms avec tes mots, puis propose-lui d'en dire plus ; la liste complète est dans les faits"
+# Consignes données AU MODÈLE avec le délai annoncé (TA-1, fiche du temps d'attente, D5 et V-6 d'Evan) : une estimation, jamais une promesse ; sans
+# chiffre, aucune durée ni aucune heure. Mécanisme commun (lecture et enregistrement), il les dit avec ses mots.
+CONSIGNE_ESTIMATION = "dis-lui le délai et l'heure du retour avec « environ » : c'est une estimation, jamais une promesse"
+CONSIGNE_DELAI_INCONNU = "tu ne connais pas le délai : dis que l'heure lui sera confirmée, ne donne aucune durée ni aucune heure"
 POUR_LES_AUTRES_NON_GARANTI = "Pour les autres, je ne peux pas le garantir."
 POUR_LES_AUTRES_NON_CONFIRMABLE = "Pour les autres, je ne peux pas vous le confirmer."
 CA_DEPEND_DU_CHOIX_NON_GARANTI = "ça dépend du choix : je ne peux pas le garantir."

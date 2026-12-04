@@ -25,6 +25,8 @@ from api.services.actions_communes.forme import (
     DIZAINES,
     SEPARATEUR,
     UNITES,
+    _mots_avec_les_petits_mots,
+    heures,
     lecture_a_virgule_decimale,
     norm,
     valeur_dite_par_elle,
@@ -36,6 +38,8 @@ RAPPEL_DU_CHIFFRE = (
     "- Ta réponse précédente portait un chiffre qui n'est dans aucun fait du retour : elle n'a pas été dite, et rien n'est changé. Ne dis que les chiffres des faits, tels quels."
 )
 CHIFFRE = re.compile(r"\d|€|\beuros?\b|centimes?", re.I)
+# L4-1, reprise 4 (coordinateur, 04/12 14 h 59) : un tiret typographique dans un nombre composé (« trente‑cinq ») se lit comme le trait d'union.
+_TIRETS_TYPOGRAPHIQUES = str.maketrans({c: "-" for c in "\u2010\u2011\u2012\u2013"})
 
 
 def a_un_chiffre(texte: Any) -> bool:
@@ -43,7 +47,7 @@ def a_un_chiffre(texte: Any) -> bool:
 
 
 # P1 : les valeurs que le CODE dit (une heure, une durée, un prix, un pourcentage) : dites en lettres elles sont retenues comme en chiffres. Un compte d'articles en lettres
-# (« vos deux Margherita ») reste dit : le banc l'a prouvé tel quel (égalité banc et fork, L06-41) et le code répète les quantités à la relecture.
+# (« vos deux articles ») reste dit : le banc l'a prouvé tel quel (égalité banc et fork, L06-41) et le code répète les quantités à la relecture.
 UNITES_QUE_LE_CODE_DIT = frozenset({"heure", "heures", "h", "minute", "minutes", "seconde", "secondes"})
 _DUREE_EN_MOTS = re.compile(r"(?<![a-z0-9])(?:(?:un|le|trois)\s+quarts?\s+d\s*heure|demi\s*heure|une?\s+(?:heure|minute|seconde)s?)(?![a-z0-9])")
 _POURCENTAGE = re.compile(r"(?<!\w)pour\s*cent(?!\w)|%", re.I)
@@ -142,9 +146,9 @@ def chiffre_dans_la_phrase(texte: Any, fiches: Iterable[dict] = (), paroles: Ite
     sont dites sans être retenues (constat 0.1 du lot 7b). Une valeur dite avec ou sans virgule est la même (``_sans_virgule``) : la phrase n'est retenue que si ses deux lectures
     le sont (reprise R3 : « vingt-quatre, cinquante euros » face au total de vingt-quatre euros cinquante, le numéro dit sans ses virgules)."""
     fiches = list(fiches or ())
-    sources = [*(paroles or ()), *valeurs_des_faits(faits)]
+    sources = [str(x).translate(_TIRETS_TYPOGRAPHIQUES) for x in (*(paroles or ()), *valeurs_des_faits(faits))]
     sources += [x for x in map(_sans_virgule, sources) if x not in sources]
-    texte = str(texte or "")
+    texte = str(texte or "").translate(_TIRETS_TYPOGRAPHIQUES)
     return all(_retenue(t, fiches, sources) for t in dict.fromkeys((texte, _sans_virgule(texte))))
 
 
@@ -157,7 +161,31 @@ def _sans_virgule(texte: Any) -> str:
     return lecture_a_virgule_decimale(texte) or " ".join(str(texte or "").translate(_VIRGULE_EN_ESPACE).split())
 
 
+def _sans_midi_ni_minuit(mots: list[str]) -> list[str]:
+    """Décision du coordinateur (04/12 16 h 2x) : « midi » et « minuit » ne sont pas contrôlés (« votre menu midi », « nous fermons à minuit ») ; ils
+    deviennent un mot neutre. « après-midi » reste : il dit qu'une heure en nombres est du soir (« huit heures de l'après-midi »)."""
+    return ["~" if m in ("midi", "minuit") and not (m == "midi" and mots[i - 1:i] == ["apres"]) else m for i, m in enumerate(mots)]
+
+
+def _heures_dites_une_par_une(texte: str) -> list[set[tuple[int, int]]]:
+    """Chaque heure dite EN NOMBRES, à part (« vingt heures, ou vingt heures dix » : deux heures), avec le lecteur commun (``forme.heures``, ses sens
+    compris). Un mot d'heure sans nombre (« ce soir », « tout à l'heure », « midi ») n'est pas une heure dite."""
+    mots = _sans_midi_ni_minuit(_mots_avec_les_petits_mots(texte, ponctuation=True))
+    reperes = [i for i, m in enumerate(mots) if m.isdigit() and mots[i + 1:i + 2] == ["h"]]
+    bornes = [0, *(i + 2 for i in reperes[:-1])], [*reperes[1:], len(mots)]
+    return [heures(mots[debut:fin]) for debut, fin in zip(*bornes, strict=True)]
+
+
+def heure_hors_des_sources(texte: str, sources: list[str]) -> bool:
+    """P8 (coordinateur, 04/12 14 h 59) : une heure dite par le modèle est une heure des faits ou des paroles, heures ET minutes ; sinon la phrase est
+    retenue. Ex. ``quand_dit`` « dix-neuf heures quarante-cinq » : « vers dix-neuf heures quinze » est retenue (avant, seul le 19 était jugé)."""
+    connues = set().union(*(heures(_mots_avec_les_petits_mots(s, ponctuation=True)) for s in sources))
+    return any(dite and not dite & connues for dite in _heures_dites_une_par_une(texte))
+
+
 def _retenue(texte: str, fiches: list, sources: list[str]) -> bool:
+    if heure_hors_des_sources(texte, sources):
+        return True
     reste = sans_valeurs_dites(texte, sources)
     for fiche in fiches:
         code = fiche.get("code_de_remise") if isinstance(fiche, dict) else None
@@ -171,6 +199,7 @@ def porte_les_chiffres(phrase: Any, attendus: Mapping[str, Any]) -> bool:
     attendue est dite comme les faits la donnent (« quatre personnes », « vingt heures ») ; ses nombres se lisent avec le même lecteur que « elle l'a dit » (``forme.valeurs``),
     une valeur sans nombre (« midi ») se cherche telle quelle. Une valeur attendue vide n'est pas exigée. Règle de VALEUR, jamais de sens. Avec ou sans virgule, une valeur est la
     même (reprise R3 : le numéro dit sans les virgules du fait)."""
+    phrase = str(phrase or "").translate(_TIRETS_TYPOGRAPHIQUES)
     return _porte(phrase, attendus) or _porte(_sans_virgule(phrase), {k: _sans_virgule(v) if isinstance(v, str) else v for k, v in attendus.items()})
 
 
