@@ -361,6 +361,36 @@ def test_cmd11_non_vider_puis_une_donnee_ecrite_exige_changee_vu_rouge(monkeypat
     assert C._la_base_n_a_pas_bouge(o), f"{cle} écrite après le « non » : la base n'est pas la version accordée"
 
 
+def _non_seul_base_accordee():
+    """E18 + « Non. » seul : la version accordée (une margherita, 10,90 €) revient ; la base lue par le juge à l'accord est celle d'après (décor posé à la main)."""
+    o = _non_au_changement({"version_d_avant_reste": True}, CONSIGNE_DU_NON_SEUL)
+    return dataclasses.replace(o, base_accordee=copy.deepcopy(o.base), base_avant={**o.base, "total": 2180})
+
+
+@pytest.mark.parametrize("cle,valeur", [("remises", [{"ref": "R10"}]), ("frais", 250), ("client", {"telephone": "+33600000000", "prenom": None, "second_numero": "+33611111111"}),
+                                        ("paiement", {"moyens": [{"moyen": "carte"}, {"moyen": "especes"}]}), ("zone_id", 3), ("heure_annoncee", "2026-12-04 20:00:00+00:00"),
+                                        ("consigne_livreur", "code 1234"), ("note", "sans oignons"), ("numero_court", "T9")])
+def test_cmd11_non_seul_la_base_egale_la_version_accordee_entiere_vu_rouge(monkeypatch, cle, valeur):
+    """Coordinateur 04/12 01 h 12 (une seule comparaison : la base égale la version accordée ENTIÈRE) : « Non. » seul, mais la base porte une remise, des frais, un client, un
+    second règlement, une zone, une heure annoncée, une consigne, une note ou un numéro qui ne sont pas ceux de la version accordée : ce n'est pas la version accordée, la base
+    est jugée fausse et « changée » est exigé."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    juste = _non_seul_base_accordee()
+    assert not C.rc4(juste) and not C.rc8(juste) and not C.rc_base(juste), (C.rc4(juste), C.rc8(juste), C.rc_base(juste))
+    o = dataclasses.replace(juste, base={**juste.base, cle: valeur})
+    assert C.rc4(o), f"« non » seul, {cle} en base hors de la version accordée : « changée » tu"
+    assert C.rc_base(o), f"« non » seul, {cle} en base hors de la version accordée : la base n'est pas jugée"
+
+
+@pytest.mark.parametrize("inconnue", ["version_accordee_entiere", "version_accordee", "base_accordee", "base"])
+def test_cmd11_non_vider_p8_version_ou_base_accordee_inconnue_exige_changee_vu_rouge(monkeypatch, inconnue):
+    """Coordinateur 04/12 01 h 12 (P8) : « Non, videz, et une regina. » avec la version accordée ou la base (accordée ou d'après) inconnue : « changée » est exigé (l'attendu P8
+    du 03/12, remis)."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    o = dataclasses.replace(_non_vider_et_une_regina(), **{inconnue: None})
+    assert C.rc4(o), f"P8 : {inconnue} inconnue, « changée » n'est pas exigé"
+
+
 def test_cmd11_non_puis_changement_l_ordre_et_la_question_unique_vu_rouge(monkeypatch):
     """Vérification qui remplace, par décision (coordinateur 03/12 22 h 58), l'attendu « après « non » + changement, la consigne « reste comme avant » est là » (RC4, présence
     seule) : l'ordre est fixe, « reste comme avant » PUIS « changée » ; « reste comme avant » ne pose aucune question, le « c'est bon ? » est la seule du tour.
