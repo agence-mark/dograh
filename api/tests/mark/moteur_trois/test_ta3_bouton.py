@@ -361,3 +361,39 @@ async def test_format_et_delais_memes_bornes_que_le_bouton(db_session, seconde_b
         assert await _lire(cas.base_a, delai, etab) == 25
         assert (await c.put(url, json={"types": [{"type": "emporter", "delai_annonce": None}]}, headers=session)).status_code == 200
     assert await _lire(cas.base_a, delai, etab) is None
+
+
+# --------------------------------------------------------------------------------------------------------------------------------- reprise 2 (coordinateur, 04/12 14 h 5x)
+
+
+async def test_debordement_sans_temps_de_la_caisse_ne_s_ajoute_pas(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+    """Moyen 1 (TA-4, V-5) : caisse lue, débordée de 10, SANS temps de préparation : le chiffre du bouton seul est annoncé, et l'écran part de lui. Bouton 30 :
+    Agent « Environ trente minutes. » ; clic + → 35, l'agent dit trente-cinq."""
+    cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
+    etab = cas.sites_a[0]
+    await _executer(cas.base_a, "INSERT INTO mark.resto_etat_caisse (site_id, mode, minutes_en_plus, source) VALUES ($1, 'deborde', 10, 'caisse')", etab)
+    with horloge.remplacer(cas.base_a, MIDI):
+        async with client_http() as c:
+            r = await c.put(_url(etab), json={"type": "emporter", "minutes": 30}, headers=_cle(cas.cle_a))
+            emporter = _type(r.json(), "emporter")
+            assert (emporter["delai_minutes"], emporter["annonce"]["minutes"]) == (30, 30), emporter  # l'agent dit le chiffre du bouton, sans les 10
+            assert emporter.get("chiffre") == 30, emporter  # l'écran part du chiffre du bouton, jamais d'un total
+            r = await c.put(_url(etab), json={"type": "emporter", "minutes": emporter["chiffre"] + 5}, headers=_cle(cas.cle_a))
+            emporter = _type(r.json(), "emporter")
+    assert (emporter["chiffre"], emporter["delai_minutes"], emporter["annonce"]["minutes"]) == (35, 35, 35), emporter
+
+
+async def test_sans_chiffre_rien_n_est_dit_zero(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+    """Moyen 2 (TA-8, pièges 8 et 38) : ``delai_annonce`` NULL : l'état par type rend ``None`` (chiffre, délai, annonce), jamais 0 ni « dans zéro minute » ;
+    une zone sans délai n'a pas d'annonce non plus."""
+    cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
+    etab = cas.sites_a[0]
+    sans = await _zone(cas.base_a, etab, "Sans", None)
+    async with client_http() as c:
+        lue = (await c.get(_url(etab), headers=_cle(cas.cle_a))).json()
+    for nom in ("emporter", "sur_place"):
+        ligne = _type(lue, nom)
+        assert (ligne["delai_minutes"], ligne["annonce"]) == (None, None), ligne  # jamais 0, jamais « dans zéro minute »
+        assert "chiffre" in ligne and ligne["chiffre"] is None, ligne
+    zone = next(z for z in _type(lue, "livraison")["par_zone"] if z["zone_id"] == sans)
+    assert (zone["delai_zone"], zone["annonce"]) == (None, None), zone
