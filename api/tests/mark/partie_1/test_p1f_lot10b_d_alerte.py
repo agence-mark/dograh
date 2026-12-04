@@ -74,7 +74,15 @@ def _echelle(monkeypatch, commande: dict[str, Any]) -> dict[str, list]:
         vu["sms"].append((modele, dict(fiche), cle))
         return sms_resto.Envoi.PARTI
 
+    async def au_portail(*_a, **_k):  # décor (décision du 04/12 08 h 49) : l'alerte est écrite au portail ; un portail en échec est prouvé par test_cloture_l3_portail_en_echec.py
+        return 1
+
+    async def noter_le_courriel(*_a, **_k):
+        return None
+
     monkeypatch.setattr(EC, "commande_complete", commande_complete)
+    monkeypatch.setattr(EC, "au_portail", au_portail)
+    monkeypatch.setattr(EC, "noter_le_courriel", noter_le_courriel)
     monkeypatch.setattr(EC, "fuseau_de", fuseau, raising=False)
     monkeypatch.setattr(liaison_db, "imprimante", imprimante)
     monkeypatch.setattr(liaison_db, "creer_le_ticket", creer_le_ticket)
