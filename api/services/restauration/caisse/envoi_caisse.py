@@ -336,8 +336,10 @@ async def envoyer_la_commande(
             if organization_id is not None:
                 await flux.emettre(organization_id, etablissement_id, "commande.heure", {"numero": numero_s, "heure_annoncee": apres["heure_annoncee"]})
             await prevenir_l_appelant(c, organization_id, etablissement_id, numero_s, apres["heure_annoncee"])
-        await _suites_de_l_envoi(c, organization_id, etablissement_id, prise, numero_s, avant, issue, secours)
-        if issue.issue == "refusee" and avant["remplace"]:
+        # décision du coordinateur du 04/12 02 h 23 : « l'ancienne reste » seulement si elle VIT (même règle que ``hubrise_reception``) ; morte, la neuve est une commande seule
+        ancienne_vivante = bool(avant["remplace"]) and await remplace_une_version_vivante(c, etablissement_id, numero_s)
+        await _suites_de_l_envoi(c, organization_id, etablissement_id, prise, numero_s, avant, issue, secours, ancienne_vivante=ancienne_vivante)
+        if issue.issue == "refusee" and ancienne_vivante:
             pass  # décision du 04/12 : une neuve refusée laisse l'ancienne ; sa seule alerte (« neuve_non_prise ») est dite par ``_suites_de_l_envoi``
         elif issue.issue == "refusee":
             await alerter(c, organization_id, etablissement_id, numero_s, secours, f"refus de la caisse : {issue.resultat.raison if issue.resultat else 'autre'}")
@@ -381,16 +383,16 @@ async def _a_reprendre(c, organization_id: int | None, etablissement_id: int, pr
 
 
 async def _suites_de_l_envoi(connexion, organization_id: int | None, etablissement_id: int, prise: Prise, numero: str, avant: dict, issue: EnvoiApplique,
-                             secours: Secours) -> None:
+                             secours: Secours, *, ancienne_vivante: bool = False) -> None:
     """Ce qui suit l'envoi, quelle qu'en soit l'issue : 10B-c (X8) la neuve est en caisse, ALORS l'ancienne qu'elle remplace est retirée (créer puis annuler ; un envoi raté
     la laisse intacte ; une coupure entre les deux : le filet la retire, ``retirer_l_ancienne``) ; puis le restaurant est prévenu d'un écart de total ou d'un total que
     la caisse n'a pas relu."""
-    if avant["remplace"] and (issue.issue == "refusee" or issue.annulee_par_la_caisse):
+    if ancienne_vivante and (issue.issue == "refusee" or issue.annulee_par_la_caisse):
         # décision du coordinateur du 04/12 : la neuve n'a pas été prise par la caisse (refusée, ou rendue annulée) : l'ancienne reste, le restaurant le sait UNE fois ; le client,
         # dont la commande (l'ancienne) tient, n'apprend aucune « annulation »
         detail = "annulée par la caisse" if issue.annulee_par_la_caisse else f"refusée : {issue.resultat.raison if issue.resultat and issue.resultat.raison else 'autre'}"
         await dire_la_neuve_non_prise(connexion, organization_id, etablissement_id, numero, secours, detail)
-    elif issue.issue == "envoyee" and avant["remplace"] and issue.statut not in STATUTS_MORTS:  # décision du 04/12 : l'ancienne n'est retirée que si la neuve est reçue
+    elif issue.issue == "envoyee" and ancienne_vivante and issue.statut not in STATUTS_MORTS:  # décision du 04/12 : l'ancienne n'est retirée que si la neuve est reçue
         await retirer_l_ancienne(connexion, organization_id, etablissement_id, prise, str(avant["remplace"]), secours)
     elif issue.annulee_par_la_caisse:
         # décision du 04/12 01 h 27 (famille de CMD-13) : le client l'apprend par le geste public de l'annulation par la caisse (SMS si la confirmation est allumée, clé
