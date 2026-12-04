@@ -608,7 +608,7 @@ class Partie:
         numero = (self.p.get("enregistree") or {}).get("numero")
         base = await commande_complete(self.e.monde.c, self.e.monde.a, numero) if numero else None
         lignes = await self.e.monde.c.fetch("SELECT numero::text AS numero, statut FROM mark.resto_commande WHERE appel_id = $1", str(self.e.ctx.run_id))
-        return rc_base_fin(self.p, base, list(getattr(self.e.source.prise, "recues", [])), [(r["numero"], r["statut"]) for r in lignes])
+        return rc_base_fin(self.p, base, list(getattr(self.e.source.prise, "recues", [])), [(r["numero"], r["statut"]) for r in lignes], self.base_d_avant)
 
     def _effet_du_rejeu(self):
         """G32 : « je répète » rejoue la fiche d'avant au tour suivant : l'effet est celui de ce geste. 7c : une réponse au numéro d'une question qui n'est plus posée est écartée SEULE
@@ -1342,11 +1342,14 @@ def _instant(v: Any) -> datetime | None:
     return datetime.fromisoformat(str(v).replace(" ", "T", 1))
 
 
-def rc_base_fin(p: dict[str, Any], b: dict[str, Any] | None, recues: list[dict[str, Any]], lignes_de_l_appel: list[tuple[str, str]]) -> list[Faute]:
+def rc_base_fin(p: dict[str, Any], b: dict[str, Any] | None, recues: list[dict[str, Any]], lignes_de_l_appel: list[tuple[str, str]],
+                base_d_avant: dict[str, Any] | None = None) -> list[Faute]:
     """§ 17, après la fin de l'appel : une commande accordée (enregistrée, pas annulée) est partie, et la caisse l'a reçue UNE fois, telle que la base la porte (lignes, total,
     mode) ; une commande annulée ou jamais accordée n'a rien envoyé (sa ligne, s'il y en a une, est « annulee »). Toute autre ligne de l'appel (``lignes_de_l_appel`` :
-    ``(numero, statut)`` de ``resto_commande``, une ancienne version) est « annulee » : aucune ne reste « retenue » (audit 8b-1a, R3)."""
-    return _autres_lignes_de_l_appel(b, lignes_de_l_appel) + _la_commande_a_la_fin(p, b, recues)
+    ``(numero, statut)`` de ``resto_commande``, une ancienne version) est « annulee » : aucune ne reste « retenue » (audit 8b-1a, R3).
+    Faibles du lot 3, lot 7 (audit b8) : ce que la prise a reçu est la base ENTIÈRE (hors ce que l'envoi écrit, ``CHAMPS_DE_L_ENVOI``) ; une ligne attend sa taille à la fin :
+    la base finale est celle de la dernière observation (``base_d_avant``, T15 (b) : elle ne bouge pas tant que la ligne attend ; inconnue = faute, P8)."""
+    return _autres_lignes_de_l_appel(b, lignes_de_l_appel) + _la_commande_a_la_fin(p, b, recues, base_d_avant)
 
 
 def _autres_lignes_de_l_appel(b: dict[str, Any] | None, lignes_de_l_appel: list[tuple[str, str]]) -> list[Faute]:
@@ -1355,7 +1358,25 @@ def _autres_lignes_de_l_appel(b: dict[str, Any] | None, lignes_de_l_appel: list[
             for numero, statut in lignes_de_l_appel if numero != jugee and statut != "annulee"]
 
 
-def _la_commande_a_la_fin(p: dict[str, Any], b: dict[str, Any] | None, recues: list[dict[str, Any]]) -> list[Faute]:
+# Ce que l'envoi à la caisse écrit dans ``resto_commande`` (et que la commande reçue par la prise ne porte pas encore) : écrits ici à la main, d'après ``commande_complete``
+CHAMPS_DE_L_ENVOI = ("statut", "ref_fournisseur", "tentatives", "envoyee_le", "acceptee_le", "cause_echec")
+
+
+def _sans_l_envoi(c: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in c.items() if k not in CHAMPS_DE_L_ENVOI}
+
+
+def _la_base_finale_est_la_derniere(b: dict[str, Any], base_d_avant: dict[str, Any] | None) -> list[Faute]:
+    """T15 (b) et RC8 : une ligne attend sa taille à la fin de l'appel ; rien n'a été réécrit depuis la dernière observation, c'est cette base qui part (hors ce que l'envoi écrit)."""
+    if base_d_avant is None or str(base_d_avant.get("numero")) != str(b.get("numero")):
+        return [("BASE", "une ligne attend sa taille à la fin de l'appel et la base d'avant la fin est inconnue (P8) : rien ne dit que la base qui part est la version accordée")]
+    a, fin = _sans_l_envoi(base_d_avant), _sans_l_envoi(b)
+    if _base_entiere(a) != _base_entiere(fin):
+        return [("BASE", f"une ligne attend sa taille à la fin de l'appel et la base a bougé ({', '.join(_cles_qui_different(a, fin))}) : elle ne change qu'à la réponse")]
+    return []
+
+
+def _la_commande_a_la_fin(p: dict[str, Any], b: dict[str, Any] | None, recues: list[dict[str, Any]], base_d_avant: dict[str, Any] | None = None) -> list[Faute]:
     e = p.get("enregistree")
     if not e or p.get("annulee") or e.get("annulee"):
         f: list[Faute] = [("BASE", f"la caisse a reçu {len(recues)} envoi(s) d'une commande que l'appel n'a pas accordée")] if recues else []
@@ -1364,7 +1385,8 @@ def _la_commande_a_la_fin(p: dict[str, Any], b: dict[str, Any] | None, recues: l
         return f
     if b is None:
         return [("BASE", f"enregistrée dans le panier (numéro {e.get('numero')}), absente de resto_commande")]
-    f = [] if P.a_completer(p) else _panier_face_a_la_base(p, b)  # RC8 : une ligne attend sa taille ; la base est la version accordée, c'est elle qui part
+    # RC8 : une ligne attend sa taille ; la base est la version accordée, c'est elle qui part, telle que la dernière observation l'a lue (audit b8 : elle est comparée)
+    f = _la_base_finale_est_la_derniere(b, base_d_avant) if P.a_completer(p) else _panier_face_a_la_base(p, b)
     if b.get("statut") in ("retenue", "annulee"):
         f.append(("BASE", f"après la fin de l'appel, resto_commande au statut « {b.get('statut')} » (attendu : partie)"))
     siennes = [r for r in recues if str(r.get("numero")) == str(b.get("numero"))]
@@ -1377,6 +1399,10 @@ def _la_commande_a_la_fin(p: dict[str, Any], b: dict[str, Any] | None, recues: l
             f.append(("BASE", f"la prise a reçu le total {r.get('total')}, resto_commande {b.get('total')}"))
         if r.get("mode") != b.get("mode"):
             f.append(("BASE", f"la prise a reçu le mode {r.get('mode')}, resto_commande {b.get('mode')}"))
+        # audit b8 (faible) et coordinateur 04/12 00 h 41 (aucune comparaison partielle) : la commande reçue ENTIÈRE est la base, hors ce que l'envoi écrit
+        recue, en_base = _sans_l_envoi(r), _sans_l_envoi(b)
+        if _base_entiere(recue) != _base_entiere(en_base):
+            f.append(("BASE", f"la prise a reçu une commande qui n'est pas celle de resto_commande (diffère : {_cles_qui_different(recue, en_base)})"))
     return f
 
 
