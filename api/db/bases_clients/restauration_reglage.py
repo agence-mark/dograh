@@ -84,6 +84,8 @@ PAR_DEFAUT_DU_MODULE: dict = {
     "tolerance_heure_voulue_min": 1, "communes_livrees_max": 8,
     # Clôture lot 3, P14 (migration 072) : SMS et courriel d'alerte au restaurant, éteints par défaut (le portail, le ticket des graves et les pannes à .mark n'en dépendent pas)
     "sms_au_restaurant": False, "courriel_au_restaurant": False,
+    # Lot 4, L4-2 : les semaines de ventes de la meilleure vente calculée (``restauration_ventes``) ; D3 du conseil (30/11) ; le même défaut que la migration 073
+    "meilleure_vente_semaines": 4,
     # Tranche 10B-c : les textes du ticket d'une commande modifiée (la marque en tête de la note, le mot du remplacement devant le numéro remplacé, le texte quand
     # aucun article ne change, le mot d'un ingrédient retiré), et le changement d'une commande d'un autre appel ; les mêmes défauts que la migration 058
     "marque_modification": "MODIFICATION COMMANDE EN COURS", "mot_du_remplacement": "remplace", "aucun_article_change": "aucun article changé", "mot_du_retrait": "sans",

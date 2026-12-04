@@ -118,6 +118,7 @@ INVENTAIRE: dict[str, dict[str, tuple[str, str]]] = {
         "quantite_max": (C, "reglages_du_module"), "nombre_de_propositions": (C, "reglages_du_module"),  # migration 066 (DC-2, RE-9)
         "tolerance_heure_voulue_min": (C, "reglages_du_module"), "communes_livrees_max": (C, "reglages_du_module"),  # migration 070 (DC-2, deuxième tranche)
         "sms_au_restaurant": (C, "reglages_du_module"), "courriel_au_restaurant": (C, "reglages_du_module"),  # migration 072 (P14)
+        "meilleure_vente_semaines": (C, "reglages_du_module"),  # migration 073 (L4-2, D3 du conseil)
         # Tranche 10B-c (migration 058) : les textes du ticket d'une commande modifiée, le changement d'un appel à l'autre
         "marque_modification": (C, "reglages_du_module"), "aucun_article_change": (C, "reglages_du_module"), "mot_du_retrait": (C, "reglages_du_module"),
         "changer_d_un_appel_a_l_autre": (C, "reglages_du_module"), "mot_du_remplacement": (C, "reglages_du_module"),
