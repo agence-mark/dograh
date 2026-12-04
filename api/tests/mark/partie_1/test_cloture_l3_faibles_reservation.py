@@ -252,3 +252,49 @@ async def test_f27_a_la_voix_la_meme_fin_reste_une_seule(salle, monkeypatch):
     await essai.tour("Annulez samedi et réservez-moi aussi lundi à 20 h pour trois, au nom de Bob.", **ANNULER_ET_LUNDI)
     _fin_de_l_appel(essai)
     assert len(_demandes_pour_l_equipe(essai)) == 1, _demandes_pour_l_equipe(essai)
+
+
+# --------------------------------------------------------------------------- reprise de l'audit du lot 2 (decisions-du-coordinateur.md, 04/12 02 h 44)
+
+
+async def test_reprise_moyen_1_l_heure_seule_changee_lit_la_place_avec_la_duree_de_la_reservation(salle, monkeypatch):
+    """Moyen 1 : Martin, douze, samedi vingt heures, durée saisie à la main (une heure) ; la grande table est prise à vingt et une heures quarante-cinq. « Plutôt à vingt heures trente. » :
+    le nombre ne change pas, la place se lit avec SA durée (vingt heures trente à vingt et une heures trente, libre), comme l'écriture ; jamais un faux « grand groupe sans place »."""
+    from datetime import timedelta
+
+    from api.db.bases_clients.restauration_reservation import creer_reservation
+    from api.tests.mark.test_restauration_reservation import SAMEDI_20H, TEL
+
+    await _grande_salle(salle)
+    r = await creer_reservation(salle.c, salle.a, {"debut": SAMEDI_20H, "duree_minutes": 60, "couverts": 12, "prenom": "Martin", "telephone": TEL, "appel_id": "hier"})
+    assert r.statut == "ENREGISTREE", r
+    r = await creer_reservation(salle.c, salle.a, {"debut": SAMEDI_20H + timedelta(minutes=105), "duree_minutes": 30, "couverts": 14, "prenom": "Apres", "telephone": "+33600000098",
+                                                   "appel_id": "autre"})
+    assert r.statut == "ENREGISTREE", r
+    essai = _essai(salle, monkeypatch)
+    await essai.tour("J'ai réservé samedi au nom de Martin.", retrouver_une_reservation_enregistree={"nom": "Martin", "jour": "samedi"})
+    r = await essai.tour("plutôt à vingt heures trente", heure="vingt heures trente")
+    assert (r.get("question") or {}).get("type") == "recap_modif", r
+
+
+async def test_reprise_f19_resserre_le_changement_d_une_autre_reservation_du_jour_ne_retire_pas_le_rappel(salle, monkeypatch):
+    """F19 resserré (04/12 02 h 44) : Client « Vingt-cinq samedi. » (transfert raté, rappel) / « Laissez tomber. » / « Et décalez ma table de quatre de samedi à 21 h. » : le rappel pour
+    vingt-cinq reste (le changement d'une AUTRE réservation du même jour n'est pas la réservation prise pour cette demande)."""
+    from api.db.bases_clients.restauration_reservation import creer_reservation
+    from api.tests.mark.test_restauration_reservation import SAMEDI_20H, TEL
+
+    r = await creer_reservation(salle.c, salle.a, {"debut": SAMEDI_20H, "couverts": 4, "prenom": "Durand", "telephone": TEL, "appel_id": "hier"})
+    assert r.statut == "ENREGISTREE", r
+    await _allumer_le_passage_par_une_personne(salle)
+    essai = _essai(salle, monkeypatch)
+    await essai.tour(MOTS_25, **VINGT_CINQ)
+    await _transfert_par_l_outil(essai, monkeypatch)
+    r = await essai.tour("prenez ma réservation", **VINGT_CINQ)
+    assert r["raison"] == "grand_groupe_sans_place" and len(_demandes_pour_l_equipe(essai)) == 1, r
+    await essai.tour("laissez tomber", annuler_la_reservation=True)
+    await essai.tour("j'ai une table au nom de Durand samedi", retrouver_une_reservation_enregistree={"nom": "Durand", "jour": "samedi"})
+    r = await essai.tour("décalez ma table de quatre à vingt et une heures", heure="vingt et une heures")
+    assert (r.get("question") or {}).get("type") == "recap_modif", r
+    r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
+    assert await salle.c.fetchval("SELECT to_char(debut AT TIME ZONE 'Europe/Paris', 'HH24:MI') FROM mark.resto_reservation WHERE prenom = 'Durand'") == "21:00", r
+    assert len(_demandes_pour_l_equipe(essai)) == 1, essai.fiche_de_l_appel.get(rappels.CLE_RAPPEL)
