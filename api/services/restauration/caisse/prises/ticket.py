@@ -29,6 +29,8 @@ MEDIA_TEXTE = "text/plain"
 MEDIAS = (MEDIA_MARKUP, MEDIA_TEXTE)  # l'ordre dit notre préférence ; l'imprimante choisit parmi ce qu'elle sait
 
 NOM_DU_MODE = {"emporter": "À EMPORTER", "livraison": "LIVRAISON", "sur_place": "SUR PLACE"}
+# V-6 (Evan) et Q4-3 (Pierre, 03/12) : une commande sans heure (chiffre vide) ne porte jamais une heure inventée ; la cuisine lit « à confirmer », comme les frais inconnus (DC-1)
+HEURE_A_CONFIRMER = "Heure à confirmer"
 LARGEUR = 32  # colonnes d'un ticket 58 mm ; le texte long passe à la ligne, jamais coupé en plein mot si l'on peut
 
 _CONTROLES = re.compile(r"[\x00-\x1f\x7f]+")
@@ -71,6 +73,8 @@ def lignes_du_ticket(commande: dict[str, Any], *, fuseau: str = "Europe/Paris", 
     if isinstance(heure, datetime):
         local = heure.astimezone(ZoneInfo(fuseau))
         sortie.append(("gras", f"Prête {local.strftime('%d/%m')} à {local.strftime('%H:%M')}"))
+    else:
+        sortie.append(("gras", HEURE_A_CONFIRMER))
     sortie.append(("separateur", ""))
     client = commande.get("client") or {}
     if client.get("prenom"):

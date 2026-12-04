@@ -73,7 +73,8 @@ from api.db.bases_clients.restauration_commande import commande_complete, reecri
 from api.services.restauration.caisse.prises import hubrise_traduction as ht  # noqa: E402
 from api.services.restauration.caisse.prises import ticket as T  # noqa: E402
 
-_TICKET = {"numero": "11111111-2222-3333-4444-555555555555", "numero_court": "L12", "mode": "livraison", "heure_annoncee": None, "total": 1250,
+# Décor (R-C) : la commande a son heure ; depuis V-6 (L4-4), une commande SANS heure imprime « Heure à confirmer », hors du sujet de ces tests (les frais)
+_TICKET = {"numero": "11111111-2222-3333-4444-555555555555", "numero_court": "L12", "mode": "livraison", "heure_annoncee": JEUDI_MIDI, "total": 1250,
            "client": {"telephone": "+33611111111", "prenom": "Léa"}, "lignes": [{"nom": "Regina", "quantite": 1}], "adresse": {"voie": "1 rue X", "commune": "Senlis"}}
 
 

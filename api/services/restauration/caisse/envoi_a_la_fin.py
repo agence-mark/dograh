@@ -503,19 +503,25 @@ async def dire_la_commande_annulee_par_la_caisse(c: Any, organization_id: int | 
     await envois.envoyer_apres(c, organization_id, etablissement_id, envois.COMMANDE_ANNULEE, None, {}, f"{numero}:annulee", composer=composer)
 
 
-async def _heure_du_client(c: Any, etablissement_id: int, heure_annoncee: datetime) -> str:
-    """L'heure annoncée, à l'heure de l'établissement (« HH:MM »). Lecture du fuseau : à n'appeler que DANS le composeur d'un SMS (la porte ne lève jamais)."""
+# Q4-3 (Pierre, 03/12 15 h 05) : une commande sans heure (V-6 d'Evan, chiffre vide) garde la phrase réglée du restaurant ; son trou de l'heure dit « à confirmer », jamais une
+# heure inventée ni « prête à . ». Ex. « Bonjour Léa, votre commande L12 est prête à une heure à confirmer par le restaurant. »
+HEURE_A_CONFIRMER = "une heure à confirmer par le restaurant"
+
+
+async def _heure_du_client(c: Any, etablissement_id: int, heure_annoncee: datetime | None) -> str:
+    """L'heure annoncée, à l'heure de l'établissement (« HH:MM ») ; sans heure : ``HEURE_A_CONFIRMER`` (Q4-3). Lecture du fuseau : à n'appeler que DANS le composeur d'un SMS
+    (la porte ne lève jamais)."""
+    if not isinstance(heure_annoncee, datetime):
+        return HEURE_A_CONFIRMER
     return heure_annoncee.astimezone(ZoneInfo(await fuseau_de(c, etablissement_id))).strftime("%H:%M")
 
 
 async def _dire_la_commande_modifiee(c: Any, organization_id: int, etablissement_id: int, commande: dict) -> None:
     """10B-e (C5, C8) : la neuve qui remplace une commande. Le SMS part au téléphone de la commande REMPLACÉE (le propriétaire), jamais à celui de la neuve (un numéro redit pendant
-    l'appel ne reçoit rien), seulement si la confirmation est allumée et que l'heure est connue (« prête à . » n'est jamais dit). Audit : l'ancienne introuvable, aucun SMS (jamais
+    l'appel ne reçoit rien), seulement si la confirmation est allumée ; sans heure, « à confirmer » (Q4-3, remplace C8 : « prête à . » n'est jamais dit). Audit : l'ancienne introuvable, aucun SMS (jamais
     un repli vers le téléphone de la neuve). Aucun ``try`` ni ``await`` ici hors de la porte : la lecture de l'ancienne, celle du fuseau et la composition sont données à la porte
     (``envois``), qui ne lève jamais : aucune erreur d'un SMS ne coupe l'envoi de la neuve en caisse."""
     heure_annoncee = commande.get("heure_annoncee")
-    if not isinstance(heure_annoncee, datetime):
-        return
 
     async def composer() -> tuple[str | None, dict[str, Any]] | None:
         ancienne = await commande_complete(c, etablissement_id, str(commande["remplace"]))
@@ -535,7 +541,9 @@ async def _dire_au_portail_la_commande_creee(organization_id: int, etablissement
     """Le portail l'apprend (``commande.creee``). Le flux ne lève jamais (R1) ; ce n'est pas un SMS."""
     await flux.emettre(
         organization_id, etablissement_id, "commande.creee",
-        {"numero": str(commande["numero"]), "numero_court": commande["numero_court"], "mode": commande["mode"], "heure_annoncee": commande.get("heure_annoncee"), "total": commande["total"]},
+        {"numero": str(commande["numero"]), "numero_court": commande["numero_court"], "mode": commande["mode"], "heure_annoncee": commande.get("heure_annoncee"), "total": commande["total"],
+         # V-6 (geste 7 bis) : une commande sans heure est marquée pour la ligne de l'appel (P13) ; avec une heure, le champ facultatif est absent (contrat d'avant)
+         **({"heure_a_confirmer": True} if commande.get("heure_annoncee") is None and commande.get("heure_voulue") is None else {})},
     )
 
 
@@ -549,7 +557,7 @@ async def _dire_la_commande_creee(c: Any, organization_id: int, etablissement_id
 
     async def composer() -> tuple[str | None, dict[str, Any]] | None:
         client = commande.get("client") or {}
-        heure = await _heure_du_client(c, etablissement_id, heure_annoncee) if isinstance(heure_annoncee, datetime) else ""
+        heure = await _heure_du_client(c, etablissement_id, heure_annoncee)  # Q4-3 : sans heure, « à confirmer », jamais un trou vide
         return client.get("telephone"), {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"], "heure": heure, "quand": heure}
 
     await envois.envoyer_apres(c, organization_id, etablissement_id, envois.COMMANDE_ENREGISTREE, None, {}, str(commande["numero"]), composer=composer)

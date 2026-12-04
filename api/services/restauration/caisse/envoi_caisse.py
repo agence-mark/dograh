@@ -181,9 +181,9 @@ RAISONS_AU_TEXTE_PROPRE = ("restée nouvelle depuis ",)  # la commande est arriv
 def _fiche_de_la_commande(commande: dict) -> str:
     """Le bloc que tout courriel de secours joint : mode, heure, téléphone, total, lignes, note."""
     lignes = "\n".join(f"  {l['quantite']} x {l['nom']}" + (f" ({l['note']})" if l.get("note") else "") for l in commande.get("lignes") or [])
-    heure = commande.get("heure_annoncee")
+    heure = commande.get("heure_annoncee")  # V-6, Q4-3 : sans heure, « à confirmer » (le client attend l'appel du restaurant), jamais « dès que possible »
     corps = (
-        f"Mode : {commande['mode']}\nHeure annoncée : {heure.strftime('%d/%m %H:%M') if heure else 'dès que possible'}\n"
+        f"Mode : {commande['mode']}\nHeure annoncée : {heure.strftime('%d/%m %H:%M') if heure else 'à confirmer'}\n"
         f"Téléphone : {(commande.get('client') or {}).get('telephone') or NUMERO_MASQUE}\nTotal : {en_euros(commande['total'])}\n\n{lignes}\n"
     )
     if commande.get("note"):
