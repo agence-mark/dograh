@@ -85,7 +85,7 @@ class SourceQuiRetient:
                     vu["reprise"] = await self._source.quand_dit(quand)
             self.ouverture[str(mode)] = vu
         except Exception as erreur:  # noqa: BLE001 -- l'état ne coûte jamais le geste
-            logger.debug(f"[commande] ouverture non retenue : {erreur!r}")
+            logger.debug(f"[commande] ouverture non retenue : {type(erreur).__name__}")
         return etat
 
     async def chiffrer(self, mode: str, lignes: list[dict[str, Any]], zone_id: int | None, regles: dict[str, Any]) -> Any:
@@ -138,7 +138,7 @@ def retenir(p: dict[str, Any], source: Any) -> None:
             if source.chiffrage is not None:
                 connu["chiffrage"] = source.chiffrage
     except Exception as erreur:  # noqa: BLE001
-        logger.debug(f"[commande] état non retenu : {erreur!r}")
+        logger.debug(f"[commande] état non retenu : {type(erreur).__name__}")
 
 
 # --------------------------------------------------------------------------- #
@@ -509,5 +509,5 @@ def texte(fiche: dict | None, appel: dict | None = None) -> str | None:
             lignes_de_l_etat.append(LIGNE_B)
         return "\n".join(lignes_de_l_etat)
     except Exception as erreur:  # noqa: BLE001 -- l'état ne coûte jamais la requête
-        logger.warning(f"[commande] état pour le modèle non calculé : {erreur!r}")
+        logger.warning(f"[commande] état pour le modèle non calculé : {type(erreur).__name__}")
         return None
