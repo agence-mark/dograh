@@ -10,6 +10,8 @@ d'allergie sans texte est refusée (INV-11, ``03-envoi-et-alertes.md`` ligne ``a
 | ``test_la_fin_d_appel_va_au_bout_avec_une_allergie_longue`` | fin d'appel : l'alerte part ET l'annulation demandée est réglée |
 | ``test_une_marque_d_allergie_sans_texte_est_refusee`` | ``allergie=None`` pour ``allergie_non_transmise`` : erreur claire, rien noté |
 | ``test_la_descente_067_avec_deux_marques_d_allergie`` | la descente garde la plus ancienne et la montée remet la colonne |
+| ``test_noix_et_noix_avec_casse_et_blancs_font_une_seule_marque`` | F31 : « Noix » et «  noix  » ont la même empreinte : une marque |
+| ``test_la_montee_067_jouee_deux_fois`` | F31 : la 067 rejouée : une version, la même clé, les marques gardées |
 """
 
 from __future__ import annotations
@@ -90,6 +92,44 @@ async def test_la_descente_067_avec_deux_marques_d_allergie(base_prete):
         assert 67 in await schema.appliquer_migrations(c)
         assert await c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE numero = $1", numero) == 1
         await c.execute("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, allergie) VALUES ($1, $2, 'allergie_non_transmise', 'appel-1', $3)", site, numero, LONGUE)
+        assert await c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE numero = $1", numero) == 2
+    finally:
+        await c.close()
+
+
+async def test_noix_et_noix_avec_casse_et_blancs_font_une_seule_marque(essai_de):
+    """F31 (faibles du lot 3) : « Noix » puis « noix » avec des blancs autour, même appel, même commande : l'empreinte (minuscules, sans blancs aux bouts) est la même, une seule marque."""
+    e, numero = await _enregistree(essai_de)
+    appel = str(e.ctx.run_id)
+    assert await liaison_db.marquer_l_allergie_alertee(e.monde.c, e.monde.a, numero, appel, "Noix") is True
+    await liaison_db.confirmer_l_allergie_alertee(e.monde.c, e.monde.a, numero, appel, "Noix")
+    assert await liaison_db.marquer_l_allergie_alertee(e.monde.c, e.monde.a, numero, appel, "  noix ") is False
+    assert await e.monde.c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE raison = 'allergie_non_transmise'") == 1
+
+
+async def test_la_montee_067_jouee_deux_fois(base_prete):
+    """F31 (faibles du lot 3) : la 067 jouée deux fois (reprise après un arrêt) : une seule version au registre, la même clé, les marques gardées ; la suite remonte."""
+    from pathlib import Path
+
+    c = await schema.connecter_proprietaire(base_prete)
+    try:
+        await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('E')")
+        site = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom) SELECT id, 'a', 'A' FROM mark.entreprise LIMIT 1 RETURNING id")
+        numero = uuid.uuid4()
+        await c.execute("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, dernier_essai_le) VALUES ($1, 'C1', $2, 'emporter', 1000, 'envoyee', now())", numero, site)
+        await descendre_jusqu_a(c, 67)
+        await c.execute("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id) VALUES ($1, $2, 'allergie_non_transmise', 'appel-1')", site, numero)
+        fichier = next((Path(schema.__file__).parent / "migrations").glob("067-*.sql"))
+        for _ in range(2):
+            async with c.transaction():
+                await c.execute(fichier.read_text(encoding="utf-8"))
+        assert await c.fetchval("SELECT count(*) FROM mark.schema_version WHERE version = 67") == 1
+        assert "allergie_empreinte" in await c.fetchval("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'resto_alerte_une_par_cause'")
+        await c.execute("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, allergie) VALUES ($1, $2, 'allergie_non_transmise', 'appel-1', 'Noix')", site, numero)
+        with pytest.raises(Exception, match="resto_alerte_une_par_cause"):
+            await c.execute("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, allergie) VALUES ($1, $2, 'allergie_non_transmise', 'appel-1', ' noix ')", site, numero)
+        assert await c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE numero = $1", numero) == 2
+        assert 68 in await schema.appliquer_migrations(c)
         assert await c.fetchval("SELECT count(*) FROM mark.resto_alerte WHERE numero = $1", numero) == 2
     finally:
         await c.close()
