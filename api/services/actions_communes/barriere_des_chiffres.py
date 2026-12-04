@@ -161,10 +161,17 @@ def _sans_virgule(texte: Any) -> str:
     return lecture_a_virgule_decimale(texte) or " ".join(str(texte or "").translate(_VIRGULE_EN_ESPACE).split())
 
 
+def _sans_midi_ni_minuit(mots: list[str]) -> list[str]:
+    """Décision du coordinateur (04/12 16 h 2x) : « midi » et « minuit » ne sont pas contrôlés (« votre menu midi », « nous fermons à minuit ») ; ils
+    deviennent un mot neutre. « après-midi » reste : il dit qu'une heure en nombres est du soir (« huit heures de l'après-midi »)."""
+    return ["~" if m in ("midi", "minuit") and not (m == "midi" and mots[i - 1:i] == ["apres"]) else m for i, m in enumerate(mots)]
+
+
 def _heures_dites_une_par_une(texte: str) -> list[set[tuple[int, int]]]:
-    """Chaque heure dite, à part (« vingt heures, ou vingt heures dix » : deux heures), avec le lecteur commun (``forme.heures``, ses sens compris)."""
-    mots = _mots_avec_les_petits_mots(texte, ponctuation=True)
-    reperes = [i for i, m in enumerate(mots) if (m.isdigit() and mots[i + 1:i + 2] == ["h"]) or m in ("midi", "minuit")]
+    """Chaque heure dite EN NOMBRES, à part (« vingt heures, ou vingt heures dix » : deux heures), avec le lecteur commun (``forme.heures``, ses sens
+    compris). Un mot d'heure sans nombre (« ce soir », « tout à l'heure », « midi ») n'est pas une heure dite."""
+    mots = _sans_midi_ni_minuit(_mots_avec_les_petits_mots(texte, ponctuation=True))
+    reperes = [i for i, m in enumerate(mots) if m.isdigit() and mots[i + 1:i + 2] == ["h"]]
     bornes = [0, *(i + 2 for i in reperes[:-1])], [*reperes[1:], len(mots)]
     return [heures(mots[debut:fin]) for debut, fin in zip(*bornes, strict=True)]
 
