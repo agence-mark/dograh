@@ -58,12 +58,29 @@ _DUREES_PAR_LONGUEUR = sorted(((cle.split(), minutes) for cle, minutes in DUREES
 _SEPARATEURS_DE_MOTS = str.maketrans({c: " " for c in "'’-"})
 
 
-def _duree_au_mot(nets: list[str], i: int) -> tuple[int, int] | None:
-    """La durée de la table qui commence au mot ``i`` (la plus longue) : ``(nombre de mots, minutes)``. Jamais après « et » : « vingt et une heure »
-    est une heure, pas une durée."""
+# Audit de L4-1 (coordinateur, 04/12 13 h 53) : une durée n'est couverte que COMPLÈTE. Derrière elle, « et », un nombre (en lettres ou en chiffres) ou
+# une fraction la prolongent (« une heure et demi », « une heure trente ») ; « à une heure », « vers une heure » est une heure d'horloge.
+_SUITES_D_UNE_DUREE = frozenset({"et", "cent", "cents", "demi", "demie", "quart", "quarts", *UNITES, *DIZAINES, *UNITES_QUE_LE_CODE_DIT})
+_AVANT_UNE_HEURE_D_HORLOGE = frozenset({"a", "vers", "avant", "apres", "des", "pour", "jusqu"})
+
+
+def _complete(nets: list[str], i: int, longueur: int) -> bool:
+    """La durée des mots ``i`` à ``i + longueur`` est-elle entière et une durée (ni prolongée, ni après « et », ni une heure d'horloge) ?"""
+    avant = nets[i - 1] if i else ""
+    apres = nets[i + longueur] if i + longueur < len(nets) else ""
+    if apres in _SUITES_D_UNE_DUREE or any(c.isdigit() for c in apres):
+        return False
+    if avant == "et":
+        return False  # « vingt et une heure », « deux heures et trois quarts d'heure » : la fin d'un nombre ou d'une durée plus longue
+    return not (nets[i:i + 2] == ["une", "heure"] and avant in _AVANT_UNE_HEURE_D_HORLOGE)
+
+
+def _duree_au_mot(nets: list[str], i: int) -> tuple[int, int | None] | None:
+    """La durée de la table qui commence au mot ``i`` (la plus longue) : ``(nombre de mots, minutes)``, minutes ``None`` quand elle n'est pas complète
+    (elle reste alors entière dans le texte, et la barrière la retient)."""
     for cle, minutes in _DUREES_PAR_LONGUEUR:
-        if nets[i:i + len(cle)] == cle and not (cle[0] in ("un", "une") and i and nets[i - 1] == "et"):
-            return len(cle), minutes
+        if nets[i:i + len(cle)] == cle:
+            return len(cle), minutes if _complete(nets, i, len(cle)) else None
     return None
 
 
@@ -79,7 +96,7 @@ def sans_durees_couvertes(texte: str, sources: list[str]) -> str:
             i += 1
             continue
         longueur, minutes = trouvee
-        if str(minutes) in sources:
+        if minutes is not None and str(minutes) in sources:
             garder[i:i + longueur] = [False] * longueur
         i += longueur
     return str(texte or "") if all(garder) else " ".join(m for m, g in zip(mots, garder, strict=True) if g)

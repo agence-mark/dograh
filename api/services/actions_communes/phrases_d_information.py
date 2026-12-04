@@ -20,7 +20,7 @@ CONSIGNE_QUELQUES_NOMS = "dis-lui quelques noms avec tes mots, puis propose-lui 
 # chiffre, aucune durée ni aucune heure. Mécanisme commun (lecture et enregistrement), il les dit avec ses mots.
 CONSIGNE_ESTIMATION = "dis-lui le délai et l'heure du retour avec « environ » : c'est une estimation, jamais une promesse"
 CONSIGNE_DELAI_INCONNU = "tu ne connais pas le délai : dis que l'heure lui sera confirmée, ne donne aucune durée ni aucune heure"
-POUR_LES_AUTRES_NON_GARANTI ="Pour les autres, je ne peux pas le garantir."
+POUR_LES_AUTRES_NON_GARANTI = "Pour les autres, je ne peux pas le garantir."
 POUR_LES_AUTRES_NON_CONFIRMABLE = "Pour les autres, je ne peux pas vous le confirmer."
 CA_DEPEND_DU_CHOIX_NON_GARANTI = "ça dépend du choix : je ne peux pas le garantir."
 

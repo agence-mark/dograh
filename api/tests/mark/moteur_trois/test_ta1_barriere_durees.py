@@ -80,10 +80,13 @@ def test_une_duree_non_couverte_reste_retenue():
 
 
 def test_sans_durees_couvertes():
-    assert sans_durees_couvertes("Comptez 12 € et trois quarts d'heure.", ["45"]).split() == ["Comptez", "12", "€", "et"]  # la durée part avec sa ponctuation collée
+    assert sans_durees_couvertes("Comptez 12 €, puis trois quarts d'heure.", ["45"]).split() == ["Comptez", "12", "€,", "puis"]  # la durée part avec sa ponctuation collée
     assert sans_durees_couvertes("Comptez trois quarts d'heure.", ["35"]) == "Comptez trois quarts d'heure."  # rien de couvert : le texte tel quel
     assert sans_durees_couvertes("Une demi-heure.", ["30"]) == ""
-    assert sans_durees_couvertes("Et trois quarts d'heure.", ["45"]) == "Et"  # « et » ne bloque que « un » et « une »
+    # Décision du coordinateur (04/12 13 h 53, audit de L4-1) : après « et », aucune durée n'est couverte (la fin d'un nombre ou d'une durée plus longue).
+    assert sans_durees_couvertes("Et trois quarts d'heure.", ["45"]) == "Et trois quarts d'heure."
+    assert chiffre_dans_la_phrase("Comptez deux heures et trois quarts d'heure.", faits={"delai_minutes": 45})
+    assert chiffre_dans_la_phrase("Comptez une heure minutes.", faits={"delai_minutes": 60})  # une unité derrière : pas complète
 
 
 @pytest.mark.parametrize(
