@@ -9,6 +9,7 @@ Sur la vraie base, l'horloge passée en argument (piège 10). La meilleure vente
 | C2 | par catégorie, la plus grosse quantité sur N semaines ; égalité : l'ordre de la carte ; 0 vente jamais gagnant | ``test_par_categorie`` |
 | C3 | historique plus court que N semaines : ``{}`` | ``test_historique_trop_court`` |
 | C3 bis | pile à N semaines : ``{}`` (« PLUS de N semaines », borne stricte ; décision du coordinateur, 04/12 12 h 42) | ``test_historique_pile_a_n_semaines`` |
+| C3 ter | l'ancienneté survit à la purge de 30 jours (``resto_recap_jour``), cloisonnée par site, hors réservations ; réglage borné à 4 (Q-N7, 04/12) | ``test_anciennete_survit_a_la_purge``, ``test_anciennete_du_recapitulatif_cloisonnee``, ``test_reglage_borne_a_quatre_semaines`` |
 | C4 | ni ``retenue``, ni annulée, ni refusée, ni échec, ni ligne offerte, ni commande remplacée (CO-6, piège 24) | ``test_ce_qui_ne_compte_pas`` |
 | C4 bis | une commande remplacée par une neuve qui ne compte pas (échec, annulée, refusée, retenue) compte ; décision du coordinateur, 04/12 12 h 28 | ``test_remplacee_par_une_neuve_qui_ne_compte_pas`` |
 | C5 | cloisonnement (INV-53, P17) : les ventes et l'historique d'un autre établissement ne comptent jamais | ``test_autre_etablissement`` |
@@ -27,6 +28,8 @@ import asyncpg
 import pytest
 
 from api.db.bases_clients import connexion as schema
+from api.db.bases_clients import horloge
+from api.db.bases_clients.restauration_purge import purger
 from api.db.bases_clients.instantane import Instantane
 from api.db.bases_clients.restauration_reglage import PAR_DEFAUT_DU_MODULE, reglages_du_module
 from api.tests.mark.test_base_client import base_essai, base_prete  # noqa: F401
@@ -186,6 +189,42 @@ async def test_historique_pile_a_n_semaines(deux_sites):
     await poser(c, a, timedelta(days=1), [("MARGHE-S", 2)])
     assert await RV.meilleures_ventes(c, a, MOMENT) == {}
     assert await RV.meilleures_ventes(c, a, MOMENT + timedelta(seconds=1)) == {"MARGHE-S": 2}
+
+
+async def test_anciennete_survit_a_la_purge(deux_sites, base_prete):
+    """Décision du coordinateur (04/12, « purge à 30 jours », Q-N7) : la purge de nuit efface le détail des commandes de plus de 30 jours ; l'ancienneté
+    du restaurant se lit aussi dans ``resto_recap_jour`` (une ligne par jour, par site et par mode, gardée par la purge). Première commande purgée mais
+    récapitulatif ancien : la meilleure vente existe ; le récapitulatif d'un autre site, ou celui des réservations, n'ouvre rien."""
+    RV = _rv()
+    c, a, b = deux_sites
+    await poser(c, a, timedelta(days=40), [("VIEUX", 1)])  # la vraie première commande de a, que la purge va effacer
+    await poser(c, a, timedelta(days=10), [("REGINA", 2)])
+    with horloge.remplacer(base_prete, MOMENT):
+        await purger(c, MOMENT - timedelta(days=30))
+    assert await c.fetchval("SELECT count(*) FROM mark.resto_commande WHERE site_id = $1", a) == 1, "décor : la purge a gardé la première commande"
+    assert await c.fetchval("SELECT count(*) FROM mark.resto_recap_jour WHERE site_id = $1", a) == 1, "décor : la purge n'a pas écrit son récapitulatif"
+    assert await RV.meilleures_ventes(c, a, MOMENT) == {"REGINA": 2}
+
+
+async def test_anciennete_du_recapitulatif_cloisonnee(deux_sites):
+    """INV-53 sur l'ancienneté : le récapitulatif d'un autre site, ou une ligne de réservations (pas une commande), n'ouvre pas la meilleure vente."""
+    RV = _rv()
+    c, a, b = deux_sites
+    await poser(c, a, timedelta(days=10), [("REGINA", 2)])
+    jour = (MOMENT - timedelta(days=40)).date()
+    await c.execute("INSERT INTO mark.resto_recap_jour (site_id, jour, mode, nb_commandes) VALUES ($1, $2, 'emporter', 3)", b, jour)
+    await c.execute("INSERT INTO mark.resto_recap_jour (site_id, jour, mode, nb_commandes) VALUES ($1, $2, 'reservation', 3)", a, jour)
+    assert await RV.meilleures_ventes(c, a, MOMENT) == {}
+    await c.execute("INSERT INTO mark.resto_recap_jour (site_id, jour, mode, nb_commandes) VALUES ($1, $2, 'livraison', 3)", a, jour)
+    assert await RV.meilleures_ventes(c, a, MOMENT) == {"REGINA": 2}
+
+
+async def test_reglage_borne_a_quatre_semaines(deux_sites):
+    """Q-N7 (04/12) : le détail des commandes n'est gardé que 30 jours ; au-delà de 4 semaines la fenêtre serait vide. La base refuse 5."""
+    c, a, _b = deux_sites
+    with pytest.raises(asyncpg.CheckViolationError):
+        await c.execute("UPDATE mark.resto_reglage SET meilleure_vente_semaines = 5 WHERE site_id = $1", a)
+    await c.execute("UPDATE mark.resto_reglage SET meilleure_vente_semaines = 4 WHERE site_id = $1", a)
 
 
 # ---------------------------------------------------------------------------------------------------------------- C4
