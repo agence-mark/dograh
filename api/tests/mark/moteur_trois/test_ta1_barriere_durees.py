@@ -174,3 +174,34 @@ def test_une_duree_hors_forme_sure_reste_retenue(phrase, faits):
 )
 def test_une_duree_de_forme_sure_passe(phrase, faits):
     assert not chiffre_dans_la_phrase(phrase, faits=faits), phrase
+
+
+# Troisième audit de L4-1, décision du coordinateur (04/12 14 h 3x, « règle stricte ») : une durée en mots couverte n'est acceptée que si, une fois
+# retirée, il ne reste dans toute la réponse aucun autre mot de nombre (« un » et « une » compris), sauf une heure dite ; sinon, jugée comme avant.
+@pytest.mark.parametrize(
+    ("phrase", "minutes"),
+    [
+        ("Comptez une heure, peut-être deux.", 60),
+        ("Comptez une heure. Ou plutôt deux.", 60),
+        ("Dans une heure, voire même deux.", 60),
+        ("Comptez une heure. Ou alors deux ou trois.", 60),
+        ("Comptez une heure, une et demie.", 60),
+        ("Dans une heure, enfin plutôt moins le quart.", 60),
+        ("Comptez une heure. Puis encore une pour la livraison.", 60),
+        ("Comptez un quart d'heure, peut-être vingt.", 15),
+        ("Dans une demi-heure. Ou plutôt quarante.", 30),
+        ("Dans trois quarts d'heure, peut-être cinquante.", 45),
+        ("Comptez une heure pour une personne.", 60),
+        ("Deux personnes ? Comptez une heure.", 60),
+        ("COMPTEZ UNE HEURE, PEUT-ÊTRE DEUX.", 60),
+        ("Comptez une heure (enfin, plutôt deux).", 60),
+        ("Comptez une heure, peut-être le double.", 60),
+        ("Comptez une heure, voire plus.", 60),
+        ("Comptez une heure, peut-être une deuxième.", 60),
+        ("Comptez une heure, et des poussières.", 60),
+        ("Comptez une heure. Dans une heure, c'est prêt.", 60),
+        ("Comptez une heure, 2 au plus.", 60),
+    ],
+)
+def test_une_duree_couverte_avec_un_autre_nombre_reste_retenue(phrase, minutes):
+    assert chiffre_dans_la_phrase(phrase, faits={"delai_minutes": minutes}), phrase
