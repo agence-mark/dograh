@@ -126,6 +126,16 @@ async def test_le_sujet_dit_sans_identifiant(monkeypatch):
 
 
 class _Connexion:
+    def transaction(self):
+        class _T:
+            async def __aenter__(self_):
+                return None
+
+            async def __aexit__(self_, *_):
+                return False
+
+        return _T()
+
     async def close(self) -> None:
         return None
 

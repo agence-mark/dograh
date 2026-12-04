@@ -50,8 +50,10 @@ def deja_dit(candidat: Any, *textes: Any) -> bool:
 
 
 def elements_nouveaux(candidat: Any, *textes: Any) -> str:
-    """DS-3 (INV-11) : les éléments du ``candidat`` que AUCUN des ``textes`` ne dit déjà (mots entiers, comme ``deja_dit`` : « noix » ne dit pas « fruits à coque »), en minuscules (accents et mots gardés tels que dits),
-    réunis par « , » ; jamais coupés (aucune borne de longueur : la marque d'alerte en garde le texte entier). Vide : tout est déjà dit (ou le candidat est « aucune »). ``deja_dit(candidat, *textes)`` est vrai exactement quand ceci est vide."""
+    """DS-3 (INV-11) : les éléments du ``candidat`` que AUCUN des ``textes`` ne dit déjà (mots entiers, comme ``deja_dit`` : « noix » ne dit pas « fruits à coque »), mis en
+    minuscules, et pour le reste tels que dits (accents et mots gardés), sans doublon, réunis par « , » ; jamais coupés (aucune borne de longueur : la marque d'alerte en garde
+    le texte entier). Vide quand tout est déjà dit, et aussi quand le candidat est vide ou « aucune ». Pour un candidat qui a au moins un élément et n'est pas « aucune »,
+    ceci est vide exactement quand ``deja_dit(candidat, *textes)`` est vrai ; un candidat vide ou « aucune » donne vide alors que ``deja_dit`` est faux (F28, faibles du lot 3)."""
     if est_aucune(candidat):
         return ""
     connus = {mots for texte in textes for _, mots in _morceaux(texte)}
