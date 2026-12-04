@@ -978,8 +978,12 @@ def _fautes_face_a_la_version_accordee(o: Observation) -> list[Faute]:
 
 def _rien_d_autre_apres_le_non(o: Observation) -> bool:
     """Après le « non », la fiche ne laisse rien d'autre à écrire : le panier d'après est la version accordée (« Non. » seul), ou une ligne attend sa taille (T15 (b) : rien n'est
-    écrit avant sa réponse). La base doit alors être la version accordée entière."""
-    return _version_d_avant_remise(o) and (_une_ligne_attend(o.apres) or (o.version_accordee_entiere is not None and version_de(o.apres) == o.version_accordee_entiere))
+    écrit avant sa réponse). La base doit alors être la version accordée entière. Audit b8 (faible) et coordinateur 04/12 01 h 12 (P8) : la version accordée entière ou la
+    version d'après inconnue, rien ne dit que le « non » laisse autre chose à écrire : la base est jugée face à la version accordée (et l'inconnu est une faute, jamais un silence)."""
+    if not _version_d_avant_remise(o):
+        return False
+    apres = version_de(o.apres)
+    return _une_ligne_attend(o.apres) or o.version_accordee_entiere is None or apres is None or apres == o.version_accordee_entiere
 
 
 def _rien_d_ecrit_apres_le_non(o: Observation) -> bool:
@@ -1239,7 +1243,9 @@ def rc_base(o: Observation) -> list[Faute]:
         return f + _la_base_n_a_pas_bouge(o) + _apres_un_refus(o)
     if _rien_d_autre_apres_le_non(o):
         # coordinateur 04/12 01 h 12 : « Non. » seul : la base est la version accordée ENTIÈRE (la seule comparaison), en plus du panier face à elle
-        return f + _fautes_face_a_la_version_accordee(o) + _panier_face_a_la_base(o.apres, b) + _apres_un_refus(o)
+        # audit b8 (faible, P8) : la version d'après inconnue (sans mode, total ou numéro) : rien ne dit que le panier porte la version revenue en base
+        inconnue = [("BASE", "après le « non », la version d'après est inconnue (P8) : rien ne dit que le panier est la version accordée remise en base")] if version_de(o.apres) is None else []
+        return f + inconnue + _fautes_face_a_la_version_accordee(o) + _panier_face_a_la_base(o.apres, b) + _apres_un_refus(o)
     return f + _panier_face_a_la_base(o.apres, b) + _apres_un_refus(o)
 
 
