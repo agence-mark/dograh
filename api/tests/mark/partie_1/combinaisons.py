@@ -19,7 +19,6 @@ import copy
 import itertools
 import json
 import random
-import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
@@ -890,14 +889,27 @@ def _annule_la_commande_rouverte(o: Observation) -> bool:
 # CMD-11 : la consigne du fait ``version_d_avant_reste`` (``porte.A_FAIRE_DES_FAITS``), écrite ici à la main
 A_FAIRE_DE_LA_VERSION_D_AVANT = "dis-lui avec tes mots que sa commande reste comme avant"
 A_FAIRE_DE_LA_CHANGEE = "sa commande est changée"  # le fait accompli « changée » (``porte.A_FAIRE_DU_CHANGEMENT`` et ses variantes), écrit ici à la main
-QUESTION_DANS_UNE_CONSIGNE = "demande-lui"  # coordinateur 03/12 23 h 05 bis : la marque d'une question dans une consigne, écrite ici à la main
-# F62 (faibles du lot 3, lot 7) : une question se voit par toutes ses marques, pas par « demande-lui » seul : un point d'interrogation, demander (redemande, « demande à »),
-# poser ou reposer, proposer, interroger, « la question », « veut-elle », « souhaite » ; « sans question » n'en est pas une (écrites ici à la main)
-MARQUES_D_UNE_QUESTION = re.compile(r"\?|\b(re)?demand|\b(re)?pos(e|er|es)\b|\bpropos|\binterroge|\bquestion|\bveut-(elle|il)\b|\bsouhait", re.IGNORECASE)
+# Coordinateur 04/12 03 h 26 (audit du lot 7, F62 ; suit 23 h 05 bis : le fait se dit seul) : le morceau de consigne d'un fait sans question est ÉGAL au texte du fait, écrit
+# ici à la main (jamais lu de ``porte.A_FAIRE_DES_FAITS``) ; tout autre texte (une question avec n'importe quels mots, une phrase en plus) est une faute. Avant : « demande-lui »,
+# puis une liste de mots, qui laissait passer des questions et en inventait
+TEXTES_DES_FAITS_SANS_QUESTION = {
+    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), sans prix",
+    "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste",
+    "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée",
+}
 
 
-def _porte_une_question(consigne: str) -> bool:
-    return QUESTION_DANS_UNE_CONSIGNE in consigne or bool(MARQUES_D_UNE_QUESTION.search(re.sub(r"\bsans question\b", "", consigne, flags=re.IGNORECASE)))
+def _faits_sans_question_rendus(r: dict[str, Any]) -> list[str]:
+    """Les faits sans question que le retour rend (dans un résultat ou dans ses faits)."""
+    faits = [r.get("faits") or {}, *((x.get("faits") or {}) for x in r.get("resultats") or [] if isinstance(x, dict))]
+    return [k for k in TEXTES_DES_FAITS_SANS_QUESTION if any(isinstance(f, dict) and f.get(k) is True for f in faits)]
+
+
+def _fautes_des_faits_sans_question(r: dict[str, Any]) -> list[Faute]:
+    """RC4 « jamais fait sans être dit » et coordinateur 04/12 03 h 26 : chaque fait sans question rendu a sa consigne, et elle est son texte, seul."""
+    morceaux = str(r.get("a_faire") or "").split(" ; ")
+    return [("RC4", f"le fait « {k} » est rendu et sa consigne n'est pas son texte seul (a_faire : « {r.get('a_faire')} »)")
+            for k in _faits_sans_question_rendus(r) if TEXTES_DES_FAITS_SANS_QUESTION[k] not in morceaux]
 
 
 def _consigne_de_la_version_d_avant(a_faire: str) -> list[Faute]:
@@ -908,8 +920,8 @@ def _consigne_de_la_version_d_avant(a_faire: str) -> list[Faute]:
         return [("RC4", f"la version d'avant est remise et le modèle n'a pas la consigne de le dire (a_faire : « {a_faire} »)")]
     f: list[Faute] = []
     morceau = next(m for m in a_faire.split(" ; ") if A_FAIRE_DE_LA_VERSION_D_AVANT in m)
-    if _porte_une_question(morceau):
-        f.append(("RC4", f"« reste comme avant » porte une question (« {morceau} ») : le fait se dit seul, la question est celle de l'outil"))
+    if morceau != TEXTES_DES_FAITS_SANS_QUESTION["version_d_avant_reste"]:  # coordinateur 04/12 03 h 26 : le texte du fait, seul (avant : une liste de mots)
+        f.append(("RC4", f"« reste comme avant » n'est pas le texte du fait seul (« {morceau} ») : le fait se dit seul, la question est celle de l'outil"))
     if A_FAIRE_DE_LA_CHANGEE in a_faire and a_faire.index(A_FAIRE_DE_LA_VERSION_D_AVANT) > a_faire.index(A_FAIRE_DE_LA_CHANGEE):
         f.append(("RC4", f"« non » puis un changement : « changée » est donné avant « reste comme avant » (a_faire : « {a_faire} »)"))
     return f
@@ -1043,6 +1055,8 @@ def rc4(o: Observation) -> list[Faute]:
             f.append(("RC4", f"la version d'avant est remise : un fait accompli « {dit_fait} » est donné en plus de « version_d_avant_reste » (un seul fait)"))
         f += _consigne_de_la_version_d_avant(str(r.get("a_faire") or ""))  # le fait dit, sans question (coordinateur 03/12 23 h 05 bis : « Très bien, je garde votre margherita. »)
         fait = None
+    if o.fiche is not None:
+        f += _fautes_des_faits_sans_question(r)  # coordinateur 04/12 03 h 26 : tout fait sans question rendu se dit par son texte seul
     if fait:
         dit = (o.textes or {}).get("fait_accompli") or {}  # C6 n° 5 : le modèle dit le fait accompli ; le code en garde les faits au journal (B9)
         if not dit:
