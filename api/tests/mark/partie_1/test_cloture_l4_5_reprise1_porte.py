@@ -49,6 +49,29 @@ def test_q_n10_a_le_juge_voit_la_consigne_d_avant_fautive():
     assert fautes and fautes[0][0] == "RC4", fautes
 
 
+def _non_seul(articles_gardes: list | None, a_faire: str):
+    """Décor : « Mettez-en deux » puis « non » : la margherita (nommée) revient, le retour porte le fait et ce que la porte rend."""
+    from api.tests.mark.partie_1.test_combinaisons_regles import _non_au_changement
+
+    o = _non_au_changement({"version_d_avant_reste": True, **({"articles_gardes": articles_gardes} if articles_gardes is not None else {})}, a_faire)
+    o.apres["lignes"] = [{**o.apres["lignes"][0], "nom": "Margherita"}]
+    o.avant["lignes"] = [{**o.avant["lignes"][0], "nom": "Margherita"}]
+    return o
+
+
+def test_q_n10_a_le_juge_controle_la_presence_des_plats_pas_la_phrase(monkeypatch):
+    """Précision de Pierre (04/12 23 h) : le juge vérifie que chaque plat gardé est CITÉ (présent dans ``articles_gardes`` du retour, la consigne les fait citer),
+    jamais une phrase exacte du modèle : un plat absent est une faute ; la consigne d'avant (sans les plats) aussi ; tous présents : rien."""
+    monkeypatch.setattr(C, "question", lambda p: next(iter((C.CONV.de(p).get("questions_ouvertes") or {}).values()), {}))
+    neuve = porte.A_FAIRE_DES_FAITS["version_d_avant_reste"]
+    gardes = [{"nom": "Margherita", "quantite": 1, "choix": []}]
+    assert not C._plats_gardes_cites(_non_seul(gardes, neuve), neuve, seul=True)
+    assert C._plats_gardes_cites(_non_seul([], neuve), neuve, seul=True), "la margherita gardée n'est pas citée"
+    assert C._plats_gardes_cites(_non_seul(None, neuve), neuve, seul=True), "aucun plat gardé rendu"
+    assert C._plats_gardes_cites(_non_seul(gardes, CONSIGNE_D_AVANT), CONSIGNE_D_AVANT, seul=True), "la consigne d'avant ne fait pas citer les plats"
+    assert [r for r, _ in C.rc4(_non_seul([], neuve))].count("RC4"), C.rc4(_non_seul([], neuve))
+
+
 async def test_faible_3_confirmation_sans_heure_ne_demande_pas_l_heure(essai_de):  # noqa: F811
     """Bouton de l'emporter vide : la consigne de la confirmation ne demande aucune heure ; ``CONSIGNE_DELAI_INCONNU`` reste dite."""
     e = await essai_de("casa-italia")

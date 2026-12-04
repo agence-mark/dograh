@@ -12,6 +12,7 @@ Ex. (b) : Client « Sur place, une margherita. » / Agent « C'est noté, elle s
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -176,5 +177,40 @@ async def test_q_n10_c_migration_075(base_prete):  # noqa: F811
         assert await schema.appliquer_migrations(c) == [MIGRATION]
         assert (await zones(), await types()) == (apres_zones, apres_types)
         assert (await versions())[-1] == MIGRATION
+    finally:
+        await c.close()
+
+
+async def test_q_n10_c_compte_rendu_des_zones_changees(base_prete):  # noqa: F811
+    """Précision de Pierre (04/12 23 h) : la 075 liste les restaurants dont une zone a changé (établissement, zone, ancienne valeur, nouvelle valeur), pour les
+    prévenir ; aucun envoi automatique. Le compte rendu est le journal du module (``resto_journal``, auteur ``migration:075``) ; une zone dans la règle n'y est pas."""
+    descente = (DESCENTES / f"{MIGRATION:03d}-descente.sql").read_text(encoding="utf-8")
+    c = await schema.connecter_proprietaire(base_prete)
+    try:
+        async with c.transaction():
+            await c.execute(descente)
+        site = await c.fetchval(
+            "WITH e AS (INSERT INTO mark.entreprise (raison_sociale) VALUES ('E') RETURNING id) "
+            "INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'cr75', 'Pizzeria du compte rendu', 'Europe/Paris' FROM e RETURNING id"
+        )
+        ids = {}
+        for nom, delai in (("Trente-trois", 33), ("Six cents", 600), ("Juste", 30)):
+            ids[nom] = await c.fetchval("INSERT INTO mark.resto_zone (site_id, nom, forme, communes, delai) VALUES ($1, $2, 'communes', '{x}', $3) RETURNING id", site, nom, delai)
+        await c.execute("INSERT INTO mark.resto_reglage_type (site_id, type, delai_annonce) VALUES ($1, 'emporter', 33)", site)
+        notices: list[str] = []
+        c.add_log_listener(lambda _c, message: notices.append(str(message)))
+        assert await schema.appliquer_migrations(c) == [MIGRATION]
+        lignes = await c.fetch(
+            "SELECT site_id, objet, ligne_id, source, avant, apres FROM mark.resto_journal WHERE auteur = 'migration:075' AND site_id = $1 ORDER BY objet, ligne_id", site)
+        vus = {(r["objet"], r["ligne_id"]): (json.loads(r["avant"]), json.loads(r["apres"]), r["source"]) for r in lignes}
+        zones = {k: (a.get("nom"), a.get("delai"), b.get("delai"), s) for k, (a, b, s) in vus.items() if k[0] == "resto_zone"}
+        assert zones == {("resto_zone", str(ids["Trente-trois"])): ("Trente-trois", 33, 35, "migration"),
+                         ("resto_zone", str(ids["Six cents"])): ("Six cents", 600, None, "migration")}, zones
+        types = {k: (a.get("delai_annonce"), b.get("delai_annonce")) for k, (a, b, _) in vus.items() if k[0] == "resto_reglage_type"}
+        assert types == {("resto_reglage_type", f"{site}:emporter"): (33, 35)}, types
+        assert any("Pizzeria du compte rendu" in n and "Trente-trois" in n for n in notices), notices
+        # après la migration, une écriture ordinaire n'est plus attribuée à la migration
+        await c.execute("UPDATE mark.resto_zone SET delai = 40 WHERE id = $1", ids["Juste"])
+        assert await c.fetchval("SELECT count(*) FROM mark.resto_journal WHERE auteur = 'migration:075' AND ligne_id = $1", str(ids["Juste"])) == 0
     finally:
         await c.close()
