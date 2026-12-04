@@ -74,7 +74,7 @@ DONNEES: dict[str, Donnee] = {
         Donnee("carte.details", C, "Ingrédients, régimes, descriptions, formules, menus"),
         Donnee("offres", C, "Offres, ventes en plus et remises"),
         Donnee("precommande", C, "La précommande"),
-        Donnee("minutes_en_plus", C, "Les minutes en plus les soirs chargés, et la fin du service ce soir"),
+        Donnee("minutes_en_plus", C, "La capacité par quart d'heure, et la fin du service ce soir"),  # V-5 : plus de soirs chargés (retirés par la 074)
         Donnee("titres_et_alcool", C, "Plafond des titres-restaurant, alcool"),
         Donnee("tva", C, "La TVA"),
         Donnee("consigne_allergie", C, "La consigne d'allergie du restaurant, le halal"),
@@ -127,18 +127,13 @@ INVENTAIRE: dict[str, dict[str, tuple[str, str]]] = {
         "site_id": ID, "maj_le": DATE, "type": (A, "services"), "ouvert": (A, "services"), "delai_minimal": (B, "temps_de_preparation"),
         "delai_annonce": (B, "temps_de_preparation"), "planifiee_permise": (C, "precommande"), "jours_a_l_avance": (C, "precommande"),
         "fin_par_jour": (C, "precommande"), "annonce": (C, "precommande"), "capacite_quart_heure": (C, "minutes_en_plus"),
-        "minutes_ajoutees": (C, "minutes_en_plus"), "pause_jusqu_a": VIVANT, "ajout_jusqu_a": VIVANT,
-        "fin_aujourd_hui_a": VIVANT,
+        "pause_jusqu_a": VIVANT, "fin_aujourd_hui_a": VIVANT,  # V-5 (Evan, 02/12) : la durée ajoutée du type et son « jusqu'à », retirées par la 074
     },
     "resto_zone": {
         "id": ID, "site_id": ID, "ordre": ID, "maj_le": DATE, "couleur": _hors("couleur de l'écran"), "nom": (A, "zones.minimum"),
         "forme": (A, "zones.minimum"), "communes": (A, "zones.minimum"), "rayon_km": (A, "zones.minimum"), "cercle_km": (A, "zones.minimum"),
         "minimum": (A, "zones.minimum"), "frais": (B, "zones.frais_et_delai"), "delai": (B, "zones.frais_et_delai"), "exclues": (C, "zones.details"),
-        "gratuite_des": (C, "gratuite_livraison"), "minutes_ajoutees": (C, "minutes_en_plus"), "ajout_jusqu_a": VIVANT,
-    },
-    "resto_temps_recurrent": {
-        "id": ID, "site_id": ID, "maj_le": DATE, "type": (C, "minutes_en_plus"), "jours": (C, "minutes_en_plus"), "debut": (C, "minutes_en_plus"),
-        "fin": (C, "minutes_en_plus"), "minutes_ajoutees": (C, "minutes_en_plus"),
+        "gratuite_des": (C, "gratuite_livraison"),  # V-5 : les minutes ajoutées de la zone et la table des soirs chargés, retirées par la 074
     },
     "resto_service": {
         "id": ID, "site_id": ID, "maj_le": DATE, "nom": (B, "reservation.creneaux"), "jours": (B, "reservation.creneaux"),

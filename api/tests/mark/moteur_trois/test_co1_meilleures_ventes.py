@@ -113,12 +113,17 @@ async def test_migration_073(base_prete):
             await c.execute("UPDATE mark.resto_reglage SET meilleure_vente_semaines = $2 WHERE site_id = $1", site, bornes)
 
         sql = (DESCENTES / "073-descente.sql").read_text(encoding="utf-8")
+        # décor (L4-3) : la 074 est posée au-dessus ; les migrations plus hautes descendent d'abord (comme ``descendre_jusqu_a``), la 073 redevient la tête
+        tete = max(await versions())
+        for v in range(tete, 73, -1):
+            async with c.transaction():
+                await c.execute((DESCENTES / f"{v:03d}-descente.sql").read_text(encoding="utf-8"))
         for _ in range(2):  # la descente se rejoue sans erreur
             async with c.transaction():
                 await c.execute(sql)
             assert await colonne() is None
             assert 73 not in await versions()
-        assert await schema.appliquer_migrations(c) == [73]
+        assert await schema.appliquer_migrations(c) == list(range(73, tete + 1))  # décor (L4-3) : la 073, puis les plus hautes
         assert await colonne() is not None and 73 in await versions()
         assert await c.fetchval("SELECT meilleure_vente_semaines FROM mark.resto_reglage WHERE site_id = $1", site) == 4  # la ligne d'avant reprend le défaut
     finally:

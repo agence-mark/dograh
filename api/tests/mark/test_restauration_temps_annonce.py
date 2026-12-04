@@ -8,11 +8,11 @@ Calcul pur (``annonce_heure.py``, mécanisme commun) et vraie base (``restaurati
 | dite | « dans 30 minutes », « à 20 h 15 », « entre 20 h 15 et 20 h 30 » |
 | capacité | un quart plein pousse au suivant ; sans capacité réglée aucune attente ; borné |
 | le délai en entier | la livraison annonce le délai de SA zone, jamais « base + zone » (E-42) ; à emporter celui de son type |
-| durée ajoutée | par-dessus, par type, jusqu'à son heure ; s'éteint toute seule ; une commande déjà annoncée garde la sienne (E-05) |
+| le chiffre seul | V-5 : rien ne s'ajoute au chiffre, quelle que soit l'heure ; une commande déjà annoncée garde son heure quand le bouton change (E-05) |
 | trois formats | réglables par type, jusqu'à l'enregistrement : l'heure écrite et la phrase suivent |
 | capacité par quart d'heure | le second du quart plein est annoncé au quart suivant |
 | état par type | pause et reprise automatique, fin de service, zones annoncées, caisse qui porte l'état en lecture seule |
-| la puce | durée ajoutée, jusqu'à, pause (absente, levée, durée, heure, fin de journée) ; refusée quand la caisse porte l'état ; bornes ; journalisée |
+| la puce | le chiffre (TA-13), pause (absente, levée, durée, heure, fin de journée) ; refusée quand la caisse porte l'état ; bornes ; journalisée |
 | fin du service | lue dans les horaires de l'établissement |
 | cloisonnement | la zone d'un autre établissement n'est jamais utilisée ; la puce d'un établissement ne touche pas l'autre |
 """
@@ -105,7 +105,7 @@ def test_attente_par_quart_est_bornee():
 
 
 # --------------------------------------------------------------------------- #
-# En base : le délai en entier, la durée ajoutée, les formats, la capacité
+# En base : le délai en entier, le chiffre seul, les formats, la capacité
 # --------------------------------------------------------------------------- #
 
 
@@ -118,30 +118,30 @@ async def _reglage(commerce, **colonnes):
 async def test_la_livraison_annonce_le_delai_de_sa_zone_en_entier_jamais_une_addition(commerce):
     await _reglage(commerce, livraison={"delai_annonce": None})
     a = await annonce_pour(commerce.c, commerce.a, "livraison", JEUDI_MIDI, commerce.zones["Senlis"])
-    assert a["annonce"].minutes == 30 and a["delai_minutes"] == 30 and a["ajout_minutes"] == 0
+    assert a["annonce"].minutes == 30 and a["delai_minutes"] == 30 and "ajout_minutes" not in a  # V-5 (règle 2) : plus de durée ajoutée du tout
     proches = await annonce_pour(commerce.c, commerce.a, "livraison", JEUDI_MIDI, commerce.zones["Proches"])
     assert proches["annonce"].minutes == 40
     emporter = await annonce_pour(commerce.c, commerce.a, "emporter", JEUDI_MIDI)
     assert emporter["annonce"].minutes == 20  # le délai de SON type, pas celui d'une zone
 
 
-async def test_la_duree_ajoutee_vient_par_dessus_le_delai_de_la_zone_et_s_eteint_a_son_heure(commerce):
-    await _reglage(commerce, livraison={"minutes_ajoutees": 10, "ajout_jusqu_a": JEUDI_MIDI + timedelta(hours=1)})
+async def test_rien_ne_s_ajoute_au_chiffre_de_la_zone_quelle_que_soit_l_heure(commerce):
+    # V-5 (Evan, 02/12 ; fiche du temps d'attente, TA-3) : la durée ajoutée par-dessus le délai et son « jusqu'à » sont retirés (règle 2, attendu supprimé
+    # avec sa règle). Vérification de remplacement : le chiffre de la zone est annoncé seul, à midi comme une heure plus tard.
     a = await annonce_pour(commerce.c, commerce.a, "livraison", JEUDI_MIDI, commerce.zones["Senlis"])
-    assert (a["annonce"].minutes, a["delai_minutes"], a["ajout_minutes"]) == (40, 30, 10)
-    assert (await annonce_pour(commerce.c, commerce.a, "emporter", JEUDI_MIDI))["annonce"].minutes == 20  # par type : l'emporter n'est pas touché
+    assert (a["annonce"].minutes, a["delai_minutes"]) == (30, 30)
     apres = JEUDI_MIDI + timedelta(hours=1, minutes=1)
     with horloge.remplacer(commerce.base, apres):
         a = await annonce_pour(commerce.c, commerce.a, "livraison", apres, commerce.zones["Senlis"])
-    assert (a["annonce"].minutes, a["ajout_minutes"]) == (30, 0)  # s'éteint toute seule
+    assert (a["annonce"].minutes, a["delai_minutes"]) == (30, 30)
 
 
 async def test_une_commande_deja_annoncee_garde_son_heure_quand_la_puce_change(commerce):
     premiere = await enregistrer_commande(commerce.c, commerce.a, brouillon(), "relu-1")
     assert premiere.faits["heure_annoncee"] == JEUDI_MIDI + timedelta(minutes=20)
-    assert (await ecrire_temps(commerce.c, commerce.a, "emporter", 15)).statut == "OK"
+    assert (await ecrire_temps(commerce.c, commerce.a, "emporter", 35)).statut == "OK"  # décor (TA-13) : le bouton pose le chiffre 35 (avant : + 15)
     seconde = await enregistrer_commande(commerce.c, commerce.a, brouillon(appel_id="appel-2"), "relu-2")
-    assert seconde.faits["heure_annoncee"] == JEUDI_MIDI + timedelta(minutes=35)  # 20 + 15 : effet au changement seulement
+    assert seconde.faits["heure_annoncee"] == JEUDI_MIDI + timedelta(minutes=35)  # le nouveau chiffre : effet au changement seulement
     ecrite = await commerce.c.fetchval("SELECT heure_annoncee FROM mark.resto_commande WHERE numero = $1::uuid", premiere.faits["numero"])
     assert ecrite == JEUDI_MIDI + timedelta(minutes=20)
 
@@ -208,7 +208,7 @@ async def test_l_etat_par_type_rend_les_annonces_par_zone_et_les_types_dans_l_or
 
 
 async def test_la_pause_d_un_type_ferme_ce_type_et_reprend_toute_seule(commerce):
-    await ecrire_temps(commerce.c, commerce.a, "livraison", 0, pause={"minutes": 30})
+    await ecrire_temps(commerce.c, commerce.a, "livraison", pause={"minutes": 30})  # décor (TA-13) : la pause seule
     etat = await temps_par_type(commerce.c, commerce.a)
     liv = next(t for t in etat["types"] if t["type"] == "livraison")
     assert liv["ouvert"] is False and liv["raison"] == "pause_type" and liv["pause_jusqu_a"] == JEUDI_MIDI + timedelta(minutes=30)
@@ -232,32 +232,33 @@ async def test_la_caisse_qui_porte_l_etat_le_rend_en_lecture_seule(commerce):
 # --------------------------------------------------------------------------- #
 
 
-async def test_la_puce_pose_la_duree_ajoutee_jusqu_a_une_heure_et_la_remet_a_zero(commerce):
-    fin = JEUDI_MIDI + timedelta(hours=2)
-    r = await ecrire_temps(commerce.c, commerce.a, "emporter", 15, fin)
-    assert r.statut == "OK" and (r.faits["minutes_ajoutees"], r.faits["jusqu_a"], r.faits["pause_changee"]) == (15, fin, False)
-    ligne = await commerce.c.fetchrow("SELECT minutes_ajoutees, ajout_jusqu_a FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'", commerce.a)
-    assert (ligne["minutes_ajoutees"], ligne["ajout_jusqu_a"]) == (15, fin)
-    assert (await ecrire_temps(commerce.c, commerce.a, "emporter", 0)).statut == "OK"
-    ligne = await commerce.c.fetchrow("SELECT minutes_ajoutees, ajout_jusqu_a FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'", commerce.a)
-    assert (ligne["minutes_ajoutees"], ligne["ajout_jusqu_a"]) == (0, None)
+async def test_la_puce_pose_le_chiffre_et_le_remplace(commerce):
+    # TA-13 et V-5 (fiche du temps d'attente, lot TA-3) : attendu changé par décision (règle 2). La durée ajoutée, son « jusqu'à » et sa remise à zéro
+    # sont retirés ; vérification de remplacement : la puce pose LE CHIFFRE (``delai_annonce``) et le suivant le remplace.
+    r = await ecrire_temps(commerce.c, commerce.a, "emporter", 15)
+    assert r.statut == "OK" and (r.faits["minutes"], r.faits["pause_changee"]) == (15, False)
+    assert await commerce.c.fetchval("SELECT delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'", commerce.a) == 15
+    assert (await ecrire_temps(commerce.c, commerce.a, "emporter", 20)).statut == "OK"
+    assert await commerce.c.fetchval("SELECT delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'", commerce.a) == 20
 
 
 async def test_la_puce_cree_la_ligne_d_un_type_qui_n_en_a_pas(commerce):
     assert await commerce.c.fetchval("SELECT count(*) FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'sur_place'", commerce.a) == 0
     assert (await ecrire_temps(commerce.c, commerce.a, "sur_place", 5)).statut == "OK"
-    assert await commerce.c.fetchval("SELECT minutes_ajoutees FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'sur_place'", commerce.a) == 5
+    # TA-13 (règle 2) : la ligne créée porte le chiffre (avant : la durée ajoutée)
+    assert await commerce.c.fetchval("SELECT delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'sur_place'", commerce.a) == 5
 
 
 async def test_la_pause_absente_n_est_pas_touchee_levee_ou_posee(commerce):
-    await ecrire_temps(commerce.c, commerce.a, "livraison", 0, pause={"jusqu_a": JEUDI_MIDI + timedelta(hours=1)})
-    assert (await ecrire_temps(commerce.c, commerce.a, "livraison", 5)).faits["pause_changee"] is False  # pause absente : intacte
-    ligne = await commerce.c.fetchval("SELECT pause_jusqu_a FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'livraison'", commerce.a)
+    # décor (TA-13) : le chiffre est celui d'un type au chiffre (l'emporter) ; la livraison porte le sien par zone
+    await ecrire_temps(commerce.c, commerce.a, "emporter", pause={"jusqu_a": JEUDI_MIDI + timedelta(hours=1)})
+    assert (await ecrire_temps(commerce.c, commerce.a, "emporter", 5)).faits["pause_changee"] is False  # pause absente : intacte
+    ligne = await commerce.c.fetchval("SELECT pause_jusqu_a FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'", commerce.a)
     assert ligne == JEUDI_MIDI + timedelta(hours=1)
-    await ecrire_temps(commerce.c, commerce.a, "livraison", 5, pause=None)  # levée
-    assert await commerce.c.fetchval("SELECT pause_jusqu_a FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'livraison'", commerce.a) is None
-    await ecrire_temps(commerce.c, commerce.a, "livraison", 5, pause={})  # sans heure : jusqu'à la fin de la journée, jamais plus d'un jour
-    fin_de_journee = await commerce.c.fetchval("SELECT pause_jusqu_a FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'livraison'", commerce.a)
+    await ecrire_temps(commerce.c, commerce.a, "emporter", 5, pause=None)  # levée
+    assert await commerce.c.fetchval("SELECT pause_jusqu_a FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'", commerce.a) is None
+    await ecrire_temps(commerce.c, commerce.a, "emporter", 5, pause={})  # sans heure : jusqu'à la fin de la journée, jamais plus d'un jour
+    fin_de_journee = await commerce.c.fetchval("SELECT pause_jusqu_a FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'", commerce.a)
     assert fin_de_journee == datetime(2026, 11, 13, 0, 0, tzinfo=PARIS)
     _ = PAS_DE_CHANGEMENT
 
@@ -266,19 +267,23 @@ async def test_la_puce_est_refusee_quand_la_caisse_porte_l_etat_et_ne_change_rie
     await commerce.c.execute("INSERT INTO mark.resto_etat_caisse (site_id, mode, source) VALUES ($1, 'normal', 'caisse')", commerce.a)
     r = await ecrire_temps(commerce.c, commerce.a, "emporter", 15)
     assert r.statut == "REFUSEE" and r.faits["detail"] == "caisse_maitre" and "caisse" in r.suggestion
-    assert await commerce.c.fetchval("SELECT minutes_ajoutees FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'", commerce.a) == 0
+    # décor (TA-13) : la colonne du chiffre ; celui de la carte de référence (20) n'a pas bougé
+    assert await commerce.c.fetchval("SELECT delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'", commerce.a) == 20
 
 
 @pytest.mark.parametrize(
     "type_,minutes,kw",
     [
+        # TA-13 (règle 2) : les bornes du chiffre (5 à 240, pas de 5) remplacent celles de la durée ajoutée ; son « jusqu'à » est retiré (V-5)
         ("sur_la_lune", 5, {}),
-        ("emporter", -1, {}),
-        ("emporter", 241, {}),
+        ("emporter", -5, {}),
+        ("emporter", 3, {}),
+        ("emporter", 27, {}),
+        ("emporter", 245, {}),
         ("emporter", True, {}),
-        ("emporter", 5, {"jusqu_a": JEUDI_MIDI - timedelta(hours=1)}),
-        ("emporter", 5, {"jusqu_a": datetime(2026, 11, 12, 15, 0)}),
+        ("emporter", None, {}),
         ("reservation", 5, {}),
+        ("livraison", 5, {}),
         ("emporter", 5, {"pause": {"minutes": 0}}),
         ("emporter", 5, {"pause": {"minutes": 99999}}),
         ("emporter", 5, {"pause": {"jusqu_a": JEUDI_MIDI - timedelta(minutes=5)}}),
@@ -316,6 +321,7 @@ async def test_la_zone_d_un_autre_etablissement_n_est_jamais_utilisee_et_la_puce
     with pytest.raises(LookupError):
         await annonce_pour(commerce.c, commerce.a, "livraison", JEUDI_MIDI, commerce.zone_b)
     await ecrire_temps(commerce.c, commerce.a, "emporter", 30)
-    assert await commerce.c.fetchval("SELECT count(*) FROM mark.resto_reglage_type WHERE site_id = $1 AND minutes_ajoutees > 0", commerce.b) == 0
+    # décor (TA-13, règle 2) : le chiffre posé chez A ; celui de B ne bouge pas (la durée ajoutée n'existe plus, V-5)
+    assert await commerce.c.fetchval("SELECT count(*) FROM mark.resto_reglage_type WHERE site_id = $1 AND delai_annonce = 30", commerce.b) == 0
     etat_b = await temps_par_type(commerce.c, commerce.b)
-    assert next(t for t in etat_b["types"] if t["type"] == "emporter")["minutes_ajoutees"] == 0
+    assert next(t for t in etat_b["types"] if t["type"] == "emporter")["delai_minutes"] != 30

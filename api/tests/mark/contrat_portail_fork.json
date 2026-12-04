@@ -3727,20 +3727,6 @@
       "types": {
        "items": {
         "properties": {
-         "ajout_actif": {
-          "type": "integer"
-         },
-         "ajout_jusqu_a": {
-          "anyOf": [
-           {
-            "format": "date-time",
-            "type": "string"
-           },
-           {
-            "type": "null"
-           }
-          ]
-         },
          "annonce": {
           "anyOf": [
            {
@@ -3816,9 +3802,6 @@
            "duree"
           ],
           "type": "string"
-         },
-         "minutes_ajoutees": {
-          "type": "integer"
          },
          "ouvert": {
           "type": "boolean"
@@ -3946,9 +3929,7 @@
          }
         },
         "required": [
-         "ajout_actif",
          "format",
-         "minutes_ajoutees",
          "ouvert",
          "type"
         ],
@@ -10152,23 +10133,15 @@
   "corps": {
    "application/json": {
     "properties": {
-     "jusqu_a": {
+     "minutes": {
       "anyOf": [
        {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "const": "fin_du_service",
-        "type": "string"
+        "type": "integer"
        },
        {
         "type": "null"
        }
       ]
-     },
-     "minutes_ajoutees": {
-      "type": "integer"
      },
      "pause": {
       "anyOf": [
@@ -10212,6 +10185,16 @@
        "reservation"
       ],
       "type": "string"
+     },
+     "zone_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "required": [
@@ -10347,20 +10330,6 @@
       "types": {
        "items": {
         "properties": {
-         "ajout_actif": {
-          "type": "integer"
-         },
-         "ajout_jusqu_a": {
-          "anyOf": [
-           {
-            "format": "date-time",
-            "type": "string"
-           },
-           {
-            "type": "null"
-           }
-          ]
-         },
          "annonce": {
           "anyOf": [
            {
@@ -10436,9 +10405,6 @@
            "duree"
           ],
           "type": "string"
-         },
-         "minutes_ajoutees": {
-          "type": "integer"
          },
          "ouvert": {
           "type": "boolean"
@@ -10566,9 +10532,7 @@
          }
         },
         "required": [
-         "ajout_actif",
          "format",
-         "minutes_ajoutees",
          "ouvert",
          "type"
         ],

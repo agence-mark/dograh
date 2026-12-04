@@ -309,7 +309,7 @@ async def ecrire_les_zones(connexion: asyncpg.Connection, etablissement_id: int,
 
 _TYPE_PAR_DEFAUT = {
     "ouvert": True, "pause_jusqu_a": None, "fin_par_jour": {}, "planifiee_permise": False, "delai_minimal": 0, "jours_a_l_avance": 0,
-    "delai_annonce": None, "minutes_ajoutees": 0, "ajout_jusqu_a": None, "annonce": "duree",
+    "delai_annonce": None, "annonce": "duree",
 }
 _COLONNES_TYPE = ("ouvert", "fin_par_jour", "planifiee_permise", "delai_minimal", "jours_a_l_avance", "delai_annonce", "annonce")
 
@@ -339,11 +339,9 @@ async def reglages_pour_l_ecran(connexion: asyncpg.Connection, etablissement_id:
         # clôture lot 3, P14 (migration 072) : SMS et courriel d'alerte au restaurant, éteints par défaut ; le portail et le ticket des graves n'en dépendent pas
         "sms_au_restaurant": r["sms_au_restaurant"] if r else PAR_DEFAUT_DU_MODULE["sms_au_restaurant"],
         "courriel_au_restaurant": r["courriel_au_restaurant"] if r else PAR_DEFAUT_DU_MODULE["courriel_au_restaurant"],
+        # lot 4, L4-3 (R-G 2 de L4-2, P11 ; Q-N7 tranchée par Pierre le 04/12 : 1 à 4 semaines, défaut 4) : un chiffre du métier est un réglage visible
+        "meilleure_vente_semaines": r["meilleure_vente_semaines"] if r else PAR_DEFAUT_DU_MODULE["meilleure_vente_semaines"],
     }
-    recurrents = [
-        {"id": x["id"], "type": x["type"], "jours": sorted(x["jours"]), "debut": x["debut"].strftime("%H:%M"), "fin": x["fin"].strftime("%H:%M"), "minutes_ajoutees": x["minutes_ajoutees"]}
-        for x in await connexion.fetch("SELECT * FROM mark.resto_temps_recurrent WHERE site_id = $1 ORDER BY type, debut, id", etablissement_id)
-    ]
     envoi = await connexion.fetchrow(
         "SELECT texte, actif FROM mark.resto_envoi WHERE site_id = $1 AND type = 'sms' AND declencheur = $2 ORDER BY id LIMIT 1", etablissement_id, DECLENCHEUR_HEURE_CHANGEE
     )
@@ -352,7 +350,7 @@ async def reglages_pour_l_ecran(connexion: asyncpg.Connection, etablissement_id:
     horaires_fiche = await horaires_de_l_etablissement(connexion, etablissement_id)
     horaires_caisse = await connexion.fetchval("SELECT horaires FROM mark.resto_etat_caisse WHERE site_id = $1", etablissement_id)
     return {
-        "types": types, "reglage": reglage, "recurrents": recurrents, "fermetures": await _fermetures_a_venir(connexion, etablissement_id),
+        "types": types, "reglage": reglage, "fermetures": await _fermetures_a_venir(connexion, etablissement_id),
         "envoi_heure_changee": {"texte": envoi["texte"] if envoi else None, "actif": bool(envoi and envoi["actif"])},
         "seuils": dict(liaison) if liaison else None, "imprimante": dict(imprimante) if imprimante else None,
         "horaires_fiche": horaires_fiche, "horaires_caisse": json_lu(horaires_caisse),
@@ -361,7 +359,7 @@ async def reglages_pour_l_ecran(connexion: asyncpg.Connection, etablissement_id:
 
 async def ecrire_les_reglages(connexion: asyncpg.Connection, etablissement_id: int, changements: dict[str, Any], auteur: str) -> None:
     """Applique ce que l'écran a changé (``types``, ``reglage``, ``envoi_heure_changee``, ``seuils``, ``imprimante``), seulement les champs donnés, en
-    une transaction. L'état de la caisse (temps ajouté, pause) n'est pas ici : il passe par la puce du temps."""
+    une transaction. La pause d'un type n'est pas ici : elle passe par la puce du temps (``PUT …/temps``), qui porte aussi le bouton du chiffre (TA-13)."""
     async with connexion.transaction():
         await poser_session(connexion, "mark", auteur)
         for t in changements.get("types") or []:
@@ -383,8 +381,6 @@ async def ecrire_les_reglages(connexion: asyncpg.Connection, etablissement_id: i
             await connexion.execute("INSERT INTO mark.resto_reglage (site_id) VALUES ($1) ON CONFLICT DO NOTHING", etablissement_id)
             sets = ", ".join(f"{k} = ${i + 2}" for i, k in enumerate(reglage))
             await connexion.execute(f"UPDATE mark.resto_reglage SET {sets} WHERE site_id = $1", etablissement_id, *reglage.values())
-        if changements.get("recurrents") is not None:
-            await _ecrire_les_recurrents(connexion, etablissement_id, changements["recurrents"])
         if changements.get("fermetures") is not None:
             await _ecrire_les_fermetures(connexion, etablissement_id, changements["fermetures"])
         envoi = changements.get("envoi_heure_changee")
@@ -443,28 +439,7 @@ async def _ecrire_les_fermetures(connexion: asyncpg.Connection, etablissement_id
             await connexion.execute("UPDATE mark.fermeture SET du = $3, au = $4, motif = $5 WHERE site_id = $1 AND id = $2", etablissement_id, f["id"], debut, fin, f.get("motif"))
 
 
-async def _ecrire_les_recurrents(connexion: asyncpg.Connection, etablissement_id: int, recurrents: list[dict[str, Any]]) -> None:
-    """Remplace la liste des soirs toujours chargés : une ligne avec son ``id`` est mise à jour, sans ``id`` créée, une absente retirée."""
-    gardees = {r["id"] for r in recurrents if r.get("id") is not None}
-    existantes = {x["id"] for x in await connexion.fetch("SELECT id FROM mark.resto_temps_recurrent WHERE site_id = $1", etablissement_id)}
-    if gardees - existantes:
-        raise ZoneInconnue(sorted(gardees - existantes))
-    await connexion.execute("DELETE FROM mark.resto_temps_recurrent WHERE site_id = $1 AND id <> ALL($2::bigint[])", etablissement_id, list(gardees))
-    for r in recurrents:
-        valeurs = (r["type"], sorted(set(r["jours"])), time.fromisoformat(r["debut"]), time.fromisoformat(r["fin"]), r["minutes_ajoutees"])
-        if r.get("id") is None:
-            await connexion.execute(
-                "INSERT INTO mark.resto_temps_recurrent (site_id, type, jours, debut, fin, minutes_ajoutees) VALUES ($1, $2, $3, $4, $5, $6)", etablissement_id, *valeurs
-            )
-        else:
-            await connexion.execute(
-                "UPDATE mark.resto_temps_recurrent SET type = $3, jours = $4, debut = $5, fin = $6, minutes_ajoutees = $7 WHERE site_id = $1 AND id = $2",
-                etablissement_id, r["id"], *valeurs,
-            )
-
-
 _OBJETS_DITS = {
-    "resto_temps_recurrent": "Temps d'attente récurrent",
     "resto_reglage_type": "Type de commande", "resto_reglage": "Réglages du module", "resto_zone": "Livraison · zone", "resto_envoi": "Envoi SMS",
     "resto_rupture": "Rupture", "resto_surcouche": "Carte · surcouche", "resto_produit": "Carte · produit", "resto_declinaison": "Carte · prix",
     "resto_etat_caisse": "État de la caisse", "resto_liaison": "Liaison à la caisse", "resto_remise": "Remise", "resto_table": "Salle · table",

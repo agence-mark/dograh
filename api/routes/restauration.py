@@ -12,7 +12,8 @@
   de la personne qu'il sert ; sans ``role`` : ``equipe``.
 - Aucune connexion de base n'est gardée pendant que le flux dure.
 
-``GET`` et ``PUT /restauration/etablissements/{etablissement_id}/temps`` (lot 6) : la puce du temps du portail. Lire = voir les conversations ;
+``GET`` et ``PUT /restauration/etablissements/{etablissement_id}/temps`` (lot 6 ; TA-13, le bouton : le chiffre d'un type ou d'une zone, V-5) : la puce du
+temps du portail. Une zone est relue contre l'établissement (404 sinon) ; elle ne vient jamais de la caisse (TA-4). Lire = voir les conversations ;
 écrire = l'écriture du portail (``portail.ecrire`` pour une clé). L'établissement est relu contre la base de l'organisation de la requête (404
 sinon, sans dire pourquoi) ; l'écriture est journalisée avec son auteur, diffusée sur le flux (``temps.change``) et refusée quand la caisse porte
 l'état (409 : la puce l'affiche sans le modifier, E-49).
@@ -43,9 +44,9 @@ from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from api.db.bases_clients.restauration_commande import STATUTS_DU_PORTAIL
-from api.db.bases_clients.restauration_commun import etablissements_existants
+from api.db.bases_clients.restauration_commun import Resultat, etablissements_existants
 from api.db.bases_clients.restauration_signalement_carte import signalements_de_la_carte
-from api.db.bases_clients.restauration_temps import PAS_DE_CHANGEMENT, ecrire_temps, fin_du_service, temps_par_type
+from api.db.bases_clients.restauration_temps import PAS_DE_CHANGEMENT, ecrire_chiffre_de_la_zone, ecrire_temps, temps_par_type
 from api.db.models import UserModel
 from api.routes.restauration_base import base_de_l_etablissement, connexion_de_l_etablissement, connexion_de_l_organisation, refus
 from api.schemas.restauration import TempsDemande, TempsRendu
@@ -115,24 +116,35 @@ async def get_temps(etablissement_id: int, user: UserModel = Depends(get_user_wi
 
 @router.put("/etablissements/{etablissement_id}/temps", response_model=TempsRendu)
 async def put_temps(etablissement_id: int, corps: TempsDemande, user: UserModel = Depends(get_user_with_selected_organization)) -> TempsRendu:
-    """Set the time added on top of an order type (and its pause). Refused (409) when the till carries the state: the chip shows it, never changes it."""
+    """Set the announced waiting time (the button: 5 to 240 minutes, step 5) of an order type, or of a delivery zone with ``zone_id``, and the type's pause.
+    Refused (409) when the till carries the state of the type: the chip shows it, never changes it. A zone is never carried by the till."""
     async with base_de_l_etablissement(user.selected_organization_id, etablissement_id) as connexion:
-        jusqu_a = corps.jusqu_a
-        if jusqu_a == "fin_du_service":
-            jusqu_a = await fin_du_service(connexion, etablissement_id)
-        pause = PAS_DE_CHANGEMENT
-        if "pause" in corps.model_fields_set:
-            pause = None if corps.pause is None else corps.pause.model_dump(exclude_none=True)
-        r = await ecrire_temps(
-            connexion, etablissement_id, corps.type, corps.minutes_ajoutees, jusqu_a, pause, source="portail", auteur=rattachement.auteur_de(user)
-        )
+        auteur = rattachement.auteur_de(user)
+        if corps.zone_id is not None:
+            r = await _chiffre_de_la_zone(connexion, etablissement_id, corps, auteur)
+        else:
+            pause = PAS_DE_CHANGEMENT
+            if "pause" in corps.model_fields_set:
+                pause = None if corps.pause is None else corps.pause.model_dump(exclude_none=True)
+            r = await ecrire_temps(connexion, etablissement_id, corps.type, corps.minutes, pause, source="portail", auteur=auteur)
         if r.statut == "REFUSEE":
             raise refus(409, "The state is carried by the till: it is shown here and changed there.")
+        if r.statut == "INTROUVABLE":
+            raise refus(404, "Zone not found.")
         if r.statut != "OK":
             raise refus(422, f"Invalid value: {r.manque or 'request'}.")
         rendu = TempsRendu.model_validate(await temps_par_type(connexion, etablissement_id))
     await flux.emettre(user.selected_organization_id, etablissement_id, "temps.change", {"type": corps.type})
     return rendu
+
+
+async def _chiffre_de_la_zone(connexion, etablissement_id: int, corps: TempsDemande, auteur: str):
+    """Le bouton d'une zone : la livraison seulement, un chiffre donné, jamais une pause (la pause est celle du type, envoyée sans zone)."""
+    if corps.type != "livraison" or "pause" in corps.model_fields_set:
+        return Resultat("ARGUMENT_INVALIDE", manque="zone_id" if corps.type != "livraison" else "pause")
+    if corps.minutes is None:
+        return Resultat("ARGUMENT_INVALIDE", manque="minutes")
+    return await ecrire_chiffre_de_la_zone(connexion, etablissement_id, corps.zone_id, corps.minutes, source="portail", auteur=auteur)
 
 
 # --------------------------------------------------------------------------- les règles de la carte à préciser (chantier Partie 1, lot 8, E29)

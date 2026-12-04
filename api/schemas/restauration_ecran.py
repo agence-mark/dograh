@@ -239,8 +239,6 @@ class TypeReglage(BaseModel):
     delai_minimal: int = 0
     jours_a_l_avance: int = 0
     delai_annonce: int | None = None
-    minutes_ajoutees: int = 0
-    ajout_jusqu_a: datetime | None = None
     annonce: Annonce = "duree"
 
 
@@ -294,6 +292,8 @@ class ReglageDuModule(BaseModel):
         default=False, description="Les alertes au restaurant partent aussi par SMS aux personnes de l'équipe marquées destinataires. Éteint par défaut : le portail montre toujours tout.")
     courriel_au_restaurant: bool = Field(
         default=False, description="Les alertes au restaurant partent aussi par courriel aux adresses de notification. Éteint par défaut : le portail montre toujours tout.")
+    meilleure_vente_semaines: int = Field(
+        default=4, description="Sur combien de semaines de ventes la meilleure vente de chaque catégorie se calcule (conseil au client qui hésite, D3 d'Evan ; 1 à 4, Q-N7).")
 
 
 class ReglageChange(BaseModel):
@@ -319,30 +319,12 @@ class ReglageChange(BaseModel):
     communes_livrees_max: int | None = Field(default=None, ge=1, le=20)  # idem
     sms_au_restaurant: bool | None = None  # clôture lot 3, P14 (migration 072) : éteint par défaut ; un null explicite est refusé (422), comme au lot 6
     courriel_au_restaurant: bool | None = None  # idem
+    meilleure_vente_semaines: int | None = Field(default=None, ge=1, le=4)  # les bornes de la migration 073 (L4-2 ; Q-N7 tranchée par Pierre le 04/12) ; hors bornes : 422, jamais 500
 
     @model_validator(mode="after")
     def _pas_de_null_sur_une_colonne_non_nulle(self):
         """Un champ absent ne change rien ; un ``null`` EXPLICITE écrirait NULL dans une colonne NOT NULL (erreur 500). Seul ``plafond_titre_restaurant`` est nullable (« aucun plafond »)."""
         _refuser_les_null(self, frozenset({"plafond_titre_restaurant"}))
-        return self
-
-
-class TempsRecurrent(BaseModel):
-    """Un soir toujours chargé : des minutes ajoutées par-dessus le délai d'un type, ces jours (1 = lundi), dans cette plage (heure locale)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: int | None = None
-    type: Literal["emporter", "livraison", "sur_place"]
-    jours: list[Literal[1, 2, 3, 4, 5, 6, 7]] = Field(min_length=1, max_length=7)
-    debut: str = Field(pattern=HEURE)
-    fin: str = Field(pattern=HEURE)
-    minutes_ajoutees: int = Field(ge=1, le=240)
-
-    @model_validator(mode="after")
-    def _plage(self):
-        if self.fin <= self.debut:
-            raise ValueError("fin must be after debut")
         return self
 
 
@@ -427,7 +409,6 @@ class SourceDeObjet(BaseModel):
 class ReglagesRendus(BaseModel):
     types: list[TypeReglage]
     reglage: ReglageDuModule
-    recurrents: list[TempsRecurrent] = Field(default_factory=list, description="Les soirs toujours chargés (minutes ajoutées certains jours, dans une plage).")
     fermetures: list[FermetureExceptionnelle] = Field(default_factory=list, description="Les fermetures exceptionnelles en cours ou à venir.")
     envoi_heure_changee: EnvoiHeureChangee
     seuils: Seuils | None = Field(default=None, description="Vide : aucune caisse n'est reliée.")
@@ -444,7 +425,6 @@ class ReglagesChanges(BaseModel):
 
     types: list[TypeChange] | None = Field(default=None, max_length=4)
     reglage: ReglageChange | None = None
-    recurrents: list[TempsRecurrent] | None = Field(default=None, max_length=30, description="Remplace la liste des soirs chargés (absente : intacte).")
     fermetures: list[FermetureExceptionnelle] | None = Field(default=None, max_length=60, description="Remplace la liste des fermetures en cours ou à venir (absente : intacte).")
     envoi_heure_changee: EnvoiChange | None = None
     seuils: SeuilsChanges | None = None

@@ -306,8 +306,6 @@ async def put_reglages(etablissement_id: int, corps: ReglagesChanges, user: User
         changements["reglage"] = corps.reglage.model_dump(exclude_unset=True)
     if corps.types is not None:
         changements["types"] = [t.model_dump(exclude_unset=True) for t in corps.types]
-    if corps.recurrents is not None:
-        changements["recurrents"] = [r.model_dump() for r in corps.recurrents]
     if corps.fermetures is not None:
         changements["fermetures"] = [f.model_dump() for f in corps.fermetures]
     for cle in ("envoi_heure_changee", "seuils", "imprimante"):

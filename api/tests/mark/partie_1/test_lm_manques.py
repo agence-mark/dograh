@@ -2,6 +2,10 @@
 et la fin du service pour aujourd'hui (E6), sans changer le contrat avec le modèle (E7). Lignes LM-01 à LM-07 du registre.
 
 Chaque test a été vu rouge sur ``81081df3`` (sans la migration 045 ni ses règles).
+
+V-5 (Evan, 02/12 ; fiche du temps d'attente, lot TA-3, L4-3) : les minutes ajoutées par zone (E5) sont retirées avec la règle (migration 074). LM-01 et
+LM-02 (« + X min jusqu'à » de la zone, additionné au reste) sont supprimés avec elle (règle 2) ; LM-02 et LM-03 vérifient à la place le chiffre de la
+zone, seul, et son écriture par la couche d'accès (TA-13) ; LM-07 voit les colonnes de la 045 jusqu'à la 073, retirées par la 074.
 """
 
 from __future__ import annotations
@@ -34,56 +38,39 @@ async def _dit(e, zone_id: int, moment: datetime) -> int:
     return (await temps.annonce_pour(e.monde.c, e.monde.a, "livraison", moment, zone_id))["annonce"].minutes
 
 
-# --------------------------------------------------------------------------- E5 : minutes ajoutées par zone de livraison
+# --------------------------------------------------------------------------- E5 : le chiffre de chaque zone de livraison (TA-13, V-5)
 
 
-async def test_lm01_minutes_ajoutees_par_zone_avec_leur_jusqu_a(essai_de):
-    """LM-01 (E5) : zone de Senlis (30 min) à +0, zone de Chantilly (50 min) à +30 jusqu'à 13 h : l'agent annonce 30 et 80 minutes ; une fois le
-    « jusqu'à » passé, 50."""
+async def test_lm02_le_chiffre_de_zone_est_annonce_seul(essai_de):
+    """LM-02 (V-5, règle 2 : remplace l'addition « zone + minutes de la zone + minutes du type + soir chargé ») : le délai dit d'une livraison est le chiffre
+    de SA zone, seul ; une zone ne touche jamais une autre zone ni l'emporter."""
     e = await essai_de("casa-italia")
     senlis, chantilly = await _zones(e)
     assert (senlis["delai"], chantilly["delai"]) == (30, 50)
     midi = datetime(2026, 11, 12, 12, 0, tzinfo=PARIS)
-    await e.monde.c.execute("UPDATE mark.resto_zone SET minutes_ajoutees = 30, ajout_jusqu_a = $2 WHERE id = $1", chantilly["id"], midi + timedelta(hours=1))
+    assert await _dit(e, chantilly["id"], midi) == 50
     assert await _dit(e, senlis["id"], midi) == 30
-    assert await _dit(e, chantilly["id"], midi) == 80
-    assert await _dit(e, chantilly["id"], midi + timedelta(hours=1, minutes=1)) == 50
-
-
-async def test_lm02_le_delai_de_zone_s_ajoute_au_reste(essai_de):
-    """LM-02 (E5) : le délai dit vaut le délai de la zone + ses minutes + les minutes du type (la puce) + celles d'un soir chargé, comme aujourd'hui ;
-    les minutes d'une zone ne touchent jamais une autre zone ni l'emporter."""
-    e = await essai_de("casa-italia")
-    senlis, chantilly = await _zones(e)
-    midi = datetime(2026, 11, 12, 12, 0, tzinfo=PARIS)
-    await e.monde.c.execute("UPDATE mark.resto_zone SET minutes_ajoutees = 30 WHERE id = $1", chantilly["id"])
-    await e.monde.c.execute("UPDATE mark.resto_reglage_type SET minutes_ajoutees = 10 WHERE site_id = $1 AND type = 'livraison'", e.monde.a)
-    await e.monde.c.execute(
-        "INSERT INTO mark.resto_temps_recurrent (site_id, type, jours, debut, fin, minutes_ajoutees) VALUES ($1, 'livraison', '{4}', '11:00', '14:00', 5)", e.monde.a
-    )
-    assert await _dit(e, chantilly["id"], midi) == 50 + 30 + 10 + 5
-    assert await _dit(e, senlis["id"], midi) == 30 + 10 + 5
     _geste(e.monde.c)
     emporter = await temps.annonce_pour(e.monde.c, e.monde.a, "emporter", midi)
-    assert emporter["ajout_minutes"] == 0, emporter
+    assert "ajout_minutes" not in emporter, emporter
 
 
-async def test_lm03_les_minutes_de_zone_s_ecrivent_par_la_couche_d_acces(essai_de):
-    """LM-03 (E5) : l'écriture passe par la couche d'accès, bornée comme la puce du type (0 à 240), jamais sur la zone d'un autre établissement ; la
-    puce du temps rend les minutes de chaque zone et leur « jusqu'à »."""
+async def test_lm03_le_chiffre_de_zone_s_ecrit_par_la_couche_d_acces(essai_de):
+    """LM-03 (TA-13, règle 2 : remplace l'écriture des minutes ajoutées de la zone) : le chiffre d'une zone s'écrit par la couche d'accès, borné comme le
+    bouton du type (5 à 240, pas de 5), jamais sur la zone d'un autre établissement ; la puce du temps rend le chiffre de chaque zone et l'annonce le suit."""
     e = await essai_de("casa-italia")
     senlis, chantilly = await _zones(e)
     autre = await essai_de("kebab-demo")
     zone_d_un_autre = (await _zones(autre))[0]["id"]
-    jusqu_a = datetime(2026, 11, 12, 13, 0, tzinfo=PARIS)
-    assert (await temps.ecrire_ajout_de_la_zone(e.monde.c, e.monde.a, chantilly["id"], 30, jusqu_a)).statut == "OK"
-    assert (await temps.ecrire_ajout_de_la_zone(e.monde.c, e.monde.a, chantilly["id"], 241)).statut == "ARGUMENT_INVALIDE"
-    assert (await temps.ecrire_ajout_de_la_zone(e.monde.c, e.monde.a, zone_d_un_autre, 30)).statut == "INTROUVABLE"
+    assert (await temps.ecrire_chiffre_de_la_zone(e.monde.c, e.monde.a, chantilly["id"], 80)).statut == "OK"
+    assert (await temps.ecrire_chiffre_de_la_zone(e.monde.c, e.monde.a, chantilly["id"], 245)).statut == "ARGUMENT_INVALIDE"
+    assert (await temps.ecrire_chiffre_de_la_zone(e.monde.c, e.monde.a, chantilly["id"], 82)).statut == "ARGUMENT_INVALIDE"
+    assert (await temps.ecrire_chiffre_de_la_zone(e.monde.c, e.monde.a, zone_d_un_autre, 30)).statut == "INTROUVABLE"
     _geste(e.monde.c)
     puce = await temps.temps_par_type(e.monde.c, e.monde.a, datetime(2026, 11, 12, 12, 0, tzinfo=PARIS))
     par_zone = {z["zone_id"]: z for z in next(t for t in puce["types"] if t["type"] == "livraison")["par_zone"]}
-    assert (par_zone[chantilly["id"]]["minutes_ajoutees"], par_zone[chantilly["id"]]["ajout_jusqu_a"]) == (30, jusqu_a)
-    assert par_zone[chantilly["id"]]["annonce"]["minutes"] == 80 and par_zone[senlis["id"]]["minutes_ajoutees"] == 0
+    assert (par_zone[chantilly["id"]]["delai_zone"], par_zone[chantilly["id"]]["annonce"]["minutes"]) == (80, 80)
+    assert (par_zone[senlis["id"]]["delai_zone"], par_zone[senlis["id"]]["annonce"]["minutes"]) == (30, 30)
 
 
 # --------------------------------------------------------------------------- E6 : fin du service pour aujourd'hui
@@ -160,7 +147,8 @@ async def test_lm06_la_fin_d_aujourd_hui_s_ecrit_par_la_couche_d_acces(essai_de)
 
 
 async def test_lm07_migration_045_montee_descente(base_prete):
-    """LM-07 : la 045 monte, descend et remonte (deux fois, rejouable) ; une seule tête (la 045 n'est plus la dernière : les lots 15 et 16 ont posé la 046 et la 047)."""
+    """LM-07 : la 045 monte, descend et remonte (deux fois, rejouable) ; une seule tête (la 045 n'est plus la dernière : les lots 15 et 16 ont posé la 046 et la 047).
+    V-5 (règle 2, décor) : la 074 retire ces colonnes ; elles se voient donc à la 073 (la 074 descendue), plus en tête."""
     from api.db.bases_clients import connexion as schema
 
     async def presentes(c) -> list[bool]:
@@ -170,11 +158,13 @@ async def test_lm07_migration_045_montee_descente(base_prete):
     assert schema.version_attendue() >= 45
     c = await schema.connecter_proprietaire(base_prete)
     try:
-        assert all(await presentes(c))
+        assert not any(await presentes(c))  # V-5 : retirées par la 074
         for _ in range(2):
+            await descendre_jusqu_a(c, 74)
+            assert all(await presentes(c))  # la 045 les porte jusqu'à la 073
             await descendre_jusqu_a(c, 45)
             assert not any(await presentes(c)) and 45 not in [r["version"] for r in await c.fetch("SELECT version FROM mark.schema_version")]
             assert 45 in await schema.appliquer_migrations(c)
-            assert all(await presentes(c))
+            assert not any(await presentes(c))  # la 074 les retire de nouveau
     finally:
         await c.close()
