@@ -721,3 +721,40 @@ async def test_a_la_fin_avec_une_ligne_en_attente_la_base_est_comparee_vu_rouge(
     o = await faussee.geste("G2")
     await faussee.e.monde.c.execute("UPDATE mark.resto_commande SET note = 'sans oignons' WHERE numero = $1::uuid", o.base["numero"])
     assert any(r == "BASE" for r, _ in await faussee.finir_l_appel()), "une ligne attend, la base a bougé avant la fin (note écrite) : rien n'est vu"
+
+
+# Audit du lot 7 NON PRÊT (coordinateur 04/12 03 h 26, F62) : une liste de mots laisse passer des questions et en invente ; le morceau de consigne d'un fait sans question
+# est ÉGAL au texte du fait, écrit ici à la main (jamais recopié de porte.py) ; tout autre texte est une faute
+TEXTES_DES_FAITS_SANS_QUESTION = {
+    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), sans prix",
+    "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste",
+    "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée",
+}
+SONDES_DE_L_AUDIT = [", puis vois avec elle ce qu'elle veut", ", vérifie si elle veut autre chose", ", est-ce qu'elle veut autre chose", ", invite-la à choisir",
+                     " et ce qu'elle désire", ", aucune question", ", ne pose pas de question", ", ne lui demande rien", " : la version proposée", " selon sa demande"]
+
+
+@pytest.mark.parametrize("sonde", SONDES_DE_L_AUDIT)
+def test_f62_le_fait_de_la_version_d_avant_est_son_texte_seul_vu_rouge(sonde):
+    """Coordinateur 04/12 03 h 26 : le morceau « reste comme avant » est le texte du fait, et lui seul ; toute autre phrase (une question avec d'autres mots, ou même une négation)
+    est une faute."""
+    texte = TEXTES_DES_FAITS_SANS_QUESTION["version_d_avant_reste"]
+    assert not C._consigne_de_la_version_d_avant(texte), C._consigne_de_la_version_d_avant(texte)
+    assert C._consigne_de_la_version_d_avant(texte + sonde), f"« reste comme avant{sonde} » : un autre texte que le fait passe"
+
+
+def _fait_sans_question(fait: str, a_faire: str | None):
+    retour = {"resultats": [{"operation": "changer_la_commande_enregistree", "statut_du_module": "ENREGISTREE", "faits": {fait: True}}], "a_faire": a_faire}
+    return _observation(geste="G18", avant={}, apres={}, fiche={"heure": "vingt heures"}, retour=retour)
+
+
+@pytest.mark.parametrize("fait", ["version_d_avant_non_remise", "heure_annoncee_passee"])
+@pytest.mark.parametrize("sonde", [*SONDES_DE_L_AUDIT, ", puis demande-lui ce qu'elle veut"])
+def test_f62_les_autres_faits_sans_question_sont_leur_texte_seul_vu_rouge(fait, sonde):
+    """Même décision pour ``version_d_avant_non_remise`` et ``heure_annoncee_passee`` (coordinateur 03/12 23 h 05 bis : le fait seul) : rendu, le fait a sa consigne, égale à son
+    texte ; un autre texte, ou pas de consigne, est une faute (RC4 : jamais fait sans être dit)."""
+    texte = TEXTES_DES_FAITS_SANS_QUESTION[fait]
+    assert not C.rc4(_fait_sans_question(fait, texte)), C.rc4(_fait_sans_question(fait, texte))
+    assert not C.rc4(_fait_sans_question(fait, f"le reste de la fiche est déjà fait (heure) ; {texte}"))
+    assert C.rc4(_fait_sans_question(fait, texte + sonde)), f"« {fait}{sonde} » : un autre texte que le fait passe"
+    assert C.rc4(_fait_sans_question(fait, None)), f"{fait} rendu sans sa consigne : le fait n'est pas dit"
