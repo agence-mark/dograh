@@ -1,0 +1,85 @@
+"""[.mark] Lot 4, L4-1 (TA-1) : la barrière des chiffres apprend les durées en mots (fiche ``temps-d-attente-et-conseil-fiche.md`` TA-10, § 1.5 T4 et T5).
+
+| Test | Ce qu'il prouve |
+|---|---|
+| T4 ``test_duree_en_mots_couverte`` | « environ trois quarts d'heure » passe quand 45 est un fait du tour, reste retenue quand le fait est 35 ou absent (règle de VALEUR) |
+| T5 ``test_table_et_motif_d_accord`` | chaque entrée de ``DUREES_EN_MOTS`` (la seule table, piège 9) est reconnue par ``_DUREE_EN_MOTS`` |
+| ``test_phrases_de_d5_passent_avec_leurs_faits`` | piège 21 : les phrases-exemples de D5 (§ 1.1) passent la barrière avec les faits prévus (TA-9 : ``delai_minutes``, ``quand_dit``), INV-5 |
+| ``test_une_duree_non_couverte_reste_retenue`` | rien ne s'affaiblit : une durée plus longue non couverte n'est pas avalée par une plus courte couverte ; un autre chiffre de la phrase reste retenu |
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from api.services.actions_communes.barriere_des_chiffres import (
+    _DUREE_EN_MOTS,
+    DUREES_EN_MOTS,
+    chiffre_dans_la_phrase,
+    sans_durees_couvertes,
+)
+from api.services.actions_communes.forme import norm
+
+PHRASE_D_EVAN = "Comptez environ trois quarts d'heure, vers dix-neuf heures quarante-cinq."
+
+
+def test_duree_en_mots_couverte():
+    assert not chiffre_dans_la_phrase("Comptez environ trois quarts d'heure.", faits={"delai_minutes": 45})
+    assert chiffre_dans_la_phrase("Comptez environ trois quarts d'heure.", faits={"delai_minutes": 35})
+    assert chiffre_dans_la_phrase("Comptez environ trois quarts d'heure.")  # aucun fait : retenue comme avant (Pierre 12, P1)
+    # Le rejeu du 01/12 (fiche § 1.3 point 9), les mêmes faits : la phrase d'Evan était retenue, elle passe.
+    faits_du_rejeu = {"delai_minutes": 45, "heure": 19, "minute": 45}
+    assert not chiffre_dans_la_phrase(PHRASE_D_EVAN, faits=faits_du_rejeu)
+    assert not chiffre_dans_la_phrase("Comptez environ quarante-cinq minutes, vers dix-neuf heures quarante-cinq.", faits=faits_du_rejeu)
+    assert not chiffre_dans_la_phrase("Comptez une demi-heure.", faits={"delai_minutes": 30})
+    assert not chiffre_dans_la_phrase("Vers vingt heures.", faits={"heure": 20, "minute": 0})
+
+
+@pytest.mark.parametrize("cle", sorted(DUREES_EN_MOTS))
+def test_table_et_motif_d_accord(cle):
+    assert _DUREE_EN_MOTS.search(norm(cle)), cle  # la barrière retient chaque durée de la table quand aucun fait ne la couvre
+    assert norm(cle) == cle  # la table est écrite sous la forme normalisée (une seule norme, ``forme.norm``)
+    assert chiffre_dans_la_phrase(f"Comptez {cle}.")
+    assert not chiffre_dans_la_phrase(f"Comptez {cle}.", faits={"delai_minutes": DUREES_EN_MOTS[cle]})
+
+
+def test_table_des_durees():
+    assert DUREES_EN_MOTS == {
+        "un quart d heure": 15, "une demi heure": 30, "demi heure": 30, "trois quarts d heure": 45,
+        "une heure": 60, "une heure et quart": 75, "une heure et demie": 90,
+    }  # TA-10 : la table de la fiche, une seule (piège 9)
+
+
+@pytest.mark.parametrize(
+    ("phrase", "faits"),
+    [
+        (PHRASE_D_EVAN, {"mode": "emporter", "delai_minutes": 45, "delai_renseigne": True, "quand_dit": "dix-neuf heures quarante-cinq"}),
+        ("Environ une heure, vers vingt heures trente.", {"mode": "livraison", "delai_minutes": 60, "delai_renseigne": True, "quand_dit": "vingt heures trente"}),
+        ("C'est noté, elle sera prête vers vingt heures, environ trente-cinq minutes.", {"delai_minutes": 35, "delai_renseigne": True, "quand_dit": "vingt heures"}),
+        ("Comptez environ trois quarts d’heure, vers dix-neuf heures quarante-cinq.", {"delai_minutes": 45, "quand_dit": "dix-neuf heures quarante-cinq"}),  # apostrophe typographique
+        ("Une heure et quart environ, vers vingt heures trente-cinq.", {"delai_minutes": 75, "quand_dit": "vingt heures trente-cinq"}),
+    ],
+)
+def test_phrases_de_d5_passent_avec_leurs_faits(phrase, faits):
+    assert not chiffre_dans_la_phrase(phrase, faits=faits), phrase
+
+
+def test_une_duree_non_couverte_reste_retenue():
+    # Une durée plus longue que le fait n'est pas couverte par sa partie courte : « une heure et demie » avec 60 reste retenue.
+    assert chiffre_dans_la_phrase("Comptez une heure et demie.", faits={"delai_minutes": 60})
+    assert chiffre_dans_la_phrase("Comptez une heure et quart.", faits={"delai_minutes": 60})
+    assert chiffre_dans_la_phrase("Comptez un quart d'heure.", faits={"delai_minutes": 45})
+    # La durée couverte, mais une heure que les faits ne portent pas : retenue (D57, valeurs dites).
+    assert chiffre_dans_la_phrase(PHRASE_D_EVAN, faits={"delai_minutes": 45, "quand_dit": "vingt heures"})
+    # La durée couverte, mais un prix que rien ne porte : retenue (le signe € n'est pas perdu en route).
+    assert chiffre_dans_la_phrase("Trois quarts d'heure, et c'est 12 €.", faits={"delai_minutes": 45})
+    assert chiffre_dans_la_phrase("Trois quarts d'heure, et c'est douze €.", faits={"delai_minutes": 45})
+    # « vingt et une heures » n'est pas la durée « une heure ».
+    assert chiffre_dans_la_phrase("Vers vingt et une heures.", faits={"delai_minutes": 60})
+    assert chiffre_dans_la_phrase("Vers vingt et une heure.", faits={"delai_minutes": 60})
+
+
+def test_sans_durees_couvertes():
+    assert sans_durees_couvertes("Comptez 12 € et trois quarts d'heure.", ["45"]).split() == ["Comptez", "12", "€", "et", "."]
+    assert sans_durees_couvertes("Comptez trois quarts d'heure.", ["35"]) == "Comptez trois quarts d'heure."  # rien de couvert : le texte tel quel
+    assert sans_durees_couvertes("Une demi-heure.", ["30"]).strip() == "."
