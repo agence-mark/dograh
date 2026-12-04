@@ -187,16 +187,25 @@ def test_inventaire_aucune_marque_d_alerte_hors_de_la_porte():
     assert hasattr(EC, "marquer_puis_alerter")
 
 
-def test_inventaire_la_porte_est_utilisee_aux_dix_endroits():
+def test_inventaire_la_porte_est_utilisee_a_chaque_endroit_connu():  # renommé (règle 2) : « dix » ne disait plus le compte depuis CMD-12
     utilises = []
+    appels_par_fonction: dict[str, int] = {}
     for chemin in SERVICES.rglob("*.py"):
-        for noeud in ast.walk(ast.parse(chemin.read_text(encoding="utf-8"))):
+        arbre = ast.parse(chemin.read_text(encoding="utf-8"))
+        for noeud in ast.walk(arbre):
             if isinstance(noeud, ast.Call) and _nom(noeud) == "marquer_puis_alerter":
                 utilises.append(chemin.name)
+        if chemin.name == "envoi_caisse.py":
+            for f in ast.walk(arbre):
+                if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    appels_par_fonction[f.name] = sum(1 for n in ast.walk(f) if isinstance(n, ast.Call) and _nom(n) == "marquer_puis_alerter")
+    # Règle 2, décision du coordinateur du 04/12 01 h 40 (« défaut zéro commande », 03 § B) : un treizième endroit, l'alerte « neuve_non_prise » (la neuve n'est pas prise par la
+    # caisse, l'ancienne reste), second appel de la porte dans ``envoi_caisse.py`` (``dire_la_neuve_non_prise``) ; vérification de remplacement : elle passe par la porte, une fois
+    assert appels_par_fonction.get("dire_la_neuve_non_prise") == 1 and appels_par_fonction.get("retirer_l_ancienne") == 1, appels_par_fonction
     # Clôture lot 3, CMD-12 (99-a-valider.md) : un onzième endroit, l'alerte « annulation perdue » quand la caisse tient une annulée (``alerter_si_la_caisse_tient_une_annulee``, seconde porte de ``annulation_caisse.py``)
     # Suite de CMD-12 (décision du coordinateur, 03/12, bloc « CMD-12/13 rendus » de decisions-du-coordinateur.md) : un douzième, l'alerte « la caisse tient une commande échouée »
     # (``alerter_si_la_caisse_tient_une_echouee``, troisième porte de ``annulation_caisse.py``), vérifiée par ``test_cloture_l3_cmd12_suite_reception_caisse.py``
-    assert sorted(utilises) ==sorted(["rattrapage.py"] * 2 + ["annulation_caisse.py"] * 3 + ["envoi_caisse.py"] + ["envoi_a_la_fin.py"] * 5 + ["tickets.py"]), utilises
+    assert sorted(utilises) ==sorted(["rattrapage.py"] * 2 + ["annulation_caisse.py"] * 3 + ["envoi_caisse.py"] * 2 + ["envoi_a_la_fin.py"] * 5 + ["tickets.py"]), utilises
 
 
 async def test_un_courriel_qui_pend_est_coupe_la_marque_n_est_pas_posee_le_passage_suivant_alerte(db_session, seconde_base, sans_preparation_des_organisations, application_configuree, monkeypatch):
