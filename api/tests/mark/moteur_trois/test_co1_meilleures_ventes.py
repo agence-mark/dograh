@@ -9,6 +9,7 @@ Sur la vraie base, l'horloge passée en argument (piège 10). La meilleure vente
 | C2 | par catégorie, la plus grosse quantité sur N semaines ; égalité : l'ordre de la carte ; 0 vente jamais gagnant | ``test_par_categorie`` |
 | C3 | historique plus court que N semaines : ``{}`` | ``test_historique_trop_court`` |
 | C4 | ni ``retenue``, ni annulée, ni refusée, ni échec, ni ligne offerte, ni commande remplacée (CO-6, piège 24) | ``test_ce_qui_ne_compte_pas`` |
+| C4 bis | une commande remplacée par une neuve qui ne compte pas (échec, annulée, refusée, retenue) compte ; décision du coordinateur, 04/12 12 h 28 | ``test_remplacee_par_une_neuve_qui_ne_compte_pas`` |
 | C5 | cloisonnement (INV-53, P17) : les ventes et l'historique d'un autre établissement ne comptent jamais | ``test_autre_etablissement`` |
 | C6 | réglage ``meilleure_vente_semaines`` lu, défaut 4, jamais NULL (piège 8) ; lu une fois par appel (``stable``) | ``test_reglage`` |
 """
@@ -191,6 +192,21 @@ async def test_ce_qui_ne_compte_pas(deux_sites):
         await poser(c, a, timedelta(days=1), [("PANNA", 1)], statut=statut)
     ventes = await RV.meilleures_ventes(c, a, MOMENT)
     assert ventes == {"REGINA": 1, "BUFALA": 2, "PANNA": 5}, ventes
+
+
+async def test_remplacee_par_une_neuve_qui_ne_compte_pas(deux_sites):
+    """Décision du coordinateur (04/12 12 h 28, P5 et but du piège 24) : l'ancienne n'est écartée que si la neuve compte elle-même (statut vivant, hors
+    ``retenue``). Client « Finalement deux regina au lieu d'une. » / Agent « C'est noté. » ; la neuve échoue en caisse : l'ancienne est servie et comptée."""
+    RV = _rv()
+    c, a, _b = deux_sites
+    await poser(c, a, ANCIENNE, [("VIEUX", 1)])
+    for statut in ("echec", "annulee", "refusee", "retenue"):  # la neuve ne compte pas : l'ancienne (une regina) compte
+        ancienne = await poser(c, a, timedelta(days=2), [("REGINA", 1)], statut="acceptee")
+        await poser(c, a, timedelta(days=1), [("REGINA", 2)], statut=statut, remplace=ancienne)
+    ancienne = await poser(c, a, timedelta(days=2), [("MARGHE-S", 1)], statut="acceptee")
+    await poser(c, a, timedelta(days=1), [("MARGHE-S", 2)], statut="terminee", remplace=ancienne)  # la neuve vivante : elle seule compte
+    ventes = await RV.meilleures_ventes(c, a, MOMENT)
+    assert ventes == {"REGINA": 4, "MARGHE-S": 2}, ventes
 
 
 # ---------------------------------------------------------------------------------------------------------------- C5
