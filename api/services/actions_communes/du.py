@@ -176,7 +176,8 @@ def constater(retour: dict[str, Any], vu_avant: Any, dossier: dict[str, Any], va
             posees.append((C.RIEN_CHANGE, A_FAIRE_RIEN_CHANGE))
         q = CONV.question_de(dossier) or {}
         bloquant = (retour.get("faits") or {}).get("fait_bloquant")
-        signature = [json.dumps(CONV.identite_de_la_question(q), default=str), json.dumps(bloquant, sort_keys=True, default=str) if bloquant else None, retour.get("raison")]
+        # RC6 (clôture lot 4, P12) : sans question, la case de la question est vide ; « aucune question, aucun refus » n'est jamais une même chose redite (signature vide, ``J.boucle``)
+        signature = [json.dumps(CONV.identite_de_la_question(q), default=str) if q else None, json.dumps(bloquant, sort_keys=True, default=str) if bloquant else None, retour.get("raison")]
         memes_lignes = _articles_par_ref((vu_avant or {}).get("lignes")) == _articles_par_ref(ce_qui_se_voit(dossier).get("lignes"))  # la commande n'avance pas : mêmes articles, mêmes quantités
         sortie = J.boucle(dossier, signature, memes_lignes, seuil_de_sortie)  # RC6 : la même chose ``seuil_de_sortie`` fois sans issue : la sortie, dite par ``une_consigne`` d'après ``Du.boucle``
     except Exception:  # noqa: BLE001
