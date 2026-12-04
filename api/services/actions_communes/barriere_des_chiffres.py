@@ -48,6 +48,42 @@ UNITES_QUE_LE_CODE_DIT = frozenset({"heure", "heures", "h", "minute", "minutes",
 _DUREE_EN_MOTS = re.compile(r"(?<![a-z0-9])(?:(?:un|le|trois)\s+quarts?\s+d\s*heure|demi\s*heure|une?\s+(?:heure|minute|seconde)s?)(?![a-z0-9])")
 _POURCENTAGE = re.compile(r"(?<!\w)pour\s*cent(?!\w)|%", re.I)
 
+# TA-10 (fiche du temps d'attente, 01/12) : les durées dites en mots et leurs minutes, la SEULE table (piège 9), écrite sous la forme de ``forme.norm``.
+# Une durée passe quand ses minutes sont une valeur des faits du tour (règle de VALEUR, comme les autres) : « trois quarts d'heure » avec 45.
+DUREES_EN_MOTS = {"un quart d heure": 15, "une demi heure": 30, "demi heure": 30, "trois quarts d heure": 45,
+                  "une heure": 60, "une heure et quart": 75, "une heure et demie": 90}
+# Lue mot à mot (apostrophes droite et typographique, traits d'union : des séparateurs ; chaque mot sous ``norm``), la plus longue d'abord :
+# « une heure et demie » non couverte n'est jamais avalée par « une heure » couverte.
+_DUREES_PAR_LONGUEUR = sorted(((cle.split(), minutes) for cle, minutes in DUREES_EN_MOTS.items()), key=lambda d: -len(d[0]))
+_SEPARATEURS_DE_MOTS = str.maketrans({c: " " for c in "'’-"})
+
+
+def _duree_au_mot(nets: list[str], i: int) -> tuple[int, int] | None:
+    """La durée de la table qui commence au mot ``i`` (la plus longue) : ``(nombre de mots, minutes)``. Jamais après « et » : « vingt et une heure »
+    est une heure, pas une durée."""
+    for cle, minutes in _DUREES_PAR_LONGUEUR:
+        if nets[i:i + len(cle)] == cle and not (cle[0] in ("un", "une") and i and nets[i - 1] == "et"):
+            return len(cle), minutes
+    return None
+
+
+def sans_durees_couvertes(texte: str, sources: list[str]) -> str:
+    """Le texte sans les durées en mots dont les minutes sont une valeur des ``sources`` (faits du tour, paroles) ; une durée non couverte reste, et la
+    barrière la retient (``_DUREE_EN_MOTS``). Rien de couvert : le texte tel quel ; sinon le reste des mots garde tout (un « € » ne se perd pas)."""
+    mots = str(texte or "").translate(_SEPARATEURS_DE_MOTS).split()
+    nets = [norm(m) for m in mots]
+    garder, i = [True] * len(mots), 0
+    while i < len(mots):
+        trouvee = _duree_au_mot(nets, i)
+        if trouvee is None:
+            i += 1
+            continue
+        longueur, minutes = trouvee
+        if str(minutes) in sources:
+            garder[i:i + longueur] = [False] * longueur
+        i += longueur
+    return str(texte or "") if all(garder) else " ".join(m for m, g in zip(mots, garder, strict=True) if g)
+
 
 def a_un_nombre_en_lettres_que_le_code_dit(texte: Any) -> bool:
     """P1 (lot 19 bis) : un nombre dit EN LETTRES que le code doit dire : un prix (suivi d'une unité d'argent, ou deux nombres collés qui ne font pas un nombre : « douze cinquante »),
@@ -158,7 +194,7 @@ def _sans_virgule(texte: Any) -> str:
 
 
 def _retenue(texte: str, fiches: list, sources: list[str]) -> bool:
-    reste = sans_valeurs_dites(texte, sources)
+    reste = sans_valeurs_dites(sans_durees_couvertes(texte, sources), sources)
     for fiche in fiches:
         code = fiche.get("code_de_remise") if isinstance(fiche, dict) else None
         if isinstance(code, str) and code_lu(code):

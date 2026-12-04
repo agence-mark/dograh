@@ -80,6 +80,7 @@ def test_une_duree_non_couverte_reste_retenue():
 
 
 def test_sans_durees_couvertes():
-    assert sans_durees_couvertes("Comptez 12 € et trois quarts d'heure.", ["45"]).split() == ["Comptez", "12", "€", "et", "."]
+    assert sans_durees_couvertes("Comptez 12 € et trois quarts d'heure.", ["45"]).split() == ["Comptez", "12", "€", "et"]  # la durée part avec sa ponctuation collée
     assert sans_durees_couvertes("Comptez trois quarts d'heure.", ["35"]) == "Comptez trois quarts d'heure."  # rien de couvert : le texte tel quel
-    assert sans_durees_couvertes("Une demi-heure.", ["30"]).strip() == "."
+    assert sans_durees_couvertes("Une demi-heure.", ["30"]) == ""
+    assert sans_durees_couvertes("Et trois quarts d'heure.", ["45"]) == "Et"  # « et » ne bloque que « un » et « une »

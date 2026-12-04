@@ -55,7 +55,8 @@ def test_changement_d_heure():
     # Heure d'hiver, 25/10/2026 : à 3 h (heure d'été) il est 2 h. 2 h 50 (heure d'été) + 20 min = 2 h 10 (heure d'hiver) : une heure murale
     # additionnée dirait 3 h 10, une heure trop tard.
     hiver = estimer(_a_paris(2026, 10, 25, 2, 50, fold=0), 20)
-    assert hiver.prete == datetime(2026, 10, 25, 1, 10, tzinfo=UTC)
+    # Comparé en UTC : Python dit toujours différents deux fuseaux dont l'un tombe dans l'heure répétée (PEP 495), même au même instant.
+    assert hiver.prete.astimezone(UTC) == datetime(2026, 10, 25, 1, 10, tzinfo=UTC)
     assert heure_dite(hiver.prete, PARIS) == heure_en_lettres(2, 10)
     # Le même instant donné en UTC ou à Paris donne la même heure (le fuseau sert seulement à la dire).
     instant = _a_paris(2026, 3, 29, 1, 58)

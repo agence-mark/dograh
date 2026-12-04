@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from api.services.mots_dits import duree_en_lettres, heure_en_lettres
@@ -84,6 +84,19 @@ def annoncer(maintenant: datetime, delai_minutes: int, ajout_minutes: int, atten
         return Annonce("heure_fixe", prete, max(0, round((prete - maintenant).total_seconds() / 60)))
     debut = _vers_le_haut(brute, QUART)
     return Annonce("tranche", debut, max(0, round((debut - maintenant).total_seconds() / 60)), debut, debut + timedelta(minutes=LARGEUR_TRANCHE))
+
+
+def estimer(maintenant: datetime, delai_minutes: int) -> Annonce:
+    """D5 et D6 (Evan, 30/11), TA-5 : le chiffre annoncé, et l'heure = la minute pleine de ``maintenant`` (secondes jetées) + le chiffre, arrondie au
+    multiple de 5 au-dessus. Le calcul se fait sur l'instant (UTC), jamais sur l'heure murale : la nuit d'un changement d'heure, l'heure dite reste
+    juste. ``minutes`` est le chiffre lui-même (ce que l'on dit), pas l'écart arrondi. Aucun texte : la phrase est celle du modèle (P1)."""
+    if maintenant.tzinfo is None:
+        raise ValueError("L'instant doit être aware.")
+    if delai_minutes < 0:
+        raise ValueError("Un délai n'est jamais négatif.")
+    pile = maintenant.astimezone(UTC).replace(second=0, microsecond=0)
+    prete = _vers_le_haut(pile + timedelta(minutes=delai_minutes), PAS_HEURE_FIXE)
+    return Annonce("heure_fixe", prete.astimezone(maintenant.tzinfo), delai_minutes)
 
 
 def heure_dite(instant: datetime, fuseau: ZoneInfo) -> str:
