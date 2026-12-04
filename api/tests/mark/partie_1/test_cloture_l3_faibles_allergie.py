@@ -327,7 +327,6 @@ async def test_une_marque_non_confirmee_puis_une_allergie_plus_large(essai_de):
     assert len(vus) == 1 and "noix" in vus[0] and "sésame" in vus[0], vus
 
 
-@pytest.mark.xfail(strict=True, reason="F29 rouge hors du lot 3 (restauration_liaison.py / envoi_a_la_fin.py) : passe au lot 5")
 async def test_une_marque_non_confirmee_ne_reste_pas_orpheline(essai_de):
     """F29 (R2 : une alerte non confirmée est reprise par un autre passage) : la marque « noix » jamais confirmée ne doit pas rester en attente pour toujours au portail une fois
     son allergie dite par une alerte plus large ; aucun passage ne la reprendra (``allergies_deja_alertees`` tient « noix » pour dite)."""
