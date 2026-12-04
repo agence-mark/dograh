@@ -72,3 +72,29 @@ def test_un_tiret_typographique_lie_un_nombre(tiret):
     assert chiffre_dans_la_phrase(f"Comptez trente{tiret}cinq minutes.", faits={"delai_minutes": 60})
     assert chiffre_dans_la_phrase(f"Comptez une heure. Ou trente{tiret}cinq minutes.", faits={"delai_minutes": 60})
     assert not chiffre_dans_la_phrase(f"Comptez trente{tiret}cinq minutes.", faits={"delai_minutes": 35})
+
+
+# Cinquième audit de L4-1, décision du coordinateur (04/12 16 h 2x) : « midi », « minuit » et tout mot d'heure sans nombre (« ce soir ») sortent
+# du contrôle de l'heure dite, comme à 23861bc58 ; seules les heures en nombres sont contrôlées.
+@pytest.mark.parametrize(
+    ("phrase", "faits"),
+    [
+        ("Votre menu midi est ajouté.", {}),
+        ("Bonjour, que puis-je pour vous ce midi ?", {}),
+        ("Le service du midi est complet, je peux vous proposer dix-neuf heures ou vingt heures.", {"creneaux": ["dix-neuf heures", "vingt heures"]}),
+        ("Nous fermons à minuit.", {}),
+        ("Ce midi, c'est noté pour vingt heures.", {"heure": "vingt heures"}),
+        ("C'est noté pour ce soir, à vingt heures.", {"heure": "vingt heures"}),
+        ("À tout à l'heure, c'est noté pour ce soir.", {}),
+    ],
+)
+def test_un_mot_d_heure_sans_nombre_n_est_pas_controle(phrase, faits):
+    assert not chiffre_dans_la_phrase(phrase, faits=faits), phrase
+
+
+def test_une_heure_en_nombres_reste_controlee_a_cote_de_midi():
+    faits = {"delai_minutes": 45, "quand_dit": "dix-neuf heures quarante-cinq"}
+    assert chiffre_dans_la_phrase("Vers dix-neuf heures quinze.", faits=faits)
+    assert chiffre_dans_la_phrase("Ce midi c'est complet, mais vers dix-neuf heures quinze.", faits=faits)
+    assert chiffre_dans_la_phrase("Formule midi, prête vers dix-neuf heures quinze.", faits={**faits, "nom": "Formule midi"})
+    assert not chiffre_dans_la_phrase("Formule midi, prête vers dix-neuf heures quarante-cinq.", faits=faits)
