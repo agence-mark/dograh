@@ -5,7 +5,7 @@ jamais recalculée ailleurs (CO-7, piège 6).
 - ``gagnants_par_categorie`` : les produits gagnants d'une carte, fonction pure (aucune base, aucune heure).
 
 Ce qui compte (CO-6, piège 24) : les statuts vivants hors ``retenue`` (comme la purge), jamais une ligne offerte, jamais une commande remplacée par une
-autre (sinon un changement compte deux fois). La meilleure vente se calcule, elle ne se stocke pas.
+autre qui compte elle-même (sinon un changement compte deux fois ; une neuve en échec laisse l'ancienne compter, décision du 04/12 12 h 28). La meilleure vente se calcule, elle ne se stocke pas.
 """
 
 from __future__ import annotations
@@ -26,7 +26,8 @@ REQUETE_DES_VENTES = (
     "FROM mark.resto_commande_ligne l JOIN mark.resto_commande c ON c.site_id = l.site_id AND c.numero = l.numero "
     "WHERE c.site_id = $1 AND c.cree_le >= $2 AND c.cree_le <= $3 AND c.statut <> ALL($4::text[]) AND NOT l.offerte "
     "AND (SELECT min(p.cree_le) FROM mark.resto_commande p WHERE p.site_id = $1) <= $2 "
-    "AND NOT EXISTS (SELECT 1 FROM mark.resto_commande r WHERE r.site_id = c.site_id AND r.remplace = c.numero) "
+    # Décision du coordinateur (04/12 12 h 28) : l'ancienne n'est écartée que si la neuve qui la remplace compte elle-même (neuve en échec : l'ancienne compte)
+    "AND NOT EXISTS (SELECT 1 FROM mark.resto_commande r WHERE r.site_id = c.site_id AND r.remplace = c.numero AND r.statut <> ALL($4::text[])) "
     "GROUP BY l.code_caisse"
 )
 
