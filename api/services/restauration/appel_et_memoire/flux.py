@@ -58,7 +58,8 @@ TYPES: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "appel.tour": (frozenset({"appel_id", "role", "texte"}), frozenset()),
     "appel.outil": (frozenset({"appel_id", "outil", "statut"}), frozenset()),
     "appel.fini": (frozenset({"appel_id", "motif"}), frozenset()),
-    "commande.creee": (frozenset({"numero", "numero_court", "mode", "heure_annoncee", "total"}), frozenset()),
+    # V-6 (geste 7 bis de la fiche du temps d'attente) : ``heure_a_confirmer`` marque une commande prise sans heure (``heure_annoncee`` nul), absent sinon
+    "commande.creee": (frozenset({"numero", "numero_court", "mode", "heure_annoncee", "total"}), frozenset({"heure_a_confirmer"})),
     "commande.panier": (frozenset({"appel_id", "version"}), frozenset()),
     "commande.statut": (frozenset({"numero", "de", "vers", "source"}), frozenset()),
     "commande.heure": (frozenset({"numero", "heure_annoncee"}), frozenset()),
@@ -136,6 +137,8 @@ def verifier(type_: str, donnees: dict[str, Any]) -> dict[str, Any]:
         d["texte"] = texte[:LONGUEUR_TEXTE_MAX]
     if type_ == "commande.creee" and (isinstance(d["total"], bool) or not isinstance(d["total"], int)):
         raise EvenementRefuse("commande.creee : le total est en centimes entiers")
+    if type_ == "commande.creee" and "heure_a_confirmer" in d and (d["heure_a_confirmer"] is not True or d["heure_annoncee"] is not None):
+        raise EvenementRefuse("commande.creee : heure_a_confirmer vaut vrai, et seulement sans heure annoncée")
     return d
 
 

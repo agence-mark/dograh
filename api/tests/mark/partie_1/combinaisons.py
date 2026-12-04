@@ -185,6 +185,9 @@ def _ligne_1_a(q: int):
     return effet
 
 
+_GESTES_QUI_VISENT_UNE_LIGNE = frozenset({"G7", "G8", "G11", "G29"})  # Q-N8 (c) : leur effet lit la première ligne du panier (``_sans_ligne_1``, ``_ligne_1_a``) ; G9 est sans effet sur le compte
+
+
 def _vide(avant: Counter, p) -> Counter:
     return Counter(avant) if p.get("enregistree") else Counter()  # DC4 + M2 (enregistrée : la confirmation d'abord)
 
@@ -214,13 +217,15 @@ def _non(avant: Counter, p) -> Counter | None:
     return Counter(accordee) if accordee is not None else None
 
 
-def _panier_revenu(p: dict[str, Any], version: Counter) -> dict[str, Any] | None:
+def _panier_revenu(p: dict[str, Any], version: Counter, lignes_visees: bool = True) -> dict[str, Any] | None:
     """Juge E18 (coordinateur 03/12 21 h 58) : le panier vu par la suite d'une fiche dont le « non » vient de remettre la version accordée (``version``, en articles) : chaque ligne
-    porte la quantité de la version. Un article sur plusieurs lignes, ou absent du panier : la ligne revenue n'est pas sûre, effet inconnu (``None``, le cas échoue)."""
+    porte la quantité de la version. Un article sur plusieurs lignes, ou absent du panier : la ligne revenue n'est pas sûre, effet inconnu (``None``, le cas échoue).
+    Q-N8 (c) (Pierre, 04/12 14 h 14) : quand la suite de la fiche ne vise aucune ligne (``lignes_visees`` faux : des ajouts seuls), ses ajouts se comptent sur la version accordée sans
+    chercher de numéro de ligne (« Non, une margherita et une regina. » : la margherita accordée, plus une margherita et une regina)."""
     lignes = p.get("lignes") or []
     refs = [l.get("ref") for l in lignes]
     if len(refs) != len(set(refs)) or set(+version) - set(refs):
-        return None
+        return None if lignes_visees else {**p, "lignes": []}
     return {**p, "lignes": [{**l, "quantite": version[l.get("ref")]} for l in lignes if version[l.get("ref")] > 0]}
 
 
@@ -618,6 +623,8 @@ class Partie:
         """G32 : « je répète » rejoue la fiche d'avant au tour suivant : l'effet est celui de ce geste. 7c : une réponse au numéro d'une question qui n'est plus posée est écartée SEULE
         (B1 : le reste de la fiche passe, ses articles entrent) ; une réponse qui vise maintenant la proposition posée est un « oui » à elle (``_oui`` : l'article proposé entre)."""
         fiche = self.derniere_fiche or {}
+        if _annulation_ambigue(fiche, self.p):
+            return lambda avant, p: FicheRefuseeEntiere(avant)  # Q-N8 (b) (Pierre, 04/12 14 h 14) : T32, la fiche ambiguë redite est refusée en entier, le panier ne bouge pas
         reponse = fiche.get("reponse")
         q = question(self.p)
         vivante = _reponse_vivante(fiche, self.p)
@@ -690,6 +697,7 @@ class Partie:
         visees = [n for n in fiche.get("retirer_article") or [] if isinstance(n, int)] + [c.get("ligne") for c in fiche.get("changer_quantite") or [] if isinstance(c, dict)]
         conflit = len(visees) != len(set(visees))  # B4 (M6, RC5) : deux cases sur la même ligne sont refusées toutes les deux ; le reste de la fiche passe
         sans_conflit = {"G7": _inchange, "G8": _inchange, "G9": _inchange, "G29": _inchange, "G11": lambda a, p: _plus(REGINA)(a, p)}
+        lignes_visees = bool(_GESTES_QUI_VISENT_UNE_LIGNE & set(codes))  # Q-N8 (c) (Pierre, 04/12 14 h 14) : des ajouts seuls après un « non » se comptent sur la version accordée
 
         def effet(avant: Counter, p) -> Counter | None:
             # L'ordre du CODE (``porte.ORDRE_DES_CASES``, jamais celui de la personne) : vider et annuler d'abord, puis le reste. § 17 l.407 (DC5 est tombé) : annuler = vider le panier,
@@ -725,7 +733,7 @@ class Partie:
                         if c is None:
                             return None
                         if ef is _non and c != lignes_de(vu):
-                            vu = _panier_revenu(vu, c)
+                            vu = _panier_revenu(vu, c, lignes_visees)
                             if vu is None:
                                 return None
                         faites.add(code)
@@ -744,7 +752,7 @@ class Partie:
                 if c is None:
                     return None
                 if ef is _non and c != lignes_de(vu):
-                    vu = _panier_revenu(vu, c)  # juge E18 : « Non, et mettez-en deux. » : la ligne visée ensuite est celle de la version revenue (une margherita), plus celle d'avant le « non »
+                    vu = _panier_revenu(vu, c, lignes_visees)  # juge E18 : « Non, et mettez-en deux. » : la ligne visée ensuite est celle de la version revenue (une margherita), plus celle d'avant le « non »
                     if vu is None:
                         return None
             if vider and not annule_ici and p.get("enregistree") and not +c:
@@ -857,8 +865,9 @@ CLE_ARTICLE_DEJA_NOTE = "article_deja_note"
 
 
 def _info_neuve(fiche: dict[str, Any] | None) -> bool:
-    """T36 : la fiche dit autre chose que l'article et une réponse (paiement, prénom, numéro, mode, « c'est tout »…) ; comme ``porte._info_neuve``, la réponse n'en est pas une."""
-    return any(v not in (None, "", [], False) for k, v in (fiche or {}).items() if k not in ("ajouter", "reponse", "a_dire"))
+    """T36 : la fiche dit autre chose que l'article et une réponse (paiement, prénom, numéro, mode, « c'est tout »…) ; comme ``porte._info_neuve``, la réponse n'en est pas une.
+    Q-N8 (a) (Pierre, 04/12 14 h 14) : une ligne changée (vider, annuler, retirer, changer une ligne) n'est pas une information neuve non plus, comme dans la porte."""
+    return any(v not in (None, "", [], False) for k, v in (fiche or {}).items() if k not in ("ajouter", "reponse", "a_dire", *_CASES_QUI_CHANGENT_LE_PANIER))
 
 
 def _raisons(r: dict | None) -> set[str]:
