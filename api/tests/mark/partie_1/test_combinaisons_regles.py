@@ -653,6 +653,10 @@ def test_f61_la_reponse_recue_puis_refusee_au_second_passage_vu_rouge():
     puis « aucune question n'attend, ne mets pas reponse… rien n'est changé »). L'aide de l'oracle qui réunit les deux retours ne doit pas cacher ce refus."""
     assert not C.rc5(_non_enlevez_tout_confirme(refus_de_la_reponse=False)), C.rc5(_non_enlevez_tout_confirme(refus_de_la_reponse=False))
     assert C.rc5(_non_enlevez_tout_confirme()), "la réponse reçue est refusée au second passage : deux consignes contraires, l'oracle ne le voit pas"
+    # G27 (réponse au mauvais numéro, un seul passage) : le résultat « reponse » INCOMPLETE est le fait bloquant du refus, pas une réponse reçue
+    mauvais_numero = {"resultats": [{"operation": "reponse", "statut_du_module": "INCOMPLETE", "manque": "articles", "faits": {}}],
+                      "refus": [{"raison": "question_inconnue", "cases": ["reponse"], "a_faire": "rien n'est changé : la question en attente est Q-1 ; reponse.question_id recopie Q-1"}]}
+    assert not C.rc5(_observation(geste="G27", fiche={"reponse": {"question_id": "Q-99", "sens": "accepte"}}, retour=mauvais_numero))
 
 
 @pytest.mark.xfail(strict=True, reason="F61, défaut du MOTEUR (porte.py, lot 1) : la fiche repassée avec ``confirme`` refuse la réponse déjà reçue au premier passage (question_inconnue)")

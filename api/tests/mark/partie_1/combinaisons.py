@@ -225,13 +225,18 @@ def _panier_revenu(p: dict[str, Any], version: Counter) -> dict[str, Any] | None
     return {**p, "lignes": [{**l, "quantite": version[l.get("ref")]} for l in lignes if version[l.get("ref")] > 0]}
 
 
+CLE_REPONSE_RECUE_AU_PREMIER_PASSAGE = "__reponse_recue_au_premier_passage"  # F61 : posée par le juge (jamais par le moteur) sur le retour qu'il réunit
+
+
 def _avec_la_reponse_recue_avant(premier: dict[str, Any] | None, confirme: dict[str, Any] | None) -> dict[str, Any] | None:
     """Coordinateur 03/12 22 h 20 : « Non, enlevez tout. » : la réponse à « c'est bon ? » est reçue AVANT « vider » (qui attend ensuite sa confirmation, T80) ; le geste se juge sur
     les deux retours : la réponse reçue au premier (son fait, sa consigne), puis la fiche confirmée. Sans réponse reçue au premier, le retour confirmé seul (comme avant)."""
     recues = [x for x in (premier or {}).get("resultats") or [] if x.get("operation") == "reponse"]
     if not recues or confirme is None:
         return confirme
-    return {**confirme, "resultats": [*recues, *(confirme.get("resultats") or [])],
+    # F61 (faibles du lot 3, lot 7) : la réponse est reçue au premier passage quand il ne la refuse pas ; rc5 juge alors le refus de la fiche repassée
+    refusee_au_premier = any(isinstance(x, dict) and "reponse" in (x.get("cases") or []) for x in (premier or {}).get("refus") or [])
+    return {**confirme, "resultats": [*recues, *(confirme.get("resultats") or [])], CLE_REPONSE_RECUE_AU_PREMIER_PASSAGE: not refusee_au_premier,
             "a_faire": " ; ".join(str(x) for x in ((premier or {}).get("a_faire"), confirme.get("a_faire")) if x)}
 
 
@@ -1061,12 +1066,12 @@ def rc5(o: Observation) -> list[Faute]:
     faites = set(r.get("cases_executees") or [])
     if len(visees) != len(set(visees)) and not _refusee(r) and faites & {"retirer_article", "changer_quantite"}:  # refusées, le reste de la fiche passe
         f.append(("RC5", f"deux cases visent la même ligne dans la fiche et s'exécutent l'une après l'autre (lignes {visees}) : à refuser avec la question à poser"))
-    # F61 (faibles du lot 3, lot 7) : la réponse reçue (son résultat est rendu, au premier passage quand « vider » ou « annuler » attendait sa confirmation, réuni par
-    # ``_avec_la_reponse_recue_avant``) et refusée par la même fiche (repassée avec ``confirme``) : deux consignes contraires au modèle ; l'aide de l'oracle ne le cache plus
-    recue = any(x.get("operation") == "reponse" for x in r.get("resultats") or [])
+    # F61 (faibles du lot 3, lot 7) : la réponse reçue au PREMIER passage (quand « vider » ou « annuler » attendait sa confirmation ; réunie par ``_avec_la_reponse_recue_avant``,
+    # qui le marque) et refusée par la fiche repassée avec ``confirme`` : deux consignes contraires au modèle ; l'aide de l'oracle ne le cache plus. Dans un seul passage, le
+    # résultat « reponse » d'une réponse refusée (G27, au mauvais numéro : « question_gardee ») va avec son refus : ce n'est pas une réponse reçue
     refus_de_la_reponse = [x.get("a_faire") for x in r.get("refus") or [] if isinstance(x, dict) and "reponse" in (x.get("cases") or [])]
-    if recue and refus_de_la_reponse:
-        f.append(("RC5", f"la réponse est reçue (son résultat est rendu) et la même fiche la refuse (« {refus_de_la_reponse[0]} ») : deux consignes contraires"))
+    if r.get(CLE_REPONSE_RECUE_AU_PREMIER_PASSAGE) and refus_de_la_reponse:
+        f.append(("RC5", f"la réponse est reçue au premier passage et la fiche repassée avec confirme la refuse (« {refus_de_la_reponse[0]} ») : deux consignes contraires"))
     return f
 
 
