@@ -267,6 +267,9 @@ class ReglageDuModule(BaseModel):
         description="Minutes après lesquelles une alerte au restaurant, marquée mais jamais confirmée partie (le serveur s'est arrêté pendant l'envoi), est reprise et dite une fois.")
     quantite_max: int = Field(default=20, description="La quantité maximale d'un même article sur une ligne de commande (au-delà, l'agent refuse et le dit).")
     nombre_de_propositions: int = Field(default=3, description="Combien d'articles l'agent propose au plus : les plus proches d'un mot pas trouvé, les choix d'une vente en plus.")
+    tolerance_heure_voulue_min: int = Field(
+        default=1, description="Jusqu'à combien de minutes après maintenant une heure demandée vaut « tout de suite » ; au-delà, c'est une commande pour plus tard.")
+    communes_livrees_max: int = Field(default=8, description="Combien de communes livrées l'agent peut citer au plus quand l'adresse est hors de la zone de livraison.")
 
 
 class ReglageChange(BaseModel):
@@ -288,6 +291,8 @@ class ReglageChange(BaseModel):
     reprise_de_l_alerte_min: int | None = Field(default=None, ge=1, le=120)  # les bornes de la migration 063 (clôture lot 3, R2)
     quantite_max: int | None = Field(default=None, ge=1, le=99)  # les bornes de la migration 066 (clôture lot 3, DC-2)
     nombre_de_propositions: int | None = Field(default=None, ge=1, le=5)  # idem (RE-9)
+    tolerance_heure_voulue_min: int | None = Field(default=None, ge=1, le=15)  # les bornes de la migration 070 (clôture lot 3, DC-2, deuxième tranche)
+    communes_livrees_max: int | None = Field(default=None, ge=1, le=20)  # idem
 
     @model_validator(mode="after")
     def _pas_de_null_sur_une_colonne_non_nulle(self):

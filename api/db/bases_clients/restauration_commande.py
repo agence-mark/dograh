@@ -717,7 +717,9 @@ async def creneau_refuse(
     une commande neuve, sans que la commande remplacée (ni ses versions) ne prenne sa place dans le quart d'heure."""
     if heure_gardee(remplacee, heure_voulue, mode):
         return None
-    plus_tard = heure_voulue is not None and heure_voulue > maintenant_ + timedelta(minutes=1)
+    # DC-2 (clôture lot 3, écart 9, deuxième tranche) : la tolérance est un réglage du site (``tolerance_heure_voulue_min``, 1 par défaut), lu à chaque contrôle
+    tolerance = (await reglages_du_module(connexion, etablissement_id))["tolerance_heure_voulue_min"]
+    plus_tard = heure_voulue is not None and heure_voulue > maintenant_ + timedelta(minutes=tolerance)
     reglage = await connexion.fetchrow("SELECT * FROM mark.resto_reglage_type WHERE site_id = $1 AND type = $2", etablissement_id, mode)
     if plus_tard:
         if reglage is None or not reglage["planifiee_permise"]:

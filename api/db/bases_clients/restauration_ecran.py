@@ -333,6 +333,9 @@ async def reglages_pour_l_ecran(connexion: asyncpg.Connection, etablissement_id:
         "reprise_de_l_alerte_min": r["reprise_de_l_alerte_min"] if r else PAR_DEFAUT_DU_MODULE["reprise_de_l_alerte_min"],  # clôture lot 3 (R2) ; réglage visible (refus 18)
         "quantite_max": r["quantite_max"] if r else PAR_DEFAUT_DU_MODULE["quantite_max"],  # clôture lot 3, écart 9 (DC-2) : un chiffre du métier est un réglage visible
         "nombre_de_propositions": r["nombre_de_propositions"] if r else PAR_DEFAUT_DU_MODULE["nombre_de_propositions"],  # (RE-9)
+        # clôture lot 3, écart 9, deuxième tranche (DC-2, migration 070) : deux chiffres du métier, réglages visibles
+        "tolerance_heure_voulue_min": r["tolerance_heure_voulue_min"] if r else PAR_DEFAUT_DU_MODULE["tolerance_heure_voulue_min"],
+        "communes_livrees_max": r["communes_livrees_max"] if r else PAR_DEFAUT_DU_MODULE["communes_livrees_max"],
     }
     recurrents = [
         {"id": x["id"], "type": x["type"], "jours": sorted(x["jours"]), "debut": x["debut"].strftime("%H:%M"), "fin": x["fin"].strftime("%H:%M"), "minutes_ajoutees": x["minutes_ajoutees"]}

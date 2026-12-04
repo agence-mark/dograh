@@ -16,6 +16,7 @@ import asyncpg
 from api.db.bases_clients import zones_de_service as zs
 from api.db.bases_clients.instantane import stable
 from api.db.bases_clients.restauration_commun import Resultat
+from api.db.bases_clients.restauration_reglage import reglages_du_module
 from api.services.communes.analyse import SURE, analyser
 from api.services.communes.base import BaseCommunes, normaliser, obtenir_base
 
@@ -99,8 +100,9 @@ def _commune_nommee(base: BaseCommunes, texte: str):
     return None
 
 
-def _livrees(base: BaseCommunes, lignes: list[dict], centre: tuple[float, float] | None) -> list[str]:
-    """Les noms des communes que l'établissement livre (listes de communes et rayons), les plus proches d'abord, au plus huit."""
+def _livrees(base: BaseCommunes, lignes: list[dict], centre: tuple[float, float] | None, au_plus: int) -> list[str]:
+    """Les noms des communes que l'établissement livre (listes de communes et rayons), les plus proches d'abord, au plus ``au_plus`` (DC-2, deuxième tranche : le réglage
+    du site ``communes_livrees_max``, 8 par défaut)."""
     noms: list[str] = []
     for r in lignes:
         zone = _zone_pure(r)
@@ -112,11 +114,11 @@ def _livrees(base: BaseCommunes, lignes: list[dict], centre: tuple[float, float]
     for n in noms:
         if n not in vus:
             vus.append(n)
-    return vus[:8]
+    return vus[:au_plus]
 
 
-def _hors_zone(base: BaseCommunes, commune: zs.Commune, lignes: list[dict], centre: tuple[float, float] | None) -> Resultat:
-    livrees = _livrees(base, lignes, centre)
+def _hors_zone(base: BaseCommunes, commune: zs.Commune, lignes: list[dict], centre: tuple[float, float] | None, au_plus: int) -> Resultat:
+    livrees = _livrees(base, lignes, centre, au_plus)
     faits = {"commune": _commune_dite(base, commune), "communes_livrees": livrees}
     return Resultat("HORS_ZONE", faits, "")
 
@@ -153,11 +155,12 @@ async def verifier_adresse(connexion: asyncpg.Connection, etablissement_id: int,
         return Resultat("HORS_ZONE", {"raison": "aucune_zone"}, "")
     par_id = {r["id"]: r for r in lignes}
     centre = await centre_de_l_etablissement(connexion, etablissement_id, base)
+    au_plus = (await reglages_du_module(connexion, etablissement_id))["communes_livrees_max"]  # DC-2 : réglage du site, lu à chaque vérification (la ligne de l'appel)
     nommee = commune_et_departement_dits(base, texte)
     if nommee is not None:
         zone = zs.zone_de_la_commune([_zone_pure(r) for r in lignes], nommee, centre)
         if zone is None:
-            return _hors_zone(base, nommee, lignes, centre)
+            return _hors_zone(base, nommee, lignes, centre, au_plus)
         return Resultat("RETENU", {"zone": _zone_dite(par_id[zone.id]), "commune": _commune_dite(base, nommee), "adresse": texte.strip()}, "")
     detections = await asyncio.to_thread(analyser, texte, base, centre)
     verdict = zs.verdict_de_l_adresse([_zone_pure(r) for r in lignes], detections, centre, SURE)
@@ -168,7 +171,7 @@ async def verifier_adresse(connexion: asyncpg.Connection, etablissement_id: int,
             faits = {"candidats": [{**_commune_dite(base, c), "dans_une_zone": zs.zone_de_la_commune([_zone_pure(r) for r in lignes], c, centre) is not None} for c in voisine]}
             return Resultat("AMBIGU", faits, "", "commune")
         if voisine is not None and zs.zone_de_la_commune([_zone_pure(r) for r in lignes], voisine, centre) is None:
-            return _hors_zone(base, voisine, lignes, centre)
+            return _hors_zone(base, voisine, lignes, centre, au_plus)
         return Resultat("INTROUVABLE", {}, "", "commune")
     if verdict.statut == zs.AMBIGU:
         candidats = [{**_commune_dite(base, c.commune), "dans_une_zone": c.zone is not None} for c in verdict.candidats]
@@ -176,5 +179,5 @@ async def verifier_adresse(connexion: asyncpg.Connection, etablissement_id: int,
         return Resultat("AMBIGU", faits, "", "commune")
     commune = _commune_dite(base, verdict.commune)
     if verdict.statut == zs.HORS_ZONE:
-        return _hors_zone(base, verdict.commune, lignes, centre)
+        return _hors_zone(base, verdict.commune, lignes, centre, au_plus)
     return Resultat("RETENU", {"zone": _zone_dite(par_id[verdict.zone.id]), "commune": commune, "adresse": texte.strip()}, "")
