@@ -154,7 +154,7 @@ async def alerter_l_accord_retire(c: Any, organization_id: int | None, fiche: di
         if etat["statut"] == "annulee" and etat.get("cause_annulation") not in CAUSES_SANS_ALERTE:
             await marquer_puis_alerter(
                 c, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(c, etablissement_id, str(numero), RAISON_ACCORD_RETIRE),
-                lambda: alerter(c, organization_id, etablissement_id, str(numero), secours, RAISON_ACCORD_RETIRE),
+                lambda: alerter(c, organization_id, etablissement_id, str(numero), secours, RAISON_ACCORD_RETIRE, allergie=allergie_dite(fiche)),  # DS-2 (INV-12)
                 defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(c, etablissement_id, str(numero), RAISON_ACCORD_RETIRE), confirmer=lambda: liaison_db.confirmer_l_alerte_de_la_commande(c, etablissement_id, str(numero), RAISON_ACCORD_RETIRE), quoi=f"Order {numero}: the withdrawn-agreement alert")
         return
 
@@ -259,7 +259,7 @@ async def ne_pas_envoyer_une_retenue_sans_accord(
         return 0
     parti = await marquer_puis_alerter(
         connexion, lambda: liaison_db.marquer_l_alerte_du_filet(connexion, etablissement_id, numero, liaison_db.ALERTE_ACCORD_RETIRE),
-        lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ACCORD_RETIRE),
+        lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ACCORD_RETIRE, allergie=allergie_dite(fiche)),  # DS-2 (INV-12) : sans fiche, la note
         defaire=lambda: liaison_db.defaire_l_alerte_de_la_commande(connexion, etablissement_id, numero, liaison_db.ALERTE_ACCORD_RETIRE), confirmer=lambda: liaison_db.confirmer_l_alerte_de_la_commande(connexion, etablissement_id, numero, liaison_db.ALERTE_ACCORD_RETIRE), quoi=f"Order {numero}: its agreement was withdrawn, the catch-up does not send it")
     if parti == PERDU:
         return 0  # D1-18 : personne n'est prévenu, la marque est défaite : la ligne reste ``retenue`` (jamais envoyée) et le passage suivant alerte AVANT de l'annuler

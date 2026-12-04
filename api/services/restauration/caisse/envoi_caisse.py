@@ -33,6 +33,7 @@ from api.db.bases_clients.restauration_commande import OU_EN_EST, commande_compl
 from api.db.bases_clients.restauration_commun import Connexion, fuseau_de, maintenant
 from api.services.actions_communes.euros import en_euros
 from api.services.base_client.rattachement import organisations_rattachees
+from api.services.commande.note import reunir_les_allergies, separer_l_allergie
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.heure_caisse import prevenir_l_appelant
 from api.services.restauration.caisse.prises.envoi import EnvoiApplique, envoyer_une_commande
@@ -187,6 +188,18 @@ def detail_du_changement_perdu(commande: dict) -> str:
     return difference_des_lignes(modification.get("lignes_avant") or [], commande.get("lignes") or [], modification) if modification else ""
 
 
+def allergie_de_l_alerte(commande: dict | None, dite: str = "") -> str:
+    """DS-2 (INV-12, P6) : l'allergie que toute alerte de cette commande porte : celle que l'appelant donne (dite dans l'appel) réunie à celle écrite en tête de la note de la
+    commande (``separer_l_allergie``, la note relue en base : le filet sans fiche la lit là ; le retrait l'y écrit). Vide : aucune."""
+    de_la_note = separer_l_allergie((commande or {}).get("note"))[0]
+    return reunir_les_allergies(str(dite or "").strip() or None, de_la_note) or ""
+
+
+def ligne_d_allergie(allergie: str) -> str:
+    """La ligne du courriel qui dit l'allergie (DS-2 : toute alerte d'une commande à allergie la porte) ; vide sans allergie."""
+    return f"Allergie dite : {allergie} / Allergy said: {allergie}\n" if allergie else ""
+
+
 def texte_du_secours(commande: dict | None, raison: str, detail: str = "", telephone: str = "", allergie: str = "", court: str = "") -> tuple[str, str]:
     """Le sujet et le texte du secours. Une raison de ``TEXTES_D_ALERTE`` a son texte (la commande n'est pas à saisir) ; toute autre est un envoi raté : la commande est jointe pour
     qu'une personne la saisisse à la main (texte d'avant, à l'octet). ``commande`` est ``None`` pour une raison sans commande (``RAISONS_SANS_COMMANDE``)."""
@@ -207,8 +220,7 @@ def texte_du_secours(commande: dict | None, raison: str, detail: str = "", telep
         detail = detail or detail_du_changement_perdu(commande)
     valeurs = {"court": court, "telephone": tel, "detail": detail}
     corps = f"{entree.fr.format(**valeurs)}\n{entree.en.format(**valeurs)}\n"
-    if allergie:  # l'allergie dite dans l'appel (``allergie_de_la_commande``) part avec l'alerte : la cuisine doit la savoir
-        corps += f"Allergie dite : {allergie} / Allergy said: {allergie}\n"
+    corps += ligne_d_allergie(allergie)  # l'allergie dite dans l'appel (``allergie_de_la_commande``) part avec l'alerte : la cuisine doit la savoir
     if commande:
         corps += f"\n{_fiche_de_la_commande(commande)}"
     return entree.sujet.format(**valeurs), corps
@@ -472,8 +484,10 @@ async def _prevenir_d_un_total_non_relu(connexion, organization_id: int | None, 
     """Un message au restaurant (un seul), sans l'échelle de secours : la commande n'est pas perdue, son total n'a pas été relu. Le message ne lève jamais (``notifier``)."""
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is not None:
-        alerte_id = await au_portail(connexion, etablissement_id, numero, RAISON_TOTAL_NON_RELU)  # A-1 : au portail d'abord (03 § B, P16)
+        allergie = allergie_de_l_alerte(commande)  # DS-2 (INV-12) : la commande à allergie, son alerte la porte
+        alerte_id = await au_portail(connexion, etablissement_id, numero, RAISON_TOTAL_NON_RELU, allergie=allergie or None)  # A-1 : au portail d'abord (03 § B, P16)
         sujet, texte = texte_du_total_non_relu(commande)
+        texte += ligne_d_allergie(allergie)
         with portee_du_secours(True):  # table 03 § B : « total non relu » est une panne de .mark
             courriel_parti = await sans_lever(secours(organization_id, sujet, texte), f"Order {numero}: the unchecked total message")
         await noter_le_courriel(connexion, alerte_id, courriel_parti)
@@ -485,8 +499,11 @@ async def _prevenir_d_un_ecart_de_total(connexion, organization_id: int | None, 
         commande = await commande_complete(connexion, etablissement_id, numero)
         if commande is None:
             return
-        alerte_id = await au_portail(connexion, etablissement_id, numero, RAISON_ECART_DE_TOTAL, detail=f"{en_euros(notre_total)} / {en_euros(total_caisse)}")  # A-1, P16
+        allergie = allergie_de_l_alerte(commande)  # DS-2 (INV-12)
+        alerte_id = await au_portail(connexion, etablissement_id, numero, RAISON_ECART_DE_TOTAL, detail=f"{en_euros(notre_total)} / {en_euros(total_caisse)}",
+                                     allergie=allergie or None)  # A-1, P16
         sujet, texte = texte_de_l_ecart_de_total(commande, notre_total, total_caisse)
+        texte += ligne_d_allergie(allergie)
         await noter_le_courriel(connexion, alerte_id, await sans_lever(secours(organization_id, sujet, texte), f"Order {numero}: the total difference message"))
     except Exception as erreur:  # noqa: BLE001 -- dire un écart ne doit pas en faire une panne
         logger.error(f"[.mark] Order {numero}: the total difference message failed: {type(erreur).__name__}")
@@ -654,18 +671,24 @@ async def alerter(
     """L'alerte au restaurant : portail d'abord (A-1, 068), puis ticket, SMS, courriel. ``False`` : aucun canal n'est parti, pas même le portail (R2) ; ``True`` : au moins un
     (écrite au portail = partie, décision du 03/12), ou rien à dire (commande absente, clé déjà prise).
     La ligne du portail est rattachée à ``appel_id`` (sinon l'appel de la fin, ``cle_d_appel`` ; sinon celui de la commande) ; pour ``allergie_non_transmise`` elle porte l'allergie
-    de la marque (``allergie_de_la_marque``, sinon ``detail``)."""
+    de la marque (``allergie_de_la_marque``, sinon ``detail``).
+    DS-2 (INV-12, P6) : toute autre raison porte l'allergie de la commande (``allergie_de_l_alerte`` : ``allergie`` donnée, réunie à celle de sa note), au courriel, en tête du
+    SMS et au portail. La clé « une seule fois » du SMS ne compte que l'``allergie`` donnée (inchangée)."""
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None:
         return True
+    non_transmise = raison == RAISON_ALLERGIE_NON_TRANSMISE
+    allergie_dite = allergie
+    allergie = "" if non_transmise else allergie_de_l_alerte(commande, allergie)  # son texte dit déjà l'allergie de sa marque (DS-3)
     alerte_id = await au_portail(connexion, etablissement_id, numero, raison, appel_id=appel_id or cle_d_appel or None,
-                                 allergie=(allergie_de_la_marque or detail or None) if raison == RAISON_ALLERGIE_NON_TRANSMISE else None)
+                                 allergie=(allergie_de_la_marque or detail or None) if non_transmise else (allergie or None))
     if nouvelle_depuis_min is None:
         sujet, texte = texte_du_secours(commande, raison, detail, allergie=allergie)
     else:
         if commande.get("heure_annoncee") is not None:  # le restaurant lit l'heure promise à SON heure, pas celle de la base
             commande = {**commande, "heure_annoncee": commande["heure_annoncee"].astimezone(ZoneInfo(await fuseau_de(connexion, etablissement_id)))}
         sujet, texte = texte_de_la_commande_restee_nouvelle(commande, nouvelle_depuis_min, delai_min)
+        texte += ligne_d_allergie(allergie)
     if avant_l_envoi is not None and not await avant_l_envoi():  # composée : la clé « une seule fois » de la fin d'un appel se prend ici, juste avant l'envoi
         return True
     # L'échelle de Pierre (note HubRise § 10) : ticket sur l'imprimante liée, SMS au gérant, (appel : non fait) ; le mail ci-dessous part en plus.
@@ -674,7 +697,7 @@ async def alerter(
     entree = TEXTES_D_ALERTE.get(raison)
     bilan = await secours_de_la_commande(
         connexion, organization_id, etablissement_id, commande, raison, nouvelle=nouvelle_depuis_min is not None, modele_sms=entree.sms if entree else None,
-        ticket=entree.ticket if entree else nouvelle_depuis_min is None, cle=cle_de_l_alerte(etablissement_id, numero, raison, cle_d_appel=cle_d_appel, allergie=allergie or (detail if raison == RAISON_ALLERGIE_NON_TRANSMISE else "")) if entree else None,
+        ticket=entree.ticket if entree else nouvelle_depuis_min is None, cle=cle_de_l_alerte(etablissement_id, numero, raison, cle_d_appel=cle_d_appel, allergie=allergie_dite or (detail if non_transmise else "")) if entree else None,
         detail=(detail_du_changement_perdu(commande) if raison == "prete_changee" and not detail else detail),
         allergie=allergie,
     )

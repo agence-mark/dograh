@@ -21,9 +21,11 @@ from api.services.restauration.caisse.envoi_caisse import (
     TENTATIVES_MAX,
     TEXTES_D_ALERTE,
     Secours,
+    allergie_de_l_alerte,
     au_portail,
     identite_de_la_commande,
     l_heure_promise_est_proche,
+    ligne_d_allergie,
     marquer_puis_alerter,
     noter_le_courriel,
     sans_lever,
@@ -101,9 +103,9 @@ async def dire_l_annulation(
         return False
 
 
-async def _echelle(connexion: Connexion, organization_id: int | None, etablissement_id: int, commande: dict, raison: str, modele_sms: str, cle: str) -> dict[str, Any]:
+async def _echelle(connexion: Connexion, organization_id: int | None, etablissement_id: int, commande: dict, raison: str, modele_sms: str, cle: str, allergie: str = "") -> dict[str, Any]:
     """L'échelle de secours d'une alerte au texte propre : SMS au gérant, jamais de ticket (il la ferait préparer)."""
-    return await secours_de_la_commande(connexion, organization_id, etablissement_id, commande, raison, modele_sms=modele_sms, ticket=False, cle=cle)
+    return await secours_de_la_commande(connexion, organization_id, etablissement_id, commande, raison, modele_sms=modele_sms, ticket=False, cle=cle, allergie=allergie)
 
 
 async def _alerter(
@@ -113,16 +115,18 @@ async def _alerter(
     commande = await commande_complete(connexion, etablissement_id, numero)
     if commande is None:
         return True
-    alerte_id = await au_portail(connexion, etablissement_id, numero, raison)  # A-1 (068) : au portail d'abord ; la ligne est la marque de la porte, reprise telle quelle
+    allergie = allergie_de_l_alerte(commande)  # DS-2 (INV-12, P6) : la commande à allergie, son alerte la porte (courriel, SMS, portail)
+    alerte_id = await au_portail(connexion, etablissement_id, numero, raison, allergie=allergie or None)  # A-1 (068) : au portail d'abord ; la ligne est la marque de la porte, reprise telle quelle
     echouee = raison == RAISON_ECHOUEE_TENUE_PAR_LA_CAISSE
     sujet, texte = texte_de_l_echouee_tenue_par_la_caisse(commande) if echouee else texte_de_l_annulation_perdue(commande, essais)
+    texte += ligne_d_allergie(allergie)
     # 10B-d : le SMS dit « annulez-la en caisse » (la commande, elle, EST en caisse), jamais « NON transmise » ; pas de ticket (il la ferait préparer)
     cle = f"alerte:{etablissement_id}:{numero}:{raison}"
     if echouee:  # sa raison n'est pas dans ``TEXTES_D_ALERTE`` (``envoi_caisse.py``, A-3 en pause) : son SMS est écrit ici
-        bilan: Any = await _echelle(connexion, organization_id, etablissement_id, commande, raison, SMS_ECHOUEE_TENUE_PAR_LA_CAISSE, cle)
+        bilan: Any = await _echelle(connexion, organization_id, etablissement_id, commande, raison, SMS_ECHOUEE_TENUE_PAR_LA_CAISSE, cle, allergie)
     else:
         bilan = await secours_de_la_commande(
-            connexion, organization_id, etablissement_id, commande, RAISON_ANNULATION_PERDUE, modele_sms=TEXTES_D_ALERTE[RAISON_ANNULATION_PERDUE].sms, ticket=False, cle=cle)
+            connexion, organization_id, etablissement_id, commande, RAISON_ANNULATION_PERDUE, modele_sms=TEXTES_D_ALERTE[RAISON_ANNULATION_PERDUE].sms, ticket=False, cle=cle, allergie=allergie)
     logger.info(f"[.mark] Order {numero}: cancellation rescue ladder {bilan}")
     courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the cancellation rescue message")
     await noter_le_courriel(connexion, alerte_id, courriel_parti)

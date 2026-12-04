@@ -106,6 +106,9 @@ async def test_la_marque_du_oui_monte_avec_la_068_et_sa_descente_rend_le_comport
         apres = await c.fetchval("INSERT INTO mark.resto_alerte (site_id, numero, raison, appel_id, le) VALUES ($1, $2, 'accord_retire', 'appel-68b', now()) RETURNING id",
                                  site, numero)
         assert await colonne()
+        from api.tests.mark.partie_1.aides_briques import descendre_jusqu_a
+
+        await descendre_jusqu_a(c, 69)  # décor (DS-2, 069) : les migrations au-dessus de la 068 descendent d'abord ; la 068 reste celle qu'on descend et remonte
         for _ in range(2):  # rejouable
             await _jouer(c, "068-descente.sql")
         assert not await colonne()
