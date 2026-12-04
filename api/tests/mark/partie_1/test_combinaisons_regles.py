@@ -303,8 +303,11 @@ def _non_vider_et_une_regina(base_lignes: int = 1, base_total: int = 1090):
     base, puis le panier est vidé et la regina attend sa taille ; rien d'autre n'est écrit."""
     o = _non_au_changement({"version_d_avant_reste": True}, CONSIGNE_DU_NON_SEUL, base_lignes=base_lignes, base_total=base_total)
     apres = {**o.apres, "lignes": [{"ref": C.REGINA, "quantite": 1, "attente": {"manque": "taille"}}]}
+    # décor (coordinateur 04/12 00 h 41) : la base de la version accordée (une margherita, 10,90 €), lue par le juge à l'accord
+    accordee = _non_au_changement({"version_d_avant_reste": True}, CONSIGNE_DU_NON_SEUL).base
     return dataclasses.replace(o, geste="G24+G12+G2", apres=apres, fiche={"reponse": {"question_id": "Q-4", "sens": "refuse"}, "vider_le_panier": True,
-                                                                          "ajouter": [{"article": "regina", "quantite": 1}]}, base_avant={**o.base, "total": 2180})
+                                                                          "ajouter": [{"article": "regina", "quantite": 1}]}, base_avant={**o.base, "total": 2180},
+                               base_accordee=accordee)
 
 
 def test_cmd11_non_vider_et_une_ligne_qui_attend_sa_taille_vu_rouge(monkeypatch):
@@ -320,7 +323,8 @@ def test_cmd11_non_vider_et_une_ligne_qui_attend_sa_taille_vu_rouge(monkeypatch)
     pas_revenue = _non_vider_et_une_regina(base_lignes=2, base_total=2180)
     assert C._la_base_n_a_pas_bouge(pas_revenue), "la base n'est pas la version accordée : rouge"
     assert C.rc4(pas_revenue), "la base n'est pas la version accordée : le « non » n'est pas « sans rien après », « changée » reste exigé"
-    assert C.rc4(dataclasses.replace(juste, version_accordee_entiere=None)), "P8 : version accordée inconnue, « changée » reste exigé"
+    # règle 2 (coordinateur 04/12 00 h 41 : la base se compare à la version accordée ENTIÈRE, ``base_accordee``) : l'inconnu P8 est celui de la base accordée
+    assert C.rc4(dataclasses.replace(juste, base_accordee=None)), "P8 : base de la version accordée inconnue, « changée » reste exigé"
 
 
 @pytest.mark.parametrize("cle,valeur", [("heure_voulue", "20:00"), ("paiement", {"moyens": [{"moyen": "especes", "montant": 2180}]}), ("note", "sans oignons"),

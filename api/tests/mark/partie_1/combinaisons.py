@@ -69,6 +69,7 @@ class Observation:
     base_avant: dict[str, Any] | None = None  # T15 (b) : la commande de ``resto_commande`` telle que l'observation d'avant (ou la fin de la recette) l'a lue
     version_accordee: Counter | None = None  # CMD-11 : la version accordée que le JUGE tenait avant ce geste (``Partie.version_accordee``) ; inconnue = ``None``
     version_accordee_entiere: dict[str, Any] | None = None  # juge E18 (coordinateur 03/12 21 h 58) : la même, ENTIÈRE (``version_de``) ; inconnue = ``None`` (P8)
+    base_accordee: dict[str, Any] | None = None  # coordinateur 04/12 00 h 41 : la commande de ``resto_commande`` lue quand la version accordée a été tenue ; inconnue = ``None`` (P8)
 
     @property
     def dit_par_le_code(self) -> str:
@@ -473,6 +474,7 @@ class Partie:
         self.base_d_avant: dict[str, Any] | None = None  # T15 (b) : la base lue à l'observation d'avant
         self.version_accordee: Counter | None = None  # CMD-11 : le panier de la commande enregistrée quand aucun changement n'attendait son « c'est bon ? » (tenu par le juge)
         self.version_accordee_entiere: dict[str, Any] | None = None  # juge E18 (coordinateur 03/12 21 h 58) : la même version, entière (``version_de``)
+        self.base_accordee: dict[str, Any] | None = None  # coordinateur 04/12 00 h 41 : la même version telle que ``resto_commande`` la portait (la base ENTIÈRE)
         for x in [*monde.carte.get("produits", []), *(monde.carte.get("formules") or [])]:
             cle = str(x["nom"]).casefold()
             REFS_DE_LA_CARTE[cle] = x["id"] if REFS_DE_LA_CARTE.get(cle, x["id"]) == x["id"] else ""  # deux articles du même nom : pas de ref sûre
@@ -572,15 +574,15 @@ class Partie:
         o = Observation(nom, avant, copy.deepcopy(self.p), retour, textes, decision, attendu, fiche, duree, consigne, base, prise, nombre_de_fins if fiche is not None else 0,
                         relance_du_fait=PAROLE.etat_du_tour(e.fiche_de_l_appel).relance_du_fait, identique=identique, base_avant=self.base_d_avant,
                         version_accordee=None if self.version_accordee is None else Counter(self.version_accordee),
-                        version_accordee_entiere=copy.deepcopy(self.version_accordee_entiere))
+                        version_accordee_entiere=copy.deepcopy(self.version_accordee_entiere), base_accordee=copy.deepcopy(self.base_accordee))
         self.base_d_avant = base
         self.observations.append(o)
         # CMD-11 (second audit, coordinateur 03/12 13 h 12) : la version de référence ne bouge qu'à un « oui » (ou quand la question du changement tombe) : tant que « c'est bon ? » attend,
         # la version accordée gardée reste ; enregistrée sans question de changement ouverte, le panier est la version accordée
         if not self.p.get("enregistree") or self.p.get("annulee"):
-            self.version_accordee = self.version_accordee_entiere = None
+            self.version_accordee = self.version_accordee_entiere = self.base_accordee = None
         elif not _changement_a_relire_ouvert(self.p):
-            self.version_accordee, self.version_accordee_entiere = lignes_de(self.p), version_de(self.p)
+            self.version_accordee, self.version_accordee_entiere, self.base_accordee = lignes_de(self.p), version_de(self.p), copy.deepcopy(base)
         # C6 n° 5 (décision d'Evan 25/11 9 h 30) : un fait accompli neuf est dit par le modèle, suivi de la question M108 du code ; ce que la personne entend de neuf est ce fait (gardé au journal)
         fait = (o.textes or {}).get("fait_accompli")  # B9 : les faits du fait accompli (plus une phrase) ; deux fois les mêmes faits = redit
         self.journal.append(" ".join(x for x in ((json.dumps(fait, sort_keys=True, ensure_ascii=False) if fait else None), o.dit_par_le_code) if x))
@@ -926,14 +928,21 @@ def _non_seul(o: Observation) -> bool:
     return _version_d_avant_remise(o) and o.version_accordee is not None and accordee is not None and apres is not None and apres == accordee
 
 
+def _base_entiere(b: dict[str, Any]) -> str:
+    """Coordinateur 04/12 00 h 41 : la commande de ``resto_commande`` ENTIÈRE (``commande_complete`` : lignes et tout ce qu'elle porte, heure, client, règlement, zone, remises,
+    frais, note, consigne, total, numéros…), mise en texte pour la comparer d'un bloc ; jamais une liste de champs choisis."""
+    return json.dumps(b, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def _cles_qui_different(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
+    return sorted(k for k in set(a) | set(b) if _base_entiere({"v": a.get(k)}) != _base_entiere({"v": b.get(k)}))
+
+
 def _rien_n_est_ecrit(o: Observation) -> bool:
-    """T15 (b) : une ligne attend sa taille et la commande de ``resto_commande`` est celle de l'observation d'avant (même numéro, lignes, total, mode, adresse, note, consigne
-    au livreur) : rien n'est écrit, le changement part à la réponse. P8 : une base inconnue (avant ou après) n'est jamais « rien d'écrit »."""
+    """T15 (b) : une ligne attend sa taille et la commande de ``resto_commande`` est celle de l'observation d'avant, ENTIÈRE (coordinateur 04/12 00 h 41) : rien n'est écrit,
+    le changement part à la réponse. P8 : une base inconnue (avant ou après) n'est jamais « rien d'écrit »."""
     a, b = o.base_avant, o.base
-    if not _une_ligne_attend(o.apres) or a is None or b is None or str(a.get("numero")) != str(b.get("numero")):
-        return False
-    return (_lignes_de_la_base(a) == _lignes_de_la_base(b) and a.get("total") == b.get("total") and a.get("mode") == b.get("mode")
-            and all(a.get(k) == b.get(k) for k in ("adresse", "note", "consigne_livreur")))
+    return _une_ligne_attend(o.apres) and a is not None and b is not None and _base_entiere(a) == _base_entiere(b)
 
 
 def _une_ligne_attend(p: dict[str, Any]) -> bool:
@@ -941,23 +950,17 @@ def _une_ligne_attend(p: dict[str, Any]) -> bool:
     return any(isinstance(l, dict) and l.get("attente") for l in p.get("lignes") or [])
 
 
-def _panier_de_la_version_accordee(o: Observation) -> dict[str, Any] | None:
-    """Le panier d'après, ses lignes écrites, son total et son mode remplacés par ceux de la version accordée que le juge tenait (``version_accordee_entiere``) : ce que la base
-    doit porter quand le « non » l'a remise et que rien d'autre n'est écrit. P8 : version accordée inconnue = ``None``."""
-    v = o.version_accordee_entiere
-    if v is None:
-        return None
-    lignes = [{"code": cle[1], "retires": list(cle[3]), "quantite": q} for cle, q in v["articles"].items() if q > 0]
-    return {**o.apres, "lignes": lignes, "enregistree": {**(o.apres.get("enregistree") or {}), "total": v["total"]}, "mode": v["mode"]}
+def _base_est_la_version_accordee(o: Observation) -> bool:
+    """Coordinateur 04/12 00 h 41 : après un « non », la commande de ``resto_commande`` est la version accordée ENTIÈRE, telle que la base la portait à l'accord
+    (``base_accordee``). P8 : base ou version accordée inconnue = faux."""
+    return o.base is not None and o.base_accordee is not None and _base_entiere(o.base) == _base_entiere(o.base_accordee)
 
 
 def _rien_d_ecrit_apres_le_non(o: Observation) -> bool:
     """Coordinateur 03/12 22 h 20 (« Non, enlevez tout. » : le « non » est reçu, la version accordée revient en base, puis « vider » s'applique comme sur une commande accordée) et
     T15 (b) (une ligne attend sa taille : rien n'est écrit, le changement part à la réponse) : « Non, videz, et une regina. » : la base est EXACTEMENT la version accordée, et une
     ligne attend sa taille ; ce que la fiche change après le « non » n'est pas encore fait. P8 : version accordée ou base inconnue = faux."""
-    attendu = _panier_de_la_version_accordee(o)
-    return (_une_ligne_attend(o.apres) and _version_d_avant_remise(o) and attendu is not None and o.base is not None
-            and str((o.apres.get("enregistree") or {}).get("numero")) == str(o.base.get("numero")) and not _panier_face_a_la_base(attendu, o.base))
+    return _une_ligne_attend(o.apres) and _version_d_avant_remise(o) and _base_est_la_version_accordee(o)
 
 
 def rc4(o: Observation) -> list[Faute]:
@@ -1216,16 +1219,17 @@ def _la_base_n_a_pas_bouge(o: Observation) -> list[Faute]:
     if _version_d_avant_remise(o):
         # CMD-11, juge E18 (coordinateur 03/12 21 h 58) : « Non, et une regina. » (sa taille à demander) : le « non » remet la version accordée EN BASE ; la base bouge vers elle, et elle
         # seule. Coordinateur 03/12 22 h 20 + T15 (b) : la base est la VERSION ACCORDÉE (« Non, videz, et une regina. » : le vidage attend la réponse comme la regina ; avant, les
-        # lignes écrites du panier, vides, étaient exigées en base). P8 : version accordée inconnue, les lignes écrites du panier (comme avant)
-        attendu = _panier_de_la_version_accordee(o)
-        return _panier_face_a_la_base(attendu if attendu is not None else o.apres, b)
-    f: list[Faute] = []
-    if _lignes_de_la_base(a) != _lignes_de_la_base(b) or a.get("total") != b.get("total") or a.get("mode") != b.get("mode"):
-        f.append(("BASE", "une ligne attend sa taille et la base a bougé (lignes, total ou mode : elle ne change qu'à la réponse)"))
-    for cle in ("adresse", "note", "consigne_livreur"):
-        if a.get(cle) != b.get(cle):
-            f.append(("BASE", f"une ligne attend sa taille et la base a bougé ({cle} : elle ne change qu'à la réponse)"))
-    return f
+        # lignes écrites du panier, vides, étaient exigées en base). Coordinateur 04/12 00 h 41 : la version accordée ENTIÈRE (``base_accordee``). P8 : inconnue, les lignes
+        # écrites du panier (comme avant)
+        if o.base_accordee is None:
+            return _panier_face_a_la_base(o.apres, b)
+        if _base_est_la_version_accordee(o):
+            return []
+        return [("BASE", f"après le « non », resto_commande n'est pas la version accordée entière (diffère : {_cles_qui_different(o.base_accordee, b)})")]
+    # coordinateur 04/12 00 h 41 : la base ENTIÈRE (avant : lignes, total, mode, adresse, note et consigne seuls ; l'heure, le client, le règlement, la zone, les remises échappaient)
+    if _base_entiere(a) != _base_entiere(b):
+        return [("BASE", f"une ligne attend sa taille et la base a bougé ({', '.join(_cles_qui_different(a, b))} : elle ne change qu'à la réponse)")]
+    return []
 
 
 def _changement_refuse(o: Observation) -> bool:
@@ -1250,7 +1254,8 @@ def _apres_un_refus(o: Observation) -> list[Faute]:
     attendaient = {l.get("n") for l in P.a_completer(o.avant)}
     if _la_fiche_completait_la_ligne(o) and any(l.get("n") in attendaient for l in P.a_completer(o.apres)):
         f.append(("BASE", "changement refusé (refus) : la ligne en attente que la fiche refusée complétait est revenue en attente (option C : elle sort avec le refus)"))
-    for cle in ("mode", "adresse", "note", "consigne_livreur"):
+    # coordinateur 04/12 00 h 41 (la famille : aucune comparaison partielle) : aussi l'heure voulue, le client, le règlement et la zone
+    for cle in ("mode", "adresse", "note", "consigne_livreur", "heure_voulue", "client", "paiement", "zone"):
         if o.avant.get(cle) != o.apres.get(cle):
             f.append(("BASE", f"changement refusé (refus) : {cle} n'est plus celui d'avant la fiche"))
     return f
@@ -1275,7 +1280,30 @@ def _panier_face_a_la_base(p: dict[str, Any], b: dict[str, Any]) -> list[Faute]:
     consigne = str(p.get("consigne_livreur") or "").strip()
     if consigne and consigne.casefold() != "aucune" and consigne != str(b.get("consigne_livreur") or ""):
         f.append(("BASE", f"consigne au livreur du panier « {consigne} » / consigne de resto_commande « {b.get('consigne_livreur')} »"))
+    # coordinateur 04/12 00 h 41 (la famille : aucune comparaison partielle de la commande) : l'heure voulue, le client, la zone et le règlement du panier sont aussi ceux de la base
+    if _instant(p.get("heure_voulue")) != _instant(b.get("heure_voulue")):
+        f.append(("BASE", f"heure voulue du panier {p.get('heure_voulue')} / heure voulue de resto_commande {b.get('heure_voulue')}"))  # absente des deux : « au plus tôt »
+    client, client_b = p.get("client") if isinstance(p.get("client"), dict) else {}, b.get("client") if isinstance(b.get("client"), dict) else {}
+    for cle in ("telephone", "prenom", "second_numero"):
+        if client.get(cle) and client.get(cle) != client_b.get(cle):
+            f.append(("BASE", f"{cle} du client du panier {client.get(cle)} / de resto_commande {client_b.get(cle)}"))
+    zone = p.get("zone").get("id") if isinstance(p.get("zone"), dict) else p.get("zone")
+    if p.get("mode") == "livraison" and zone not in (None, "") and str(zone) != str(b.get("zone_id")):  # la zone ne sert qu'à la livraison (à emporter, aucune zone écrite)
+        f.append(("BASE", f"zone du panier {zone} / zone de resto_commande {b.get('zone_id')}"))
+    moyen = (p.get("paiement") or {}).get("moyen") if isinstance(p.get("paiement"), dict) else None
+    moyens_b = {m.get("moyen") for m in ((b.get("paiement") or {}).get("moyens") or []) if isinstance(m, dict)}
+    if moyen and moyen not in moyens_b:
+        f.append(("BASE", f"règlement du panier {moyen} / règlement de resto_commande {sorted(moyens_b)}"))
     return f
+
+
+def _instant(v: Any) -> datetime | None:
+    """Une heure du panier (ISO) ou de la base (texte ``AAAA-MM-JJ HH:MM:SS+00:00``) lue comme un instant ; vide = aucune heure voulue (« au plus tôt »)."""
+    if v in (None, ""):
+        return None
+    if isinstance(v, datetime):
+        return v
+    return datetime.fromisoformat(str(v).replace(" ", "T", 1))
 
 
 def rc_base_fin(p: dict[str, Any], b: dict[str, Any] | None, recues: list[dict[str, Any]], lignes_de_l_appel: list[tuple[str, str]]) -> list[Faute]:
