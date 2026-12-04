@@ -94,3 +94,37 @@ def test_un_delai_reste_un_delai(phrase, faits):
 )
 def test_les_phrases_justes_passent_comme_avant(phrase, faits):
     assert not chiffre_dans_la_phrase(phrase, faits=faits), phrase
+
+
+# Audit 7 (L4-1b), décision du coordinateur (04/12 17 h 3x) : parenthèses, crochets, barre oblique, tirets et guillemets SÉPARENT ; seuls « * », « _ »,
+# « ` », « ~ » sont effacés. Aucune lecture ne colle deux nombres de part et d'autre d'un signe : le nombre qui suit n'est pas les minutes de l'heure.
+DIX_NEUF_HEURES = {"delai_minutes": 45, "quand_dit": "dix-neuf heures"}
+QUARANTE_CINQ = {"delai_minutes": 45, "quand_dit": "dix-neuf heures quarante-cinq"}
+
+
+@pytest.mark.parametrize(
+    ("phrase", "faits"),
+    [
+        ("Elle sera prête à dix-neuf heures (45 minutes).", DIX_NEUF_HEURES),
+        ("Je vous propose dix-neuf heures (15 minutes d'attente).", {"creneau": "dix-neuf heures", "attente": 15}),
+        ("Réservé à vingt heures / 12 euros par personne.", {"heure": "vingt heures", "prix": 1200}),
+        ("Je vous propose dix-neuf heures *15 minutes d'attente*.", {"creneau": "dix-neuf heures", "attente": 15}),
+        ("Elle sera prête à dix-neuf heures [45 minutes].", DIX_NEUF_HEURES),
+        ("Elle sera prête à dix-neuf heures — 45 minutes.", DIX_NEUF_HEURES),
+    ],
+)
+def test_un_signe_separe_l_heure_du_nombre_qui_suit(phrase, faits):
+    assert not chiffre_dans_la_phrase(phrase, faits=faits), phrase
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Elle sera prête à dix-neuf heures (quarante-cinq minutes).",
+        "Elle sera prête à dix-neuf heures *quarante-cinq minutes*.",
+        "Elle sera prête à dix-neuf heures – quarante-cinq minutes.",
+        "Elle sera prête à dix-neuf heures… quarante-cinq minutes.",
+    ],
+)
+def test_un_signe_ne_colle_pas_les_minutes_a_l_heure(phrase):
+    assert chiffre_dans_la_phrase(phrase, faits=QUARANTE_CINQ), phrase
