@@ -13,18 +13,17 @@ from __future__ import annotations
 import pytest
 
 from api.services.actions_communes import consignes as C
-from api.services.actions_communes.parole import pose_une_question
 from api.services.commande import porte as PORTE
 from api.services.commande.resultat import Resultat
+from api.tests.mark.partie_1.combinaisons import TEXTES_DES_FAITS_SANS_QUESTION
 
 FAIT = "heure_annoncee_passee"
-MOTS_D_UNE_QUESTION = ("demande", "pose la question", "c'est bon", "si elle", "si il", "s'il")
 
 
 def _porte_une_question(texte: str) -> bool:
-    """La consigne demande-t-elle au modèle de poser une question (ses mots de consigne, ou une question écrite telle quelle) ?"""
-    bas = texte.lower()
-    return pose_une_question(texte) or any(mot in bas for mot in MOTS_D_UNE_QUESTION)
+    """Coordinateur 04/12 03 h 26 (F62, attendu changé par décision ; avant : une liste de mots, qui laissait passer des questions et en inventait) : la consigne du fait
+    est ÉGALE au texte du fait écrit à la main dans l'oracle (``TEXTES_DES_FAITS_SANS_QUESTION``) ; tout autre texte compte comme une question portée."""
+    return texte != TEXTES_DES_FAITS_SANS_QUESTION[FAIT]
 
 
 def test_f11_heure_annoncee_passee_dit_le_fait_seul_sans_question():
@@ -45,9 +44,16 @@ def test_f11_avec_la_question_de_l_outil_une_seule_question():
     assert a_faire.count("demande-lui") == 1, f"plus d'une question dans le retour : {a_faire}"
 
 
-@pytest.mark.parametrize("en_plus", [", puis demande-lui ce qu'elle veut", " : c'est bon ?", ", puis pose la question"])
+# Vérification de remplacement (F62, coordinateur 04/12 03 h 26) : des questions sans aucun des anciens mots (« demande », « c'est bon »…), qu'une liste laissait passer,
+# et une phrase en plus sans question : tout autre texte que celui du fait est vu
+EN_PLUS_DE_L_AUDIT = [", puis vois avec elle ce qu'elle veut", ", vérifie si elle veut autre chose", ", est-ce qu'elle veut autre chose", ", invite-la à choisir",
+                      ", ne lui demande rien", " selon sa demande"]
+
+
+@pytest.mark.parametrize("en_plus", [", puis demande-lui ce qu'elle veut", " : c'est bon ?", ", puis pose la question", *EN_PLUS_DE_L_AUDIT])
 def test_f11_la_forme_vue_rouge(monkeypatch, en_plus):
-    """Vu rouge : le même fait qui porterait une question (l'ancienne forme « puis demande-lui ce qu'elle veut », ou une autre) est vu par la vérification de forme."""
+    """Vu rouge : le même fait qui porterait une question (l'ancienne forme « puis demande-lui ce qu'elle veut », ou une autre, avec n'importe quels mots) ou une phrase en plus
+    est vu par la vérification de forme (le texte du fait, seul)."""
     monkeypatch.setitem(PORTE.A_FAIRE_DES_FAITS, FAIT, PORTE.A_FAIRE_DES_FAITS[FAIT] + en_plus)
     texte = PORTE.consignes_des_faits([Resultat("ENREGISTREE", {FAIT: True}, "")])[0][1]
     assert _porte_une_question(texte), texte

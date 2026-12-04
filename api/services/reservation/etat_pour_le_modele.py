@@ -16,6 +16,7 @@ from loguru import logger
 
 from api.services.commande.etat_pour_le_modele import LIGNE_B, ligne_du_greffier
 from api.services.reservation import moteur
+from api.services.reservation.moteur import personnes_dites
 
 ENTETE = "[État de la réservation, tenu par le code]"
 NOMS_DES_QUESTIONS = {"recapitulatif": "récapitulatif", "recap_modif": "récapitulatif du changement", "choix": "choix", "annulation": "annulation"}
@@ -31,7 +32,7 @@ def _la_visee(etat: dict[str, Any]) -> str:
     v = etat.get(CLE_VISEE) or {}
     if not v:
         return ""
-    return f"{moteur._personnes_dites(int(v['personnes']))}, {v['quand_dit']}, au nom de {v['prenom']}" if v.get("personnes") and v.get("quand_dit") else ""
+    return f"{personnes_dites(int(v['personnes']))}, {v['quand_dit']}, au nom de {v['prenom']}" if v.get("personnes") and v.get("quand_dit") else ""
 
 
 # Les valeurs fermées de ce qui manque ensuite (``ce_qui_manque_ensuite``) : une seule écriture chacune, lue par la porte et par ``phrases_du_manque``.
@@ -123,7 +124,7 @@ def texte(fiche: dict | None, appel: dict | None = None) -> str | None:
             lignes.append(LIGNE_B)
         return "\n".join(lignes)
     except Exception as erreur:  # noqa: BLE001 -- l'état ne coûte jamais la requête
-        logger.warning(f"[reservation] état pour le modèle non calculé : {erreur!r}")
+        logger.warning(f"[reservation] état pour le modèle non calculé : {type(erreur).__name__}")
         return None
 
 

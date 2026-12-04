@@ -70,7 +70,7 @@ def reservation_de_l_appel(etat: dict[str, Any]) -> str | None:
     return etat.get("derniere") or None
 
 
-def _seconde_reservation_refusee(numero: str, **demande: Any) -> Resultat:
+def seconde_reservation_refusee(numero: str, **demande: Any) -> Resultat:
     """Décision de Pierre 02/12 21 h 45 (02-reservation, seconde réservation sans annulation) : « et aussi dimanche » (case ``en_plus_de_la_premiere``) est une réservation DE PLUS ; une seule
     vivante par appel (RI2), la première reste intacte. ``demande`` : ce que la personne demande en plus (jour, heure, personnes, prénom, précision), donné au modèle et écrit pour l'équipe par la porte."""
     faits: dict[str, Any] = {"reservation": numero, "raison": "deja_une_reservation_dans_cet_appel", "en_plus_de_la_premiere": True}
@@ -79,7 +79,7 @@ def _seconde_reservation_refusee(numero: str, **demande: Any) -> Resultat:
     return _r("DEJA_FAIT", faits)  # la porte range le refus en fait (``transmise_a_l_equipe``) ; le modèle le dit
 
 
-def _en_plus_sans_valeur() -> Resultat:
+def en_plus_sans_valeur() -> Resultat:
     """« Et aussi une autre table » (case ``en_plus_de_la_premiere``) sans jour, heure ni personnes : la première est gardée, il manque de quoi demander la réservation de plus ; un fait, jamais le silence."""
     return _r("INCOMPLETE", {"en_plus_de_la_premiere": True}, "jour_heure_personnes")
 
@@ -109,7 +109,7 @@ def _empreinte(*morceaux: Any) -> str:
     return hashlib.sha256(json.dumps(morceaux, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
-def _personnes_dites(n: int) -> str:
+def personnes_dites(n: int) -> str:
     return f"{nombre_en_lettres(n)} personne" + ("s" if n > 1 else "")
 
 
@@ -374,12 +374,12 @@ async def reserver(source: Source, etat: dict[str, Any], appelant: Appelant, **g
     # le même brouillon que celui de ``_reserver``, gardé ici : l'enregistrement le retire de l'état, ce dernier ne dit donc plus quel numéro a été dicté ; seul celui-ci le dit
     brouillon = etat.setdefault("brouillon", {})
     r = await _reserver(source, etat, appelant, **gestes)
-    if appelant.telephone_affiche and _vers_e164(brouillon.get("telephone_dit") or appelant.telephone_affiche) == appelant.telephone_affiche:
+    if appelant.telephone_affiche and vers_e164(brouillon.get("telephone_dit") or appelant.telephone_affiche) == appelant.telephone_affiche:
         r = avec_numero_affiche(r, appelant.telephone_affiche)
     if r.statut == "ENREGISTREE":
-        dicte = _vers_e164(brouillon["telephone_dit"]) if brouillon.get("telephone_dit") else None
+        dicte = vers_e164(brouillon["telephone_dit"]) if brouillon.get("telephone_dit") else None
         return avec_numeros_retenus(r, dicte) if dicte and dicte != appelant.telephone_affiche else r
-    numero = _vers_e164(gestes["telephone"]) if gestes.get("telephone") else None
+    numero = vers_e164(gestes["telephone"]) if gestes.get("telephone") else None
     if r.statut == "DEJA_FAIT" or not numero or brouillon.get("telephone_dit") != gestes.get("telephone"):
         return r
     if numero == appelant.telephone_affiche or brouillon.get("numero_dit") == numero:
@@ -437,7 +437,7 @@ async def _reserver(
     numero = b.get("telephone_dit") or appelant.telephone_affiche
     if not numero:
         return _r("INCOMPLETE", manque="telephone")
-    numero_e164 = _vers_e164(numero)
+    numero_e164 = vers_e164(numero)
     if numero_e164 is None:
         b.pop("telephone_dit", None)
         return _r("ARGUMENT_INVALIDE", {"numero_illisible": True}, manque="telephone")
@@ -473,7 +473,7 @@ async def _reserver(
     return r
 
 
-def _vers_e164(brut: str) -> str | None:
+def vers_e164(brut: str) -> str | None:
     from api.schemas.apres_appel import numero_e164
 
     return numero_e164(brut)
@@ -547,7 +547,7 @@ async def retrouver_une_reservation(source: Source, etat: dict[str, Any], appela
         etat["cible"] = liste[0]["numero"]
         faits = {"reservation": _resume(liste[0])}
         return _r("OK", faits)
-    dites = [f"{r['quand_dit']}, pour {_personnes_dites(r['personnes'])}" for r in liste]
+    dites = [f"{r['quand_dit']}, pour {personnes_dites(r['personnes'])}" for r in liste]
     faits = {"candidats": [{**_resume(r), "debut": r.get("debut"), "dit": d} for r, d in zip(liste, dites)]}
     return _r("AMBIGU", faits, manque="reservation")
 
@@ -574,7 +574,7 @@ def choisir_le_candidat(candidats: list[dict[str, Any]], valeurs: list[str] | No
                 debut = datetime.fromisoformat(debut)
             except ValueError:
                 debut = None
-        jetons = set(norm(f"{c.get('quand_dit', '')} {c.get('prenom') or ''} {_personnes_dites(c['personnes'])} {c['personnes']}").split())
+        jetons = set(norm(f"{c.get('quand_dit', '')} {c.get('prenom') or ''} {personnes_dites(c['personnes'])} {c['personnes']}").split())
         if isinstance(debut, datetime):
             jetons |= {str(debut.day), f"{debut.hour}h"}
         scores.append([len(mots & jetons), c])
