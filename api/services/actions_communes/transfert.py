@@ -36,7 +36,7 @@ def etat_du_transfert(ctx: Any) -> str:
             laisser_le_transfert_a_un_autre_sujet(ctx)
         return etat
     except Exception as erreur:  # ⛔ ne lève jamais : sans réponse sûre, le transfert est dit impossible (jamais promis)
-        logger.warning(f"[.mark] Transfer state not read, taken as impossible: {erreur!r}")
+        logger.warning(f"[.mark] Transfer state not read, taken as impossible: {type(erreur).__name__}")
         return "impossible"
 
 
@@ -68,7 +68,7 @@ def l_echec_est_celui_d_un_grand_groupe(fiche: Any) -> bool:
         etat[GRAND_GROUPE_SANS_REPONSE] = True
         return True
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Large-group transfer failure not read: {erreur!r}")
+        logger.warning(f"[.mark] Large-group transfer failure not read: {type(erreur).__name__}")
         return False
 
 
@@ -96,7 +96,7 @@ def l_echec_laisse_une_demande_non_reglee(fiche: Any) -> bool:
             return False
         return la_demande_a_alerter(fiche) is not None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Unsettled request not read at a transfer failure: {erreur!r}")
+        logger.warning(f"[.mark] Unsettled request not read at a transfer failure: {type(erreur).__name__}")
         return False
 
 
@@ -110,7 +110,7 @@ def laisser_le_transfert_a_un_autre_sujet(ctx: Any) -> None:
         if isinstance(demande, dict):
             demande.pop(CLE_TRANSFERT_PROPOSE, None)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Transfer mark of the unsettled request not released: {erreur!r}")
+        logger.warning(f"[.mark] Transfer mark of the unsettled request not released: {type(erreur).__name__}")
 
 
 def sujet_du_renvoi_rate(fiche: Any) -> tuple[bool, bool]:

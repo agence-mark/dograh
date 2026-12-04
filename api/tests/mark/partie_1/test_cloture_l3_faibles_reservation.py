@@ -231,8 +231,8 @@ def _fiche_finale_au_clavier(essai) -> dict:
 
     en_base = copy.deepcopy(essai.fiche_de_l_appel)
     session = SimpleNamespace(checkpoint={"gathered_context": essai.fiche_de_l_appel}, session_data={}, workflow_run=SimpleNamespace(gathered_context=en_base, usage_info={}))
-    issue = T.crochets.issue_de_fin(T._fiche_de_la_partie(session))
-    ecrit = T._build_text_chat_completion_write(text_session=session, completed_at=datetime.now(UTC), disposition="user_hangup", mapped_disposition="user_hangup", extracted={}, issue=issue)
+    issue = T.crochets.issue_de_fin(T.fiche_de_la_partie(session))
+    ecrit = T.build_text_chat_completion_write(text_session=session, completed_at=datetime.now(UTC), disposition="user_hangup", mapped_disposition="user_hangup", extracted={}, issue=issue)
     return {**en_base, **ecrit["gathered_context"]}
 
 
