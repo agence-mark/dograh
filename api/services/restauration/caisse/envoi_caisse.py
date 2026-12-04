@@ -388,7 +388,8 @@ async def _suites_de_l_envoi(connexion, organization_id: int | None, etablisseme
     if avant["remplace"] and (issue.issue == "refusee" or issue.annulee_par_la_caisse):
         # décision du coordinateur du 04/12 : la neuve n'a pas été prise par la caisse (refusée, ou rendue annulée) : l'ancienne reste, le restaurant le sait UNE fois ; le client,
         # dont la commande (l'ancienne) tient, n'apprend aucune « annulation »
-        await _dire_la_neuve_non_prise(connexion, organization_id, etablissement_id, numero, issue, secours)
+        detail = "annulée par la caisse" if issue.annulee_par_la_caisse else f"refusée : {issue.resultat.raison if issue.resultat and issue.resultat.raison else 'autre'}"
+        await dire_la_neuve_non_prise(connexion, organization_id, etablissement_id, numero, secours, detail)
     elif issue.issue == "envoyee" and avant["remplace"] and issue.statut not in STATUTS_MORTS:  # décision du 04/12 : l'ancienne n'est retirée que si la neuve est reçue
         await retirer_l_ancienne(connexion, organization_id, etablissement_id, prise, str(avant["remplace"]), secours)
     elif issue.annulee_par_la_caisse:
@@ -438,10 +439,25 @@ async def annuler_en_caisse(connexion, organization_id: int | None, etablissemen
     return True
 
 
-async def _dire_la_neuve_non_prise(connexion, organization_id: int | None, etablissement_id: int, numero: str, issue: EnvoiApplique, secours: Secours) -> None:
-    """Décision du coordinateur du 04/12 : la neuve ``numero`` n'a pas été prise par la caisse ; une alerte par ``marquer_puis_alerter`` (au portail d'abord, A-1 ; avec l'allergie de
-    la commande, DS-2, lue par ``alerter``), une fois par commande."""
-    detail = "annulée par la caisse" if issue.annulee_par_la_caisse else f"refusée : {issue.resultat.raison if issue.resultat and issue.resultat.raison else 'autre'}"
+async def remplace_une_version_vivante(connexion, etablissement_id: int, numero: str) -> bool:
+    """Décision du coordinateur du 04/12 02 h 03 : la commande ``numero`` remplace-t-elle une version encore vivante (ni annulée, ni refusée, ni en échec) ?"""
+    etat = await liaison_db.etat_de_la_commande(connexion, etablissement_id, numero)
+    if etat is None or not etat["remplace"]:
+        return False
+    ancienne = await liaison_db.etat_de_la_commande(connexion, etablissement_id, str(etat["remplace"]))
+    return ancienne is not None and ancienne["statut"] not in STATUTS_MORTS
+
+
+async def une_autre_version_tient(connexion, etablissement_id: int, numero: str) -> bool:
+    """Décision du coordinateur du 04/12 02 h 03 : une AUTRE version du remplacement tient (une neuve vivante remplace ``numero``, ``REMPLACEE_PAR_UNE_NEUVE`` ; ou ``numero`` remplace
+    une version vivante) : la commande du client existe encore, jamais un SMS « annulée »."""
+    etat = await liaison_db.etat_de_la_commande(connexion, etablissement_id, numero)
+    return etat is not None and (bool(etat["remplacee"]) or await remplace_une_version_vivante(connexion, etablissement_id, numero))
+
+
+async def dire_la_neuve_non_prise(connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, detail: str) -> None:
+    """Décision du coordinateur du 04/12 : la neuve ``numero`` n'a pas été prise par la caisse (à l'envoi, ou annulée ensuite par un message de la caisse alors que l'ancienne tient) ;
+    une alerte par ``marquer_puis_alerter`` (au portail d'abord, A-1 ; avec l'allergie de la commande, DS-2, lue par ``alerter``), une fois par commande."""
     await marquer_puis_alerter(
         connexion, lambda: liaison_db.marquer_l_alerte_d_une_commande_partie(connexion, etablissement_id, numero, RAISON_NEUVE_NON_PRISE),
         lambda: alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_NEUVE_NON_PRISE, detail=detail),

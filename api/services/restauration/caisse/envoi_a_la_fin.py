@@ -44,6 +44,7 @@ from api.services.restauration.caisse.envoi_caisse import (
     alerter,
     alerter_l_allergie_non_transmise,
     annuler_en_caisse,
+    une_autre_version_tient,
     envoyer_la_commande,
     marquer_puis_alerter,
     ou_en_est_chez_la_caisse,
@@ -446,6 +447,10 @@ async def dire_la_commande_annulee_par_la_caisse(c: Any, organization_id: int | 
     async def composer() -> tuple[str | None, dict[str, Any]] | None:
         commande = await commande_complete(c, etablissement_id, numero)
         if commande is None:
+            return None
+        if await une_autre_version_tient(c, etablissement_id, numero):
+            # décision du coordinateur du 04/12 02 h 03 : l'autre version du remplacement tient, la commande du client existe encore : aucun SMS « annulée »
+            logger.info(f"[.mark] Order {numero}: cancelled, but another version of it still holds, no 'cancelled' SMS")
             return None
         client = commande.get("client") or {}
         if not client.get("telephone"):
