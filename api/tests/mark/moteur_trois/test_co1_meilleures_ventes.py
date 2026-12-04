@@ -167,10 +167,11 @@ async def test_historique_trop_court(deux_sites):
     RV = _rv()
     c, a, _b = deux_sites
     assert await RV.meilleures_ventes(c, a, MOMENT) == {}  # aucune commande
-    await poser(c, a, timedelta(weeks=3), [("REGINA", 4)])  # ouvert il y a 3 semaines, N = 4 (exemple de CO-6)
+    await poser(c, a, timedelta(weeks=3), [("VIEUX", 1)])  # ouvert il y a 3 semaines, N = 4 (exemple de CO-6)
+    await poser(c, a, timedelta(days=10), [("REGINA", 4)])
     await poser(c, a, timedelta(days=1), [("MARGHE-S", 2)])
     assert await RV.meilleures_ventes(c, a, MOMENT) == {}
-    # la même base, cinq semaines plus tard (horloge passée en argument) : l'historique suffit
+    # la même base, deux semaines plus tard (horloge passée en argument) : l'historique a 5 semaines, il suffit ; la première commande sort de la fenêtre
     assert await RV.meilleures_ventes(c, a, MOMENT + timedelta(weeks=2)) == {"REGINA": 4, "MARGHE-S": 2}
 
 
