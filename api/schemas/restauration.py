@@ -68,6 +68,8 @@ class TypeRendu(BaseModel):
     raison: str | None = Field(default=None, description="Pourquoi fermé (liste fermée du classeur), vide quand ouvert.")
     reprise: datetime | None = None
     pause_jusqu_a: datetime | None = None
+    chiffre_de_la_caisse: bool = Field(
+        default=False, description="Le chiffre de ce type vient de la caisse (état lu dans la caisse, temps de préparation porté) : le bouton est en lecture seule.")
     format: Literal["heure_fixe", "tranche", "duree"]
     delai_minutes: int | None = Field(default=None, description="Le délai du type (jamais pour la livraison, portée par chaque zone, ni la réservation).")
     annonce: AnnonceRendue | None = None

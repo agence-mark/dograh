@@ -462,11 +462,12 @@ const CHIFFRE_MIN = 5;
 const CHIFFRE_MAX = 240;
 const PAS = 5;
 const TYPES_AU_CHIFFRE: TypeDeCommande[] = ["emporter", "sur_place"];
+const chiffreBorne = (v: number) => Math.min(CHIFFRE_MAX, Math.max(CHIFFRE_MIN, Math.round((Number.isFinite(v) ? v : CHIFFRE_MIN) / PAS) * PAS));
 
 function Attente({ etab, r, temps, poser, poserTemps }: { etab: number; r: ReglagesRendus; temps: TempsRendu | null; poser: (r: ReglagesRendus) => void; poserTemps: (t: TempsRendu) => void }) {
     const t = useTexte();
     const { langue } = useLangue();
-    const lecture = temps?.lecture_seule ?? false;
+    const tempsDeLaCaisse = temps?.types.some((x) => x.chiffre_de_la_caisse) ?? false;
     const [formats, setFormats] = useState<Record<string, FormatAnnonce>>(Object.fromEntries(r.types.map((x) => [x.type, x.annonce])));
     const [delais, setDelais] = useState<Record<string, string>>(Object.fromEntries(r.types.map((x) => [x.type, x.delai_annonce === null ? "" : String(x.delai_annonce)])));
 
@@ -480,25 +481,28 @@ function Attente({ etab, r, temps, poser, poserTemps }: { etab: number; r: Regla
     const sauverFormats = () => {
         const types = (["emporter", "livraison", "sur_place"] as TypeDeCommande[]).map((type) => ({
             type, annonce: formats[type],
-            ...(type !== "livraison" && delais[type] !== "" ? { delai_annonce: Math.max(0, Math.round(Number(delais[type])) || 0) } : {}),
+            // décision du coordinateur (04/12 13 h 55) : les bornes du bouton (5 à 240, pas de 5) ; vide = non renseigné (null), jamais 0
+            ...(type !== "livraison" ? { delai_annonce: delais[type] === "" ? null : chiffreBorne(Number(delais[type])) } : {}),
         }));
         void enregistrer(etab, { types: types as ReglagesChanges["types"] }, poser, { fr: "Format et délais enregistrés.", en: "Format and times saved." });
     };
     return (
         <>
             <TitreTableau titre={t("Temps d'attente", "Waiting time")} info={<Info>{t("Le chiffre du bouton est ce que l'agent annonce : un clic, 5 minutes de plus ou de moins. L'effet vaut pour les commandes à venir : celles déjà annoncées gardent leur heure.", "The button's number is what the agent announces: one click, 5 minutes more or less. It applies to upcoming orders: those already announced keep their time.")}</Info>} />
-            {lecture && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Lock className="size-3" /> {t("L'état de l'établissement est porté par la caisse : le temps d'attente se règle là-bas.", "The site's state is carried by the till: the waiting time is set there.")}</p>}
+            {tempsDeLaCaisse && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Lock className="size-3" /> {t("Le temps de préparation est porté par la caisse : le temps d'attente se règle là-bas.", "The preparation time is carried by the till: the waiting time is set there.")}</p>}
             <Champs>
                 {TYPES_AU_CHIFFRE.map((type) => {
-                    const courant = temps?.types.find((x) => x.type === type)?.delai_minutes ?? null;
+                    const ligneDuType = temps?.types.find((x) => x.type === type);
+                    const courant = ligneDuType?.delai_minutes ?? null;
+                    const deLaCaisse = ligneDuType?.chiffre_de_la_caisse ?? false;  // TA-4 : en lecture seule seulement quand la caisse porte le temps
                     const vers = (sens: number) => Math.min(CHIFFRE_MAX, Math.max(CHIFFRE_MIN, (courant ?? 0) + sens * PAS));
                     const n = NOM_TYPE[type][langue === "en" ? 1 : 0];
                     return (
                         <Ligne key={type} libelle={`${t("Temps d'attente", "Waiting time")} · ${n}`}>
                             <span className="inline-flex items-center gap-2">
-                                <Button variant="outline" size="sm" className="cursor-pointer" disabled={lecture || !temps || courant === null || courant <= CHIFFRE_MIN} onClick={() => void poserChiffre(type, vers(-1))} aria-label={`${t("Moins 5 minutes", "Minus 5 minutes")} · ${n}`}>−</Button>
+                                <Button variant="outline" size="sm" className="cursor-pointer" disabled={deLaCaisse || !temps || courant === null || courant <= CHIFFRE_MIN} onClick={() => void poserChiffre(type, vers(-1))} aria-label={`${t("Moins 5 minutes", "Minus 5 minutes")} · ${n}`}>−</Button>
                                 <b className="w-16 text-center tabular-nums">{courant === null ? "–" : `${courant} min`}</b>
-                                <Button variant="outline" size="sm" className="cursor-pointer" disabled={lecture || !temps || (courant ?? 0) >= CHIFFRE_MAX} onClick={() => void poserChiffre(type, vers(1))} aria-label={`${t("Plus 5 minutes", "Plus 5 minutes")} · ${n}`}>+</Button>
+                                <Button variant="outline" size="sm" className="cursor-pointer" disabled={deLaCaisse || !temps || (courant ?? 0) >= CHIFFRE_MAX} onClick={() => void poserChiffre(type, vers(1))} aria-label={`${t("Plus 5 minutes", "Plus 5 minutes")} · ${n}`}>+</Button>
                             </span>
                         </Ligne>
                     );
@@ -519,13 +523,13 @@ function Attente({ etab, r, temps, poser, poserTemps }: { etab: number; r: Regla
                     {(["emporter", "livraison", "sur_place"] as TypeDeCommande[]).map((type) => (
                         <Ligne key={type} libelle={NOM_TYPE[type][langue === "en" ? 1 : 0]}>
                             <span className="inline-flex items-center gap-3">
-                                {type !== "livraison" && <Nombre valeur={delais[type] ?? ""} changer={(v) => setDelais({ ...delais, [type]: v })} unite="min" min={0} max={600} libelle={`${t("Délai", "Time")} ${NOM_TYPE[type][langue === "en" ? 1 : 0]}`} />}
+                                {type !== "livraison" && <Nombre valeur={delais[type] ?? ""} changer={(v) => setDelais({ ...delais, [type]: v })} unite="min" min={CHIFFRE_MIN} max={CHIFFRE_MAX} libelle={`${t("Délai", "Time")} ${NOM_TYPE[type][langue === "en" ? 1 : 0]}`} />}
                                 <Segmente valeur={FORMATS.find((f) => f.v === formats[type])![langue === "en" ? "en" : "fr"]} options={FORMATS.map((f) => (langue === "en" ? f.en : f.fr))} changer={(v) => setFormats({ ...formats, [type]: FORMATS.find((f) => f.fr === v || f.en === v)!.v })} />
                             </span>
                         </Ligne>
                     ))}
                 </Champs>
-                {lecture && <p className="pt-1 text-xs text-muted-foreground">{t("Le temps de préparation de la caisse prime sur le délai réglé ici.", "The till's preparation time takes precedence over the time set here.")}</p>}
+                {tempsDeLaCaisse && <p className="pt-1 text-xs text-muted-foreground">{t("Le temps de préparation de la caisse prime sur le délai réglé ici.", "The till's preparation time takes precedence over the time set here.")}</p>}
                 <div className="flex justify-end pt-2"><Button size="sm" variant="outline" className="cursor-pointer" onClick={sauverFormats}>{t("Enregistrer le format et les délais", "Save format and times")}</Button></div>
             </Section>
         </>

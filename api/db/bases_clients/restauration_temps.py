@@ -35,7 +35,7 @@ from api.db.bases_clients.restauration_commun import (
     poser_session,
 )
 from api.db.bases_clients.restauration_zone import zone_de_l_etablissement
-from api.db.bases_clients.restauration_reglage import reglage_du_type
+from api.db.bases_clients.restauration_reglage import reglage_du_type, reglages_du_module
 
 # TA-13 (fiche du temps d'attente, D2 d'Evan) : le chiffre du bouton, de 5 à 240 minutes, un clic = 5. Bornes de l'écran (posées le 01/12), pas des valeurs
 # métier d'un restaurant : des constantes du mécanisme du bouton.
@@ -126,6 +126,7 @@ async def temps_par_type(connexion: asyncpg.Connection, etablissement_id: int, m
     moment = moment or await maintenant(connexion)
     fuseau = ZoneInfo(await fuseau_de(connexion, etablissement_id))
     caisse = await etat_caisse(connexion, etablissement_id)
+    temps_de_la_caisse = await _temps_lu_dans_la_caisse(connexion, etablissement_id)
     zones = await connexion.fetch(
         "SELECT id, nom, delai FROM mark.resto_zone WHERE site_id = $1 ORDER BY ordre, id", etablissement_id
     )
@@ -136,6 +137,8 @@ async def temps_par_type(connexion: asyncpg.Connection, etablissement_id: int, m
         ligne: dict[str, Any] = {
             "type": type_, "ouvert": etat["ouvert"], "raison": etat["raison"], "reprise": etat["reprise"],
             "pause_jusqu_a": reglage["pause_jusqu_a"] if reglage and reglage["pause_jusqu_a"] and reglage["pause_jusqu_a"] > moment else None,
+            # TA-4 (coordinateur, 04/12 13 h 55) : le chiffre de ce type vient de la caisse ; le bouton est en lecture seule pour lui seulement
+            "chiffre_de_la_caisse": temps_de_la_caisse and type_ in TYPES_AU_CHIFFRE,
             "format": reglage["annonce"] if reglage else "duree", "delai_minutes": None, "annonce": None, "par_zone": [],
             # E6 : la fin posée pour aujourd'hui seulement (``None`` un autre jour : effacée seule à minuit du lieu)
             "fin_aujourd_hui": fin_d_aujourd_hui(reglage, moment, fuseau),
@@ -175,6 +178,29 @@ async def fin_du_service(connexion: asyncpg.Connection, etablissement_id: int, m
     if a_venir:
         return a_venir[0].astimezone(moment.tzinfo)
     return datetime.combine(local.date() + timedelta(days=1), datetime.min.time(), tzinfo=fuseau).astimezone(moment.tzinfo)
+
+
+async def _temps_lu_dans_la_caisse(connexion: asyncpg.Connection, etablissement_id: int) -> bool:
+    """TA-4 (décision du coordinateur, 04/12 13 h 55) : l'état est lu dans la caisse (pas « tenu ici », F4, comme ``etat_combine``) ET la caisse porte
+    ``temps_preparation`` : son temps est alors le chiffre de l'emporter (et du sur place), le bouton ne le change pas."""
+    if (await reglages_du_module(connexion, etablissement_id))["sources"].get("etat") == "ici":
+        return False
+    caisse = await etat_caisse(connexion, etablissement_id)
+    return caisse is not None and caisse["temps_preparation"] is not None
+
+
+async def poser_le_chiffre(connexion: asyncpg.Connection, etablissement_id: int, type_: str, minutes: int | None, moment: datetime) -> None:
+    """LA seule écriture de ``resto_reglage_type.delai_annonce`` (le bouton et la section « Format et délais » de l'écran, décision du coordinateur du
+    04/12 13 h 55) : le chiffre (5 à 240, pas de 5) ou ``None`` (vide = « non renseigné », jamais 0 : P10, piège 38). Dans la transaction de l'appelant,
+    sa session posée. ``ValueError`` hors bornes : rien d'écrit."""
+    if minutes is not None and chiffre_invalide(minutes):
+        raise ValueError(f"Chiffre hors bornes : {minutes!r}")
+    await connexion.execute(
+        "INSERT INTO mark.resto_reglage_type (site_id, type, maj_le) VALUES ($1, $2, $3) ON CONFLICT (site_id, type) DO NOTHING", etablissement_id, type_, moment
+    )
+    await connexion.execute(
+        "UPDATE mark.resto_reglage_type SET delai_annonce = $3, maj_le = $4 WHERE site_id = $1 AND type = $2", etablissement_id, type_, minutes, moment
+    )
 
 
 def chiffre_invalide(minutes: Any) -> bool:
@@ -220,6 +246,14 @@ def _chiffre_refuse(type_: str, minutes: int | None, pause: Any) -> Resultat | N
     return None
 
 
+async def _refus_de_la_caisse(connexion: asyncpg.Connection, etablissement_id: int, minutes: int | None, changer_la_pause: bool) -> bool:
+    """Le chiffre : refusé seulement quand la caisse porte le temps (TA-4, ``_temps_lu_dans_la_caisse``). La pause : refusée quand la caisse porte l'état
+    (E-49, inchangé)."""
+    if minutes is not None and await _temps_lu_dans_la_caisse(connexion, etablissement_id):
+        return True
+    return changer_la_pause and await etat_caisse(connexion, etablissement_id) is not None
+
+
 async def ecrire_temps(
     connexion: asyncpg.Connection, etablissement_id: int, type_: str, minutes: int | None = None, pause: Any = PAS_DE_CHANGEMENT,
     *, source: str = "portail", auteur: str | None = None,
@@ -228,8 +262,9 @@ async def ecrire_temps(
     touché), et la pause du type. V-5 : plus de durée ajoutée, le chiffre est ce que l'agent dit.
 
     ``pause`` : absente = pas touchée ; ``None`` = levée ; ``{"jusqu_a": dt}`` ou ``{"minutes": n}`` = en pause jusqu'à là ; ``{}`` = en pause
-    jusqu'à la fin de la journée (une pause oubliée ne dure jamais plus d'un jour). Refusé (``REFUSEE``, ``caisse_maitre``) quand la caisse porte
-    l'état (E-49, TA-4 : son temps de préparation est alors le chiffre de l'emporter) : le portail l'affiche, la caisse le change. Un changement de chiffre
+    jusqu'à la fin de la journée (une pause oubliée ne dure jamais plus d'un jour). Refusé (``REFUSEE``, ``caisse_maitre``) : le chiffre quand l'état est
+    lu dans la caisse et qu'elle porte son temps de préparation (TA-4, décision du coordinateur du 04/12 13 h 55), la pause quand la caisse porte l'état
+    (E-49) : le portail l'affiche, la caisse le change. Un changement de chiffre
     n'affecte jamais une heure déjà annoncée (elle est écrite sur sa demande). Journalisé par les déclencheurs (``source``, ``auteur``)."""
     refus = _chiffre_refuse(type_, minutes, pause)
     if refus is not None:
@@ -241,7 +276,7 @@ async def ecrire_temps(
         valide, fin_pause = await _fin_de_la_pause(connexion, etablissement_id, pause, moment)
         if not valide:
             return Resultat("ARGUMENT_INVALIDE", {"maximum": PAUSE_MAX_MINUTES}, manque="pause")
-    if await etat_caisse(connexion, etablissement_id) is not None:
+    if await _refus_de_la_caisse(connexion, etablissement_id, minutes, changer_la_pause):
         return Resultat("REFUSEE", {"raison": "autre", "detail": "caisse_maitre"}, "L'état est géré par la caisse : on ne le change pas d'ici.")
     async with connexion.transaction():
         await poser_session(connexion, source, auteur or f"puce:{source}")
@@ -249,9 +284,7 @@ async def ecrire_temps(
             "INSERT INTO mark.resto_reglage_type (site_id, type, maj_le) VALUES ($1, $2, $3) ON CONFLICT (site_id, type) DO NOTHING", etablissement_id, type_, moment
         )
         if minutes is not None:
-            await connexion.execute(
-                "UPDATE mark.resto_reglage_type SET delai_annonce = $3, maj_le = $4 WHERE site_id = $1 AND type = $2", etablissement_id, type_, minutes, moment
-            )
+            await poser_le_chiffre(connexion, etablissement_id, type_, minutes, moment)
         if changer_la_pause:
             await connexion.execute(
                 "UPDATE mark.resto_reglage_type SET pause_jusqu_a = $3, maj_le = $4 WHERE site_id = $1 AND type = $2", etablissement_id, type_, fin_pause, moment

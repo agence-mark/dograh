@@ -264,7 +264,8 @@ async def test_la_pause_absente_n_est_pas_touchee_levee_ou_posee(commerce):
 
 
 async def test_la_puce_est_refusee_quand_la_caisse_porte_l_etat_et_ne_change_rien(commerce):
-    await commerce.c.execute("INSERT INTO mark.resto_etat_caisse (site_id, mode, source) VALUES ($1, 'normal', 'caisse')", commerce.a)
+    # Décision du coordinateur (04/12 13 h 55, TA-4 ; règle 2, décor) : le chiffre n'est refusé que si la caisse porte son temps de préparation
+    await commerce.c.execute("INSERT INTO mark.resto_etat_caisse (site_id, mode, temps_preparation, source) VALUES ($1, 'normal', 25, 'caisse')", commerce.a)
     r = await ecrire_temps(commerce.c, commerce.a, "emporter", 15)
     assert r.statut == "REFUSEE" and r.faits["detail"] == "caisse_maitre" and "caisse" in r.suggestion
     # décor (TA-13) : la colonne du chiffre ; celui de la carte de référence (20) n'a pas bougé

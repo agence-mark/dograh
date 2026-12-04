@@ -10,6 +10,7 @@ from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from api.db.bases_clients.restauration_temps import CHIFFRE_MAX_MINUTES, CHIFFRE_MIN_MINUTES, PAS_DU_BOUTON
 
 TypeDeCommande = Literal["emporter", "livraison", "sur_place", "reservation"]
 MoyenDePaiement = Literal["carte", "especes", "titre_restaurant", "cheque", "en_ligne", "carte_livraison"]
@@ -251,7 +252,8 @@ class TypeChange(BaseModel):
     planifiee_permise: bool | None = None
     delai_minimal: int | None = Field(default=None, ge=0, le=1440)
     jours_a_l_avance: int | None = Field(default=None, ge=0, le=365)
-    delai_annonce: int | None = Field(default=None, ge=0, le=600)
+    # Décision du coordinateur (04/12 13 h 55 ; P10, piège 38) : les bornes du bouton (``restauration_temps``), vide = NULL, jamais 0 ni 600
+    delai_annonce: int | None = Field(default=None, ge=CHIFFRE_MIN_MINUTES, le=CHIFFRE_MAX_MINUTES, multiple_of=PAS_DU_BOUTON)
     annonce: Annonce | None = None
 
     @model_validator(mode="after")

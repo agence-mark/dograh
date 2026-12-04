@@ -320,6 +320,8 @@ export interface TempsRendu {
         ouvert: boolean;
         raison: string | null;
         pause_jusqu_a: string | null;
+        /** TA-4 : le chiffre de ce type vient de la caisse (état lu dans la caisse, temps de préparation porté) : le bouton est en lecture seule. */
+        chiffre_de_la_caisse: boolean;
         format: FormatAnnonce;
         delai_minutes: number | null;
         annonce: { phrase: string; minutes: number | null } | null;

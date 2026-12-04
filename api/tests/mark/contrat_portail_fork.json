@@ -3785,6 +3785,9 @@
            }
           ]
          },
+         "chiffre_de_la_caisse": {
+          "type": "boolean"
+         },
          "delai_minutes": {
           "anyOf": [
            {
@@ -10387,6 +10390,9 @@
             "type": "null"
            }
           ]
+         },
+         "chiffre_de_la_caisse": {
+          "type": "boolean"
          },
          "delai_minutes": {
           "anyOf": [

@@ -206,7 +206,9 @@ async def test_quand_la_caisse_porte_l_etat_la_puce_est_en_lecture_seule(db_sess
         lue = await c.get(_url(etab), headers=_cle(cas.cle_a))
         assert lue.json()["lecture_seule"] is True and lue.json()["source_de_l_etat"] == "caisse"
         assert lue.json()["etat_caisse"]["mode"] == "deborde" and _type(lue.json(), "emporter")["annonce"]["minutes"] in (10, 11)  # la caisse prime (arrondi vers le haut à la minute)
-        r = await c.put(_url(etab), json={"type": "emporter", "minutes": 15}, headers=_cle(cas.cle_a))
+        # Décision du coordinateur (04/12 13 h 55, TA-4 ; règle 2) : une caisse SANS temps de préparation ne bloque plus le chiffre (vérifié par
+        # ``moteur_trois/test_ta3_bouton.py::test_bouton_refuse_seulement_quand_la_caisse_porte_le_temps``) ; la pause du type reste en lecture seule (E-49).
+        r = await c.put(_url(etab), json={"type": "emporter", "pause": {"minutes": 30}}, headers=_cle(cas.cle_a))
     assert r.status_code == 409 and "till" in r.json()["detail"]
     assert await _evenements_du_flux(cas.a, etab) == []
     c_a = await schema.connecter(cas.base_a)
