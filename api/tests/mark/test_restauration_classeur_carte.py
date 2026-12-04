@@ -332,9 +332,8 @@ async def test_l_etat_combine_prend_le_plus_prudent_et_la_caisse_pour_ce_qu_elle
     # 10B-f2 (D2) : un établissement sans horaire écrit n'est jamais dit ouvert : fait « horaires non renseignés »
     sans = await etat_combine(c, resto.b, "emporter", JEUDI_MIDI.replace(hour=3))
     assert (sans["ouvert"], sans["raison"]) == (False, "horaires_non_renseignes")
-    # minutes ajoutées jusqu'à une heure : comptées avant, plus après
-    await _reglage(c, a, "emporter", minutes_ajoutees=15, ajout_jusqu_a=JEUDI_MIDI.replace(hour=13))
-    assert (await etat_combine(c, a, "emporter", JEUDI_MIDI))["delai_minutes"] == 35
+    # V-5 (Evan, 02/12 ; fiche du temps d'attente, TA-3) : les minutes ajoutées « jusqu'à » sont retirées (règle 2, attendu supprimé avec sa règle) ;
+    # vérification de remplacement : le chiffre du type seul, à toute heure
     assert (await etat_combine(c, a, "emporter", JEUDI_MIDI.replace(hour=13, minute=30)))["delai_minutes"] == 20
     # la caisse porte son temps de préparation : il prime sur celui de la fiche ; débordée : minutes en plus
     await c.execute("INSERT INTO mark.resto_etat_caisse (site_id, mode, minutes_en_plus, temps_preparation) VALUES ($1, 'deborde', 10, 25)", a)

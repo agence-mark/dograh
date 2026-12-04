@@ -30,7 +30,9 @@ MOT_DE_PASSE = "essai-resto-" + uuid.uuid4().hex[:8]
 ENSEIGNE = ["resto_categorie", "resto_produit", "resto_declinaison", "resto_groupe_choix", "resto_option", "resto_formule", "resto_surcouche"]
 # Ce que le portail peut faire de chaque table (contrat portail § 1, § 4).
 PORTAIL_ECRIT = ENSEIGNE + ["resto_reglage_type", "resto_zone", "resto_client", "resto_remise", "resto_envoi", "resto_reglage",
-                            "resto_salle", "resto_table", "resto_service", "resto_duree_groupe", "resto_regle_reservation", "resto_temps_recurrent", "resto_plan_soir"]
+                            "resto_salle", "resto_table", "resto_service", "resto_duree_groupe", "resto_regle_reservation", "resto_plan_soir"]
+# V-5 (Evan, 02/12) : ``resto_temps_recurrent`` retirée par la 074 (règle 2) ; ses droits recréés par la descente sont vérifiés par
+# ``moteur_trois/test_ta3_bouton.py::test_migration_reversible`` (politiques, sécurité par ligne, droits, identiques à la 030)
 PORTAIL_LIT = ["resto_rupture", "resto_etat_caisse", "resto_commande", "resto_commande_ligne", "resto_liaison", "resto_reservation",
                "resto_journal", "resto_recap_jour", "resto_recap_jour_taux", "resto_remise_offre", "resto_version_carte", "resto_ticket",
                "resto_signalement_carte", "resto_envoi_echec",  # 037 (E29) : lecture seule pour le portail ; 062 : les envois non partis
@@ -75,7 +77,6 @@ SEMER = {
     "resto_duree_groupe": "INSERT INTO mark.resto_duree_groupe (site_id, couverts_min, couverts_max, duree_minutes) VALUES ($1, 1, 4, 60)",
     "resto_regle_reservation": "INSERT INTO mark.resto_regle_reservation (site_id) VALUES ($1)",
     "resto_reservation": "INSERT INTO mark.resto_reservation (numero, site_id, debut, duree_minutes, couverts) VALUES (gen_random_uuid(), $1, now(), 60, 2)",
-    "resto_temps_recurrent": "INSERT INTO mark.resto_temps_recurrent (site_id, type, jours, debut, fin, minutes_ajoutees) VALUES ($1, 'emporter', '{1}', '19:00', '21:00', 10)",
     "resto_plan_soir": "INSERT INTO mark.resto_plan_soir (site_id, jour) VALUES ($1, current_date + $4::text::int)",
     "resto_recap_jour_taux": "INSERT INTO mark.resto_recap_jour_taux (site_id, jour, mode, taux) VALUES ($1, current_date + $4::text::int, 'emporter', 10000)",
     "resto_recap_jour": "INSERT INTO mark.resto_recap_jour (site_id, jour, mode) VALUES ($1, current_date, 'emporter')",

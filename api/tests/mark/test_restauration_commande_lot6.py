@@ -128,7 +128,7 @@ async def test_l_etat_d_ouverture_dit_chaque_mode_ou_un_seul_sans_rien_changer(a
 
 
 async def test_un_mode_en_pause_rend_son_statut_sa_raison_et_sa_reprise(appel_de_test, commerce):
-    await ecrire_temps(commerce.c, commerce.a, "livraison", 0, None, {"jusqu_a": JEUDI_MIDI + timedelta(hours=2)}, source="portail")
+    await ecrire_temps(commerce.c, commerce.a, "livraison", pause={"jusqu_a": JEUDI_MIDI + timedelta(hours=2)}, source="portail")  # décor (TA-13) : la pause seule
     jouer = appel_de_test.jouer
     r = await jouer("etat_ouverture", mode="livraison")
     assert r["statut"] == "PAUSE_TYPE" and r["faits"]["modes"][0]["raison"] == "pause_type" and r["suggestion"] == ""
@@ -147,7 +147,7 @@ async def test_l_heure_annoncee_vient_du_code_et_compte_la_duree_ajoutee(appel_d
     assert sans_mode["statut"] == "INCOMPLETE" and sans_mode["manque"] == "mode"
     r = await jouer("heure_annoncee", mode="à emporter")
     assert r["statut"] == "OK" and r["faits"]["minutes"] == 20 and r["suggestion"] == "" and r["faits"]["texte"] == "dans vingt minutes"
-    await ecrire_temps(commerce.c, commerce.a, "emporter", 15, None, None, source="portail")
+    await ecrire_temps(commerce.c, commerce.a, "emporter", 35, source="portail")  # décor (TA-13, V-5) : le bouton pose le chiffre 35 (avant : + 15 sur 20)
     assert (await jouer("heure_annoncee", mode="à emporter"))["faits"]["texte"] == "dans trente-cinq minutes"
     await jouer("choisir_mode", mode="sur place")
     assert (await jouer("heure_annoncee"))["faits"]["mode"] == "sur_place"  # le mode de la commande par défaut

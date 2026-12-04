@@ -27,7 +27,7 @@ TABLES = {
     28: ["resto_salle", "resto_table", "resto_service", "resto_duree_groupe", "resto_regle_reservation", "resto_reservation",
          "resto_journal", "resto_recap_jour", "resto_version_carte"],
     29: ["resto_liaison_acces", "resto_imprimante", "resto_ticket"],
-    30: ["resto_temps_recurrent"],
+    30: [],  # V-5 (Evan, 02/12) : ``resto_temps_recurrent`` (créée par la 030) est retirée par la 074 ; vérifiée à part ci-dessous (RETIREES)
     31: [],  # une contrainte seulement : la liste fermée des douze mécanismes de remise (lot 20)
     32: [],  # une contrainte seulement : « carte à la livraison » dans les moyens de paiement (lot 26, M19)
     33: ["resto_plan_soir", "resto_recap_jour_taux"],
@@ -40,6 +40,9 @@ TABLES = {
     37: ["resto_signalement_carte"],  # lot 1 (partie 1) : les signalements de la carte ; 038 à 041 : des colonnes seulement, aucune table
 }
 TOUTES = [t for v in sorted(TABLES) for t in TABLES[v]]
+# Règle 2 (V-5, migration 074) : une table créée par une migration et retirée par une plus haute. Vérification de remplacement : absente en tête, de
+# retour (vide) après la descente de la migration qui la retire, partie après celle de la migration qui la crée.
+RETIREES = {"resto_temps_recurrent": (30, 74)}
 
 
 async def _tables(c):
@@ -69,6 +72,8 @@ async def test_chaque_migration_monte_se_descend_et_remonte(base_prete):
                 assert (await _versions(c))[-1] == v - 1
                 restantes = await _tables(c)
                 assert not any(t in restantes for t in TABLES.get(v, ())), (v, restantes)
+                for table, (creee, retiree) in RETIREES.items():
+                    assert (table in restantes) == (creee < v <= retiree), (v, table, restantes)
             assert await _tables(c) == []
             assert await c.fetchval("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='mark' AND p.proname LIKE 'resto\\_%'") == 0
             # chaque descente se rejoue sans erreur

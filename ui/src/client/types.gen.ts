@@ -4054,6 +4054,10 @@ export type CommandeDeLAppel = {
      */
     heure_annoncee: string | null;
     /**
+     * Heure A Confirmer
+     */
+    heure_a_confirmer?: boolean;
+    /**
      * Adresse
      */
     adresse: {
@@ -4083,8 +4087,6 @@ export type CommandeDeLAppel = {
     frais: number;
     /**
      * Frais Inconnus
-     *
-     * DC-1 : des frais non saisis sont inconnus (« à confirmer »), jamais 0
      */
     frais_inconnus?: boolean;
     /**
@@ -8345,6 +8347,26 @@ export type EnvoiDemande = {
 };
 
 /**
+ * EnvoiEnEchecRendu
+ *
+ * Un SMS qui n'est pas parti (D2-I5) : ni numéro, ni texte, ni clé ; la cause est un code (``delai``, ``fournisseur`` ou ``erreur``).
+ */
+export type EnvoiEnEchecRendu = {
+    /**
+     * Declencheur
+     */
+    declencheur: string;
+    /**
+     * Cause
+     */
+    cause: 'delai' | 'fournisseur' | 'erreur';
+    /**
+     * Le
+     */
+    le: string;
+};
+
+/**
  * EnvoiHeureChangee
  */
 export type EnvoiHeureChangee = {
@@ -8406,6 +8428,10 @@ export type EnvoisRendus = {
      * Envois
      */
     envois: Array<EnvoiRendu>;
+    /**
+     * Echecs
+     */
+    echecs?: Array<EnvoiEnEchecRendu>;
 };
 
 /**
@@ -17957,6 +17983,42 @@ export type ReglageChange = {
      * Conservation Client Mois
      */
     conservation_client_mois?: number | null;
+    /**
+     * Filet Retenue Min
+     */
+    filet_retenue_min?: number | null;
+    /**
+     * Reprise De L Alerte Min
+     */
+    reprise_de_l_alerte_min?: number | null;
+    /**
+     * Quantite Max
+     */
+    quantite_max?: number | null;
+    /**
+     * Nombre De Propositions
+     */
+    nombre_de_propositions?: number | null;
+    /**
+     * Tolerance Heure Voulue Min
+     */
+    tolerance_heure_voulue_min?: number | null;
+    /**
+     * Communes Livrees Max
+     */
+    communes_livrees_max?: number | null;
+    /**
+     * Sms Au Restaurant
+     */
+    sms_au_restaurant?: boolean | null;
+    /**
+     * Courriel Au Restaurant
+     */
+    courriel_au_restaurant?: boolean | null;
+    /**
+     * Meilleure Vente Semaines
+     */
+    meilleure_vente_semaines?: number | null;
 };
 
 /**
@@ -18047,6 +18109,60 @@ export type ReglageDuModule = {
      * Conservation Client Mois
      */
     conservation_client_mois?: number;
+    /**
+     * Filet Retenue Min
+     *
+     * Minutes après le dernier « oui » avant que le filet reprenne une commande dont la fin d'appel n'a pas été jouée. Elle ne part qu'une fois l'appel fini (noté terminé ou, à la voix, plus long que la durée maximale d'un appel) ; une commande qui ne peut pas partir alerte le restaurant une fois.
+     */
+    filet_retenue_min?: number;
+    /**
+     * Reprise De L Alerte Min
+     *
+     * Minutes après lesquelles une alerte au restaurant, marquée mais jamais confirmée partie (le serveur s'est arrêté pendant l'envoi), est reprise et dite une fois.
+     */
+    reprise_de_l_alerte_min?: number;
+    /**
+     * Quantite Max
+     *
+     * La quantité maximale d'un même article sur une ligne de commande (au-delà, l'agent refuse et le dit).
+     */
+    quantite_max?: number;
+    /**
+     * Nombre De Propositions
+     *
+     * Combien d'articles l'agent propose au plus : les plus proches d'un mot pas trouvé, les choix d'une vente en plus.
+     */
+    nombre_de_propositions?: number;
+    /**
+     * Tolerance Heure Voulue Min
+     *
+     * Jusqu'à combien de minutes après maintenant une heure demandée vaut « tout de suite » ; au-delà, c'est une commande pour plus tard.
+     */
+    tolerance_heure_voulue_min?: number;
+    /**
+     * Communes Livrees Max
+     *
+     * Combien de communes livrées l'agent peut citer au plus quand l'adresse est hors de la zone de livraison.
+     */
+    communes_livrees_max?: number;
+    /**
+     * Sms Au Restaurant
+     *
+     * Les alertes au restaurant partent aussi par SMS aux personnes de l'équipe marquées destinataires. Éteint par défaut : le portail montre toujours tout.
+     */
+    sms_au_restaurant?: boolean;
+    /**
+     * Courriel Au Restaurant
+     *
+     * Les alertes au restaurant partent aussi par courriel aux adresses de notification. Éteint par défaut : le portail montre toujours tout.
+     */
+    courriel_au_restaurant?: boolean;
+    /**
+     * Meilleure Vente Semaines
+     *
+     * Sur combien de semaines de ventes la meilleure vente de chaque catégorie se calcule (conseil au client qui hésite, D3 d'Evan ; 1 à 4, Q-N7).
+     */
+    meilleure_vente_semaines?: number;
 };
 
 /**
@@ -18279,12 +18395,6 @@ export type ReglagesChanges = {
      */
     types?: Array<TypeChange> | null;
     reglage?: ReglageChange | null;
-    /**
-     * Recurrents
-     *
-     * Remplace la liste des soirs chargés (absente : intacte).
-     */
-    recurrents?: Array<TempsRecurrent> | null;
     /**
      * Fermetures
      *
@@ -18737,12 +18847,6 @@ export type ReglagesRendus = {
      */
     types: Array<TypeReglage>;
     reglage: ReglageDuModule;
-    /**
-     * Recurrents
-     *
-     * Les soirs toujours chargés (minutes ajoutées certains jours, dans une plage).
-     */
-    recurrents?: Array<TempsRecurrent>;
     /**
      * Fermetures
      *
@@ -19197,13 +19301,13 @@ export type ReglesDemandees = {
      */
     couverts_max_groupe?: number | null;
     /**
-     * Couverts Max Creneau
-     */
-    couverts_max_creneau?: number | null;
-    /**
      * Passer D Abord Par Une Personne
      */
     passer_d_abord_par_une_personne?: boolean;
+    /**
+     * Couverts Max Creneau
+     */
+    couverts_max_creneau?: number | null;
 };
 
 /**
@@ -22525,8 +22629,9 @@ export type TemoignagePatch = {
 /**
  * TempsDemande
  *
- * La puce d'un type : ``minutes_ajoutees`` REMPLACE la durée ajoutée du type (0 la retire) ; ``pause`` absente laisse la pause intacte, ``null``
- * la lève.
+ * Le bouton (TA-13, D2 d'Evan) : ``minutes`` est LE CHIFFRE annoncé, du type (emporter, sur place) ou de la zone ``zone_id`` (livraison) ; un clic de
+ * l'écran = ± 5, envoyé comme le nouveau chiffre. Absent : pas touché. ``pause`` absente laisse la pause intacte, ``null`` la lève (jamais avec une zone :
+ * la pause est celle du type).
  */
 export type TempsDemande = {
     /**
@@ -22534,53 +22639,21 @@ export type TempsDemande = {
      */
     type: 'emporter' | 'livraison' | 'sur_place' | 'reservation';
     /**
-     * Minutes Ajoutees
+     * Minutes
      *
-     * Minutes ajoutées par-dessus le délai du type (coup de feu).
+     * Le chiffre annoncé, en minutes (5 à 240, pas de 5) : ce que l'agent dit. Absent : pas touché.
      */
-    minutes_ajoutees?: number;
+    minutes?: number | null;
     /**
-     * Jusqu A
+     * Zone Id
      *
-     * La durée ajoutée s'éteint à cette heure, ou à la fin du service (lue dans les horaires). Vide : jusqu'à nouvel ordre.
+     * Livraison : la zone dont on règle le chiffre (une zone de CET établissement, 404 sinon).
      */
-    jusqu_a?: string | 'fin_du_service' | null;
+    zone_id?: number | null;
     /**
      * Absente : pas touchée. null : levée. Objet : en pause.
      */
     pause?: PauseDemandee | null;
-};
-
-/**
- * TempsRecurrent
- *
- * Un soir toujours chargé : des minutes ajoutées par-dessus le délai d'un type, ces jours (1 = lundi), dans cette plage (heure locale).
- */
-export type TempsRecurrent = {
-    /**
-     * Id
-     */
-    id?: number | null;
-    /**
-     * Type
-     */
-    type: 'emporter' | 'livraison' | 'sur_place';
-    /**
-     * Jours
-     */
-    jours: Array<1 | 2 | 3 | 4 | 5 | 6 | 7>;
-    /**
-     * Debut
-     */
-    debut: string;
-    /**
-     * Fin
-     */
-    fin: string;
-    /**
-     * Minutes Ajoutees
-     */
-    minutes_ajoutees: number;
 };
 
 /**
@@ -23413,6 +23486,12 @@ export type TransferCallConfig = {
      * Optional ordered context-to-destination routing rules.
      */
     context_mapping?: ContextDestinationMappingConfig | null;
+    /**
+     * Pose Par
+     *
+     * Server-managed, read-only: set by an agent template when it installs the tool. A value sent by a client is ignored.
+     */
+    pose_par?: string | null;
 };
 
 /**
@@ -23658,10 +23737,6 @@ export type TypeChange = {
      */
     jours_a_l_avance?: number | null;
     /**
-     * Delai Annonce
-     */
-    delai_annonce?: number | null;
-    /**
      * Annonce
      */
     annonce?: 'heure_fixe' | 'tranche' | 'duree' | null;
@@ -23707,14 +23782,6 @@ export type TypeReglage = {
      * Delai Annonce
      */
     delai_annonce?: number | null;
-    /**
-     * Minutes Ajoutees
-     */
-    minutes_ajoutees?: number;
-    /**
-     * Ajout Jusqu A
-     */
-    ajout_jusqu_a?: string | null;
     /**
      * Annonce
      */
@@ -23792,19 +23859,17 @@ export type TypeRendu = {
      */
     pause_jusqu_a?: string | null;
     /**
-     * Minutes Ajoutees
-     */
-    minutes_ajoutees: number;
-    /**
-     * Ajout Jusqu A
-     */
-    ajout_jusqu_a?: string | null;
-    /**
-     * Ajout Actif
+     * Chiffre
      *
-     * Les minutes ajoutées qui comptent à cet instant (0 quand l'ajout s'est éteint).
+     * Le chiffre du bouton de ce type (``delai_annonce``), celui que le bouton change ; ``None`` : non renseigné (jamais 0).
      */
-    ajout_actif: number;
+    chiffre?: number | null;
+    /**
+     * Chiffre De La Caisse
+     *
+     * Le chiffre de ce type vient de la caisse (état lu dans la caisse, temps de préparation porté) : le bouton est en lecture seule.
+     */
+    chiffre_de_la_caisse?: boolean;
     /**
      * Format
      */
@@ -23812,7 +23877,7 @@ export type TypeRendu = {
     /**
      * Delai Minutes
      *
-     * Le délai du type (jamais pour la livraison, portée par chaque zone, ni la réservation).
+     * Le délai annoncé du type (le chiffre, ou le temps de la caisse) ; ``None`` sans chiffre (jamais 0), pour la livraison (portée par chaque zone) et la réservation.
      */
     delai_minutes?: number | null;
     annonce?: AnnonceRendue | null;
@@ -26222,6 +26287,24 @@ export type WorkflowConfigurationDefaults = {
      */
     commande_mentions_de_remise?: number;
     /**
+     * Commande Fois Avant La Sortie
+     *
+     * How many times the same refusal or the same question comes back in an order before the agent offers to leave a message for the team.
+     */
+    commande_fois_avant_la_sortie?: number;
+    /**
+     * Reservation Fois Avant La Sortie
+     *
+     * How many times a choice not understood, or a search without result, comes back in a reservation before the agent offers to leave a message for the team.
+     */
+    reservation_fois_avant_la_sortie?: number;
+    /**
+     * Reservation Boucle Fois Avant La Sortie
+     *
+     * How many times the same question or the same refusal comes back in a reservation, with nothing moving forward, before the agent offers to leave a message for the team.
+     */
+    reservation_boucle_fois_avant_la_sortie?: number;
+    /**
      * Commande Moities Prix
      *
      * Price of a half-and-half item: the dearer half, the average of the halves, or the sum.
@@ -27917,7 +28000,10 @@ export type ApiSchemasRestaurationZoneRendue = {
      * Le délai de la zone, EN ENTIER, en minutes ; ``None`` : non renseigné (jamais 0).
      */
     delai_zone?: number | null;
-    annonce: AnnonceRendue;
+    /**
+     * Ce que l'agent annoncerait ; ``None`` quand la zone n'a pas de délai (TA-8).
+     */
+    annonce?: AnnonceRendue | null;
 };
 
 /**
@@ -36648,6 +36734,56 @@ export type RegenererLesTestsApiV1GabaritsAgentsWorkflowIdTestsRegenererPostErro
 export type RegenererLesTestsApiV1GabaritsAgentsWorkflowIdTestsRegenererPostError = RegenererLesTestsApiV1GabaritsAgentsWorkflowIdTestsRegenererPostErrors[keyof RegenererLesTestsApiV1GabaritsAgentsWorkflowIdTestsRegenererPostErrors];
 
 export type RegenererLesTestsApiV1GabaritsAgentsWorkflowIdTestsRegenererPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type GarderMaRetoucheApiV1GabaritsAgentsWorkflowIdRetouchesEtapeGarderPostData = {
+    body?: never;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Workflow Id
+         */
+        workflow_id: number;
+        /**
+         * Etape
+         */
+        etape: string;
+    };
+    query?: never;
+    url: '/api/v1/gabarits/agents/{workflow_id}/retouches/{etape}/garder';
+};
+
+export type GarderMaRetoucheApiV1GabaritsAgentsWorkflowIdRetouchesEtapeGarderPostErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GarderMaRetoucheApiV1GabaritsAgentsWorkflowIdRetouchesEtapeGarderPostError = GarderMaRetoucheApiV1GabaritsAgentsWorkflowIdRetouchesEtapeGarderPostErrors[keyof GarderMaRetoucheApiV1GabaritsAgentsWorkflowIdRetouchesEtapeGarderPostErrors];
+
+export type GarderMaRetoucheApiV1GabaritsAgentsWorkflowIdRetouchesEtapeGarderPostResponses = {
     /**
      * Successful Response
      */

@@ -1,6 +1,6 @@
 """[.mark] Clôture du moteur, lot 3, faibles du lot 3, lot 6 « Écran des réglages » (F58) et faibles de l'audit de DC-2, deuxième tranche.
 
-F58 : pour CHAQUE schéma que l'écran des réglages écrit (``PUT …/reglages`` : types, réglage, soirs chargés, fermetures, envoi, seuils, imprimante ; ``PUT …/temps``),
+F58 : pour CHAQUE schéma que l'écran des réglages écrit (``PUT …/reglages`` : types, réglage, fermetures, envoi, seuils, imprimante ; ``PUT …/temps``),
 un ``null`` envoyé à un champ obligatoire donne 422, jamais 500. Même modèle que l'écart 9, première tranche (``ReglageChange``, 6e49ab2b7) : un champ absent ne change
 rien, un ``null`` EXPLICITE sur une colonne NOT NULL est refusé avant toute écriture.
 Exemple : l'écran (ou un script) envoie ``{"types": [{"type": "emporter", "ouvert": null}]}`` : aujourd'hui l'UPDATE écrit NULL dans une colonne NOT NULL, erreur 500 ;
@@ -75,15 +75,17 @@ async def test_un_null_explicite_sur_un_champ_du_type_est_un_422(nom, db_session
     assert await _donnees(cas.base_a, "SELECT 1 FROM mark.resto_reglage_type WHERE site_id = $1", cas.sites_a[0]) == []  # rien d'écrit, pas même la ligne du type
 
 
-async def test_le_delai_annonce_reste_effacable_par_un_null(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
-    """Le témoin : seule colonne nullable du type, ``null`` y veut dire « non renseigné » et reste permis."""
+async def test_le_delai_annonce_n_est_plus_ecrit_par_l_ecran_des_reglages(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+    """Décision du coordinateur (04/12 16 h 4x, V-5, P10 ; règle 2) : le chiffre n'a qu'un écrivain, le bouton du temps d'attente. Le témoin d'avant
+    (« ``delai_annonce`` reste effaçable par un null » à l'écran des réglages) est retiré avec cette écriture ; à la place : envoyé ici, ``delai_annonce``
+    est un champ inconnu (422), avec un nombre comme avec ``null``, et rien n'est écrit."""
     cas = await _cas(db_session, seconde_base)
     url = f"{RACINE}/etablissements/{cas.sites_a[0]}/reglages"
     async with client_http() as c:
-        assert (await c.put(url, json={"types": [{"type": "emporter", "delai_annonce": 25}]}, headers=cas.session)).status_code == 200
-        r = await c.put(url, json={"types": [{"type": "emporter", "delai_annonce": None}]}, headers=cas.session)
-        assert r.status_code == 200, r.text[:300]
-        assert next(t for t in r.json()["types"] if t["type"] == "emporter")["delai_annonce"] is None
+        for valeur in (25, None):
+            r = await c.put(url, json={"types": [{"type": "emporter", "delai_annonce": valeur}]}, headers=cas.session)
+            assert r.status_code == 422 and any(e.get("type") == "extra_forbidden" for e in r.json()["detail"]), (valeur, r.text[:300])
+    assert await _donnees(cas.base_a, "SELECT 1 FROM mark.resto_reglage_type WHERE site_id = $1", cas.sites_a[0]) == []
 
 
 # --------------------------------------------------------------------------- les seuils de la liaison (resto_liaison) et l'imprimante (resto_imprimante)
@@ -122,8 +124,8 @@ async def test_un_null_explicite_sur_l_imprimante_est_un_422(nom, db_session, se
         ({"reglage": {"tolerance_heure_voulue_min": None}}, "tolerance_heure_voulue_min"),  # DC-2, deuxième tranche : la bonne raison, cette fois
         ({"reglage": {"communes_livrees_max": None}}, "communes_livrees_max"),
         ({"types": [{"type": None}]}, "type"),
-        ({"recurrents": [{"type": "emporter", "jours": [1], "debut": "19:00", "fin": "21:00", "minutes_ajoutees": None}]}, "minutes_ajoutees"),
-        ({"recurrents": [{"type": "emporter", "jours": None, "debut": "19:00", "fin": "21:00", "minutes_ajoutees": 10}]}, "jours"),
+        # V-5 (Evan, 02/12 ; L4-3) : les soirs chargés (``recurrents``) sont retirés avec leur schéma (règle 2) ; leur retrait est vérifié par
+        # ``test_restauration_ecran_routes.py::test_les_soirs_charges_n_existent_plus`` (champ inconnu, 422)
         ({"fermetures": [{"du": None, "au": "2027-01-02"}]}, "du"),
         ({"fermetures": [{"du": "2027-01-01", "au": None}]}, "au"),
     ],
@@ -135,10 +137,10 @@ async def test_un_null_sur_un_champ_obligatoire_des_autres_schemas_est_un_422(co
     _refus_pour_le_null(r, nom)
 
 
-@pytest.mark.parametrize("nom", ("type", "minutes_ajoutees"))
+@pytest.mark.parametrize("nom", ("type", "minutes", "zone_id"))
 async def test_un_null_sur_la_puce_du_temps_est_un_422(nom, db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
     cas = await _cas(db_session, seconde_base)
-    corps = {"type": "emporter", "minutes_ajoutees": 10, nom: None}
+    corps = {"type": "emporter", "minutes": 10, nom: None}  # TA-13 (règle 2) : le chiffre ``minutes`` remplace la durée ajoutée ; ``zone_id`` (le bouton d'une zone) a la même garde
     async with _client_sans_remontee() as c:
         r = await c.put(f"{RACINE}/etablissements/{cas.sites_a[0]}/temps", json=corps, headers=cas.session)
     _refus_pour_le_null(r, nom)

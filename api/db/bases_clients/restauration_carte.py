@@ -33,7 +33,6 @@ from api.db.bases_clients.restauration_commun import (
     instant_de_la_fin,
     jour_de_service,
     maintenant,
-    minutes_recurrentes,
     poser_session,
 )
 from api.db.bases_clients.recherche_liste_numero import cle_ecrite
@@ -348,8 +347,11 @@ def fin_du_jour_du_type(reglage: Any, local: datetime, debut_du_jour: time | Non
     return instant_de_la_fin(heure, local, local.tzinfo, debut_du_jour) if heure is not None else None
 
 
-async def _delai_annonce(connexion: asyncpg.Connection, etablissement_id: int, type_: str, moment: datetime, reglage, caisse) -> tuple[int, bool]:
-    """Le délai annoncé d'un type (réglage, puis la caisse qui prime pour ce qu'elle porte, minutes ajoutées, caisse débordée, soirs chargés) et s'il est connu ; tiré de ``etat_combine``."""
+def _delai_annonce(type_: str, moment: datetime, reglage, caisse) -> tuple[int, bool]:
+    """Le délai annoncé d'un type et s'il est connu ; tiré de ``etat_combine``. V-5 (Evan, 02/12) et TA-3 : le chiffre du bouton seul (``delai_annonce``),
+    rien ne s'y ajoute (ni durée ajoutée, ni soir chargé : retirés par la 074). TA-4 (caisse maître, D3) : quand la caisse porte ``temps_preparation``, c'est
+    lui, plus ses minutes de débordement quand elle se dit débordée (le bouton de la caisse, pas un ajout de chez nous) ; sans temps de préparation, le
+    débordement ne compte pas."""
     delai = 0
     delai_connu = False  # DC-1 (P8) : un temps de préparation non saisi est INCONNU ; ``delai`` reste 0 pour le calcul, ``delai_inconnu`` le dit
     if reglage is not None and reglage["delai_annonce"] is not None and type_ != "livraison":
@@ -358,26 +360,24 @@ async def _delai_annonce(connexion: asyncpg.Connection, etablissement_id: int, t
     if caisse is not None and caisse["temps_preparation"] is not None and type_ not in ("livraison", "reservation"):
         delai = caisse["temps_preparation"]  # la caisse prime pour ce qu'elle porte
         delai_connu = True
-    if reglage is not None and reglage["minutes_ajoutees"] and (reglage["ajout_jusqu_a"] is None or reglage["ajout_jusqu_a"] > moment):
-        delai += reglage["minutes_ajoutees"]
-    if caisse is not None and caisse["mode"] == "deborde" and (caisse["reprise"] is None or caisse["reprise"] > moment):
-        delai += caisse["minutes_en_plus"]
-    if type_ not in ("reservation",):
-        delai += await minutes_recurrentes(connexion, etablissement_id, type_, moment)  # un soir toujours chargé (lot 12)
+        # Décision du coordinateur (04/12 14 h 5x, TA-4, V-5) : le débordement est le bouton de la caisse ; il ne s'ajoute QU'À son temps de préparation,
+        # jamais au chiffre de notre bouton (sinon l'écran part d'un total et l'agent annonce plus que ce que l'équipe voit)
+        if caisse["mode"] == "deborde" and (caisse["reprise"] is None or caisse["reprise"] > moment):
+            delai += caisse["minutes_en_plus"]
     return delai, delai_connu
 
 
 async def etat_combine(connexion: asyncpg.Connection, etablissement_id: int, type_: str, moment: datetime) -> dict:
     """``{ouvert, raison, reprise, delai_minutes, prochaine_ouverture}`` pour un type (emporter, livraison, sur_place,
     reservation). Le plus prudent gagne ; la caisse prime pour ce qu'elle porte (E-49). ``delai_minutes`` : le délai
-    annoncé du type (la caisse si elle le porte) + les minutes ajoutées ; pour la livraison, le délai de la ZONE s'y
+    annoncé du type (le chiffre du bouton, ou la caisse si elle le porte, V-5 et TA-4) ; pour la livraison, le délai de la ZONE s'y
     ajoute chez l'appelant (E-42)."""
     if type_ not in TYPES:
         raise ValueError(f"Type inconnu : {type_!r}")
     if moment.tzinfo is None:
         raise ValueError("Le moment doit être aware.")
     # Lot 5 (E23) : ce qui peut changer pendant l'appel (forçage, fermeture exceptionnelle, réglage du type, caisse) en UNE requête par geste ;
-    # le reste (fuseau, horaires de la fiche, réglages du module, soirs chargés) lu une fois par appel.
+    # le reste (fuseau, horaires de la fiche, réglages du module) lu une fois par appel.
     etat_vivant = await vivant(connexion, etablissement_id, moment)
     site = etat_vivant.site
     if site is None:
@@ -422,7 +422,7 @@ async def etat_combine(connexion: asyncpg.Connection, etablissement_id: int, typ
     if module["pause_caisse_pause_telephone"] and caisse is not None and caisse["mode"] == "pause" and (caisse["reprise"] is None or caisse["reprise"] > moment):
         fermes["caisse_pause"] = caisse["reprise"]
 
-    delai, delai_connu = await _delai_annonce(connexion, etablissement_id, type_, moment, reglage, caisse)
+    delai, delai_connu = _delai_annonce(type_, moment, reglage, caisse)
 
     delai_inconnu = type_ == "emporter" and not delai_connu  # le délai du retrait ; la livraison porte le sien par zone (``delai_zone_inconnu``), le sur place et la réservation n'en annoncent pas
     if not fermes:

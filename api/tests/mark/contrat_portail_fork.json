@@ -3727,20 +3727,6 @@
       "types": {
        "items": {
         "properties": {
-         "ajout_actif": {
-          "type": "integer"
-         },
-         "ajout_jusqu_a": {
-          "anyOf": [
-           {
-            "format": "date-time",
-            "type": "string"
-           },
-           {
-            "type": "null"
-           }
-          ]
-         },
          "annonce": {
           "anyOf": [
            {
@@ -3799,6 +3785,19 @@
            }
           ]
          },
+         "chiffre": {
+          "anyOf": [
+           {
+            "type": "integer"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "chiffre_de_la_caisse": {
+          "type": "boolean"
+         },
          "delai_minutes": {
           "anyOf": [
            {
@@ -3817,9 +3816,6 @@
           ],
           "type": "string"
          },
-         "minutes_ajoutees": {
-          "type": "integer"
-         },
          "ouvert": {
           "type": "boolean"
          },
@@ -3827,55 +3823,62 @@
           "items": {
            "properties": {
             "annonce": {
-             "properties": {
-              "debut": {
-               "anyOf": [
-                {
-                 "format": "date-time",
+             "anyOf": [
+              {
+               "properties": {
+                "debut": {
+                 "anyOf": [
+                  {
+                   "format": "date-time",
+                   "type": "string"
+                  },
+                  {
+                   "type": "null"
+                  }
+                 ]
+                },
+                "fin": {
+                 "anyOf": [
+                  {
+                   "format": "date-time",
+                   "type": "string"
+                  },
+                  {
+                   "type": "null"
+                  }
+                 ]
+                },
+                "format": {
+                 "enum": [
+                  "heure_fixe",
+                  "tranche",
+                  "duree"
+                 ],
                  "type": "string"
                 },
-                {
-                 "type": "null"
-                }
-               ]
-              },
-              "fin": {
-               "anyOf": [
-                {
-                 "format": "date-time",
+                "minutes": {
+                 "type": "integer"
+                },
+                "phrase": {
                  "type": "string"
                 },
-                {
-                 "type": "null"
+                "prete": {
+                 "format": "date-time",
+                 "type": "string"
                 }
-               ]
-              },
-              "format": {
-               "enum": [
-                "heure_fixe",
-                "tranche",
-                "duree"
+               },
+               "required": [
+                "format",
+                "minutes",
+                "phrase",
+                "prete"
                ],
-               "type": "string"
+               "type": "object"
               },
-              "minutes": {
-               "type": "integer"
-              },
-              "phrase": {
-               "type": "string"
-              },
-              "prete": {
-               "format": "date-time",
-               "type": "string"
+              {
+               "type": "null"
               }
-             },
-             "required": [
-              "format",
-              "minutes",
-              "phrase",
-              "prete"
-             ],
-             "type": "object"
+             ]
             },
             "delai_zone": {
              "anyOf": [
@@ -3895,7 +3898,6 @@
             }
            },
            "required": [
-            "annonce",
             "nom",
             "zone_id"
            ],
@@ -3946,9 +3948,7 @@
          }
         },
         "required": [
-         "ajout_actif",
          "format",
-         "minutes_ajoutees",
          "ouvert",
          "type"
         ],
@@ -10152,23 +10152,15 @@
   "corps": {
    "application/json": {
     "properties": {
-     "jusqu_a": {
+     "minutes": {
       "anyOf": [
        {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "const": "fin_du_service",
-        "type": "string"
+        "type": "integer"
        },
        {
         "type": "null"
        }
       ]
-     },
-     "minutes_ajoutees": {
-      "type": "integer"
      },
      "pause": {
       "anyOf": [
@@ -10212,6 +10204,16 @@
        "reservation"
       ],
       "type": "string"
+     },
+     "zone_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "required": [
@@ -10347,20 +10349,6 @@
       "types": {
        "items": {
         "properties": {
-         "ajout_actif": {
-          "type": "integer"
-         },
-         "ajout_jusqu_a": {
-          "anyOf": [
-           {
-            "format": "date-time",
-            "type": "string"
-           },
-           {
-            "type": "null"
-           }
-          ]
-         },
          "annonce": {
           "anyOf": [
            {
@@ -10419,6 +10407,19 @@
            }
           ]
          },
+         "chiffre": {
+          "anyOf": [
+           {
+            "type": "integer"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "chiffre_de_la_caisse": {
+          "type": "boolean"
+         },
          "delai_minutes": {
           "anyOf": [
            {
@@ -10437,9 +10438,6 @@
           ],
           "type": "string"
          },
-         "minutes_ajoutees": {
-          "type": "integer"
-         },
          "ouvert": {
           "type": "boolean"
          },
@@ -10447,55 +10445,62 @@
           "items": {
            "properties": {
             "annonce": {
-             "properties": {
-              "debut": {
-               "anyOf": [
-                {
-                 "format": "date-time",
+             "anyOf": [
+              {
+               "properties": {
+                "debut": {
+                 "anyOf": [
+                  {
+                   "format": "date-time",
+                   "type": "string"
+                  },
+                  {
+                   "type": "null"
+                  }
+                 ]
+                },
+                "fin": {
+                 "anyOf": [
+                  {
+                   "format": "date-time",
+                   "type": "string"
+                  },
+                  {
+                   "type": "null"
+                  }
+                 ]
+                },
+                "format": {
+                 "enum": [
+                  "heure_fixe",
+                  "tranche",
+                  "duree"
+                 ],
                  "type": "string"
                 },
-                {
-                 "type": "null"
-                }
-               ]
-              },
-              "fin": {
-               "anyOf": [
-                {
-                 "format": "date-time",
+                "minutes": {
+                 "type": "integer"
+                },
+                "phrase": {
                  "type": "string"
                 },
-                {
-                 "type": "null"
+                "prete": {
+                 "format": "date-time",
+                 "type": "string"
                 }
-               ]
-              },
-              "format": {
-               "enum": [
-                "heure_fixe",
-                "tranche",
-                "duree"
+               },
+               "required": [
+                "format",
+                "minutes",
+                "phrase",
+                "prete"
                ],
-               "type": "string"
+               "type": "object"
               },
-              "minutes": {
-               "type": "integer"
-              },
-              "phrase": {
-               "type": "string"
-              },
-              "prete": {
-               "format": "date-time",
-               "type": "string"
+              {
+               "type": "null"
               }
-             },
-             "required": [
-              "format",
-              "minutes",
-              "phrase",
-              "prete"
-             ],
-             "type": "object"
+             ]
             },
             "delai_zone": {
              "anyOf": [
@@ -10515,7 +10520,6 @@
             }
            },
            "required": [
-            "annonce",
             "nom",
             "zone_id"
            ],
@@ -10566,9 +10570,7 @@
          }
         },
         "required": [
-         "ajout_actif",
          "format",
-         "minutes_ajoutees",
          "ouvert",
          "type"
         ],

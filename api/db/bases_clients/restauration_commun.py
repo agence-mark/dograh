@@ -120,24 +120,6 @@ async def poser_session(connexion: asyncpg.Connection, source: str, auteur: str)
     )
 
 
-async def minutes_recurrentes(connexion: asyncpg.Connection, etablissement_id: int, type_: str, moment: datetime) -> int:
-    """Les minutes ajoutées par un soir toujours chargé (``resto_temps_recurrent``) qui couvre ``moment`` (heure locale de l'établissement, jour 1 =
-    lundi, plage ``[début, fin[``). Deux plages qui se recouvrent : la plus grande compte, jamais leur somme. Aucune : 0."""
-    local = moment.astimezone(ZoneInfo(await fuseau_de(connexion, etablissement_id)))
-
-    async def lire() -> list:
-        return list(await connexion.fetch(
-            "SELECT type, jours, debut, fin, minutes_ajoutees FROM mark.resto_temps_recurrent WHERE site_id = $1", etablissement_id
-        ))
-
-    plages = await stable(connexion, ("temps_recurrent", etablissement_id), lire)  # lot 5 : lues une fois par appel, choisies ici
-    return max(
-        (int(p["minutes_ajoutees"] or 0) for p in plages
-         if p["type"] == type_ and local.isoweekday() in (p["jours"] or ()) and p["debut"] <= local.time() < p["fin"]),
-        default=0,
-    )
-
-
 # --------------------------------------------------------------------------- les établissements et l'équipe (lus par les services)
 
 

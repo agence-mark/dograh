@@ -13,7 +13,7 @@
  * début et de fin inclus) ; la pause de la caisse met le téléphone en pause (T-05), décochable. Les envois autres que « heure changée »
  * (faits au lot 13 : les sept envois du mécanisme du lot 7, éteints par défaut).
  */
-import { Lock, Pause, Play, Plus, Settings2, Trash2, X } from "lucide-react";
+import { Lock, Pause, Play, Plus, Settings2, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -27,10 +27,10 @@ import { echecAffiche } from "../notifications/echec-affiche";
 import { ECHECS } from "../notifications/phrases-echec";
 import { Defileur } from "../studio/defileur";
 import { BlocChamp as Bloc, Champs, FenetreOnglets, LigneChamp as Ligne, Section, Segmente } from "../studio/fenetre-onglets";
-import { Liste } from "../studio/liste";
 import { Info, Marque, PointEtat } from "../studio/marques";
 import { Cellule, Ligne as LigneT, Tableau, TitreTableau } from "../studio/tableau";
 import { AUCUN_ETABLISSEMENT,centimes, EcranDonnees, Nombre, SelecteurEtab, useTexte } from "./commun";
+import { chiffreApresUnClic } from "./chiffre-du-bouton";
 import { useCharge, useModuleRestauration } from "./contexte";
 import {
     ecrireLesReglages,
@@ -45,7 +45,6 @@ import {
     poserLeTemps,
     type ReglagesChanges,
     type ReglagesRendus,
-    type TempsRecurrent,
     type TempsRendu,
     type TypeDeCommande,
     type TypeReglage,
@@ -65,6 +64,9 @@ export function OngletReglagesRestaurant() {
     const noms: Record<Partie, string> = { sources: t("Sources", "Sources"), horaires: t("Horaires", "Hours"), commandes: t("Commandes", "Orders"), attente: t("Temps d'attente", "Waiting time"), envois: t("Envois SMS", "SMS sending"), historique: t("Historique", "History") };
     const etat = etab === null ? "pret" : reglages.etat === "erreur" || temps.etat === "erreur" ? "erreur" : reglages.etat === "chargement" || temps.etat === "chargement" ? "chargement" : "pret";
     const r = reglages.donnee;
+    // P13, P10 (coordinateur, 04/12 16 h 1x) : toute écriture des réglages peut changer ce que montre le temps d'attente (le chiffre, l'état d'un type,
+    // la source de l'état) : on relit l'état du temps à chaque fois, jamais un bouton ou un aperçu qui garde l'ancien chiffre.
+    const poserReglages = (rendu: ReglagesRendus) => { reglages.poser(rendu); void temps.relire(); };
     return (
         <EcranDonnees etat={etat} relire={() => { void reglages.relire(); void temps.relire(); }} vide={etab === null} iconeVide={Settings2} titreVide={t(AUCUN_ETABLISSEMENT.fr, AUCUN_ETABLISSEMENT.en)}>
             <div className="flex flex-wrap items-center gap-3 pt-2"><SelecteurEtab /></div>
@@ -77,11 +79,11 @@ export function OngletReglagesRestaurant() {
             </Defileur>
             {r && etab !== null && (
                 <>
-                    {partie === "sources" && <Sources key={etab} etab={etab} r={r} poser={reglages.poser} />}
-                    {partie === "horaires" && <Horaires key={etab} etab={etab} r={r} poser={reglages.poser} />}
-                    {partie === "commandes" && <Commandes key={etab} etab={etab} r={r} temps={temps.donnee} poser={reglages.poser} relireTemps={temps.relire} />}
-                    {partie === "attente" && <Attente key={etab} etab={etab} r={r} temps={temps.donnee} poser={reglages.poser} poserTemps={temps.poser} />}
-                    {partie === "envois" && <Envois key={etab} etab={etab} r={r} poser={reglages.poser} />}
+                    {partie === "sources" && <Sources key={etab} etab={etab} r={r} poser={poserReglages} />}
+                    {partie === "horaires" && <Horaires key={etab} etab={etab} r={r} poser={poserReglages} />}
+                    {partie === "commandes" && <Commandes key={etab} etab={etab} r={r} temps={temps.donnee} poser={poserReglages} relireTemps={temps.relire} />}
+                    {partie === "attente" && <Attente key={etab} etab={etab} r={r} temps={temps.donnee} poser={poserReglages} poserTemps={temps.poser} />}
+                    {partie === "envois" && <Envois key={etab} etab={etab} r={r} poser={poserReglages} />}
                     {partie === "historique" && <Historique key={etab} etab={etab} />}
                 </>
             )}
@@ -229,6 +231,7 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
     const { langue } = useLangue();
     const [types, setTypes] = useState<TypeReglage[]>(r.types);
     const [reglage, setReglage] = useState(r.reglage);
+    const [semaines, setSemaines] = useState(String(r.reglage.meilleure_vente_semaines));
     const [plafond, setPlafond] = useState(r.reglage.plafond_titre_restaurant === null ? "" : String(r.reglage.plafond_titre_restaurant / 100));
     const [seuils, setSeuils] = useState(r.seuils);
     const [imprimante, setImprimante] = useState(r.imprimante);
@@ -239,13 +242,16 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
     const pause = async (nom: TypeDeCommande, enPause: boolean) => {
         const ligne = temps?.types.find((x) => x.type === nom);
         if (!ligne) return;
-        // La puce REMPLACE la durée ajoutée : on renvoie celle du type pour ne pas l'effacer.
-        const rendu = await poserLeTemps(etab, { type: nom, minutes_ajoutees: ligne.minutes_ajoutees, jusqu_a: ligne.ajout_jusqu_a, pause: enPause ? null : {} });
+        // La pause seule : le chiffre du bouton n'est pas envoyé, il ne bouge pas (TA-13).
+        const rendu = await poserLeTemps(etab, { type: nom, pause: enPause ? null : {} });
         if (rendu.error) return void echecAffiche(rendu.error, ECHECS.restaurationTemps);
         notifier.succes(enPause ? { fr: "Reprise des commandes.", en: "Orders resumed." } : { fr: "Pause : l'agent le dit aux appelants.", en: "Paused: the agent tells callers." });
         await relireTemps();
     };
     const sauver = () => {
+        // Coordinateur (04/12 16 h 1x) : une saisie hors de 1 à 4 est refusée clairement, jamais ramenée en silence (comme « Format et délais »)
+        const n = Number(semaines);
+        if (!Number.isInteger(n) || n < 1 || n > 4) return void notifier.avertissement({ fr: "Meilleure vente : de 1 à 4 semaines.", en: "Best seller: 1 to 4 weeks." });
         const changes: ReglagesChanges = {
             types: types.filter((x) => x.type !== "reservation").map((x) => ({ type: x.type, ouvert: x.ouvert, fin_par_jour: x.fin_par_jour, planifiee_permise: x.planifiee_permise, delai_minimal: x.delai_minimal, jours_a_l_avance: x.jours_a_l_avance })) as ReglagesChanges["types"],
             reglage: {
@@ -255,6 +261,7 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
                 quantite_max: reglage.quantite_max, nombre_de_propositions: reglage.nombre_de_propositions,
                 tolerance_heure_voulue_min: reglage.tolerance_heure_voulue_min, communes_livrees_max: reglage.communes_livrees_max,
                 sms_au_restaurant: reglage.sms_au_restaurant, courriel_au_restaurant: reglage.courriel_au_restaurant,
+                meilleure_vente_semaines: n,
             },
             ...(seuils ? { seuils: { alerte_sans_reponse_min: seuils.alerte_sans_reponse_min, releve_messages_min: seuils.releve_messages_min } } : {}),
             ...(imprimante ? { imprimante } : {}),
@@ -423,6 +430,14 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
                 </Champs>
             </Section>
 
+            <Section titre={t("Meilleure vente", "Best seller")} info={t("Quand un client hésite, l'agent peut citer le plat le plus vendu de chaque catégorie, compté sur ce nombre de semaines. Réglable de 1 à 4 semaines.", "When a caller hesitates, the agent may name the best-selling dish of each category, counted over this many weeks. Adjustable from 1 to 4 weeks.")}>
+                <Champs>
+                    <Ligne libelle={t("Meilleure vente calculée sur", "Best seller counted over")}>
+                        <Nombre valeur={semaines} changer={setSemaines} unite={t("semaines", "weeks")} min={1} max={4} libelle={t("Meilleure vente calculée sur", "Best seller counted over")} />
+                    </Ligne>
+                </Champs>
+            </Section>
+
             <Section titre={t("Alertes en plus du portail", "Alerts besides the portal")} info={t("Toute alerte apparaît au portail ; les deux graves (allergie dite trop tard, commande à saisir à la main) sortent aussi en cuisine quand une imprimante est liée. SMS et courriel en plus : éteints par défaut.", "Every alert shows in the portal; the two serious ones (allergy said too late, order to key in by hand) also print in the kitchen when a printer is linked. SMS and email on top: off by default.")}>
                 <Champs>
                     <Ligne libelle={t("Alertes par SMS", "Alerts by SMS")} info={t("Aux personnes de l'équipe marquées destinataires. Non par défaut.", "To the team members marked as recipients. Off by default.")}>
@@ -447,111 +462,87 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
     );
 }
 
-// ---- Temps d'attente : la puce, l'aperçu, le format, les soirs chargés (jamais « coup de feu » à l'écran) ----------------------------------------
+// ---- Temps d'attente : le bouton du chiffre (TA-13 : ce que l'équipe voit est ce que le client entend, V-5), l'aperçu, le format ---------------------
 
-const AJOUTS = [0, 5, 10, 15, 20, 30];
-const JUSQUA = [
-    { v: "indefini", fr: "Jusqu'à nouvel ordre", en: "Until further notice" }, { v: "30", fr: "Dans 30 min", en: "In 30 min" }, { v: "60", fr: "Dans 1 h", en: "In 1 hour" }, { v: "fin", fr: "Jusqu'à la fin du service", en: "Until the end of service" },
-];
 const FORMATS: { v: FormatAnnonce; fr: string; en: string }[] = [{ v: "heure_fixe", fr: "Heure fixe", en: "Fixed time" }, { v: "tranche", fr: "Tranche", en: "Slot" }, { v: "duree", fr: "Durée", en: "Duration" }];
-const JOURS_COURTS: [string, string][] = [["L", "M"], ["M", "T"], ["M", "W"], ["J", "T"], ["V", "F"], ["S", "S"], ["D", "S"]];
+const TYPES_AU_CHIFFRE: TypeDeCommande[] = ["emporter", "sur_place"];
+
+/** Le chiffre d'un type en lecture seule, lu de l'état du temps (jamais d'un champ gardé à part) : le bouton en est le seul écrivain (V-5, P10). */
+function ChiffreLu({ ligne }: { ligne: TempsRendu["types"][number] | undefined }) {
+    const t = useTexte();
+    const montre = ligne?.chiffre_de_la_caisse ? ligne.delai_minutes : (ligne?.chiffre ?? null);
+    return (
+        <span className="text-sm text-muted-foreground">
+            <b className="tabular-nums text-foreground">{montre === null || montre === undefined ? "–" : `${montre} min`}</b>{" "}
+            {ligne?.chiffre_de_la_caisse ? t("· réglé dans la caisse", "· set in the till") : t("· réglé par le bouton du temps d'attente", "· set by the waiting-time button")}
+        </span>
+    );
+}
 
 function Attente({ etab, r, temps, poser, poserTemps }: { etab: number; r: ReglagesRendus; temps: TempsRendu | null; poser: (r: ReglagesRendus) => void; poserTemps: (t: TempsRendu) => void }) {
     const t = useTexte();
     const { langue } = useLangue();
-    const lecture = temps?.lecture_seule ?? false;
-    const [jusqua, setJusqua] = useState("indefini");
-    const [recurrents, setRecurrents] = useState<TempsRecurrent[]>(r.recurrents);
+    const tempsDeLaCaisse = temps?.types.some((x) => x.chiffre_de_la_caisse) ?? false;
     const [formats, setFormats] = useState<Record<string, FormatAnnonce>>(Object.fromEntries(r.types.map((x) => [x.type, x.annonce])));
-    const [delais, setDelais] = useState<Record<string, string>>(Object.fromEntries(r.types.map((x) => [x.type, x.delai_annonce === null ? "" : String(x.delai_annonce)])));
-    const ajoutCourant = temps?.types.find((x) => x.type === "emporter")?.minutes_ajoutees ?? 0;
 
-    const poserAjout = async (minutes: number) => {
-        let dernier: TempsRendu | undefined;
-        for (const type of TYPES_OUVERTS) {
-            const jusqu_a = minutes === 0 || jusqua === "indefini" ? null : jusqua === "fin" ? ("fin_du_service" as string) : new Date(Date.now() + Number(jusqua) * 60_000).toISOString();
-            const rendu = await poserLeTemps(etab, { type, minutes_ajoutees: minutes, jusqu_a });
-            if (rendu.error || !rendu.data) return void echecAffiche(rendu.error, ECHECS.restaurationTemps);
-            dernier = rendu.data;
-        }
-        if (dernier) poserTemps(dernier);
-        notifier.succes({ fr: `Temps d'attente : +${minutes} min. Les commandes déjà annoncées gardent leur heure.`, en: `Waiting time: +${minutes} min. Orders already announced keep their time.` });
+    const poserChiffre = async (type: TypeDeCommande, minutes: number) => {
+        const rendu = await poserLeTemps(etab, { type, minutes });
+        if (rendu.error || !rendu.data) return void echecAffiche(rendu.error, ECHECS.restaurationTemps);
+        poserTemps(rendu.data);
+        notifier.succes({ fr: `Temps d'attente : ${minutes} min. Les commandes déjà annoncées gardent leur heure.`, en: `Waiting time: ${minutes} min. Orders already announced keep their time.` });
     };
     const sauverFormats = () => {
-        const types = (["emporter", "livraison", "sur_place"] as TypeDeCommande[]).map((type) => ({
-            type, annonce: formats[type],
-            ...(type !== "livraison" && delais[type] !== "" ? { delai_annonce: Math.max(0, Math.round(Number(delais[type])) || 0) } : {}),
-        }));
-        void enregistrer(etab, { types: types as ReglagesChanges["types"] }, poser, { fr: "Format et délais enregistrés.", en: "Format and times saved." });
+        // Décision du coordinateur (04/12 16 h 4x, V-5, P10) : le format seul ; le chiffre n'a qu'un écrivain, le bouton du temps d'attente
+        const types = (["emporter", "livraison", "sur_place"] as TypeDeCommande[]).map((type) => ({ type, annonce: formats[type] }));
+        void enregistrer(etab, { types: types as ReglagesChanges["types"] }, poser, { fr: "Format enregistré.", en: "Format saved." });
     };
-    const sauverRecurrents = () => {
-        const valides = recurrents.filter((x) => x.jours.length > 0 && x.debut && x.fin && x.fin > x.debut && x.minutes_ajoutees >= 1);
-        if (valides.length !== recurrents.length) return void notifier.avertissement({ fr: "Chaque ligne veut au moins un jour, une plage d'heures qui finit après son début et des minutes.", en: "Each row needs at least one day, a time range ending after it starts, and minutes." });
-        void enregistrer(etab, { recurrents: valides }, poser, { fr: "Temps d'attente récurrents enregistrés.", en: "Recurring waiting times saved." }).then((ok) => ok && setRecurrents(valides));
-    };
-    const touche = (i: number, patch: Partial<TempsRecurrent>) => setRecurrents(recurrents.map((x, j) => (j === i ? { ...x, ...patch } : x)));
     return (
         <>
-            <TitreTableau titre={t("Temps d'attente", "Waiting time")} info={<Info>{t("Un temps ajouté, choisi en un geste. L'effet vaut pour les commandes à venir : celles déjà annoncées gardent leur heure.", "An added time, chosen in one gesture. It applies to upcoming orders: those already announced keep their time.")}</Info>} />
-            {lecture && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Lock className="size-3" /> {t("L'état de l'établissement est porté par la caisse : le temps ajouté se règle là-bas.", "The site's state is carried by the till: the added time is set there.")}</p>}
+            <TitreTableau titre={t("Temps d'attente", "Waiting time")} info={<Info>{t("Le chiffre du bouton est ce que l'agent annonce : un clic, 5 minutes de plus ou de moins. L'effet vaut pour les commandes à venir : celles déjà annoncées gardent leur heure.", "The button's number is what the agent announces: one click, 5 minutes more or less. It applies to upcoming orders: those already announced keep their time.")}</Info>} />
+            {tempsDeLaCaisse && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Lock className="size-3" /> {t("Le temps de préparation est porté par la caisse : le temps d'attente se règle là-bas.", "The preparation time is carried by the till: the waiting time is set there.")}</p>}
             <Champs>
-                <Ligne libelle={t("Temps ajouté", "Added time")}>
-                    <Segmente valeur={`+${ajoutCourant} min`} options={AJOUTS.map((a) => `+${a} min`)} changer={(v) => !lecture && void poserAjout(Number(v.replace(/\D/g, "")))} />
-                </Ligne>
-                <Ligne libelle={t("Jusqu'à quand", "Until when")}>
-                    <Liste valeur={jusqua} changer={setJusqua} options={JUSQUA.map((j) => ({ valeur: j.v, libelle: langue === "en" ? j.en : j.fr }))} className="w-56" libelle={t("Jusqu'à quand", "Until when")} />
-                </Ligne>
+                {TYPES_AU_CHIFFRE.map((type) => {
+                    const ligneDuType = temps?.types.find((x) => x.type === type);
+                    const deLaCaisse = ligneDuType?.chiffre_de_la_caisse ?? false;  // TA-4 : en lecture seule seulement quand la caisse porte le temps
+                    const chiffre = ligneDuType?.chiffre ?? null;  // le bouton lit SON chiffre, jamais un total (coordinateur, 04/12 14 h 5x)
+                    const montre = deLaCaisse ? (ligneDuType?.delai_minutes ?? null) : chiffre;
+                    const moins = chiffreApresUnClic(chiffre, -1);
+                    const plus = chiffreApresUnClic(chiffre, 1);
+                    const n = NOM_TYPE[type][langue === "en" ? 1 : 0];
+                    return (
+                        <Ligne key={type} libelle={`${t("Temps d'attente", "Waiting time")} · ${n}`}>
+                            <span className="inline-flex items-center gap-2">
+                                <Button variant="outline" size="sm" className="cursor-pointer" disabled={deLaCaisse || !temps || moins === null || moins === chiffre} onClick={() => moins !== null && void poserChiffre(type, moins)} aria-label={`${t("Moins 5 minutes", "Minus 5 minutes")} · ${n}`}>−</Button>
+                                <b className="w-16 text-center tabular-nums">{montre === null ? "–" : `${montre} min`}</b>
+                                <Button variant="outline" size="sm" className="cursor-pointer" disabled={deLaCaisse || !temps || plus === null || plus === chiffre} onClick={() => plus !== null && void poserChiffre(type, plus)} aria-label={`${t("Plus 5 minutes", "Plus 5 minutes")} · ${n}`}>+</Button>
+                            </span>
+                        </Ligne>
+                    );
+                })}
             </Champs>
             <div className="space-y-1.5 rounded-xl border bg-muted/40 p-4 text-sm" data-testid="apercu-annonce">
-                <p className="flex items-center gap-1.5 text-xs font-medium tracking-wider text-muted-foreground uppercase">{t("Ce que l'agent annonce", "What the agent announces")}<Info>{t("Une commande passée maintenant, d'après les réglages en vigueur (temps ajouté et soirs chargés compris).", "An order placed right now, from the settings in force (added time and busy evenings included).")}</Info></p>
+                <p className="flex items-center gap-1.5 text-xs font-medium tracking-wider text-muted-foreground uppercase">{t("Ce que l'agent annonce", "What the agent announces")}<Info>{t("Une commande passée maintenant, d'après le chiffre de chaque bouton.", "An order placed right now, from each button's number.")}</Info></p>
                 {temps?.types.filter((x) => x.type === "emporter" || x.type === "sur_place").map((x) => (
-                    <p key={x.type} className="flex justify-between gap-3"><span>{NOM_TYPE[x.type][langue === "en" ? 1 : 0]} <span className="text-muted-foreground">{x.ajout_actif ? t(`(${x.ajout_actif} min ajoutées)`, `(${x.ajout_actif} min added)`) : ""}</span></span><b>{x.annonce?.phrase ?? "–"}</b></p>
+                    <p key={x.type} className="flex justify-between gap-3"><span>{NOM_TYPE[x.type][langue === "en" ? 1 : 0]}</span><b>{x.annonce?.phrase ?? "–"}</b></p>
                 ))}
                 {temps?.types.find((x) => x.type === "livraison")?.par_zone.map((z) => (
-                    <p key={z.zone_id} className="flex justify-between gap-3"><span>{t("Livraison", "Delivery")} · {z.nom} <span className="text-muted-foreground">{z.delai_zone === null ? t("(délai de la zone non renseigné)", "(zone time not set)") : t(`(délai de la zone ${z.delai_zone} min)`, `(zone time ${z.delai_zone} min)`)}</span></span><b>{z.annonce.phrase}</b></p>
+                    <p key={z.zone_id} className="flex justify-between gap-3"><span>{t("Livraison", "Delivery")} · {z.nom} <span className="text-muted-foreground">{z.delai_zone === null ? t("(délai de la zone non renseigné)", "(zone time not set)") : t(`(délai de la zone ${z.delai_zone} min)`, `(zone time ${z.delai_zone} min)`)}</span></span><b>{z.annonce?.phrase ?? "–"}</b></p>
                 ))}
                 {temps && temps.types.some((x) => !x.ouvert && x.type !== "reservation") && <p className="text-xs text-muted-foreground">{t("Un type fermé ou en pause ne s'annonce pas.", "A closed or paused type announces nothing.")}</p>}
             </div>
-            <Section titre={t("Format de l'heure annoncée et délai, par type", "Announced time format and time, by type")} info={t("Heure fixe (« à 20 h 35 »), tranche (« entre 20 h 30 et 20 h 45 ») ou durée (« dans 25 minutes »). Le délai de la livraison est celui de la zone.", "Fixed time (“at 8:35 pm”), slot (“between 8:30 and 8:45”) or duration (“in 25 minutes”). Delivery time is the zone's.")}>
+            <Section titre={t("Format de l'heure annoncée, par type", "Announced time format, by type")} info={t("Heure fixe (« à 20 h 35 »), tranche (« entre 20 h 30 et 20 h 45 ») ou durée (« dans 25 minutes »). Le délai se règle par le bouton du temps d'attente ; celui de la livraison est celui de la zone.", "Fixed time (“at 8:35 pm”), slot (“between 8:30 and 8:45”) or duration (“in 25 minutes”). The time is set by the waiting-time button; delivery time is the zone's.")}>
                 <Champs>
                     {(["emporter", "livraison", "sur_place"] as TypeDeCommande[]).map((type) => (
                         <Ligne key={type} libelle={NOM_TYPE[type][langue === "en" ? 1 : 0]}>
                             <span className="inline-flex items-center gap-3">
-                                {type !== "livraison" && <Nombre valeur={delais[type] ?? ""} changer={(v) => setDelais({ ...delais, [type]: v })} unite="min" min={0} max={600} libelle={`${t("Délai", "Time")} ${NOM_TYPE[type][langue === "en" ? 1 : 0]}`} />}
+                                {type !== "livraison" && <ChiffreLu ligne={temps?.types.find((x) => x.type === type)} />}
                                 <Segmente valeur={FORMATS.find((f) => f.v === formats[type])![langue === "en" ? "en" : "fr"]} options={FORMATS.map((f) => (langue === "en" ? f.en : f.fr))} changer={(v) => setFormats({ ...formats, [type]: FORMATS.find((f) => f.fr === v || f.en === v)!.v })} />
                             </span>
                         </Ligne>
                     ))}
                 </Champs>
-                {lecture && <p className="pt-1 text-xs text-muted-foreground">{t("Le temps de préparation de la caisse prime sur le délai réglé ici.", "The till's preparation time takes precedence over the time set here.")}</p>}
-                <div className="flex justify-end pt-2"><Button size="sm" variant="outline" className="cursor-pointer" onClick={sauverFormats}>{t("Enregistrer le format et les délais", "Save format and times")}</Button></div>
+                <div className="flex justify-end pt-2"><Button size="sm" variant="outline" className="cursor-pointer" onClick={sauverFormats}>{t("Enregistrer le format", "Save format")}</Button></div>
             </Section>
-            <TitreTableau
-                titre={t("Temps d'attente récurrents", "Recurring waiting times")}
-                info={<Info>{t("Les soirs toujours chargés : des minutes ajoutées certains jours, dans une plage d'heures. Elles s'ajoutent au temps ajouté ; deux plages qui se recouvrent, la plus grande compte.", "Always-busy evenings: minutes added on certain days, within a time range. They add to the added time; two overlapping ranges, the larger counts.")}</Info>}
-                action={<Button variant="outline" size="sm" className="cursor-pointer" onClick={() => setRecurrents([...recurrents, { type: "emporter", jours: [5], debut: "19:00", fin: "21:30", minutes_ajoutees: 10 }])}><Plus className="size-3.5" /> {t("Récurrence", "Recurrence")}</Button>}
-            />
-            {recurrents.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{t("Aucune récurrence.", "No recurrence.")}</p>
-            ) : (
-                <div className="divide-y border-y">
-                    {recurrents.map((x, i) => (
-                        <div key={x.id ?? `n${i}`} className="flex flex-wrap items-center gap-3 py-2.5">
-                            <Liste valeur={x.type} changer={(v) => touche(i, { type: v as TempsRecurrent["type"] })} options={TYPES_OUVERTS.map((v) => ({ valeur: v, libelle: NOM_TYPE[v][langue === "en" ? 1 : 0] }))} className="w-36" libelle={t("Type", "Type")} />
-                            <span role="group" aria-label={t("Jours", "Days")} className="inline-flex gap-1">
-                                {JOURS_COURTS.map((j, k) => (
-                                    <button key={k} type="button" aria-pressed={x.jours.includes(k + 1)} onClick={() => touche(i, { jours: x.jours.includes(k + 1) ? x.jours.filter((d) => d !== k + 1) : [...x.jours, k + 1].sort() })} className={`size-7 cursor-pointer rounded-md border text-xs ${x.jours.includes(k + 1) ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted hover:font-medium"}`}>{j[langue === "en" ? 1 : 0]}</button>
-                                ))}
-                            </span>
-                            <Input type="time" value={x.debut} onChange={(e) => touche(i, { debut: e.target.value })} className="h-8 w-28" aria-label={t("De", "From")} />
-                            <Input type="time" value={x.fin} onChange={(e) => touche(i, { fin: e.target.value })} className="h-8 w-28" aria-label={t("À", "To")} />
-                            <Nombre valeur={String(x.minutes_ajoutees)} changer={(v) => touche(i, { minutes_ajoutees: Math.min(240, Math.max(0, Math.round(Number(v)) || 0)) })} unite="min" min={1} max={240} libelle={t("Ajouté", "Added")} />
-                            <button type="button" aria-label={t("Retirer", "Remove")} className="cursor-pointer text-muted-foreground hover:text-foreground" onClick={() => setRecurrents(recurrents.filter((_, j) => j !== i))}><X className="size-4" /></button>
-                        </div>
-                    ))}
-                </div>
-            )}
-            <div className="flex justify-end"><Button size="sm" variant="outline" className="cursor-pointer" onClick={sauverRecurrents}>{t("Enregistrer les récurrences", "Save recurrences")}</Button></div>
         </>
     );
 }

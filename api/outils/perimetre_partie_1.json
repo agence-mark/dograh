@@ -391,8 +391,6 @@
    "cle_du_client",
    "fuseau_de",
    "fuseau_de.lire",
-   "minutes_recurrentes",
-   "minutes_recurrentes.lire",
    "_debut_du_jour_de_service",
    "jour_de_service",
    "instant_de_la_fin",
@@ -477,11 +475,10 @@
    "signalements_de_la_carte"
   ],
   "db/bases_clients/restauration_temps.py": [
-   "ajout_de_la_zone",
    "annonce_pour",
    "temps_par_type",
    "fin_d_aujourd_hui",
-   "ecrire_ajout_de_la_zone",
+   "ecrire_chiffre_de_la_zone",
    "ecrire_fin_d_aujourd_hui"
   ],
   "db/bases_clients/restauration_zone.py": [

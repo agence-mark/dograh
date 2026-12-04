@@ -363,7 +363,7 @@ class SourceClasseur:
     async def charger_pour_l_appel(self) -> tuple[dict[str, list[str]], dict[str, bool]]:
         """Lot 5 (E23, D61 points 1 et 3) : au décroché, en un nombre FIXE de requêtes, tout ce que les gestes de l'appel liront sans le relire :
         fuseau, carte (huit requêtes, une par table) et son index de recherche, ruptures connues, zones et commune du site, réglages, horaires de
-        la fiche, remises actives, soirs chargés, prise, état vivant. Rangé dans l'instantané posé sur la connexion (``instantane.py``).
+        la fiche, remises actives, prise, état vivant. Rangé dans l'instantané posé sur la connexion (``instantane.py``).
 
         ⛔ La carte chargée fait foi pour tout l'appel : un prix changé en caisse pendant l'appel vaut à l'appel suivant, jamais au milieu d'une
         commande (le client entend un seul prix du début à la fin). Ce qui peut changer pendant l'appel est relu à son moment : l'état vivant
@@ -393,7 +393,6 @@ class SourceClasseur:
         from api.db.bases_clients.horaires_caisse import horaires_du_classeur
         from api.db.bases_clients.restauration_carte import ruptures_du_restaurant
         from api.db.bases_clients.restauration_client import index_de_la_carte
-        from api.db.bases_clients.restauration_commun import minutes_recurrentes
         from api.db.bases_clients.restauration_remise import remises_actives_a
         from api.db.bases_clients.restauration_zone import centre_de_l_etablissement, zones_de_l_etablissement
         from api.services.communes.base import obtenir_base
@@ -406,7 +405,6 @@ class SourceClasseur:
         reglages = await self.reglages()
         await horaires_du_classeur(self.c, etablissement)
         remises = await remises_actives_a(self.c, etablissement, moment)
-        await minutes_recurrentes(self.c, etablissement, MODES_POSSIBLES[0], moment)
         await prise_de_l_etablissement(self.c, etablissement)
         await index_de_la_carte(self.c, etablissement)  # la recherche des noms préparée une fois pour la version de la carte
         return {"carte": carte, "reglages": reglages, "remises": remises}

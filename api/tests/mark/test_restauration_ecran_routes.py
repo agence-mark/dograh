@@ -248,6 +248,7 @@ async def test_les_reglages_s_ecrivent_se_relisent_et_se_journalisent(db_session
                 "quantite_max": 12, "nombre_de_propositions": 4,  # DC-2, RE-9 (décision du coordinateur du 03/12) : défauts 20 et 3, réglables
                 "tolerance_heure_voulue_min": 4, "communes_livrees_max": 5,  # DC-2, deuxième tranche (bloc du coordinateur du 04/12 00 h 28) : défauts 1 et 8, réglables
                 "sms_au_restaurant": True,  # P14 (décision du coordinateur du 04/12 04 h 04, migration 072) : éteint par défaut, allumable par le site
+                "meilleure_vente_semaines": 3,  # L4-3 (R-G 2 de L4-2, coordinateur 04/12 12 h 28 ; Q-N7) : 1 à 4, défaut 4, réglable à l'écran
             },
             "envoi_heure_changee": {"texte": "Votre commande est décalée à {heure}.", "actif": True},
         }
@@ -273,6 +274,9 @@ async def test_les_reglages_s_ecrivent_se_relisent_et_se_journalisent(db_session
             # P14 (décision du coordinateur du 04/12 04 h 04, migration 072) : attendu changé (règle 2) ; le SMS au restaurant est allumé ci-dessus et relu ici, le courriel
             # non touché reste éteint (le défaut) ; le défaut des deux et le null refusé sont prouvés par ``test_cloture_l3_p14_sms_et_courriel_au_restaurant``
             "sms_au_restaurant": True, "courriel_au_restaurant": False,
+            # L4-3 (R-G 2 de L4-2, coordinateur 04/12 12 h 28, P11 ; Q-N7 tranchée par Pierre le 04/12) : attendu changé (règle 2) ; écrit à 3 ci-dessus, relu
+            # ici ; le défaut 4, les bornes et la relecture par ``meilleures_ventes`` sont prouvés par ``moteur_trois/test_ta3_bouton.py::test_reglage_meilleure_vente_a_l_ecran``
+            "meilleure_vente_semaines": 3,
         }
         # R2, Pierre 02/12 : le réglage change seul, se relit et se journalise (le journal ne montre que les champs bougés)
         assert (await c.put(url, json={"reglage": {"reprise_de_l_alerte_min": 9}}, headers=cas.session)).status_code == 200
@@ -287,6 +291,7 @@ async def test_les_reglages_s_ecrivent_se_relisent_et_se_journalisent(db_session
         for mauvais in (
             {"types": [{"type": "traiteur", "ouvert": True}]}, {"types": [{"type": "emporter", "delai_minimal": -1}]}, {"reglage": {"prefixe_numero_court": "abcdef"}},
             {"reglage": {"moyens_paiement": ["bitcoin"]}}, {"reglage": {"conservation_client_mois": 40}}, {"envoi_heure_changee": {"texte": ""}}, {"inconnu": 1},
+            {"reglage": {"meilleure_vente_semaines": 5}}, {"reglage": {"meilleure_vente_semaines": 0}},  # Q-N7 : 1 à 4
         ):
             assert (await c.put(url, json=mauvais, headers=cas.session)).status_code == 422, mauvais
         # pas de caisse, pas de seuils ni d'imprimante
@@ -375,82 +380,32 @@ def test_chaque_route_de_l_ecran_est_au_registre_avec_la_bonne_permission():
             assert trouvee[0].cle == "agents.modifier" and trouvee[0].pour_cle is None, (methode, chemin)
 
 
-# --------------------------------------------------------------------------- les soirs toujours chargés (temps récurrents)
+# --------------------------------------------------------------------------- les soirs toujours chargés : retirés (V-5)
 
 
-def _soir(**plus):
-    return {"type": "emporter", "jours": [2], "debut": "19:00", "fin": "22:00", "minutes_ajoutees": 10, **plus}
-
-
-async def test_les_soirs_charges_s_ecrivent_se_remplacent_et_refusent_l_invalide(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
-    cas = await _cas(db_session, seconde_base)
-    etab = cas.sites_a[0]
-    url = f"{RACINE}/etablissements/{etab}/reglages"
-    async with client_http() as c:
-        assert (await c.get(url, headers=cas.session)).json()["recurrents"] == []
-        r = await c.put(url, json={"recurrents": [_soir(), _soir(type="livraison", jours=[5, 6], minutes_ajoutees=15)]}, headers=cas.session)
-        assert r.status_code == 200, r.text
-        lus = r.json()["recurrents"]
-        assert [(x["type"], x["jours"], x["debut"], x["fin"], x["minutes_ajoutees"]) for x in lus] == [("emporter", [2], "19:00", "22:00", 10), ("livraison", [5, 6], "19:00", "22:00", 15)]
-        # remplacement : une ligne gardée par son id, l'autre retirée, une neuve
-        garde = {**lus[0], "minutes_ajoutees": 20}
-        r = await c.put(url, json={"recurrents": [garde, _soir(jours=[1, 3], debut="12:00", fin="13:30")]}, headers=cas.session)
-        assert [(x["minutes_ajoutees"], x["jours"]) for x in r.json()["recurrents"]] == [(10, [1, 3]), (20, [2])] and r.json()["recurrents"][1]["id"] == lus[0]["id"]
-        # absent : intact ; vide : tout retiré
-        assert len((await c.put(url, json={"reglage": {"notes_libres": True}}, headers=cas.session)).json()["recurrents"]) == 2
-        assert (await c.put(url, json={"recurrents": []}, headers=cas.session)).json()["recurrents"] == []
-        for mauvais in (
-            [_soir(minutes_ajoutees=0)], [_soir(minutes_ajoutees=241)], [_soir(jours=[])], [_soir(jours=[8])], [_soir(type="reservation")],
-            [_soir(debut="22:00", fin="19:00")], [_soir(debut="19:00", fin="19:00")], [_soir(debut="7h")], [{**_soir(), "en_trop": 1}],
-        ):
-            assert (await c.put(url, json={"recurrents": mauvais}, headers=cas.session)).status_code == 422, mauvais
-        assert (await c.put(url, json={"recurrents": [{**_soir(), "id": 999999}]}, headers=cas.session)).status_code == 404
-        assert (await c.put(url, json={"recurrents": [_soir()]}, headers=_cle(cas.cle_a))).status_code == 403
-    # une ligne d'un autre établissement ne se prend pas par son identifiant
-    async with client_http() as c:
-        await c.put(url, json={"recurrents": [_soir()]}, headers=cas.session)
-        autre = (await c.put(f"{RACINE}/etablissements/{cas.sites_a[1]}/reglages", json={"recurrents": [_soir(minutes_ajoutees=30)]}, headers=cas.session)).json()["recurrents"][0]
-        vole = (await c.get(url, headers=cas.session)).json()["recurrents"][0]["id"]
-        assert autre["id"] != vole
-        assert (await c.put(f"{RACINE}/etablissements/{cas.sites_a[1]}/reglages", json={"recurrents": [{**_soir(), "id": vole}]}, headers=cas.session)).status_code == 404
-
-
-async def test_un_soir_charge_ajoute_ses_minutes_a_l_annonce_et_seulement_dans_sa_plage(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+async def test_les_soirs_charges_n_existent_plus(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
+    """V-5 (Evan, 02/12 ; fiche du temps d'attente, lot TA-3, L4-3) : « le bouton seul compte ». Les soirs toujours chargés (``recurrents``, table
+    ``resto_temps_recurrent``) et la durée ajoutée de la puce sont retirés avec leur règle (règle 2 : les deux tests qui les écrivaient et les
+    additionnaient à l'annonce, ``test_les_soirs_charges_s_ecrivent_se_remplacent_et_refusent_l_invalide`` et
+    ``test_un_soir_charge_ajoute_ses_minutes_a_l_annonce_et_seulement_dans_sa_plage``, sont supprimés). Vérification de remplacement : l'écran ne les
+    lit plus, ne les écrit plus (champ inconnu : 422), et l'annonce est le chiffre seul."""
     from datetime import UTC, datetime
 
     cas = await _cas(db_session, seconde_base)
     etab = cas.sites_a[0]
-    corps = {"recurrents": [_soir(minutes_ajoutees=10), _soir(debut="20:00", fin="21:00", minutes_ajoutees=25), _soir(type="livraison", minutes_ajoutees=15)]}
-
-    async def annonce(c, heure_locale: datetime, type_="emporter"):
-        r = await c.get(f"{RACINE}/etablissements/{etab}/temps", headers=cas.session)
-        ligne = next(t for t in r.json()["types"] if t["type"] == type_)
-        return ligne["ajout_actif"], (ligne["annonce"] or {}).get("minutes"), ligne["par_zone"]
-
-    # novembre : Paris est à UTC+1 ; le mardi 17 novembre 2026 à 19 h 30 locales = 18 h 30 UTC
-    def paris(jour, h, m):
-        return datetime(2026, 11, jour, h - 1, m, tzinfo=UTC)
-
+    url = f"{RACINE}/etablissements/{etab}/reglages"
+    soir = {"type": "emporter", "jours": [2], "debut": "19:00", "fin": "22:00", "minutes_ajoutees": 10}
     async with client_http() as c:
-        assert (await c.put(f"{RACINE}/etablissements/{etab}/reglages", json=corps, headers=cas.session)).status_code == 200
-        with horloge.remplacer(cas.base_a, paris(17, 19, 30)):
-            assert (await annonce(c, None))[:2] == (10, 10)  # un mardi soir chargé annonce +10
-        with horloge.remplacer(cas.base_a, paris(17, 20, 30)):
-            assert (await annonce(c, None))[:2] == (25, 25)  # deux plages qui se recouvrent : la plus grande, jamais la somme
-        with horloge.remplacer(cas.base_a, paris(17, 22, 0)):
-            assert (await annonce(c, None))[:2] == (0, 0)  # la fin de la plage est exclue
-        with horloge.remplacer(cas.base_a, paris(17, 18, 59)):
-            assert (await annonce(c, None))[:2] == (0, 0)  # avant la plage
-        with horloge.remplacer(cas.base_a, paris(18, 20, 0)):
-            assert (await annonce(c, None))[:2] == (0, 0)  # un mercredi
-        with horloge.remplacer(cas.base_a, paris(17, 19, 30)):
-            assert (await annonce(c, None, "sur_place"))[:2] == (0, 0)  # un autre type ne bouge pas
-            ajout, _, zones = await annonce(c, None, "livraison")
-            assert ajout == 15  # l'annonce de la livraison compte aussi le soir chargé
-        # il s'ajoute à la puce, il ne la remplace pas
-        with horloge.remplacer(cas.base_a, paris(17, 19, 30)):
-            await c.put(f"{RACINE}/etablissements/{etab}/temps", json={"type": "emporter", "minutes_ajoutees": 5}, headers=cas.session)
-            assert (await annonce(c, None))[:2] == (15, 15)
+        assert "recurrents" not in (await c.get(url, headers=cas.session)).json()
+        r = await c.put(url, json={"recurrents": [soir]}, headers=cas.session)
+        assert r.status_code == 422 and any(e.get("type") == "extra_forbidden" for e in r.json()["detail"]), r.text
+        r = await c.put(f"{RACINE}/etablissements/{etab}/temps", json={"type": "emporter", "minutes_ajoutees": 5}, headers=cas.session)
+        assert r.status_code == 422, r.text
+        with horloge.remplacer(cas.base_a, datetime(2026, 11, 17, 18, 30, tzinfo=UTC)):  # un mardi, 19 h 30 à Paris : l'ancien « soir chargé »
+            r = await c.put(f"{RACINE}/etablissements/{etab}/temps", json={"type": "emporter", "minutes": 20}, headers=cas.session)
+            assert r.status_code == 200, r.text
+            emporter = next(t for t in r.json()["types"] if t["type"] == "emporter")
+            assert (emporter["delai_minutes"], emporter["annonce"]["minutes"]) == (20, 20)
 
 
 # --------------------------------------------------------------------------- ingrédients et allergènes (surcouche), sources, fermetures
