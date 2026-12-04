@@ -339,3 +339,21 @@ def test_f1_a_clore_panier_vide_repart_en_cours_avec_un_article_reste_a_clore():
     ETAPE.transition(plein, ETAPE.C_EST_TOUT_DIT)
     ETAPE.transition(plein, ETAPE.PANIER_TOUCHE)
     assert ETAPE.courante(plein) == ETAPE.A_CLORE
+
+
+async def test_f9_non_et_un_article_inconnu_jusqu_a_la_sortie_reste_comme_avant_est_dit(faire_monde, monkeypatch):
+    """F9, audit du 04/12 02 h 14 : « Un bubble tea. » redit jusqu'à la sortie, puis « Mettez-en deux. » / « Non, et un bubble tea. » / avant : la sortie (« laisser un message
+    à l'équipe ») effaçait « reste comme avant » / après : le client entend que sa commande reste comme avant, et la sortie lui est proposée."""
+    from api.services.actions_communes import journal_du_dit as J
+
+    partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
+    assert await partie.recette("E16")
+    for _ in range(4):
+        await partie.geste("G3")
+    await partie.geste("G8")
+    assert _question_du_changement(partie.p).get("id"), CONV.question_de(partie.p)
+    o = await partie.fusion(("G3", "G24"))
+    a_faire = str((o.retour or {}).get("a_faire") or "")
+    assert _faits(o.retour).get("version_d_avant_reste") is True, o.retour
+    assert J.A_FAIRE_SORTIE in a_faire, f"décor : la sortie n'est pas atteinte : {a_faire}"
+    assert RESTE_COMME_AVANT in a_faire, a_faire
