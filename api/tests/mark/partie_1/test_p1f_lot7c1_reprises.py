@@ -107,12 +107,12 @@ async def test_un_message_deja_laisse_n_est_plus_propose_au_suivi_suivant(essai_
 
 async def test_une_quantite_trop_haute_a_la_modification_garde_la_meme_identite(appel):
     from api.services.actions_communes import journal_du_dit as J
-    from api.services.commande import lecture
+    from api.services.actions_communes.plafonds import QTE_MAX
     from api.tests.mark.commande_sur_la_fiche import article as A
 
     await appel.ajouter(A("margherita", 1, "Normale"))
     identites = set()
-    for combien in (lecture.QUANTITE_MAX + 50, lecture.QUANTITE_MAX + 150, lecture.QUANTITE_MAX + 250):
+    for combien in (QTE_MAX + 50, QTE_MAX + 150, QTE_MAX + 250):
         r = await appel.modifier(ligne="1", quantite=combien)
         assert r.statut == "ARGUMENT_INVALIDE", r
         identites.add(J.identite_du_refus(r))

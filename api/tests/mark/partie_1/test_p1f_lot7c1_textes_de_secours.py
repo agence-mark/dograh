@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from api.services.actions_communes import journal_du_dit as J
+from api.services.actions_communes import plafonds
 from api.services.commande import panier as P, porte
 from api.services.commande import moteur
 from api.services.commande.briques import formule as FO
@@ -280,7 +281,7 @@ async def test_un_article_pas_servi_maintenant_se_distingue_d_un_introuvable_san
 
 async def test_une_quantite_trop_haute_dit_le_plafond(appel):
     r = await appel.ajouter(A("margherita", 99999, "Normale"))
-    assert r.statut == "ARGUMENT_INVALIDE" and r.faits["quantite_max"] == articles.lecture.QUANTITE_MAX
+    assert r.statut == "ARGUMENT_INVALIDE" and r.faits["quantite_max"] == plafonds.QTE_MAX
     le_signal_suffit(r)
 
 
@@ -335,7 +336,7 @@ async def test_une_quantite_invalide_et_rien_a_changer(appel):
     r = await appel.modifier(ligne="1", quantite=-1)
     le_signal_suffit(r)
     r = await appel.modifier(ligne="1", quantite=99999)
-    assert r.faits["quantite_max"] == articles.lecture.QUANTITE_MAX
+    assert r.faits["quantite_max"] == plafonds.QTE_MAX
     le_signal_suffit(r)
     r = await appel.modifier(ligne="1")
     assert r.manque == "modification"
