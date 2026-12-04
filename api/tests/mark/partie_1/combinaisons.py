@@ -934,8 +934,10 @@ def _est_un_non(o: Observation) -> bool:
 
 
 def _non_a_c_est_bon(o: Observation) -> bool:
-    """CMD-11 : la fiche répond « non » à la question « c'est bon ? » d'un changement."""
-    return question(o.avant).get("type") == TYPE_CHANGEMENT_A_RELIRE and _est_un_non(o)
+    """CMD-11 : la fiche répond « non » à la question « c'est bon ? » d'un changement. Le « non » doit viser CETTE question (``_reponse_vivante``) : B1 et coordinateur 03/12 15 h 08
+    (chaque changement ouvre une question neuve, une réponse à une question périmée est refusée) ; « non » à l'annulation rejoué dans le tour (E16 → G19 · G22 · G24 · G31) porte
+    l'identifiant de l'annulation close, le code l'écarte (``question_inconnue``), rien ne revient : ce n'est pas un « non » à « c'est bon ? »."""
+    return question(o.avant).get("type") == TYPE_CHANGEMENT_A_RELIRE and _est_un_non(o) and _reponse_vivante(o.fiche or {}, o.avant)
 
 
 def _version_d_avant_remise(o: Observation) -> bool:
