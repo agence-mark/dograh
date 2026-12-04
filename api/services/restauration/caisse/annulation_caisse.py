@@ -98,9 +98,11 @@ async def dire_l_annulation(
         return False
 
 
-async def _echelle(connexion: Connexion, organization_id: int | None, etablissement_id: int, commande: dict, raison: str, modele_sms: str, cle: str, allergie: str = "") -> dict[str, Any]:
-    """L'échelle de secours d'une alerte au texte propre : SMS au gérant, jamais de ticket (il la ferait préparer)."""
-    return await secours_de_la_commande(connexion, organization_id, etablissement_id, commande, raison, modele_sms=modele_sms, ticket=False, cle=cle, allergie=allergie)
+async def _echelle(connexion: Connexion, organization_id: int | None, etablissement_id: int, commande: dict, raison: str, modele_sms: str, cle: str, allergie: str = "", *,
+                  portail_en_echec: bool = False) -> dict[str, Any]:
+    """L'échelle de secours d'une alerte au texte propre : SMS au gérant, jamais de ticket (il la ferait préparer). Portail en échec : le SMS part comme avant P14 (04/12 08 h 49)."""
+    return await secours_de_la_commande(connexion, organization_id, etablissement_id, commande, raison, modele_sms=modele_sms, ticket=False, cle=cle, allergie=allergie,
+                                        portail_en_echec=portail_en_echec)
 
 
 async def _alerter(
@@ -117,7 +119,8 @@ async def _alerter(
     texte += ligne_d_allergie(allergie)
     # 10B-d : le SMS dit « annulez-la en caisse » (la commande, elle, EST en caisse), jamais « NON transmise » ; pas de ticket (il la ferait préparer)
     cle = f"alerte:{etablissement_id}:{numero}:{raison}"
-    bilan: Any = await _echelle(connexion, organization_id, etablissement_id, commande, raison, TEXTES_D_ALERTE[raison].sms, cle, allergie)  # F51 : le SMS de la table
+    bilan: Any = await _echelle(connexion, organization_id, etablissement_id, commande, raison, TEXTES_D_ALERTE[raison].sms, cle, allergie,
+                                 portail_en_echec=alerte_id is None)  # F51 : le SMS de la table
     # F48 : le journal dit de quelle alerte il s'agit (l'échouée tenue par la caisse n'est pas une annulation)
     logger.info(f"[.mark] Order {numero}: {'failed order held by the till' if echouee else 'cancellation'} rescue ladder {bilan}")
     courriel_parti = await courriel_de_l_alerte(connexion, etablissement_id, organization_id, secours, sujet, texte, alerte_id, panne=False,

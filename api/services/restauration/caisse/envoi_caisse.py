@@ -604,7 +604,7 @@ async def alerter_sans_commande(
     if connexion is not None and etablissement_id is not None:
         bilan = await secours_de_la_commande(
             connexion, organization_id, etablissement_id, {"numero": None, "numero_court": "", "lignes": [], "client": {"telephone": telephone}}, raison,
-            modele_sms=TEXTES_D_ALERTE[raison].sms, ticket=False, cle=cle,
+            modele_sms=TEXTES_D_ALERTE[raison].sms, ticket=False, cle=cle, portail_en_echec=alerte_id is None,
         )
         logger.info(f"[.mark] Rescue ladder without an order ({raison}): {bilan}")
         sms_parti = bilan["sms"] > 0
@@ -642,10 +642,17 @@ def code_au_portail(raison: str) -> tuple[str, str | None]:
     return raison[:100], None
 
 
+LIGNE_DU_PORTAIL_EN_ECHEC = (
+    "\nÉcriture au portail impossible : cette alerte n'est pas au portail, .mark est prévenu.\n"
+    "Writing to the portal failed: this alert is not on the portal, .mark is told.\n"
+)  # décision du coordinateur du 04/12 08 h 49 : le courriel d'une alerte que le portail n'a pas pu écrire
+
+
 async def au_portail(connexion, etablissement_id: int, numero: str | None, raison: str, *, appel_id: str | None = None, allergie: str | None = None,
                      telephone: str | None = None, detail: str | None = None) -> int | None:
     """A-1 (INV-23, 03 § A et § B) : écrit l'alerte au portail AVANT tout autre canal, rattachée à l'appel (``liaison_db.ecrire_l_alerte_au_portail``). Ne lève jamais (dans sa
-    propre sous-transaction : une transaction de l'appelant n'est jamais rompue) ; ``None`` : rien d'écrit (la base a levé, au journal ; ou commande absente)."""
+    propre sous-transaction : une transaction de l'appelant n'est jamais rompue) ; ``None`` : rien d'écrit (la base a levé, au journal ; ou commande absente). Un ``None`` est
+    un portail en échec : SMS et courriel partent comme avant P14, et .mark est prévenu (``courriel_de_l_alerte``, ``portail_en_echec`` ; décision du 04/12 08 h 49)."""
     code, reste = code_au_portail(raison)
     try:
         async with connexion.transaction():
@@ -654,10 +661,10 @@ async def au_portail(connexion, etablissement_id: int, numero: str | None, raiso
             if alerte_id is not None and allergie and code != RAISON_ALLERGIE_NON_TRANSMISE:
                 await _reunir_l_allergie_au_portail(connexion, alerte_id, allergie)
             return alerte_id
-    except PANNES_DE_BASE as erreur:  # dire une alerte ne doit pas en faire une panne ; les autres canaux partent quand même
+    except PANNES_DE_BASE as erreur:  # dire une alerte ne doit pas en faire une panne ; les autres canaux partent, allumés ou non (décision du 04/12 08 h 49)
         logger.error(f"[.mark] Order {numero}: writing the alert ({code}) to the portal failed, the database failed: {type(erreur).__name__}")
         return None
-    except Exception:  # noqa: BLE001 -- F52 (faibles du lot 3, même famille que F37) : une erreur de NOTRE code n'est pas une panne de base ; les autres canaux partent quand même
+    except Exception:  # noqa: BLE001 -- F52 (faibles du lot 3, même famille que F37) : une erreur de NOTRE code n'est pas une panne de base ; les autres canaux partent, allumés ou non
         logger.exception(f"[.mark] Order {numero}: writing the alert ({code}) to the portal failed, a code error of .mark")
         return None
 
@@ -684,7 +691,12 @@ async def noter_le_courriel(connexion, alerte_id: int | None, parti: bool) -> No
 async def courriel_de_l_alerte(connexion, etablissement_id: int, organization_id: int | None, secours: Secours, sujet: str, texte: str, alerte_id: int | None, *,
                                panne: bool, quoi: str) -> bool:
     """P14 (03 § A, INV-23 ; A-3) : le courriel d'une alerte. Au restaurant seulement si le site l'a allumé (``courriel_au_restaurant``, éteint par défaut) ; une panne de .mark
-    part toujours à .mark. Rien à envoyer : ``False`` sans appeler le secours. L'état du courriel au portail ne dit que celui du restaurant. Ne lève jamais."""
+    part toujours à .mark. Rien à envoyer : ``False`` sans appeler le secours. L'état du courriel au portail ne dit que celui du restaurant. Ne lève jamais.
+    Décision du coordinateur du 04/12 08 h 49 (P6, A-3, R-G 1 du 04/12 05 h 22) : ``alerte_id`` vide, l'alerte n'a pas pu être écrite au portail (tout appelant l'écrit juste
+    avant, commande présente) : comme une base illisible, le courriel part au restaurant (l'envoi d'avant P14), et à .mark (une panne de notre code)."""
+    if alerte_id is None:
+        with portee_du_secours(True):
+            return await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte + LIGNE_DU_PORTAIL_EN_ECHEC), DELAI_DU_SECOURS), quoi)
     au_restaurant = (await canaux_du_restaurant(connexion, etablissement_id))["courriel"]
     if not au_restaurant and not panne:
         return False
@@ -794,7 +806,7 @@ async def alerter(
         connexion, organization_id, etablissement_id, commande, raison, nouvelle=nouvelle_depuis_min is not None, modele_sms=entree.sms if entree else None,
         ticket=entree.ticket if entree else nouvelle_depuis_min is None, cle=cle_de_l_alerte(etablissement_id, numero, raison, cle_d_appel=cle_d_appel, allergie=allergie_dite or (detail if non_transmise else "")) if entree else None,
         detail=(detail_du_changement_perdu(commande) if raison == "prete_changee" and not detail else detail),
-        allergie=allergie, ticket_d_alerte=alerte_id if entree is not None and entree.ticket_d_alerte else None,
+        allergie=allergie, ticket_d_alerte=alerte_id if entree is not None and entree.ticket_d_alerte else None, portail_en_echec=alerte_id is None,
     )
     logger.info(f"[.mark] Order {numero}: rescue ladder {bilan}")
     courriel_parti = await courriel_de_l_alerte(connexion, etablissement_id, organization_id, secours, sujet, texte, alerte_id, panne=raison in RAISONS_DE_PANNE_DE_MARK,

@@ -86,10 +86,12 @@ async def _poser_le_ticket_d_alerte(connexion: Connexion, etablissement_id: int,
 async def secours_de_la_commande(
     connexion: Connexion, organization_id: int | None, etablissement_id: int, commande: dict[str, Any], raison: str, *, nouvelle: bool = False,
     modele_sms: str | None = None, ticket: bool = True, cle: str | None = None, detail: str = "", allergie: str = "", ticket_d_alerte: int | None = None,
+    portail_en_echec: bool = False,
 ) -> dict[str, Any]:
     """L'échelle de secours. ``modele_sms`` et ``ticket`` viennent de la table des textes d'alerte (10B-d) ; les défauts sont ceux d'un envoi raté (``ticket=True`` : la commande
     s'imprime pour être saisie). Une commande sans numéro (un client qui n'a pas retrouvé la sienne) n'a ni ticket ni clé propre : ``cle`` est alors exigée.
-    ``ticket_d_alerte`` (A-2, 03 § A) : l'identifiant de l'alerte grave au portail ; son ticket en cuisine est posé si une imprimante est liée, une fois par alerte."""
+    ``ticket_d_alerte`` (A-2, 03 § A) : l'identifiant de l'alerte grave au portail ; son ticket en cuisine est posé si une imprimante est liée, une fois par alerte.
+    ``portail_en_echec`` (décision du coordinateur du 04/12 08 h 49) : l'alerte n'a pas pu être écrite au portail : comme une base illisible, le SMS part comme avant P14."""
     bilan: dict[str, Any] = {"ticket": "aucune_imprimante", "sms": 0, "appel": "non_fait"}
     numero = str(commande.get("numero") or "")
     try:
@@ -102,8 +104,8 @@ async def secours_de_la_commande(
         logger.error(f"[.mark] Rescue ticket for order {numero} failed: {type(erreur).__name__}")
     if ticket_d_alerte is not None:
         bilan["ticket_d_alerte"] = await _poser_le_ticket_d_alerte(connexion, etablissement_id, ticket_d_alerte)
-    # P14 : le SMS au restaurant seulement si le site l'a allumé (éteint par défaut) ; le ticket ci-dessus n'en dépend pas
-    if organization_id is not None and (await canaux_du_restaurant(connexion, etablissement_id))["sms"]:
+    # P14 : le SMS au restaurant seulement si le site l'a allumé (éteint par défaut) ; le ticket ci-dessus n'en dépend pas. Portail en échec : l'envoi d'avant (04/12 08 h 49)
+    if organization_id is not None and (portail_en_echec or (await canaux_du_restaurant(connexion, etablissement_id))["sms"]):
         try:
             fiche = {"numero_court": commande.get("numero_court") or numero[:8], "resume": _resume(commande), "telephone": (commande.get("client") or {}).get("telephone") or NUMERO_MASQUE,
                      "raison": raison, **({"detail": detail} if detail else {})}
