@@ -88,15 +88,24 @@ async def test_filet_sans_fiche_l_alerte_dit_l_allergie(essai_de):
 # ------------------------------------------------------------------------------------------------------------------- sans base (enregistreurs)
 
 
+_VRAI_AU_PORTAIL = EC.au_portail  # décor : ``_echelle`` (10B-d) remplace ``au_portail`` ; ici on lit ce qu'il écrit, donc le vrai est remis
+
+
 def _portail(monkeypatch) -> list[dict[str, Any]]:
-    """Ce que ``ecrire_l_alerte_au_portail`` reçoit (la raison et l'allergie), sans base."""
+    """Ce que ``ecrire_l_alerte_au_portail`` reçoit (la raison et l'allergie), sans base. Décor (décision du coordinateur du 04/12 08 h 49) : la ligne est écrite (un
+    identifiant, pas ``None`` qui serait un portail en échec, prouvé par ``test_cloture_l3_portail_en_echec.py``) avec l'allergie reçue, que la relecture rend telle quelle."""
     vus: list[dict[str, Any]] = []
 
     async def ecrire(_c, _etablissement, numero, raison, **plus):
         vus.append({"raison": raison, **plus})
-        return None
+        return len(vus)
 
+    async def allergie_ecrite(_c, alerte_id):
+        return vus[alerte_id - 1].get("allergie")
+
+    monkeypatch.setattr(EC, "au_portail", _VRAI_AU_PORTAIL)
     monkeypatch.setattr(liaison_db, "ecrire_l_alerte_au_portail", ecrire)
+    monkeypatch.setattr(liaison_db, "allergie_de_l_alerte_au_portail", allergie_ecrite)
     return vus
 
 

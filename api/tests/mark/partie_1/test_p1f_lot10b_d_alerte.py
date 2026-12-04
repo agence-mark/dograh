@@ -80,12 +80,16 @@ def _echelle(monkeypatch, commande: dict[str, Any]) -> dict[str, list]:
     async def noter_le_courriel(*_a, **_k):
         return None
 
+    async def creer_le_ticket_d_alerte(*_a, **_k):  # décor (A-2) : l'imprimante est liée ; sans base, le ticket d'alerte est posé (prouvé par test_cloture_l3_a2_ticket_des_alertes_graves.py)
+        return True
+
     monkeypatch.setattr(EC, "commande_complete", commande_complete)
     monkeypatch.setattr(EC, "au_portail", au_portail)
     monkeypatch.setattr(EC, "noter_le_courriel", noter_le_courriel)
     monkeypatch.setattr(EC, "fuseau_de", fuseau, raising=False)
     monkeypatch.setattr(liaison_db, "imprimante", imprimante)
     monkeypatch.setattr(liaison_db, "creer_le_ticket", creer_le_ticket)
+    monkeypatch.setattr(liaison_db, "creer_le_ticket_d_alerte", creer_le_ticket_d_alerte)
     monkeypatch.setattr(sms_resto, "numeros_du_gerant", numeros)
     monkeypatch.setattr(sms_resto, "envoyer_un_sms", envoyer)
     return vu
