@@ -760,6 +760,9 @@ async def gardes_de_la_formule(source: Source, p: dict[str, Any], regles: moteur
 
 def poser_la_ligne_retiree(retour: dict[str, Any]) -> DU.Du | None:
     """Une ligne entière retirée de la commande est un fait qui engage (la parole ne dit pas « c'est fait » seule) : la porte le pose, d'après la case de SON contrat."""
+    retraits = [r for r in retour.get("resultats") or [] if isinstance(r, dict) and r.get("operation") == "retirer_article"]
+    if retraits and not any(r.get("statut_du_module") == "OK" for r in retraits):
+        return None  # P8 (clôture lot 4) : chaque retrait de la fiche est refusé (une ligne qui n'existe plus : INTROUVABLE) : aucune ligne n'est retirée, le fait n'est pas posé
     return DU.Du(faits_qui_engagent=(DU.RETRAIT_D_UNE_LIGNE,)) if "retirer_article" in (retour.get("cases_executees") or []) else None
 
 

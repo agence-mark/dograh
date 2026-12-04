@@ -147,10 +147,14 @@ async def test_p1_un_changement_refuse_a_l_acceptation_dit_sa_raison_et_ne_se_re
     await creer_reservation(salle.c, salle.a, {"debut": SAMEDI_20H, "couverts": 6, "prenom": "Autre", "telephone": "+33699999999", "appel_id": "autre"})   # la grande table est prise
     essai = EssaiReservation(salle, monkeypatch)
     await _reservee_a_quatre(essai)
+    # Attendu changé par décision (règle 2) : Q-N6, groupe ordinaire (Pierre 04/12 10 h 19, `99-a-valider.md` ; L4-4, F18) : la place est lue AVANT la relecture du changement.
+    # Avant : « Je prends : cinq, c'est bon ? » puis, au « oui », « complet ». Maintenant : « complet » d'abord, sans relecture ni « oui » à attendre ; la raison est dite, rien ne change.
     r = await essai.tour("on sera cinq", nom="Martin", personnes=5)
-    assert r["question"]["type"] == "recap_modif", r
-    r = await essai.tour("oui", nom="Martin", personnes=5, reponse={"question_id": r["question"]["id"], "sens": "accepte"})
-    assert r["raison"] == "complet_a_cette_heure" and not r.get("question"), r                       # la raison est dite, la même question ne revient pas
+    assert (r.get("question") or {}).get("type") != "recap_modif", r                                 # jamais « Je prends : cinq, c'est bon ? » avant de savoir la place
+    assert r["raison"] == "complet_a_cette_heure" and not r.get("question"), r                       # la raison est dite tout de suite, aucune question
+    assert await salle.c.fetchval("SELECT couverts FROM mark.resto_reservation WHERE prenom = 'Martin'") == 4
+    r = await essai.tour("on sera cinq", nom="Martin", personnes=5)                                  # redit : la même raison, jamais une relecture qui ferait croire à un accord
+    assert r["raison"] == "complet_a_cette_heure" and not r.get("question"), r
     assert await salle.c.fetchval("SELECT couverts FROM mark.resto_reservation WHERE prenom = 'Martin'") == 4
 
 
