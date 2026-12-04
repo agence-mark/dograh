@@ -158,6 +158,8 @@ A_FAIRE_DE_L_HEURE_CHANGEE_A_RELIRE = (
     "puis demande-lui si c'est bon : si elle dit non, la commande reste comme avant")
 A_FAIRE_DE_LA_QUESTION_DU_CHANGEMENT = (  # Q-N4 : la question du changement reposée, par le modèle, avec ses mots
     "demande-lui avec tes mots si sa commande changée lui convient, sans prix : si elle dit non, la commande reste comme avant")
+A_FAIRE_DE_LA_QUESTION_DU_TOTAL_CHANGE = (  # F7 (coordinateur 04/12 02 h 14) : reposée après un changement du total, le modèle la pose avec ses mots et dit le nouveau total (exigé)
+    "demande-lui avec tes mots si sa commande changée lui convient, en disant son nouveau total (faits.changement_a_confirmer.total) : si elle dit non, la commande reste comme avant")
 A_FAIRE_DE_LA_QUESTION_DE_L_HEURE_CHANGEE = (  # F7 : reposée après un changement de l'heure, elle redit l'heure, comme au tour du changement
     "demande-lui avec tes mots si sa commande changée lui convient, en disant quand elle sera prête ou livrée (faits.changement_a_confirmer.quand_dit, à dire tel quel), sans prix : "
     "si elle dit non, la commande reste comme avant")
@@ -352,13 +354,13 @@ def textes_du_code(p: dict[str, Any], dernier: Resultat | None, nee: dict[str, A
         return {"suffixe": "", **heure_revenue}
     if nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE:
         # Q-N4 (Pierre 03/12 14 h 56) : la question du changement reposée hors du tour du changement (son « oui » n'a pas valu, ou elle revient après un « non » à l'annulation) :
-        # le modèle la pose avec ses mots ; sa phrase doit poser une question (la clé vide, comme DC4). F7 : avec ce qui l'a rendue entendue à sa naissance (``CLE_CE_QUI_S_ENTEND``) :
-        # la phrase réglée du code (le nouveau total et la question), ou l'heure exigée de la phrase du modèle
+        # le modèle la pose avec ses mots ; sa phrase doit poser une question (la clé vide, comme DC4). F7 (coordinateur 04/12 02 h 14 : filet, pas de rail) : le code exige de SA
+        # phrase les valeurs qui l'ont rendue entendue à sa naissance (``CLE_CE_QUI_S_ENTEND`` : le nouveau total, ou l'heure) ; sans elles, la parole le relance
         entendue = nee.get(CLE_CE_QUI_S_ENTEND) if isinstance(nee.get(CLE_CE_QUI_S_ENTEND), dict) else {}
-        if entendue.get("suffixe"):
-            return {"suffixe": str(entendue["suffixe"]), "chiffres_exiges": {}, "a_faire": A_FAIRE_DU_CHANGEMENT}
         exiges = dict(entendue.get("exiges") or {})
-        return {"suffixe": "", "chiffres_exiges": exiges, "a_faire": A_FAIRE_DE_LA_QUESTION_DE_L_HEURE_CHANGEE if exiges.get("quand") else A_FAIRE_DE_LA_QUESTION_DU_CHANGEMENT}
+        a_faire = (A_FAIRE_DE_LA_QUESTION_DU_TOTAL_CHANGE if exiges.get("montant") else A_FAIRE_DE_LA_QUESTION_DE_L_HEURE_CHANGEE if exiges.get("quand")
+                   else A_FAIRE_DE_LA_QUESTION_DU_CHANGEMENT)
+        return {"suffixe": "", "chiffres_exiges": exiges, "a_faire": a_faire}
     if nee is not None and nee.get("type") == RQ.TYPE_ANNULATION:
         montant = RQ.montant_enregistre_dit(p)  # DC4, premier temps : la question du modèle doit dire le montant d'aujourd'hui ; faux ou absent, il est relancé
         return {"suffixe": "", "chiffres_exiges": {"montant": montant} if montant else {}}
@@ -2047,7 +2049,9 @@ def _question_a_entendre(fiche: dict[str, Any], p: dict[str, Any], nee: dict[str
     PAROLE.garder(fiche, etat)
     ouverte = (CONV.de(p).get(RQ.CLE_DES_QUESTIONS) or {}).get(nee.get("objet"))
     if nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE and isinstance(ouverte, dict) and CLE_CE_QUI_S_ENTEND not in ouverte:
-        ouverte[CLE_CE_QUI_S_ENTEND] = {"suffixe": suffixe} if PAROLE.pose_une_question(suffixe) else {"exiges": dict(exiges or {})}
+        # la phrase réglée du code a dit le nouveau total : reposée, le modèle le redit (exigé) ; sinon les valeurs exigées de sa phrase (l'heure)
+        montant = RQ.montant_enregistre_dit(p)
+        ouverte[CLE_CE_QUI_S_ENTEND] = {"exiges": {"montant": montant} if PAROLE.pose_une_question(suffixe) and montant else dict(exiges or {})}
 
 
 def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[int, str]]:
@@ -2074,6 +2078,9 @@ def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[in
     # coordinateur 03/12 22 h 58 : « reste comme avant » d'abord, puis « changée » avec son total. F9 : au rang d'un fait à dire (``REFUS_A_DIRE``, comme le minimum ou la remise), il
     # passe aussi avant la question de l'annulation, du vidage ou d'un refus (``une_consigne`` range par rang) : « Je garde votre margherita. Vous voulez l'annuler ? »
     d_abord = [(C.REFUS_A_DIRE, texte) for _, texte in faits if texte in textes_d_abord]
+    # F9 (coordinateur 04/12 02 h 14) : la sortie (« laisser un message à l'équipe ») remplace le rang « refus » ; la même consigne est aussi posée au dernier rang, que la sortie
+    # garde : le client apprend toujours que sa commande reste comme avant (le doublon est retiré à l'assemblage, ``consignes.en_une_phrase``)
+    d_abord += [(C.RESTE, texte) for _, texte in d_abord]
     consignes: list[tuple[int, str]] = list(d_abord)
     if heures_a_dire(f) and nee is None:
         consignes.append((C.QUESTION, A_FAIRE_DE_L_HEURE))
@@ -2170,9 +2177,11 @@ def _faits_de_la_fiche(p, bloquant, dernier, refusants, heures, nee) -> dict[str
     visee = moteur.commande_visee_par_l_annulation(p)  # R1 : la commande de l'appel, ou celle qu'une allergie a gardée
     if nee is not None and nee.get("type") == RQ.TYPE_ANNULATION and (visee or {}).get("total") is not None:
         faits["annulation_a_confirmer"] = {"montant": visee["total"]}  # DC4 (Q2 = A) : le modèle pose la question, le montant est un fait que la barrière des chiffres laisse passer
-    quand = ((nee or {}).get(CLE_CE_QUI_S_ENTEND) or {}).get("exiges", {}).get("quand") if nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE else None
-    if quand:
-        faits["changement_a_confirmer"] = {"quand_dit": quand}  # F7 : la question du changement de l'heure reposée redit l'heure ; un fait que le modèle dit tel quel
+    exiges = ((nee or {}).get(CLE_CE_QUI_S_ENTEND) or {}).get("exiges", {}) if nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE else {}
+    if exiges.get("montant") and (p.get("enregistree") or {}).get("total") is not None:
+        faits["changement_a_confirmer"] = {"total": p["enregistree"]["total"]}  # F7 : le nouveau total, que le modèle redit en reposant la question (comme DC4)
+    elif exiges.get("quand"):
+        faits["changement_a_confirmer"] = {"quand_dit": exiges["quand"]}  # F7 : la question du changement de l'heure reposée redit l'heure ; un fait que le modèle dit tel quel
     if nee is not None and nee.get("type") == "proposition" and nee.get("prix") and not nee.get("offerte"):
         faits["proposition_a_poser"] = {"article": nee.get("article_propose"), "prix": nee["prix"]}  # le prix, en centimes : un fait que le modèle dit seulement si on le lui demande (décision d'Evan 30/11)
     return faits

@@ -117,10 +117,10 @@ async def test_f2_temoin_non_a_l_annulation_pendant_la_question_du_changement_la
     r = await e.tour("Non.", reponse={"question_id": q["id"], "sens": "refuse"})
     q = _question_du_changement(e.p)
     assert q.get("id"), _question(e.p)
-    # posée par le modèle (sa consigne), ou par le code qui redit le nouveau total et « c'est bon ? » (F7 : la question reposée se dit avec ce qui l'a rendue entendue)
+    # coordinateur 04/12 02 h 14 (F7 : filet, pas de rail) : le modèle repose la question avec ses mots, le code n'en dit rien ; le nouveau total est exigé de sa phrase
     textes = _textes(e)
-    assert (PORTE.A_FAIRE_DE_LA_QUESTION_DU_CHANGEMENT in str(r.get("a_faire") or "")
-            or (PAROLE.pose_une_question(str(textes.get("suffixe") or "")) and str(textes.get("suffixe")) in _phrases_du_total(e.p["enregistree"]["total"]))), (r.get("a_faire"), textes)
+    assert PORTE.A_FAIRE_DE_LA_QUESTION_DU_TOTAL_CHANGE in str(r.get("a_faire") or "") and not textes.get("suffixe"), (r.get("a_faire"), textes)
+    assert (textes.get("chiffres_exiges") or {}).get("montant") == montant_en_lettres(int(e.p["enregistree"]["total"])), textes
     await e.tour("Oui.", reponse={"question_id": q["id"], "sens": "accepte"})
     assert K.CLE_VERSION_A_RELIRE not in e.p and not _question_du_changement(e.p), _question(e.p)
 
@@ -201,16 +201,15 @@ async def test_f7_question_reposee_exige_l_heure(essai_de):
 
 
 async def test_f7_question_reposee_exige_le_nouveau_total(essai_de):
-    """F7 : Client « Mettez-en deux. » (rien n'est parti à la voix) / « Oui. » (reposée) / le nouveau total est redit avec la question (le client accepte un montant entendu) :
-    par le code, comme au tour du changement (C6 n° 6 : le code dit le total), ou exigé de la phrase du modèle."""
+    """F7 (coordinateur 04/12 02 h 14 : filet, pas de rail) : Client « Mettez-en deux. » (rien n'est parti à la voix) / « Oui. » (reposée) / le modèle la repose avec ses mots et
+    le nouveau total est exigé de sa phrase (le client accepte un montant entendu) ; le code ne dit rien à sa place."""
     e = await _enregistree(essai_de)
     e.voix = False
     await e.tour("Mettez-en deux.", changer_quantite=[{"ligne": e.p["lignes"][0]["n"], "quantite": 2}])
     q = _question_du_changement(e.p)
     await e.tour("Oui.", reponse={"question_id": q["id"], "sens": "accepte"})
     assert _question_du_changement(e.p).get("id") == q["id"], _question(e.p)
-    total = int(e.p["enregistree"]["total"])
-    assert (_textes(e).get("suffixe") in _phrases_du_total(total) or (_textes(e).get("chiffres_exiges") or {}).get("montant") == montant_en_lettres(total)), _textes(e)
+    assert (_textes(e).get("chiffres_exiges") or {}).get("montant") == montant_en_lettres(int(e.p["enregistree"]["total"])) and not _textes(e).get("suffixe"), _textes(e)
 
 
 # --------------------------------------------------------------------------- F8 à F10 (E18)
