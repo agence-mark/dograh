@@ -34,6 +34,7 @@ PORTAIL_ECRIT = ENSEIGNE + ["resto_reglage_type", "resto_zone", "resto_client", 
 PORTAIL_LIT = ["resto_rupture", "resto_etat_caisse", "resto_commande", "resto_commande_ligne", "resto_liaison", "resto_reservation",
                "resto_journal", "resto_recap_jour", "resto_recap_jour_taux", "resto_remise_offre", "resto_version_carte", "resto_ticket",
                "resto_signalement_carte", "resto_envoi_echec",  # 037 (E29) : lecture seule pour le portail ; 062 : les envois non partis
+               "resto_ticket_alerte",  # 071 (A-2, 03 § A et § B) : comme resto_ticket, le portail lit l'état d'impression des tickets d'alerte de ses sites, n'y écrit pas
                "resto_alerte"]  # 068 (A-1, INV-23, 03 § F) : le portail lit les alertes de ses établissements (décision du 03/12) ; il y pose « vu » seulement :
                                 # test_cloture_l3_a1_alerte_au_portail.py::test_le_portail_du_site_a_ne_lit_pas_les_alertes_du_site_b_et_ne_marque_vu_que_les_siennes
 PORTAIL_RIEN = ["resto_message_recu", "resto_compteur_jour", "resto_liaison_acces", "resto_imprimante", "resto_module"]  # resto_alerte : « aucun » (063) devenu « lecture » (068, A-1)
@@ -60,6 +61,8 @@ SEMER = {
     "resto_imprimante": "INSERT INTO mark.resto_imprimante (site_id, jeton_empreinte) VALUES ($1, md5($4) || md5($4))",
     "resto_alerte": "INSERT INTO mark.resto_alerte (site_id, numero, raison) VALUES ($1, $3, 'essai')",  # 063
     "resto_ticket": "INSERT INTO mark.resto_ticket (numero, site_id) VALUES ($3, $1)",
+    # 071 (A-2) : un ticket par alerte ; resto_alerte (063) est semée avant (ordre de TOUTES)
+    "resto_ticket_alerte": "INSERT INTO mark.resto_ticket_alerte (alerte_id, site_id) SELECT id, $1 FROM mark.resto_alerte WHERE site_id = $1 ORDER BY id LIMIT 1",
     "resto_compteur_jour": "INSERT INTO mark.resto_compteur_jour (site_id, jour) VALUES ($1, current_date + $4::text::int)",
     "resto_client": "INSERT INTO mark.resto_client (site_id, telephone) VALUES ($1, '+3360000' || lpad($4, 4, '0'))",
     "resto_remise": "INSERT INTO mark.resto_remise (site_id, nom, mecanisme) VALUES ($1, 'R', 'pourcentage')",
