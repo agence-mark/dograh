@@ -39,7 +39,7 @@ async def test_f61_famille_la_reponse_recue_avant_vider_n_est_pas_rejouee(faire_
     """Famille F61 : la réponse à « c'est bon ? » est la seule case faite AVANT « vider » ou « annuler » (``_reponse_au_changement_d_abord``) ; avec un article ou une information
     dans la même fiche (« Non, videz, et une regina. », « Oui, videz, et une regina. », « Non, videz, et en livraison au 12 rue… »), la fiche confirmée ne la rejoue pas.
     « La grande » (``autre``) garde la question : la réponse se relit comme d'habitude, rien n'est refusé. Débranché (``_sans_les_cases_deja_recues`` neutre), les trois
-    premières sont refusées (vu rouge)."""
+    premières sont refusées (vu rouge), et le juge le voit (RC5)."""
     from api.services.commande import porte
 
     if debranche:
@@ -49,6 +49,13 @@ async def test_f61_famille_la_reponse_recue_avant_vider_n_est_pas_rejouee(faire_
     o = await partie.fusion(codes)
     assert o is not None, codes
     fautes = C.juger(partie, o)
-    assert not fautes, fautes
+    attendu_refuse = debranche and codes[-1] != "G12"
+    # Coordinateur 04/12 04 h 08 (RC5, lot 7 ; attendu changé par décision) : débranché, la réponse reçue puis refusée est la faute RC5, et elle seule ;
+    # avant : « aucune faute » dans les deux modes (écrit avant RC5). Vérification de remplacement : la faute RC5 est vue, aucune autre ; en mode normal, aucune faute.
+    if attendu_refuse:
+        assert fautes and all(r == "RC5" for r, _ in fautes), fautes
+        assert any("reçue au premier passage" in m for _, m in fautes), fautes
+    else:
+        assert not fautes, fautes
     refusee = bool(_refus_de_la_reponse(o.retour))
-    assert refusee == (debranche and codes[-1] != "G12"), (refusee, o.retour)
+    assert refusee == attendu_refuse, (refusee, o.retour)
