@@ -1274,7 +1274,12 @@ def _cases_non_prises(fiche: dict[str, Any]) -> list[str]:
 
 def _info_neuve(fiche: dict[str, Any]) -> bool:
     """T36 (Evan, 29/11 20 h 55) : la fiche apporte une information neuve (paiement, prénom, numéro, adresse, heure…) : une case dite en plus de l'article, hors ``reponse`` et ``c_est_tout`` (Pierre 4) ;
-    une réponse sans valeur neuve ne justifie pas de prendre l'article pour le même."""
+    une réponse sans valeur neuve ne justifie pas de prendre l'article pour le même.
+    L4-0 (T34, Pierre 27/11 10 h 49) : la fiche qui change aussi le panier (vider, annuler, retirer, changer une ligne) n'est redite que mot pour mot (``_fiche_redite``) : tout y a déjà
+    été lu au tour d'avant, rien n'y est neuf. Une ligne changée n'est pas une information (T36 : paiement, prénom, adresse, heure) : refaite, elle viserait le panier d'après
+    (« mettez-en deux, et encore une margherita » redit : la ligne fusionnée à trois remise à deux, un article perdu)."""
+    if any(fiche.get(c) not in (None, "", [], False) for c in CASES_QUI_CHANGENT_LE_PANIER):
+        return False
     return any(c not in ("reponse", "c_est_tout") for c in _cases_non_prises(fiche))  # Pierre 4 : « une autre margherita, c'est tout » n'apporte rien sur l'article redit
 
 
@@ -1290,7 +1295,9 @@ def _fiche_identique_au_tour_d_avant(p: dict[str, Any], tour: Any, fiche: dict[s
     question. La fiche dont la réponse complète TOUS ses articles n'arrive pas ici (``_articles_completes_par_la_reponse``, T34 R1). Rend l'enveloppe du refus, ou ``None``."""
     if not _fiche_redite(p, tour, fiche) or _info_neuve(fiche):
         return None
-    non_prises = _cases_non_prises(fiche)  # T34 R2 : rien de la fiche n'est appliqué ; ses cases dites (ici la seule réponse) sont rendues au modèle, qui les remet dans la fiche refaite
+    # T34 R2 : rien de la fiche n'est appliqué ; ses cases dites (ici la seule réponse) sont rendues au modèle, qui les remet dans la fiche refaite ; L4-0 : jamais une case qui change le
+    # panier, déjà faite au tour d'avant (la fiche est redite mot pour mot) : la remettre la referait sur le panier d'après
+    non_prises = [c for c in _cases_non_prises(fiche) if c not in CASES_QUI_CHANGENT_LE_PANIER]
     refus = B.refus("fiche_identique_au_tour_d_avant", ["ajouter"], a_faire=(  # une consigne entière dans chaque cas, jamais deux collées (8b-2 R4)
         "rien n'est ajouté, ni l'article ni les autres cases de la fiche (faits.cases_non_prises) : demande-lui avec tes mots si c'est un de plus ou le même (faits.articles), "
         "et refais la fiche avec ces cases seules, sans l'article, tant que le client n'a pas répondu à « un de plus ou le même ? »" if non_prises else
