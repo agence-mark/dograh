@@ -161,3 +161,36 @@ def rendre(commande: dict[str, Any], media: str, *, fuseau: str = "Europe/Paris"
     if media == MEDIA_TEXTE:
         return en_texte(lignes)
     raise ValueError(f"Type de média non servi : {media!r}")
+
+
+# Clôture lot 3, A-2 (03-envoi-et-alertes § A) : le ticket en cuisine d'une alerte grave. Court : ce que la cuisine doit savoir et la commande qu'elle connaît déjà ; jamais les
+# articles (la commande n'est pas à préparer une seconde fois). Une raison sans texte ici n'a pas de ticket d'alerte.
+TEXTES_DU_TICKET_D_ALERTE: dict[str, tuple[str, str]] = {
+    "allergie_non_transmise": ("ALLERGIE", "Dite au rappel : la commande est déjà en cuisine sans elle. Prévenez la cuisine, rien à ressaisir."),
+}
+
+
+def lignes_du_ticket_d_alerte(alerte: dict[str, Any]) -> list[tuple[str, str]]:
+    """Le ticket d'alerte en lignes ``(style, texte)`` d'après ``restauration_liaison.le_ticket_d_alerte`` : le titre, l'allergie (DS-2 : celle de l'alerte), la commande, la
+    consigne, le téléphone. Le texte venu de l'appel est assaini."""
+    titre, consigne = TEXTES_DU_TICKET_D_ALERTE[alerte["raison"]]
+    court = alerte.get("numero_court") or str(alerte.get("numero") or "")[:8]
+    sortie: list[tuple[str, str]] = [("titre", titre)]
+    if alerte.get("allergie_de_l_alerte"):  # l'allergie écrite sur la ligne de l'alerte (sa marque), jamais relue de la fiche de l'appel
+        sortie.append(("gras", f"ALLERGIE : {assainir(alerte['allergie_de_l_alerte'])}"))
+    sortie.append(("gras", f"Commande N° {assainir(court)}"))
+    sortie.append(("separateur", ""))
+    sortie.append(("texte", consigne))
+    if alerte.get("telephone"):
+        sortie.append(("texte", f"Tél : {assainir(alerte['telephone'])}"))
+    return sortie
+
+
+def rendre_le_ticket_d_alerte(alerte: dict[str, Any], media: str) -> bytes:
+    """Le ticket d'alerte dans le média demandé (``MEDIAS``) ; un autre type : ``ValueError``."""
+    lignes = lignes_du_ticket_d_alerte(alerte)
+    if media == MEDIA_MARKUP:
+        return en_markup(lignes)
+    if media == MEDIA_TEXTE:
+        return en_texte(lignes)
+    raise ValueError(f"Type de média non servi : {media!r}")

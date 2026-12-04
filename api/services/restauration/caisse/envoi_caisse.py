@@ -77,13 +77,16 @@ RAISON_ACCORD_RETIRE = "accord_retire"  # 10B-d : le client a retiré son accord
 @dataclass(frozen=True)
 class TexteDAlerte:
     """Ce que le RESTAURANT lit pour une raison : le sujet, le corps en français puis en anglais, le SMS. Jamais dit au client (le modèle dit les mots). ``ticket`` : aucune raison
-    de la table ne pose un ticket (il imprimerait une commande déjà en caisse, prête ou remise : deux préparations). Remplis par ``{court}``, ``{telephone}``, ``{detail}``."""
+    de la table ne pose le ticket de la COMMANDE (il imprimerait une commande déjà en caisse, prête ou remise : deux préparations). ``ticket_d_alerte`` (A-2, 03 § A) : l'alerte
+    grave sort son propre ticket en cuisine, court (l'allergie et la commande), dès qu'une imprimante est liée, une fois par alerte (``resto_ticket_alerte``, 071).
+    Remplis par ``{court}``, ``{telephone}``, ``{detail}``."""
 
     sujet: str
     fr: str
     en: str
     sms: str
     ticket: bool = False
+    ticket_d_alerte: bool = False
 
 
 TEXTES_D_ALERTE: dict[str, TexteDAlerte] = {
@@ -151,7 +154,7 @@ TEXTES_D_ALERTE: dict[str, TexteDAlerte] = {
         "Allergie dite au rappel, commande {court} / allergy said on the call back",
         "Commande {court} : allergie dite au rappel, {detail}. La commande est déjà en caisse sans elle : prévenez la cuisine. Rien à ressaisir.",
         "Order {court}: allergy said on the call back, {detail}. The order is already in the till without it: tell the kitchen. Nothing to enter again.",
-        "Client {{telephone}} : ALLERGIE {{detail}}, prévenez la cuisine. Commande {{numero_court}} déjà en caisse sans elle."),
+        "Client {{telephone}} : ALLERGIE {{detail}}, prévenez la cuisine. Commande {{numero_court}} déjà en caisse sans elle.", ticket_d_alerte=True),  # A-2 : grave
     RAISON_NEUVE_NON_PRISE: TexteDAlerte(
         "Commande {court} : la nouvelle version n'est pas prise, l'ancienne reste / new version not taken, the old one stays",
         "La nouvelle version de la commande {court} n'a pas été prise par la caisse ({detail}) : l'ancienne reste en caisse, rien n'est changé. Vérifiez avec le client. Client {telephone}",
@@ -569,7 +572,8 @@ async def _prevenir_d_un_ecart_de_total(connexion, organization_id: int | None, 
 async def alerter_l_allergie_non_transmise(connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, allergie: str, *,
                                            appel_id: str | None = None, allergie_de_la_marque: str | None = None) -> bool:
     """Second audit de Pierre (point 2) : une allergie dite au rappel, sur une commande déjà chez la caisse, que l'appel a quittée sans nouvel accord : la commande n'a pas changé, la
-    cuisine ne sait pas l'allergie. Le courriel ET le SMS la disent (texte de la table) ; ni nouveau ticket ni envoi. Rien de levé. ``False`` : aucun canal n'est parti (R2)."""
+    cuisine ne sait pas l'allergie. Le portail, le ticket d'alerte en cuisine (A-2, imprimante liée), le courriel et le SMS la disent (texte de la table) ; jamais la commande
+    réimprimée ni renvoyée. Rien de levé. ``False`` : aucun canal n'est parti (R2)."""
     return await alerter(connexion, organization_id, etablissement_id, numero, secours, RAISON_ALLERGIE_NON_TRANSMISE, detail=allergie, appel_id=appel_id,
                          allergie_de_la_marque=allergie_de_la_marque)
 
@@ -771,10 +775,10 @@ async def alerter(
         connexion, organization_id, etablissement_id, commande, raison, nouvelle=nouvelle_depuis_min is not None, modele_sms=entree.sms if entree else None,
         ticket=entree.ticket if entree else nouvelle_depuis_min is None, cle=cle_de_l_alerte(etablissement_id, numero, raison, cle_d_appel=cle_d_appel, allergie=allergie_dite or (detail if non_transmise else "")) if entree else None,
         detail=(detail_du_changement_perdu(commande) if raison == "prete_changee" and not detail else detail),
-        allergie=allergie,
+        allergie=allergie, ticket_d_alerte=alerte_id if entree is not None and entree.ticket_d_alerte else None,
     )
     logger.info(f"[.mark] Order {numero}: rescue ladder {bilan}")
     with portee_du_secours(raison in RAISONS_DE_PANNE_DE_MARK):
         courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the rescue message")
     await noter_le_courriel(connexion, alerte_id, courriel_parti)
-    return alerte_id is not None or courriel_parti or bilan["sms"] > 0 or bilan["ticket"] == "pose"
+    return alerte_id is not None or courriel_parti or bilan["sms"] > 0 or bilan["ticket"] == "pose" or bilan.get("ticket_d_alerte") == "pose"

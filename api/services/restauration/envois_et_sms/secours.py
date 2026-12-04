@@ -53,12 +53,27 @@ def allergie_du_sms(allergie: str) -> str:
     return gardee + RENVOI_AU_TICKET
 
 
+async def _poser_le_ticket_d_alerte(connexion: Connexion, etablissement_id: int, alerte_id: int) -> str:
+    """A-2 : le ticket en cuisine de l'alerte grave ``alerte_id`` : ``pose``, ``deja_la`` (l'alerte redite), ``aucune_imprimante`` ou ``echec`` (au journal). Ne lève jamais ;
+    dans son point de reprise (une erreur SQL ne défait pas la transaction de l'appelant)."""
+    try:
+        if await liaison_db.imprimante(connexion, etablissement_id) is None:
+            return "aucune_imprimante"
+        async with connexion.transaction():
+            cree = await liaison_db.creer_le_ticket_d_alerte(connexion, etablissement_id, alerte_id)
+        return "pose" if cree else "deja_la"
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[.mark] Kitchen ticket of alert {alerte_id} failed: {type(erreur).__name__}")
+        return "echec"
+
+
 async def secours_de_la_commande(
     connexion: Connexion, organization_id: int | None, etablissement_id: int, commande: dict[str, Any], raison: str, *, nouvelle: bool = False,
-    modele_sms: str | None = None, ticket: bool = True, cle: str | None = None, detail: str = "", allergie: str = "",
+    modele_sms: str | None = None, ticket: bool = True, cle: str | None = None, detail: str = "", allergie: str = "", ticket_d_alerte: int | None = None,
 ) -> dict[str, Any]:
     """L'échelle de secours. ``modele_sms`` et ``ticket`` viennent de la table des textes d'alerte (10B-d) ; les défauts sont ceux d'un envoi raté (``ticket=True`` : la commande
-    s'imprime pour être saisie). Une commande sans numéro (un client qui n'a pas retrouvé la sienne) n'a ni ticket ni clé propre : ``cle`` est alors exigée."""
+    s'imprime pour être saisie). Une commande sans numéro (un client qui n'a pas retrouvé la sienne) n'a ni ticket ni clé propre : ``cle`` est alors exigée.
+    ``ticket_d_alerte`` (A-2, 03 § A) : l'identifiant de l'alerte grave au portail ; son ticket en cuisine est posé si une imprimante est liée, une fois par alerte."""
     bilan: dict[str, Any] = {"ticket": "aucune_imprimante", "sms": 0, "appel": "non_fait"}
     numero = str(commande.get("numero") or "")
     try:
@@ -69,6 +84,8 @@ async def secours_de_la_commande(
     except Exception as erreur:  # noqa: BLE001
         bilan["ticket"] = "echec"
         logger.error(f"[.mark] Rescue ticket for order {numero} failed: {type(erreur).__name__}")
+    if ticket_d_alerte is not None:
+        bilan["ticket_d_alerte"] = await _poser_le_ticket_d_alerte(connexion, etablissement_id, ticket_d_alerte)
     if organization_id is not None:
         try:
             fiche = {"numero_court": commande.get("numero_court") or numero[:8], "resume": _resume(commande), "telephone": (commande.get("client") or {}).get("telephone") or NUMERO_MASQUE,

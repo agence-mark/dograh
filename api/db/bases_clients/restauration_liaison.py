@@ -1053,3 +1053,86 @@ async def imprimante(connexion: asyncpg.Connection, etablissement_id: int) -> di
         "SELECT site_id, nom, mode_planifiee, minutes_avant, derniere_interrogation, etat FROM mark.resto_imprimante WHERE site_id = $1", etablissement_id
     )
     return None if r is None else dict(r)
+
+
+# --------------------------------------------------------------------------- le ticket des alertes graves (clôture lot 3, A-2, migration 071)
+# 03-envoi-et-alertes § A : l'allergie dite au rappel, la commande déjà en caisse, sort un ticket en cuisine dès qu'une imprimante est liée. Un ticket d'ALERTE (jamais la
+# commande réimprimée : deux préparations), un par alerte (``resto_ticket_alerte.alerte_id``), offert à l'imprimante sous un jeton à lui (``alerte-<id>``) ; même cycle que
+# ``resto_ticket``.
+PREFIXE_DU_TICKET_D_ALERTE = "alerte-"
+
+
+def _id_du_ticket_d_alerte(jeton: str | None) -> int | None:
+    """L'identifiant de l'alerte d'un jeton ``alerte-<id>`` ; ``None`` pour tout autre jeton (celui d'une commande, ou un jeton mal formé)."""
+    jeton = str(jeton or "")
+    if not jeton.startswith(PREFIXE_DU_TICKET_D_ALERTE) or not jeton[len(PREFIXE_DU_TICKET_D_ALERTE):].isdigit():
+        return None
+    return int(jeton[len(PREFIXE_DU_TICKET_D_ALERTE):])
+
+
+def est_un_ticket_d_alerte(jeton: str | None) -> bool:
+    return str(jeton or "").startswith(PREFIXE_DU_TICKET_D_ALERTE)
+
+
+async def creer_le_ticket_d_alerte(connexion: asyncpg.Connection, etablissement_id: int, alerte_id: int) -> bool:
+    """A-2 : le ticket en cuisine de l'alerte ``alerte_id`` de CET établissement, seulement si une imprimante y est liée (jamais de ticket sans imprimante). Une fois par
+    alerte : redite, elle n'en crée pas un second. ``True`` si créé."""
+    maintenant_ = await maintenant(connexion)
+    return bool(await connexion.fetchval(
+        "INSERT INTO mark.resto_ticket_alerte (alerte_id, site_id, cree_le, maj_le) SELECT a.id, a.site_id, $3, $3 FROM mark.resto_alerte a "
+        "WHERE a.id = $1 AND a.site_id = $2 AND EXISTS (SELECT 1 FROM mark.resto_imprimante i WHERE i.site_id = a.site_id) "
+        "ON CONFLICT (alerte_id) DO NOTHING RETURNING 1",
+        alerte_id, etablissement_id, maintenant_))
+
+
+async def ticket_d_alerte_a_imprimer(connexion: asyncpg.Connection, etablissement_id: int) -> str | None:
+    """Le jeton du plus ancien ticket d'alerte de CET établissement qui attend (``en_file``), sa commande pas annulée ; ``None`` : aucun."""
+    alerte_id = await connexion.fetchval(
+        "SELECT t.alerte_id FROM mark.resto_ticket_alerte t JOIN mark.resto_alerte a ON a.id = t.alerte_id "
+        "LEFT JOIN mark.resto_commande c ON c.numero = a.numero AND c.site_id = a.site_id "
+        "WHERE t.site_id = $1 AND t.statut = 'en_file' AND coalesce(c.statut, '') <> 'annulee' ORDER BY t.cree_le, t.alerte_id LIMIT 1",
+        etablissement_id)
+    return None if alerte_id is None else f"{PREFIXE_DU_TICKET_D_ALERTE}{alerte_id}"
+
+
+async def le_ticket_d_alerte(connexion: asyncpg.Connection, etablissement_id: int, jeton: str | None) -> dict | None:
+    """Le ticket d'alerte du jeton, de CET établissement, avec ce qu'il imprime (raison, allergie, détail, numéro court, téléphone) ; ``None`` sinon."""
+    alerte_id = _id_du_ticket_d_alerte(jeton)
+    if alerte_id is None:
+        return None
+    r = await connexion.fetchrow(
+        "SELECT t.alerte_id, t.statut, t.tentatives, a.raison, a.allergie AS allergie_de_l_alerte, a.detail, a.numero::text AS numero, coalesce(a.telephone, c.telephone) AS telephone, "
+        "c.numero_court, c.statut AS statut_commande FROM mark.resto_ticket_alerte t JOIN mark.resto_alerte a ON a.id = t.alerte_id "
+        "LEFT JOIN mark.resto_commande c ON c.numero = a.numero AND c.site_id = a.site_id WHERE t.alerte_id = $1 AND t.site_id = $2",
+        alerte_id, etablissement_id)
+    return None if r is None else dict(r)
+
+
+async def marquer_le_ticket_d_alerte(connexion: asyncpg.Connection, etablissement_id: int, jeton: str | None, statut: str, code: str | None = None) -> Resultat:
+    """Fait avancer un ticket d'alerte, comme ``marquer_le_ticket`` : ``DEJA_FAIT`` si déjà là, un ticket imprimé ne change plus."""
+    if statut not in ("en_file", "recupere", "imprime", "erreur"):
+        return Resultat("ARGUMENT_INVALIDE", manque="statut")
+    alerte_id = _id_du_ticket_d_alerte(jeton)
+    actuel = None if alerte_id is None else await connexion.fetchval(
+        "SELECT statut FROM mark.resto_ticket_alerte WHERE alerte_id = $1 AND site_id = $2", alerte_id, etablissement_id)
+    if actuel is None:
+        return Resultat("INTROUVABLE", {"jeton": str(jeton)})
+    if actuel == statut or actuel == "imprime":
+        return Resultat("DEJA_FAIT", {"statut_actuel": actuel})
+    maintenant_ = await maintenant(connexion)
+    await connexion.execute(
+        "UPDATE mark.resto_ticket_alerte SET statut = $3, code = $4, tentatives = tentatives + CASE WHEN $3 = 'recupere' THEN 1 ELSE 0 END, "
+        "recupere_le = CASE WHEN $3 = 'recupere' THEN $5 ELSE recupere_le END, imprime_le = CASE WHEN $3 = 'imprime' THEN $5 ELSE imprime_le END, maj_le = $5 "
+        "WHERE alerte_id = $1 AND site_id = $2 AND statut <> 'imprime'",
+        alerte_id, etablissement_id, statut, code, maintenant_)
+    return Resultat("OK", {"jeton": str(jeton), "statut": statut})
+
+
+async def remettre_en_file_les_tickets_d_alerte(connexion: asyncpg.Connection, etablissement_id: int, depuis_minutes: int, tentatives_max: int) -> list[str]:
+    """Comme ``remettre_en_file`` : un ticket d'alerte ``recupere`` ou en ``erreur`` depuis plus de ``depuis_minutes`` retourne en file, ses tentatives non épuisées."""
+    maintenant_ = await maintenant(connexion)
+    lignes = await connexion.fetch(
+        "UPDATE mark.resto_ticket_alerte SET statut = 'en_file', maj_le = $2 WHERE site_id = $1 AND statut IN ('recupere', 'erreur') AND maj_le <= $3 AND tentatives < $4 "
+        "RETURNING alerte_id",
+        etablissement_id, maintenant_, maintenant_ - timedelta(minutes=depuis_minutes), tentatives_max)
+    return [f"{PREFIXE_DU_TICKET_D_ALERTE}{r['alerte_id']}" for r in lignes]

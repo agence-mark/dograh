@@ -59,6 +59,8 @@ async def surveiller_les_tickets(_ctx=None, bases: list[tuple[int, str]] | None 
             if imprimante is None:
                 continue
             bilan["remis_en_file"] += len(await liaison_db.remettre_en_file(connexion, etab, MINUTES_SANS_CONFIRMATION, TENTATIVES_MAX))
+            # A-2 (clôture lot 3) : le ticket d'une alerte grave dont la confirmation s'est perdue revient aussi (même repli)
+            bilan["remis_en_file"] += len(await liaison_db.remettre_en_file_les_tickets_d_alerte(connexion, etab, MINUTES_SANS_CONFIRMATION, TENTATIVES_MAX))
             for t in await liaison_db.tickets_non_imprimes(connexion, etab, liaison["alerte_sans_reponse_min"]):
                 # D1-18 : la marque se pose après le départ du courriel (rien de parti : défaite, le passage suivant alerte) ; l'événement du portail ne part qu'avec l'alerte
                 parti = await marquer_puis_alerter(

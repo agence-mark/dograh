@@ -69,7 +69,8 @@ async def interroger(connexion: Connexion, organization_id: int, imprimante: dic
     await _etat_de_l_imprimante(connexion, organization_id, imprimante, etat)
     if etat not in ("ok", "inconnu"):
         return {"jobReady": False}
-    numero = await liaison_db.ticket_a_imprimer(connexion, imprimante["site_id"])
+    # A-2 (clôture lot 3) : un ticket d'alerte grave (l'allergie dite au rappel) passe avant les tickets de commande : la cuisine doit la savoir tout de suite
+    numero = await liaison_db.ticket_d_alerte_a_imprimer(connexion, imprimante["site_id"]) or await liaison_db.ticket_a_imprimer(connexion, imprimante["site_id"])
     if numero is None:
         return {"jobReady": False}
     return {"jobReady": True, "mediaTypes": list(ticket.MEDIAS), "jobToken": numero}
@@ -80,6 +81,8 @@ async def donner_le_ticket(connexion: Connexion, organization_id: int, imprimant
     etablissement_id = imprimante["site_id"]
     if media not in ticket.MEDIAS or not numero:
         return None
+    if liaison_db.est_un_ticket_d_alerte(numero):
+        return await _donner_le_ticket_d_alerte(connexion, etablissement_id, media, numero)
     ligne = await liaison_db.le_ticket(connexion, etablissement_id, numero)
     if ligne is None or ligne["statut"] == "imprime":
         return None
@@ -96,10 +99,38 @@ async def donner_le_ticket(connexion: Connexion, organization_id: int, imprimant
     return corps, f"{media}; charset=utf-8"
 
 
+async def _donner_le_ticket_d_alerte(connexion: Connexion, etablissement_id: int, media: str, jeton: str) -> tuple[bytes, str] | None:
+    """A-2 : le ticket d'une alerte grave de CET établissement (``None`` : inconnu ici, déjà imprimé, ou sa commande annulée). Il passe à ``recupere`` ; la commande ne bouge pas
+    (elle est déjà en caisse : ce ticket ne la fait pas avancer)."""
+    alerte = await liaison_db.le_ticket_d_alerte(connexion, etablissement_id, jeton)
+    if alerte is None or alerte["statut"] == "imprime" or alerte["statut_commande"] == "annulee" or alerte["raison"] not in ticket.TEXTES_DU_TICKET_D_ALERTE:
+        return None
+    corps = ticket.rendre_le_ticket_d_alerte(alerte, media)
+    await liaison_db.marquer_le_ticket_d_alerte(connexion, etablissement_id, jeton, "recupere")
+    return corps, f"{media}; charset=utf-8"
+
+
+async def _confirmer_le_ticket_d_alerte(connexion: Connexion, etablissement_id: int, code: str, jeton: str) -> str:
+    """A-2 : le résultat de l'impression d'un ticket d'alerte, comme celui d'une commande (``imprime``, ``a_reprendre``, ``erreur``, ``inconnu``)."""
+    if not code or await liaison_db.le_ticket_d_alerte(connexion, etablissement_id, jeton) is None:
+        return "inconnu"
+    court = code[:3]
+    if code.startswith("2"):
+        await liaison_db.marquer_le_ticket_d_alerte(connexion, etablissement_id, jeton, "imprime", court)
+        return "imprime"
+    if code.startswith(CODE_REPRISE):
+        await liaison_db.marquer_le_ticket_d_alerte(connexion, etablissement_id, jeton, "en_file", court)
+        return "a_reprendre"
+    await liaison_db.marquer_le_ticket_d_alerte(connexion, etablissement_id, jeton, "erreur", court)
+    return "erreur"
+
+
 async def confirmer(connexion: Connexion, organization_id: int, imprimante: dict, code: str | None, numero: str | None) -> str:
     """Le résultat de l'impression (``DELETE``). Rend ``imprime`` · ``a_reprendre`` · ``erreur`` · ``inconnu``. Rejouable : un ticket déjà imprimé ne change plus."""
     etablissement_id = imprimante["site_id"]
     code = (code or "").strip()
+    if liaison_db.est_un_ticket_d_alerte(numero):
+        return await _confirmer_le_ticket_d_alerte(connexion, etablissement_id, code, str(numero))
     if not numero or not code or await liaison_db.le_ticket(connexion, etablissement_id, numero) is None:
         return "inconnu"
     court = code[:3]
