@@ -43,7 +43,7 @@ def a_un_chiffre(texte: Any) -> bool:
 
 
 # P1 : les valeurs que le CODE dit (une heure, une durée, un prix, un pourcentage) : dites en lettres elles sont retenues comme en chiffres. Un compte d'articles en lettres
-# (« vos deux Margherita ») reste dit : le banc l'a prouvé tel quel (égalité banc et fork, L06-41) et le code répète les quantités à la relecture.
+# (« vos deux articles ») reste dit : le banc l'a prouvé tel quel (égalité banc et fork, L06-41) et le code répète les quantités à la relecture.
 UNITES_QUE_LE_CODE_DIT = frozenset({"heure", "heures", "h", "minute", "minutes", "seconde", "secondes"})
 _DUREE_EN_MOTS = re.compile(r"(?<![a-z0-9])(?:(?:un|le|trois)\s+quarts?\s+d\s*heure|demi\s*heure|une?\s+(?:heure|minute|seconde)s?)(?![a-z0-9])")
 _POURCENTAGE = re.compile(r"(?<!\w)pour\s*cent(?!\w)|%", re.I)
@@ -58,20 +58,23 @@ _DUREES_PAR_LONGUEUR = sorted(((cle.split(), minutes) for cle, minutes in DUREES
 _SEPARATEURS_DE_MOTS = str.maketrans({c: " " for c in "'’-"})
 
 
-# Deuxième audit de L4-1, décision du coordinateur (04/12 14 h, « liste blanche ») : une durée en mots n'est couverte que dans une FORME SÛRE ;
-# tout le reste reste retenu. (1) Elle ouvre la phrase, ou suit un mot de durée de ``_AVANT_UNE_DUREE`` ; (2) elle finit la phrase, porte une
-# ponctuation, ou est suivie d'un mot de ``_APRES_UNE_DUREE`` ; (3) aucun nombre dans les deux mots avant ni dans les deux mots après, sauf une heure
-# dite (« vers dix-neuf heures quarante-cinq » : un nombre suivi de « heures », que la barrière juge elle-même). Ex. fait 60 : « Comptez environ une
-# heure. » passe ; « Elle sera prête dans une heure moins le quart. », « Nous fermons à une heure du matin. », « une heure, à deux près » : retenues.
+# Deuxième audit de L4-1, décision du coordinateur (04/12 14 h, « liste blanche ») : une durée en mots n'est couverte que dans une FORME SÛRE :
+# (1) elle ouvre la phrase, ou suit un mot de durée de ``_AVANT_UNE_DUREE`` ; (2) elle finit la phrase, porte une ponctuation, ou est suivie d'un mot
+# de ``_APRES_UNE_DUREE`` ; d'un tenant (une ponctuation la coupe). Ex. fait 60 : « Nous fermons à une heure du matin. » reste retenue.
+# Troisième audit, « règle stricte » (04/12 14 h 3x) : une fois les durées couvertes retirées, il ne reste dans TOUTE la réponse aucun autre mot de
+# nombre (``_MOTS_DE_NOMBRE``, « un » et « une » compris) ni aucun mot qui change une durée (« le double », « voire plus ») ; seule exception, une heure
+# dite (« vers dix-neuf heures quarante-cinq »), que la barrière juge elle-même. Sinon rien n'est retiré : la réponse est jugée comme avant (retenue).
+# Ex. fait 60 : « Comptez environ une heure. » passe ; « Comptez une heure, peut-être deux. » et « Comptez une heure pour une personne. » : retenues.
 _AVANT_UNE_DUREE = frozenset({"dans", "environ", "comptez", "compter", "ici", "en", "attendre", "faut", "patienter", "patientez"})
 _APRES_UNE_DUREE = frozenset({"environ", "maximum", "minimum"})
 _FIN_DE_PHRASE = frozenset(".!?:;…")
 _PONCTUATION = _FIN_DE_PHRASE | frozenset(",()«»\"")
 _SIGNES_DE_PONCTUATION = "".join(_PONCTUATION)
-# « un » et « une » sont d'abord des articles (« une heure, une margherita ») ; « demi » et « quart » font une fraction.
-_NOMBRES_VOISINS = frozenset({*UNITES, *DIZAINES, "cent", "cents", "mille", "demi", "demie", "quart", "quarts"}) - {"un", "une"}
+_MOTS_DE_NOMBRE = frozenset({*UNITES, *DIZAINES, "cent", "cents", "mille", "demi", "demie", "quart", "quarts"})
+_MOTS_QUI_CHANGENT_UNE_DUREE = frozenset({"plus", "moins", "double", "triple", "moitie", "premiere", "deuxieme", "troisieme", "second", "seconde",
+                                          "poussieres"})
 _SIGNES_DE_NOMBRE = frozenset("0123456789½¼¾⅓⅔/")
-_SUITE_D_UNE_HEURE_DITE = frozenset({*_NOMBRES_VOISINS, "et", "un", "une"})
+_UNITES_DE_L_HEURE = frozenset({"heure", "heures", "h"})
 
 
 def _morceaux(texte: str) -> list[tuple[int, str]]:
@@ -85,7 +88,7 @@ def _morceaux(texte: str) -> list[tuple[int, str]]:
     return morceaux
 
 
-def _bien_placee(mots: list[str], nets: list[str], i: int, fin: int) -> bool:
+def _forme_sure(mots: list[str], nets: list[str], i: int, fin: int) -> bool:
     """(1) et (2) : la durée des mots ``i`` à ``fin`` (d'un tenant : une ponctuation la coupe) ouvre la phrase ou suit un mot de durée, et finit sa
     phrase, porte une ponctuation ou est suivie d'un mot sûr."""
     avant = i == 0 or mots[i - 1] in _FIN_DE_PHRASE or nets[i - 1] in _AVANT_UNE_DUREE
@@ -94,29 +97,38 @@ def _bien_placee(mots: list[str], nets: list[str], i: int, fin: int) -> bool:
 
 
 def _est_un_nombre(mots: list[str], nets: list[str], k: int) -> bool:
-    return nets[k] in _NOMBRES_VOISINS or any(c in _SIGNES_DE_NOMBRE for c in mots[k])
+    return nets[k] in _MOTS_DE_NOMBRE or any(c in _SIGNES_DE_NOMBRE for c in mots[k])
 
 
-def _heure_dite(nets: list[str], k: int) -> bool:
-    """Le nombre du mot ``k`` est-il celui d'une heure (« dix-neuf heures », « vingt et une heures ») ?"""
-    j = k + 1
-    while j < len(nets) and nets[j] in _SUITE_D_UNE_HEURE_DITE:
-        j += 1
-    return j < len(nets) and nets[j] in ("heure", "heures", "h")
+def _groupe(mots: list[str], nets: list[str], reste: list[int], p: int, pas: int) -> list[int]:
+    """Les rangs (dans ``reste``) des mots de nombre qui touchent ``reste[p]`` du côté ``pas`` (-1 avant, +1 après), « et » compris."""
+    q, groupe = p + pas, []
+    while 0 <= q < len(reste) and (nets[reste[q]] == "et" or _est_un_nombre(mots, nets, reste[q])):
+        groupe.append(q)
+        q += pas
+    return groupe
 
 
-def _voisins(mots: list[str], i: int, fin: int) -> list[int]:
-    """Les rangs des deux mots avant ``i`` et des deux mots après ``fin`` (la ponctuation n'est pas un mot)."""
-    avant = [k for k in range(i - 1, -1, -1) if mots[k] not in _PONCTUATION][:2]
-    apres = [k for k in range(fin, len(mots)) if mots[k] not in _PONCTUATION][:2]
-    return avant + apres
+def _heures_dites(mots: list[str], nets: list[str], reste: list[int]) -> set[int]:
+    """Les mots d'une heure dite : le nombre avant « heures », et les minutes après quand elles finissent la phrase ou la proposition
+    (« vers dix-neuf heures quarante-cinq. ») ; « vingt heures deux de plus » n'exempte pas « deux »."""
+    exemptes: set[int] = set()
+    for p, k in enumerate(reste):
+        if nets[k] not in _UNITES_DE_L_HEURE:
+            continue
+        exemptes.update(reste[q] for q in _groupe(mots, nets, reste, p, -1))
+        minutes = _groupe(mots, nets, reste, p, +1)
+        suite = p + len(minutes) + 1
+        if suite == len(reste) or mots[reste[suite]] in _PONCTUATION:
+            exemptes.update(reste[q] for q in minutes)
+    return exemptes
 
 
-def _forme_sure(mots: list[str], nets: list[str], i: int, longueur: int) -> bool:
-    """La durée des mots ``i`` à ``i + longueur`` est-elle dans une forme sûre (règles (1) à (3)) ?"""
-    if not _bien_placee(mots, nets, i, i + longueur):
-        return False
-    return not any(_est_un_nombre(mots, nets, k) and not _heure_dite(nets, k) for k in _voisins(mots, i, i + longueur))
+def _un_autre_nombre_reste(mots: list[str], nets: list[str], garder: list[bool]) -> bool:
+    """Règle stricte : reste-t-il dans la réponse un mot de nombre (hors heure dite) ou un mot qui change une durée ?"""
+    reste = [k for k, g in enumerate(garder) if g]
+    exemptes = _heures_dites(mots, nets, reste)
+    return any((_est_un_nombre(mots, nets, k) and k not in exemptes) or nets[k] in _MOTS_QUI_CHANGENT_UNE_DUREE for k in reste)
 
 
 def _duree_au_mot(mots: list[str], nets: list[str], i: int) -> tuple[int, int | None] | None:
@@ -124,13 +136,14 @@ def _duree_au_mot(mots: list[str], nets: list[str], i: int) -> tuple[int, int | 
     (elle reste alors entière dans le texte, et la barrière la retient)."""
     for cle, minutes in _DUREES_PAR_LONGUEUR:
         if nets[i:i + len(cle)] == cle:
-            return len(cle), minutes if _forme_sure(mots, nets, i, len(cle)) else None
+            return len(cle), minutes if _forme_sure(mots, nets, i, i + len(cle)) else None
     return None
 
 
 def sans_durees_couvertes(texte: str, sources: list[str]) -> str:
-    """Le texte sans les durées en mots, de forme sûre, dont les minutes sont une valeur des ``sources`` (faits du tour, paroles) ; toute autre durée
-    reste, et la barrière la retient (``_DUREE_EN_MOTS``). Rien de couvert : le texte tel quel ; sinon le reste garde tout (ponctuation, « € »)."""
+    """Le texte sans les durées en mots, de forme sûre, dont les minutes sont une valeur des ``sources`` (faits du tour, paroles), quand aucun autre
+    nombre ne reste (règle stricte) ; sinon le texte tel quel, et la barrière retient toute durée (``_DUREE_EN_MOTS``). Le reste garde tout
+    (ponctuation, « € »)."""
     morceaux = _morceaux(texte)
     mots = [m for _, m in morceaux]
     nets = [norm(m) for m in mots]
@@ -144,7 +157,7 @@ def sans_durees_couvertes(texte: str, sources: list[str]) -> str:
         if minutes is not None and str(minutes) in sources:
             garder[i:i + longueur] = [False] * longueur
         i += longueur
-    if all(garder):
+    if all(garder) or _un_autre_nombre_reste(mots, nets, garder):
         return str(texte or "")
     recolles: dict[int, str] = {}
     for (rang, morceau), garde in zip(morceaux, garder, strict=True):

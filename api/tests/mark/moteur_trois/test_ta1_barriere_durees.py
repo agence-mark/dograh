@@ -83,7 +83,9 @@ def test_sans_durees_couvertes():
     # Décision du coordinateur (04/12 14 h, « liste blanche ») : la durée doit suivre un début de phrase ou un mot de durée (« puis » n'en est pas un) ;
     # seuls les mots de la durée partent, sa ponctuation reste (le « € » et le point aussi).
     assert sans_durees_couvertes("Comptez 12 €, puis trois quarts d'heure.", ["45"]) == "Comptez 12 €, puis trois quarts d'heure."
-    assert sans_durees_couvertes("C'est 12 € pour la pizza. Comptez trois quarts d'heure.", ["45"]).split() == ["C", "est", "12", "€", "pour", "la", "pizza.", "Comptez", "."]
+    # Règle stricte (coordinateur, 04/12 14 h 3x) : un autre nombre reste dans la réponse (« 12 ») : rien n'est retiré, la réponse est jugée comme avant.
+    assert sans_durees_couvertes("C'est 12 € pour la pizza. Comptez trois quarts d'heure.", ["45"]) == "C'est 12 € pour la pizza. Comptez trois quarts d'heure."
+    assert sans_durees_couvertes("Le paiement se fait en €. Comptez trois quarts d'heure.", ["45"]).split() == ["Le", "paiement", "se", "fait", "en", "€.", "Comptez", "."]
     assert sans_durees_couvertes("Comptez trois quarts d'heure.", ["35"]) == "Comptez trois quarts d'heure."  # rien de couvert : le texte tel quel
     assert sans_durees_couvertes("Une demi-heure.", ["30"]) == "."
     # Décision du coordinateur (04/12 13 h 53, audit de L4-1) : après « et », aucune durée n'est couverte (la fin d'un nombre ou d'une durée plus longue).
@@ -199,7 +201,6 @@ def test_une_duree_de_forme_sure_passe(phrase, faits):
         ("Comptez une heure, voire plus.", 60),
         ("Comptez une heure, peut-être une deuxième.", 60),
         ("Comptez une heure, et des poussières.", 60),
-        ("Comptez une heure. Dans une heure, c'est prêt.", 60),
         ("Comptez une heure, 2 au plus.", 60),
     ],
 )
