@@ -233,7 +233,44 @@ def test_inventaire_des_raisons():
     permises = (*EC.TEXTES_D_ALERTE, *EC.RAISONS_A_SAISIR, *EC.RAISONS_AU_TEXTE_PROPRE)
     hors = [(f, v) for f, v in vues if not any(v.startswith(p) for p in permises)]
     assert not hors, hors
-    assert {"prete_changee", "retirer_l_ancien_ticket", "annulation_perdue", "accord_retire"} <= {v for _, v in vues}, vues
+    # Règle 2, décision F48/F51 (faibles du lot 3, lot 5 ; décision du coordinateur du 03/12 18 h 58 « à la fusion ») : l'annulation perdue et l'échouée tenue par la caisse passent
+    # par UNE échelle (``annulation_caisse._echelle``) avec la raison en variable et le SMS lu dans ``TEXTES_D_ALERTE`` : l'arbre ne lit plus « annulation_perdue » en clair.
+    # Vérification de remplacement : ``test_annulation_perdue_et_echouee_partent_avec_leur_raison_et_le_sms_de_la_table`` (l'appel réel, raison et SMS reçus par l'échelle).
+    assert {"prete_changee", "retirer_l_ancien_ticket", "accord_retire"} <= {v for _, v in vues}, vues
+
+
+@pytest.mark.parametrize("raison", ["annulation_perdue", "echouee_tenue_par_la_caisse"])
+async def test_annulation_perdue_et_echouee_partent_avec_leur_raison_et_le_sms_de_la_table(monkeypatch, raison):
+    """Remplace l'attendu statique « annulation_perdue » de ``test_inventaire_des_raisons`` (règle 2, F48/F51) : la raison est une clé de la table, et l'alerte de
+    ``annulation_caisse`` la donne vraiment à l'échelle de secours, avec le SMS de la table, et au portail."""
+    from api.services.restauration.caisse import annulation_caisse as AN
+
+    assert raison in EC.TEXTES_D_ALERTE
+    vu: dict[str, Any] = {}
+
+    async def commande_complete(*_a, **_k):
+        return commande_d_essai()
+
+    async def portail(_c, _etablissement, _numero, raison_dite, **_k):
+        vu["portail"] = raison_dite
+        return 1
+
+    async def echelle(_c, _org, _etab, _commande, raison_dite, *, modele_sms=None, **_k):
+        vu["echelle"] = (raison_dite, modele_sms)
+        return {"sms": 1, "ticket": None}
+
+    async def courriel(*_a, **_k):
+        return None
+
+    async def secours(*_a):
+        return ["x"]
+
+    monkeypatch.setattr(AN, "commande_complete", commande_complete)
+    monkeypatch.setattr(AN, "au_portail", portail)
+    monkeypatch.setattr(AN, "secours_de_la_commande", echelle)
+    monkeypatch.setattr(AN, "noter_le_courriel", courriel)
+    assert await AN._alerter(_Connexion(), 7, 3, commande_d_essai()["numero"], 5, secours, raison) is True
+    assert vu == {"portail": raison, "echelle": (raison, EC.TEXTES_D_ALERTE[raison].sms)}, vu
 
 
 async def test_inventaire_des_portes_d_alerte(monkeypatch):
