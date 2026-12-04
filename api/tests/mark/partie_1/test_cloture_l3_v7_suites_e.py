@@ -3,10 +3,11 @@
 Deux consignes contraires n'arrivent jamais ensemble au modèle, ni l'une avant l'autre sans fait nouveau :
 - l'outil de transfert, quand personne ne décroche au transfert d'un grand groupe, ne promet pas la réservation : il renvoie à l'outil de réservation, qui seul dit « prends toi-même sa
   réservation » (elle peut se prendre) ou « le restaurant le rappelle » (elle ne peut pas) ;
-- la demande à rappeler écrite (vingt-cinq, place inconnue) ne mange pas la reprise : si le client se range à un groupe qui a sa place, la reprise est dite et la réservation se prend.
+- la demande à rappeler écrite (vingt-cinq, place inconnue) n'empêche pas la réservation : si le client se range à un groupe qui a sa place, la relecture est posée (sans reprise annoncée depuis
+  le 03/12 14 h 37) et la réservation se prend.
 
 Client « On sera vingt-cinq samedi à vingt heures. » / transfert raté / Agent « Personne n'est disponible pour l'instant, je note votre demande et le restaurant vous rappelle. » / Client « Bon, on
-sera quatorze alors. » / Agent « Je prends votre réservation : quatorze personnes samedi à vingt heures, au nom d'Alice ? »
+sera quatorze alors. » / Agent « Quatorze personnes samedi à vingt heures, au nom d'Alice, c'est bon ? »
 
 Vraie base, vraie porte, transfert par l'outil (le gestionnaire du moteur).
 """
@@ -43,8 +44,9 @@ async def test_famille_vingt_cinq_l_outil_de_transfert_ne_promet_rien_puis_la_re
     assert "rappelle" in r["a_faire"] and "prends toi-même" not in r["a_faire"], r
 
 
-async def test_famille_apres_le_rappel_un_groupe_qui_a_sa_place_recoit_la_reprise_et_se_reserve(salle, monkeypatch):
-    """La demande à rappeler (vingt-cinq) ne mange pas la reprise : Client « Bon, on sera quatorze alors. » (la grande table est libre) : la reprise est dite et la réservation se prend."""
+async def test_famille_apres_le_rappel_un_groupe_qui_a_sa_place_est_relu_sans_reprise_annoncee_et_se_reserve(salle, monkeypatch):
+    """La demande à rappeler (vingt-cinq) n'empêche pas la réservation : Client « Bon, on sera quatorze alors. » (la grande table est libre) : la relecture seule, sans reprise annoncée
+    (coordinateur 03/12 14 h 37), puis la réservation se prend."""
     await _grande_salle(salle)
     await _allumer_le_passage_par_une_personne(salle)
     essai = _essai(salle, monkeypatch)
@@ -77,8 +79,8 @@ async def test_temoin_cas_2_heure_prise_apres_l_echec_le_client_qui_refuse_se_vo
     assert "outil de transfert" not in r["a_faire"] and "prends toi-même" not in r["a_faire"], r["a_faire"]
 
 
-async def test_temoin_cas_2_le_client_accepte_l_heure_libre_la_reprise_est_dite_une_fois_avec_la_relecture(salle, monkeypatch):
-    """La reprise, gardée pendant le refus, est dite au premier retour qui permet de réserver (la relecture de vingt heures trente), une seule fois."""
+async def test_temoin_cas_2_le_client_accepte_l_heure_libre_la_relecture_seule_sans_reprise_annoncee(salle, monkeypatch):
+    """Le client accepte l'heure libre : la relecture de vingt heures trente, seule, sans reprise annoncée (coordinateur 03/12 14 h 37), puis la réservation, sans demande à rappeler."""
     await _grande_salle(salle)
     await _occuper_la_grande_table_jusqu_a_vingt_heures_trente(salle)
     await _allumer_le_passage_par_une_personne(salle)

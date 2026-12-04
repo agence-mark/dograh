@@ -40,7 +40,7 @@ class Resolution:
     candidats: tuple[date, ...] = field(default_factory=tuple)
 
 
-def _normaliser(texte: str) -> str:
+def normaliser(texte: str) -> str:
     sans_accent = "".join(c for c in unicodedata.normalize("NFKD", texte.lower()) if not unicodedata.combining(c))
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9/: ]", " ", sans_accent)).strip()
 
@@ -212,7 +212,7 @@ def resoudre_une_date(texte: str, maintenant: datetime) -> Resolution:
     if maintenant.tzinfo is None:
         raise ValueError("L'instant doit être aware.")
     aujourd_hui = maintenant.date()
-    t = _normaliser(_en_chiffres(texte))
+    t = normaliser(_en_chiffres(texte))
     if not t:
         return Resolution(INTROUVABLE)
     trouvees, t = _mentions_relatives(t, aujourd_hui)
@@ -267,7 +267,7 @@ _HORODATAGE = re.compile(r"\d{4}-\d{2}-\d{2}")
 def resoudre_l_heure(texte: str) -> HeureResolue:
     """L'heure dite : « 19 h 30 », « sept heures et demie du soir », « midi », « 20 heures moins le quart ». ⛔ Zéro faux sûr : « sept heures » sans
     « du matin » ni « du soir » vaut sept ou dix-neuf heures, donc ``AMBIGU`` ; au-delà de douze, ou avec le moment dit, elle est sûre."""
-    t = _normaliser(_en_chiffres(texte))
+    t = normaliser(_en_chiffres(texte))
     if not t or _DUREE.search(t) or _HORODATAGE.search(texte):
         return HeureResolue(INTROUVABLE)  # une durée (« dans deux heures ») n'est jamais une heure du jour, ni un horodatage écrit (« 2026-11-17T19:00:00 » : ses « 00:00 » lus comme minuit)
     # M99 : « midi et demi », « midi trente », « minuit et quart », « midi moins le quart » gardent leurs minutes.
@@ -328,12 +328,12 @@ _SUFFIXES = {"soir": "du soir", "matin": "du matin", "apres-midi": "de l apres m
 
 def moment_du_jour(texte: str | None) -> str | None:
     """Le moment de la journée dit dans ce texte : ``matin``, ``midi``, ``apres-midi``, ``soir`` (« ce soir », « demain matin »), ou ``None``."""
-    t = _normaliser(texte or "")
+    t = normaliser(texte or "")
     return next((nom for nom, motif in _MOMENTS if re.search(motif, t)), None)
 
 
 def _jour_sans_le_moment(texte: str) -> str:
-    t = _normaliser(texte)
+    t = normaliser(texte)
     for _, motif in _MOMENTS:
         t = re.sub(motif, " ", t)
     return re.sub(r"\b(ce|cette|en)\b", " ", re.sub(r"\s+", " ", t)).strip()
@@ -358,7 +358,7 @@ def heure_avec_le_moment(etat: dict, heure: str | None) -> str | None:
     moment = garde.get("moment")
     if not heure or not moment or moment_du_jour(heure) is not None:
         return heure
-    nombre = re.search(r"\d{1,2}", _normaliser(_en_chiffres(heure)))
+    nombre = re.search(r"\d{1,2}", normaliser(_en_chiffres(heure)))
     if nombre is None:
         return heure
     suffixe = _SUFFIXES.get(moment) or ("de l apres midi" if moment == "midi" and 1 <= int(nombre.group()) <= 4 else None)

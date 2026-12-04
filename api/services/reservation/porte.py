@@ -16,6 +16,7 @@ from __future__ import annotations
 from api.services.actions_communes import conversation as CONV
 import asyncio
 import functools
+import json
 import time
 import uuid
 from types import SimpleNamespace
@@ -46,6 +47,7 @@ from api.services.actions_communes.resultat import (
 )
 from api.services.phrases.catalogue import NUMERO_DICTE_RELU
 from api.services.reservation import etat_pour_le_modele, moteur
+from api.services.reservation.moteur import jour_de
 from api.services.reservation import source as registre_des_sources
 from api.services.actions_communes.transfert import etat_du_transfert
 from api.services.reservation.lire import A_FAIRE_DE_LA_DEMANDE_A_RAPPELER, a_faire_du_refus, lire
@@ -452,7 +454,7 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
     if e.get("mise_de_cote") and question_avant is not None and question_avant.get("type") != "annulation":
         # 03/12 02 h 48 (1) : une AUTRE question a pris la place (le client est passé à autre chose) : ce qui était mis de côté ne revient pas plus tard, mais n'est pas perdu : il est transmis
         # à l'équipe, par la même écriture que le « non » (une seule entrée par appel ; la mise de côté est retirée par ce geste)
-        transmettre_la_mise_de_cote_gardee(ctx.fiche)
+        transmettre_la_mise_de_cote_gardee(ctx.fiche, a_la_fin=False)
         e.pop("mise_de_cote", None)
     # 03/12 02 h 36 (k) : sans aucune question posée (la panne ou la réponse « autre » ont fermé celle de l'annulation), elle reste gardée : rendue à l'annulation faite, transmise à la fin
     if reponse and _accord_avec_une_valeur_nouvelle(e, question_avant, reponse, fiche, ecartees, ctx.appelant.telephone_affiche):
@@ -539,20 +541,25 @@ LIGNE_DE_RAPPEL = "numero_de_rappel_de_la_ligne"  # clé de la mise de côté : 
 
 def _la_mise_de_cote_avec_ce_que_le_oui_dit(mise: dict[str, Any], fiche: dict[str, Any], ecartees: set[str]) -> dict[str, Any]:
     """03/12 03 h 06 (m), qui remplace (l) : la parole du « oui » porte un autre jour ou une autre heure que ceux mis de côté (« Oui, mais plutôt à 21 h. ») : la mise de côté est rendue AVEC la
-    nouvelle valeur par-dessus ; le reste dit (nombre, nom, numéro, précision) n'est pas perdu. Le même jour et la même heure redits ne changent rien."""
-    def propre(v: Any) -> str:
-        return " ".join(str(v).split()).casefold()
+    nouvelle valeur par-dessus ; le reste dit (nombre, nom, numéro, précision) n'est pas perdu. Le même jour et la même heure redits ne changent rien.
+    F26 (03/12 03 h 37 (m)) : le nombre et le nom dits dans le « oui » (« Oui, mais on sera trois ») sont portés de même ; famille : le numéro et la précision aussi (rien de ce qui est dit n'est
+    perdu, P8). Une valeur redite à l'identique (le numéro sous une autre forme compris) ne change rien."""
+    def propre(k: str, v: Any) -> str:
+        if k == "telephone":
+            return numero_e164(str(v)) or " ".join(str(v).split()) if v not in (None, "") else ""
+        return " ".join(str(v).split()).casefold() if v is not None else ""
 
     rendue = dict(mise)
-    for k in ("jour", "heure"):
-        if fiche.get(k) not in (None, "", []) and k not in ecartees and propre(fiche[k]) != propre(mise.get(k)):
+    for k in VALEURS:
+        if fiche.get(k) not in (None, "", []) and k not in ecartees and propre(k, fiche[k]) != propre(k, mise.get(k)):
             rendue[k] = fiche[k]
     return rendue
 
 
-def transmettre_la_mise_de_cote_gardee(fiche_de_l_appel: Any) -> bool:
+def transmettre_la_mise_de_cote_gardee(fiche_de_l_appel: Any, *, a_la_fin: bool = True) -> bool:
     """03/12 02 h 36 (k), à la fin de l'appel : la réservation mise de côté encore gardée (la question d'annulation n'a jamais reçu sa réponse) est transmise à l'équipe avec ses détails, par la même
-    écriture que la seconde réservation refusée (``_transmettre_la_demande_a_l_equipe``) ; une seule fois (la mise de côté est retirée après). ⛔ Ne lève jamais. ``True`` si elle a été écrite."""
+    écriture que la seconde réservation refusée (``_transmettre_la_demande_a_l_equipe``) ; une seule fois (la mise de côté est retirée après). ⛔ Ne lève jamais. ``True`` si elle a été écrite.
+    ``a_la_fin`` faux : jouée pendant l'appel (une autre question a pris la place, 03/12 02 h 48 (1))."""
     try:
         e = fiche_de_l_appel.get(moteur.CLE) if isinstance(fiche_de_l_appel, dict) else None
         mise = e.get("mise_de_cote") if isinstance(e, dict) else None
@@ -562,13 +569,13 @@ def transmettre_la_mise_de_cote_gardee(fiche_de_l_appel: Any) -> bool:
         ctx = SimpleNamespace(fiche=fiche_de_l_appel, appel={}, etat=e, organization_id=None)
         return _transmettre_la_demande_a_l_equipe(ctx, {
             "jour": mise.get("jour"), "heure": mise.get("heure"), "personnes": lire_un_entier(mise.get("personnes")), "prenom": mise.get("nom"),
-            "telephone": mise.get("telephone") or mise.get(LIGNE_DE_RAPPEL), "precision": mise.get("precision")})
+            "telephone": mise.get("telephone") or mise.get(LIGNE_DE_RAPPEL), "precision": mise.get("precision")}, a_la_fin=a_la_fin)
     except Exception as erreur:  # noqa: BLE001 -- la fin de l'appel ne casse jamais
         logger.error(f"[.mark] Reservation: reserved request kept aside not passed to the team: {erreur!r}")
         return False
 
 
-def _transmettre_la_demande_a_l_equipe(ctx: Any, demande: Any) -> bool:
+def _transmettre_la_demande_a_l_equipe(ctx: Any, demande: Any, *, a_la_fin: bool = False, apres_un_transfert_rate: bool = False) -> bool:
     """Décision de Pierre 02/12 21 h 45 (reprise de la transmission retirée par dab95965e, adaptée) : la seconde réservation demandée sans annulation est écrite pour l'équipe dans la liste des
     rappels de l'appel (la même que la commande en panne) avec TOUS les détails dits (jour, heure, personnes, nom, précision, numéro) ; une entrée par demande distincte (03/12 03 h 06 (n)), la même
     demande redite ne la double pas. ``True`` si elle est écrite ET qu'un numéro l'accompagne (D2-36, RI7 / INV-41 : sans numéro, la demande reste écrite mais « l'équipe
@@ -578,18 +585,66 @@ def _transmettre_la_demande_a_l_equipe(ctx: Any, demande: Any) -> bool:
     d = demande if isinstance(demande, dict) else {}
     objet = ", ".join(str(x) for x in (f"{d['personnes']} personnes" if d.get("personnes") else None, d.get("jour"), d.get("heure"), d.get("prenom"), d.get("precision")) if x) or None
     numero = (moteur._vers_e164(d["telephone"]) if d.get("telephone") else None) or _numero_de_rappel(ctx)  # le numéro dicté avec cette demande d'abord
-    entree = {"origine": ORIGINE_RESERVATION, "mode": "rappel", "numero": numero, "objet": objet, "souhait": None,
-              "le": horloge(getattr(ctx, "organization_id", None)).maintenant().isoformat()}
+    maintenant = horloge(getattr(ctx, "organization_id", None)).maintenant()
+    entree = {"origine": ORIGINE_RESERVATION, "mode": "rappel", "numero": numero, "objet": objet, "souhait": None, "le": maintenant.isoformat(),
+              CLE_DE_LA_DEMANDE: _cle_de_la_demande(d, numero, maintenant), JOUR_DE_LA_DEMANDE: d.get("jour") or None}
+    if apres_un_transfert_rate:
+        entree[APRES_UN_TRANSFERT_RATE] = True
+        if d.get("reservation"):
+            entree[RESERVATION_DE_LA_DEMANDE] = str(d["reservation"])   # F19 resserré : la réservation dont le changement a été demandé (aucune : une réservation à prendre)
     liste = ctx.fiche.get(CLE_RAPPEL)
     if not isinstance(liste, list):
         liste = ctx.fiche[CLE_RAPPEL] = []
     for i, ancienne in enumerate(liste):
-        # 03/12 03 h 06 (n) : une entrée par demande DISTINCTE (jamais une qui en efface une autre) ; la même demande redite (même objet) reste une seule, remise à jour
-        if isinstance(ancienne, dict) and ancienne.get("origine") == ORIGINE_RESERVATION and ancienne.get("objet") == entree["objet"]:
-            liste[i] = entree
-            return bool(entree["numero"])
+        # 03/12 03 h 06 (n) : une entrée par demande DISTINCTE (jamais une qui en efface une autre) ; F25 (03/12 03 h 37 (n)) : la même demande se reconnaît au jour, à l'heure, au nombre et au
+        # numéro LUS (« lundi à vingt heures » = « lundi à 20 h » ; « pour mon frère, au 07… » est une autre), jamais au texte ; une entrée d'avant sans clé se compare par son objet
+        if not (isinstance(ancienne, dict) and ancienne.get("origine") == ORIGINE_RESERVATION):
+            continue
+        if (ancienne.get(CLE_DE_LA_DEMANDE) == entree[CLE_DE_LA_DEMANDE]) if ancienne.get(CLE_DE_LA_DEMANDE) else (ancienne.get("objet") == entree["objet"]):
+            if not a_la_fin:
+                # P8 : redite pendant l'appel, elle reste une seule et garde ce qui est dit de neuf (le nom, la précision). F27 : à la fin, l'entrée déjà écrite n'est pas touchée (au clavier,
+                # la fiche du dernier tour et celle de la fin sont fusionnées entrée par entrée : une entrée remise à jour à la fin s'y doublerait)
+                liste[i] = {**ancienne, "objet": _objet_complete(ancienne.get("objet"), (d.get("prenom"), d.get("precision")))}
+            return bool(ancienne.get("numero"))
     liste.append(entree)
     return bool(entree["numero"])
+
+
+CLE_DE_LA_DEMANDE = "demande_lue"   # F25 : ce qui distingue deux demandes (jour, heure, nombre, numéro, lus) ; aucune donnée de plus que l'objet et le numéro
+JOUR_DE_LA_DEMANDE = "jour_demande"   # F19 : le jour tel que dit, relu par la source quand une réservation est prise
+APRES_UN_TRANSFERT_RATE = "apres_un_transfert_rate"   # F19 : la demande écrite après le transfert raté d'un grand groupe, retirée quand la réservation de ce jour est prise
+RESERVATION_DE_LA_DEMANDE = "reservation_visee"   # F19 resserré (04/12 02 h 44) : le numéro de la réservation dont la demande est un changement ; seul son changement la retire
+
+
+def _cle_de_la_demande(d: dict[str, Any], numero: str | None, maintenant: Any) -> str:
+    """F25 : le jour et l'heure LUS (``dates_futures``, pur ; l'heure complétée par le moment dit avec le jour, « samedi soir » + « huit heures »), le nombre et le numéro. Ce qui ne se lit pas
+    reste son texte normalisé (jamais deviné). Deux textes qui disent la même chose donnent la même clé."""
+    from api.db.bases_clients.dates_futures import (
+        AMBIGU, CLE_DU_MOMENT, INTROUVABLE, RETENU, heure_avec_le_moment, moment_du_jour, normaliser, resoudre_l_heure, resoudre_une_date,
+    )
+
+    jour, heure = str(d.get("jour") or ""), str(d.get("heure") or "")
+    lu_jour = resoudre_une_date(jour, maintenant) if jour.strip() else None
+    if lu_jour is not None and lu_jour.statut == RETENU:
+        cle_jour = lu_jour.jour.isoformat()
+    elif lu_jour is not None and lu_jour.statut == AMBIGU and lu_jour.candidats:
+        cle_jour = "|".join(j.isoformat() for j in lu_jour.candidats)
+    else:
+        cle_jour = normaliser(jour)
+    moment = moment_du_jour(jour)
+    avec_moment = heure_avec_le_moment({CLE_DU_MOMENT: {"moment": moment}} if moment else {}, heure) if heure.strip() else ""
+    lue = resoudre_l_heure(avec_moment) if avec_moment else None
+    cle_heure = "|".join(h.isoformat() for h in lue.candidats) if lue is not None and lue.statut != INTROUVABLE and lue.candidats else normaliser(heure)
+    return json.dumps([cle_jour, cle_heure, lire_un_entier(d.get("personnes")), numero or ""], ensure_ascii=False)
+
+
+def _objet_complete(objet: Any, nouveaux: tuple[Any, ...]) -> str | None:
+    """P8 : l'objet d'une demande redite garde ce qui est dit de neuf (un nom, une précision absents de l'objet), jamais rien d'effacé."""
+    texte = str(objet or "")
+    for x in nouveaux:
+        if x and str(x).strip() and str(x).strip().casefold() not in texte.casefold():
+            texte = f"{texte}, {str(x).strip()}" if texte else str(x).strip()
+    return texte or None
 
 
 METIER_DU_FAIT_BLOQUANT = "reservation"  # la case du fait bloquant de la fiche est partagée avec la commande : chaque porte n'écrit et ne retire que la sienne
@@ -720,13 +775,22 @@ def _rappel_apres_le_transfert_rate(ctx: Any, e: dict[str, Any]) -> bool:
     if not e.get(moteur.GRAND_GROUPE_SANS_REPONSE):
         return False
     try:
-        b = e.get("brouillon") or {}
         demande = SimpleNamespace(fiche=getattr(ctx, "fiche", None), appel=getattr(ctx, "appel", None) or {}, etat=e, organization_id=getattr(ctx, "organization_id", None))
-        return _transmettre_la_demande_a_l_equipe(demande, {"jour": b.get("jour"), "heure": b.get("heure"), "personnes": lire_un_entier(b.get("personnes")), "prenom": b.get("prenom"),
-                                                            "telephone": b.get("telephone_dit"), "precision": "personne n'a décroché au transfert"})
+        return _transmettre_la_demande_a_l_equipe(demande, {**_la_demande_en_cours(e), "precision": "personne n'a décroché au transfert"}, apres_un_transfert_rate=True)
     except Exception as erreur:  # noqa: BLE001 -- une trace n'est jamais une raison de couper l'appel
         logger.error(f"[.mark] Reservation: callback request after the failed transfer not written: {erreur!r}")
         return False
+
+
+def _la_demande_en_cours(e: dict[str, Any]) -> dict[str, Any]:
+    """Ce qui a été dit de la demande du grand groupe : le brouillon d'une réservation à créer ; famille de F18, le changement d'une réservation qui existe (sa ``modification``, sur ce que les
+    gestes ont retenu de la réservation visée : le jour et le nom gardés), pour qu'une demande à rappeler née d'un changement ne soit jamais écrite vide (P8)."""
+    b = e.get("brouillon") or {}
+    if any(b.get(k) for k in ("personnes", "jour", "heure", "prenom")):
+        return {"jour": b.get("jour"), "heure": b.get("heure"), "personnes": lire_un_entier(b.get("personnes")), "prenom": b.get("prenom"), "telephone": b.get("telephone_dit")}
+    m, visee = e.get("modification") or {}, e.get(etat_pour_le_modele.CLE_VISEE) or {}
+    return {"jour": m.get("jour") or visee.get("quand_dit"), "heure": m.get("heure"), "personnes": lire_un_entier(m.get("personnes", visee.get("personnes"))),
+            "prenom": m.get("prenom") or visee.get("prenom"), "telephone": None, "reservation": e.get("cible")}
 
 
 def refuse_a_dire(dernier: Any) -> bool:
@@ -769,10 +833,8 @@ def transmettre_le_transfert_d_abord_sans_suite(fiche_de_l_appel: Any) -> bool:
         marque = e.pop(moteur.TRANSFERT_D_ABORD_DEMANDE, None) if isinstance(e, dict) else None
         if not marque or _un_transfert_a_decroche(fiche_de_l_appel):
             return False
-        b = e.get("brouillon") or {}
         ctx = SimpleNamespace(fiche=fiche_de_l_appel, appel={"caller_number": marque} if isinstance(marque, str) else {}, etat=e, organization_id=None)   # la marque garde le numéro de la ligne (suites V-7, point 1)
-        return _transmettre_la_demande_a_l_equipe(ctx, {"jour": b.get("jour"), "heure": b.get("heure"), "personnes": lire_un_entier(b.get("personnes")), "prenom": b.get("prenom"),
-                                                        "telephone": b.get("telephone_dit"), "precision": "a raccroché pendant l'attente du transfert"})
+        return _transmettre_la_demande_a_l_equipe(ctx, {**_la_demande_en_cours(e), "precision": "a raccroché pendant l'attente du transfert"}, a_la_fin=True)
     except Exception as erreur:  # noqa: BLE001 -- la fin de l'appel ne casse jamais
         logger.error(f"[.mark] Reservation: waiting-for-transfer request not passed to the team: {erreur!r}")
         return False
@@ -786,6 +848,37 @@ def _poser_l_issue_de_la_fiche(ctx: Any, operations: list[tuple[str, Resultat]])
             poser_l_issue(ctx, "reservation_modifiee")
         elif op == "annuler" and r.statut == "OK" and not r.manque:
             poser_l_issue(ctx, "reservation_annulee")
+
+
+async def _retirer_le_rappel_du_jour(ctx: Any, source: Any, operations: list[tuple[str, Resultat]]) -> None:
+    """F19 (Q-N6, en attendant Pierre ; resserré le 04/12 02 h 44) : la demande à rappeler de CE jour laissée par le transfert raté d'un grand groupe (``APRES_UN_TRANSFERT_RATE``) est retirée par
+    une réservation PRISE dans cet appel, ou par le changement de LA réservation que la demande visait (``RESERVATION_DE_LA_DEMANDE``) ; le changement d'une AUTRE réservation du même jour ne la
+    retire pas. Une seule trace pour l'équipe. Les jours sont relus par la source (au fuseau du lieu) ; un jour qui ne se lit pas d'une seule façon garde son rappel (zéro faux sûr). Les autres
+    demandes (une réservation de plus, une mise de côté) ne sont jamais retirées. ⛔ Ne lève jamais."""
+    try:
+        liste = ctx.fiche.get(CLE_RAPPEL) if isinstance(ctx.fiche, dict) else None
+        prises = [(None, r) for op, r in operations if op == "reserver" and r.statut == "ENREGISTREE"]
+        prises += [(str((r.faits or {}).get("numero")), r) for op, r in operations if op == "modifier" and r.statut == "OK" and not r.manque]
+        if not isinstance(liste, list) or not prises or not any(isinstance(x, dict) and x.get(APRES_UN_TRANSFERT_RATE) for x in liste):
+            return
+
+        async def jour_lu(texte: Any) -> Any:
+            if not texte:
+                return None
+            lu = await source.resoudre_une_date(str(texte), None)
+            return jour_de(lu) if lu.statut in ("RETENU", "INCOMPLETE") else None
+
+        jours = [(numero, j) for numero, r in prises if (j := await jour_lu((r.faits or {}).get("jour_dit")))]
+
+        async def retiree(x: Any) -> bool:
+            if not (isinstance(x, dict) and x.get(APRES_UN_TRANSFERT_RATE) and x.get("origine") == ORIGINE_RESERVATION):
+                return False
+            jour = await jour_lu(x.get(JOUR_DE_LA_DEMANDE))
+            return any(j == jour and (numero is None or numero == x.get(RESERVATION_DE_LA_DEMANDE)) for numero, j in jours)
+
+        liste[:] = [x for x in liste if not await retiree(x)]
+    except Exception as erreur:  # noqa: BLE001 -- une trace n'est jamais une raison de couper l'appel
+        logger.error(f"[.mark] Reservation: callback request of the booked day not removed: {erreur!r}")
 
 
 async def _dire_au_flux(ctx: Any, source: Any, operations: list[tuple[str, Resultat]]) -> None:
@@ -856,6 +949,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
                 retour = await executer_la_fiche_de_reservation(dict(arguments or {}), contexte)
                 retour = DU.constater(retour, vu_avant, e, valeur_du_manque, seuil_de_sortie(contexte.configurations, CLE_RESERVATION_BOUCLE, DEFAULT_RESERVATION_BOUCLE_FOIS_AVANT_LA_SORTIE))  # B2 : ce qui est dû, comme la commande (même faute, même traitement)
                 _poser_l_issue_de_la_fiche(ctx, contexte.operations)
+                await _retirer_le_rappel_du_jour(ctx, source, contexte.operations)
                 await _dire_au_flux(ctx, source, contexte.operations)
                 _mesurer(ctx.fiche, contexte.operations)
                 return avec_le_fait_du_numero_affiche(retour, appelant.telephone_affiche)
