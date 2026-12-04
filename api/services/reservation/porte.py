@@ -47,7 +47,7 @@ from api.services.actions_communes.resultat import (
 )
 from api.services.phrases.catalogue import NUMERO_DICTE_RELU
 from api.services.reservation import etat_pour_le_modele, moteur
-from api.services.reservation.moteur import jour_de
+from api.services.reservation.moteur import en_plus_sans_valeur, jour_de, seconde_reservation_refusee, vers_e164
 from api.services.reservation import source as registre_des_sources
 from api.services.actions_communes.transfert import etat_du_transfert
 from api.services.reservation.lire import A_FAIRE_DE_LA_DEMANDE_A_RAPPELER, a_faire_du_refus, lire
@@ -364,7 +364,7 @@ async def _appliquer_la_reponse(ctx: Any, e: dict, question_avant: Any, reponse:
         elif reponse.get("sens") == "refuse":
             mise = e.pop("mise_de_cote")
             # 03/12 02 h 11 (i) : le « non » garde la première ; la seconde suit la règle de la seconde réservation : refusée en le disant, transmise à l'équipe avec ses détails
-            noter("en_plus_de_la_premiere", moteur._seconde_reservation_refusee(
+            noter("en_plus_de_la_premiere", seconde_reservation_refusee(
                 moteur.reservation_de_l_appel(e) or e.get("cible"), jour=mise.get("jour"), heure=mise.get("heure"), personnes=lire_un_entier(mise.get("personnes")),
                 prenom=mise.get("nom"), telephone=mise.get("telephone") or mise.get(LIGNE_DE_RAPPEL), precision=mise.get("precision")))
             executees.append("en_plus_de_la_premiere")
@@ -387,7 +387,7 @@ async def _appliquer_les_valeurs(ctx: Any, e: dict, valeurs: dict, et_aussi: boo
     # 03/12 01 h 50 (c) : la case « en plus » n'agit que si la demande dit un jour ou une heure (une réservation de plus en a un) ; sinon (« on sera cinq ») c'est un changement de la première
     if et_aussi and vivante and (valeurs.get("jour") or valeurs.get("heure")) and not moteur.annulee_dans_l_appel(e):
         # Pierre 02/12 21 h 45 : « et aussi dimanche… » est une réservation DE PLUS, jamais un changement de la première : refus rendu au modèle, première intacte, demande écrite pour l'équipe
-        noter("en_plus_de_la_premiere", moteur._seconde_reservation_refusee(
+        noter("en_plus_de_la_premiere", seconde_reservation_refusee(
             vivante, jour=valeurs.get("jour"), heure=valeurs.get("heure"), personnes=personnes, prenom=valeurs.get("nom"), telephone=valeurs.get("telephone"), precision=valeurs.get("precision")))
     elif e.get("cible") and not moteur.annulee_dans_l_appel(e):  # R01 : après l'enregistrement (ou une réservation retrouvée), ce qu'elle dit change CETTE réservation ; R-2 : annulée dans l'appel, c'est une nouvelle demande
         noter("modifier", await moteur.modifier(
@@ -490,7 +490,7 @@ async def executer_la_fiche_de_reservation(fiche_du_modele: dict[str, Any], cont
     vivante = moteur.reservation_de_l_appel(e) or e.get("cible")  # celle de cet appel, ou une retrouvée (prise dans un autre appel) : « et aussi » ne déplace ni l'une ni l'autre
     if et_aussi and vivante and not valeurs and not moteur.annulee_dans_l_appel(e):
         # « et aussi une autre table » sans rien de plus : la première est gardée, le modèle reçoit ce qui manque pour la demande de plus (jamais le silence)
-        noter("en_plus_de_la_premiere", moteur._en_plus_sans_valeur())
+        noter("en_plus_de_la_premiere", en_plus_sans_valeur())
         executees.append("en_plus_de_la_premiere")
     if valeurs:
         await _appliquer_les_valeurs(ctx, e, valeurs, et_aussi, vivante, noter)
@@ -519,7 +519,7 @@ def _accord_avec_une_valeur_nouvelle(e: dict[str, Any], question: dict | None, r
 
     for k, v in dites.items():
         if k == "telephone":
-            if moteur._vers_e164(v) != moteur._vers_e164(gardees["telephone"] or telephone_affiche or ""):
+            if vers_e164(v) != vers_e164(gardees["telephone"] or telephone_affiche or ""):
                 return True
         elif propre(v) != propre(gardees.get(k)):
             return True
@@ -533,7 +533,7 @@ def _numero_de_rappel(ctx: Any) -> str | None:
         return ligne
     etat = getattr(ctx, "etat", None) or {}
     dit = (etat.get("brouillon") or {}).get("telephone_dit") or etat.get("numero_de_rappel")  # R8 : le numéro dicté pour CETTE réservation d'abord
-    return moteur._vers_e164(dit) if dit else None
+    return vers_e164(dit) if dit else None
 
 
 LIGNE_DE_RAPPEL = "numero_de_rappel_de_la_ligne"  # clé de la mise de côté : le numéro de la ligne d'où le client appelle (jamais dit au modèle)
@@ -571,7 +571,7 @@ def transmettre_la_mise_de_cote_gardee(fiche_de_l_appel: Any, *, a_la_fin: bool 
             "jour": mise.get("jour"), "heure": mise.get("heure"), "personnes": lire_un_entier(mise.get("personnes")), "prenom": mise.get("nom"),
             "telephone": mise.get("telephone") or mise.get(LIGNE_DE_RAPPEL), "precision": mise.get("precision")}, a_la_fin=a_la_fin)
     except Exception as erreur:  # noqa: BLE001 -- la fin de l'appel ne casse jamais
-        logger.error(f"[.mark] Reservation: reserved request kept aside not passed to the team: {erreur!r}")
+        logger.error(f"[.mark] Reservation: reserved request kept aside not passed to the team: {type(erreur).__name__}")
         return False
 
 
@@ -584,7 +584,7 @@ def _transmettre_la_demande_a_l_equipe(ctx: Any, demande: Any, *, a_la_fin: bool
         return False
     d = demande if isinstance(demande, dict) else {}
     objet = ", ".join(str(x) for x in (f"{d['personnes']} personnes" if d.get("personnes") else None, d.get("jour"), d.get("heure"), d.get("prenom"), d.get("precision")) if x) or None
-    numero = (moteur._vers_e164(d["telephone"]) if d.get("telephone") else None) or _numero_de_rappel(ctx)  # le numéro dicté avec cette demande d'abord
+    numero = (vers_e164(d["telephone"]) if d.get("telephone") else None) or _numero_de_rappel(ctx)  # le numéro dicté avec cette demande d'abord
     maintenant = horloge(getattr(ctx, "organization_id", None)).maintenant()
     entree = {"origine": ORIGINE_RESERVATION, "mode": "rappel", "numero": numero, "objet": objet, "souhait": None, "le": maintenant.isoformat(),
               CLE_DE_LA_DEMANDE: _cle_de_la_demande(d, numero, maintenant), JOUR_DE_LA_DEMANDE: d.get("jour") or None}
@@ -778,7 +778,7 @@ def _rappel_apres_le_transfert_rate(ctx: Any, e: dict[str, Any]) -> bool:
         demande = SimpleNamespace(fiche=getattr(ctx, "fiche", None), appel=getattr(ctx, "appel", None) or {}, etat=e, organization_id=getattr(ctx, "organization_id", None))
         return _transmettre_la_demande_a_l_equipe(demande, {**_la_demande_en_cours(e), "precision": "personne n'a décroché au transfert"}, apres_un_transfert_rate=True)
     except Exception as erreur:  # noqa: BLE001 -- une trace n'est jamais une raison de couper l'appel
-        logger.error(f"[.mark] Reservation: callback request after the failed transfer not written: {erreur!r}")
+        logger.error(f"[.mark] Reservation: callback request after the failed transfer not written: {type(erreur).__name__}")
         return False
 
 
@@ -836,7 +836,7 @@ def transmettre_le_transfert_d_abord_sans_suite(fiche_de_l_appel: Any) -> bool:
         ctx = SimpleNamespace(fiche=fiche_de_l_appel, appel={"caller_number": marque} if isinstance(marque, str) else {}, etat=e, organization_id=None)   # la marque garde le numéro de la ligne (suites V-7, point 1)
         return _transmettre_la_demande_a_l_equipe(ctx, {**_la_demande_en_cours(e), "precision": "a raccroché pendant l'attente du transfert"}, a_la_fin=True)
     except Exception as erreur:  # noqa: BLE001 -- la fin de l'appel ne casse jamais
-        logger.error(f"[.mark] Reservation: waiting-for-transfer request not passed to the team: {erreur!r}")
+        logger.error(f"[.mark] Reservation: waiting-for-transfer request not passed to the team: {type(erreur).__name__}")
         return False
 
 
@@ -878,7 +878,7 @@ async def _retirer_le_rappel_du_jour(ctx: Any, source: Any, operations: list[tup
 
         liste[:] = [x for x in liste if not await retiree(x)]
     except Exception as erreur:  # noqa: BLE001 -- une trace n'est jamais une raison de couper l'appel
-        logger.error(f"[.mark] Reservation: callback request of the booked day not removed: {erreur!r}")
+        logger.error(f"[.mark] Reservation: callback request of the booked day not removed: {type(erreur).__name__}")
 
 
 async def _dire_au_flux(ctx: Any, source: Any, operations: list[tuple[str, Resultat]]) -> None:
@@ -889,7 +889,7 @@ async def _dire_au_flux(ctx: Any, source: Any, operations: list[tuple[str, Resul
             try:
                 await source.apres_le_geste(geste, r, ctx)
             except Exception as erreur:  # noqa: BLE001
-                logger.error(f"[.mark] Reservation {geste}: live feed not written: {erreur!r}")
+                logger.error(f"[.mark] Reservation {geste}: live feed not written: {type(erreur).__name__}")
 
 
 def _mesurer(fiche_de_l_appel: Any, operations: list[tuple[str, Resultat]]) -> None:
@@ -905,7 +905,7 @@ def _noter_le_temps_du_code(ctx: Any, outil: str, debut: float) -> None:
 
             ctx.fiche.setdefault(CLE_MESURES_DU_CODE, []).append({"tour": ctx.fiche.get(CLE_TOUR), "outil": outil, "ms": round((time.perf_counter() - debut) * 1000, 1)})
     except Exception as erreur:  # noqa: BLE001
-        logger.debug(f"[.mark] réservation : temps du code non noté : {erreur!r}")
+        logger.debug(f"[.mark] réservation : temps du code non noté : {type(erreur).__name__}")
 
 
 async def executer(action: Any, arguments: dict[str, Any], ctx: Any, delai_s: float) -> dict[str, Any]:
@@ -926,7 +926,7 @@ def _ranger_ce_que_le_tour_a_pose(ctx: Any) -> None:
         if e.get(moteur.TRANSFERT_D_ABORD_DEMANDE) is True and (ligne := numero_e164((ctx.appel or {}).get("caller_number"))):
             e[moteur.TRANSFERT_D_ABORD_DEMANDE] = ligne
     except Exception as erreur:  # noqa: BLE001 -- une trace n'est jamais une raison de couper l'appel
-        logger.warning(f"[.mark] Reservation: end-of-turn state not tidied: {erreur!r}")
+        logger.warning(f"[.mark] Reservation: end-of-turn state not tidied: {type(erreur).__name__}")
 
 
 async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[str, Any]:
@@ -954,7 +954,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
                 _mesurer(ctx.fiche, contexte.operations)
                 return avec_le_fait_du_numero_affiche(retour, appelant.telephone_affiche)
     except Exception as erreur:  # noqa: BLE001 -- R1 : au journal, l'outil dit « indisponible », l'appel continue
-        logger.error(f"[.mark] Reservation tool {action.nom} failed: {erreur!r}")
+        logger.error(f"[.mark] Reservation tool {action.nom} failed: {type(erreur).__name__}")
         mesures_du_module.de_la_reservation(ctx.fiche, action.nom, {"statut": "INDISPONIBLE", "faits": {}})
         return Enveloppe("REJETEE", raison="rien_a_faire", faits={"indisponible": True}).vers_json()
     return Enveloppe("REJETEE", raison="operation_inconnue").vers_json()
