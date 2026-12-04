@@ -216,6 +216,14 @@ class ZonesDemandees(BaseModel):
 # --------------------------------------------------------------------------- les réglages
 
 
+def _refuser_les_null(modele: BaseModel, nullables: frozenset[str] = frozenset()) -> None:
+    """Un champ absent ne change rien ; un ``null`` EXPLICITE écrirait NULL dans une colonne NOT NULL (erreur 500) : refusé en 422 avant toute écriture. ``nullables`` :
+    les seuls champs dont la colonne accepte NULL (écart 9 tranche 1 pour ``ReglageChange`` ; F58, clôture lot 3, pour les autres schémas de l'écran)."""
+    nuls = sorted(n for n in modele.model_fields_set if n not in nullables and getattr(modele, n) is None)
+    if nuls:
+        raise ValueError(f"null is not allowed for: {', '.join(nuls)}")
+
+
 class TypeReglage(BaseModel):
     type: TypeDeCommande
     ouvert: bool = True
@@ -241,6 +249,12 @@ class TypeChange(BaseModel):
     jours_a_l_avance: int | None = Field(default=None, ge=0, le=365)
     delai_annonce: int | None = Field(default=None, ge=0, le=600)
     annonce: Annonce | None = None
+
+    @model_validator(mode="after")
+    def _pas_de_null_sur_une_colonne_non_nulle(self):
+        """F58 : seul ``delai_annonce`` est nullable (« non renseigné »)."""
+        _refuser_les_null(self, frozenset({"delai_annonce"}))
+        return self
 
 
 NumeroMode = Literal["aucun", "moyen", "type"]
@@ -297,9 +311,7 @@ class ReglageChange(BaseModel):
     @model_validator(mode="after")
     def _pas_de_null_sur_une_colonne_non_nulle(self):
         """Un champ absent ne change rien ; un ``null`` EXPLICITE écrirait NULL dans une colonne NOT NULL (erreur 500). Seul ``plafond_titre_restaurant`` est nullable (« aucun plafond »)."""
-        nuls = sorted(n for n in self.model_fields_set if n != "plafond_titre_restaurant" and getattr(self, n) is None)
-        if nuls:
-            raise ValueError(f"null is not allowed for: {', '.join(nuls)}")
+        _refuser_les_null(self, frozenset({"plafond_titre_restaurant"}))
         return self
 
 
@@ -345,6 +357,12 @@ class SeuilsChanges(BaseModel):
     alerte_sans_reponse_min: int | None = Field(default=None, ge=1, le=120)
     releve_messages_min: int | None = Field(default=None, ge=1, le=120)
 
+    @model_validator(mode="after")
+    def _pas_de_null_sur_une_colonne_non_nulle(self):
+        """F58 : les deux colonnes de ``resto_liaison`` sont NOT NULL."""
+        _refuser_les_null(self)
+        return self
+
 
 class ImprimanteReglage(BaseModel):
     mode_planifiee: Literal["differe", "immediat"]
@@ -356,6 +374,12 @@ class ImprimanteChangee(BaseModel):
 
     mode_planifiee: Literal["differe", "immediat"] | None = None
     minutes_avant: int | None = Field(default=None, ge=0, le=240)
+
+    @model_validator(mode="after")
+    def _pas_de_null_sur_une_colonne_non_nulle(self):
+        """F58 : les deux colonnes de ``resto_imprimante`` sont NOT NULL."""
+        _refuser_les_null(self)
+        return self
 
 
 class FermetureExceptionnelle(BaseModel):
