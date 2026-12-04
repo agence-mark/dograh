@@ -1,0 +1,30 @@
+"""[.mark] Clôture du moteur, lot 3, F61 (coordinateur 04/12 02 h 55, CMD-11 « la réponse passe d'abord », 03/12 22 h 20) : la fiche repassée avec ``confirme`` ne rejoue
+plus la réponse déjà reçue au premier passage.
+
+Client « Non, enlevez tout. » → Agent « Je garde votre margherita. Vous voulez l'annuler ou vider le panier ? » / Client « Oui, videz. » → le panier est vidé, sans consigne
+contradictoire (jamais « aucune question n'attend, ne mets pas reponse… rien n'est changé » après un « non » ou un « oui » déjà pris).
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from api.tests.mark.partie_1 import combinaisons as C
+
+
+def _refus_de_la_reponse(retour: dict | None) -> list[dict]:
+    return [r for r in (retour or {}).get("refus") or [] if "reponse" in (r.get("cases") or [])]
+
+
+@pytest.mark.parametrize("codes", [("G12", "G24"), ("G23", "G12")], ids=["non-enlevez-tout", "oui-enlevez-tout"])
+async def test_f61_la_fiche_confirmee_ne_refuse_pas_la_reponse_deja_recue(faire_monde, monkeypatch, codes):
+    """E18 (« c'est bon ? » attend) + « Non, enlevez tout. » ou « Oui, et enlevez tout. » : au passage ``confirme``, la réponse reçue au premier passage n'est ni rejouée ni refusée ;
+    « vider » s'applique comme sur une commande accordée (DC4 + M2) ; aucune faute du juge."""
+    partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
+    assert await partie.recette("E18")
+    o = await partie.fusion(codes)
+    assert o is not None, codes
+    assert not _refus_de_la_reponse(o.retour), _refus_de_la_reponse(o.retour)
+    assert "aucune question n'attend" not in str(o.retour), o.retour
+    fautes = C.juger(partie, o)
+    assert not fautes, fautes
