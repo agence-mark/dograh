@@ -104,7 +104,14 @@ async def _laisser_le_transfert() -> None:
     TR.laisser_le_transfert_a_un_autre_sujet(_CtxPiege())
 
 
+async def _etat_pour_le_modele() -> None:
+    from api.services.reservation import etat_pour_le_modele as E
+
+    E.texte(_Piege())
+
+
 CAS = {
+    "reservation_etat_pour_le_modele": _etat_pour_le_modele,
     "porte_mise_de_cote": _mise_de_cote,
     "porte_rappel_apres_transfert_rate": _rappel_apres_le_transfert_rate,
     "porte_transfert_d_abord_sans_suite": _transfert_d_abord_sans_suite,
