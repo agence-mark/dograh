@@ -659,7 +659,6 @@ def test_f61_la_reponse_recue_puis_refusee_au_second_passage_vu_rouge():
     assert not C.rc5(_observation(geste="G27", fiche={"reponse": {"question_id": "Q-99", "sens": "accepte"}}, retour=mauvais_numero))
 
 
-@pytest.mark.xfail(strict=True, reason="F61, défaut du MOTEUR (porte.py, lot 1) : la fiche repassée avec ``confirme`` refuse la réponse déjà reçue au premier passage (question_inconnue)")
 @pytest.mark.parametrize("codes", [("G12", "G24"), ("G23", "G12")], ids=["non-enlevez-tout", "oui-enlevez-tout"])
 async def test_f61_le_moteur_ne_refuse_pas_la_reponse_deja_recue(faire_monde, monkeypatch, codes):
     """F61 sur la vraie porte : E18 (« c'est bon ? » attend) + « Non, enlevez tout. » ou « Oui, et enlevez tout. » : aucune faute du juge (dont la réponse reçue puis refusée)."""

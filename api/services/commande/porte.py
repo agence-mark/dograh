@@ -961,6 +961,8 @@ class LaFiche:
     article_deja_note: list[dict[str, Any]] = field(default_factory=list)  # T36 : les articles redits, déjà au panier, que la fiche n'a pas ajoutés ; rendus au modèle (``faits.article_deja_note``)
     sous_condition: set[str] = field(default_factory=set)  # 10B-d (G2) : les cases des lignes lues parce que la fiche cherche une commande ; gardées si elle est PRÊTE, sinon écartées (``case_sans_objet``)
     cle: str = ""  # la clé de la fiche DITE (``_cle_de_la_fiche``) : ``_case_ajouter`` la range quand un article est pris (``_ranger_l_article_redit`` aussi, T36), ``_fiche_redite`` la relit au tour d'après
+    du_modele: dict[str, Any] = field(default_factory=dict)  # F61 : la fiche telle que le modèle l'a passée (sans les cases déjà reçues), pour noter ce qui est reçu avant une confirmation
+    recues_avant: dict[str, Any] = field(default_factory=dict)  # F61 : les cases reçues au premier passage, retirées de la fiche repassée avec ``confirme`` (jamais rejouées)
 
     @property
     def source(self):
@@ -1320,6 +1322,8 @@ def _articles_completes_par_la_reponse(p: dict[str, Any], fiche: dict[str, Any],
 async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaFiche | dict[str, Any]:
     """Lire la fiche : ce qu'elle dit, ce que le code en refuse, ce qui est déjà fait. Rien n'est exécuté. Rend le plan, ou l'enveloppe d'un refus entier."""
     p = ctx.panier
+    tour = (ctx.fiche or {}).get(contrat.CLE_DU_TOUR, 0)
+    fiche_du_modele, recues_avant = _sans_les_cases_deja_recues(p, fiche_du_modele, tour)
     fiche, reponse_ecartee, case_ecartee, entier, sous_condition = await _lire_les_cases(ctx, p, ctx.regles, ctx.source, fiche_du_modele)
     if entier is not None:
         return Enveloppe("REJETEE", raison=entier["raison"], a_faire=entier["a_faire"], plus={"refus": [entier], "cases_refusees": entier["cases"],
@@ -1327,7 +1331,6 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
     ambigue = _annulation_ou_suite(fiche_du_modele, fiche)  # T32 : AVANT « article déjà noté » et toute question : une fiche « annule + regina » redite n'est pas une fiche identique
     if ambigue is not None:
         return ambigue
-    tour = (ctx.fiche or {}).get(contrat.CLE_DU_TOUR, 0)
     dite = _fiche_dite(fiche_du_modele, fiche, reponse_ecartee, case_ecartee)
     cle = _cle_de_la_fiche(tour, dite)
     # T31 R1 : la fiche refaite dans le même tour, sa case ``ajouter`` déjà faite, n'ajoute rien : pas de question (l'article vient d'être pris), le chemin normal la range
@@ -1359,6 +1362,7 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
                 reponse=fiche.get("reponse") if isinstance(fiche.get("reponse"), dict) else None)
     f.d01 = d01
     f.sous_condition = sous_condition
+    f.du_modele, f.recues_avant = fiche_du_modele, recues_avant
     f.article_deja_note = redits
     f.refus = [x for x in (reponse_ecartee, case_ecartee) if x is not None]
     await _refus_des_cases(f, f.refus)
@@ -1726,11 +1730,26 @@ def _refuse_faute_de_confirmation(f: LaFiche, case: str) -> bool:
             and int(avant.get("tour", f.tour)) == f.tour - 1):
         f.p.pop(contrat.CLE_ANNULATION_A_CONFIRMER, None)
         return False
-    f.p[contrat.CLE_ANNULATION_A_CONFIRMER] = {"lignes": lignes, "panier": _signature_du_panier(f.p), "tour": f.tour}
+    recues = {**f.recues_avant, **{c: f.du_modele[c] for c in f.ex.executees if c in f.du_modele}}  # F61 : reçues avant la question, jamais rejouées par la fiche confirmée
+    f.p[contrat.CLE_ANNULATION_A_CONFIRMER] = {"lignes": lignes, "panier": _signature_du_panier(f.p), "tour": f.tour, **({"recues": recues} if recues else {})}
     suite = [c for c in _ordre_de_la_fiche(f) if c != case and c not in f.ecartees and c not in f.deja_faites and c not in f.ex.executees]  # la réponse déjà reçue n'est pas refusée
     f.ecartees |= set(suite)  # piège n° 35 : la fiche d'un vidage non confirmé est refusée EN ENTIER (« on recommence tout, c'est au 12 rue de la République ») : rien n'est écrit, aucun fait de réussite, la confirmation rejoue la fiche
     f.refus.append(B.refus("confirmation_necessaire", [case, *suite], lignes=lignes, a_faire=A_FAIRE_DE_L_ANNULATION_DU_PANIER))
     return True
+
+
+def _sans_les_cases_deja_recues(p: dict[str, Any], fiche_du_modele: dict[str, Any], tour: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """F61 (coordinateur 04/12 02 h 55, CMD-11 « la réponse passe d'abord », 03/12 22 h 20) : la fiche repassée avec ``confirme`` au tour juste après le refus
+    ``confirmation_necessaire`` porte encore les cases déjà reçues au premier passage (la réponse à « c'est bon ? », faite avant « vider » ou « annuler ») : elles ne sont pas
+    rejouées (jamais « aucune question n'attend… rien n'est changé » après un « non » ou un « oui » déjà pris). Seules les mêmes valeurs sont retirées ; une case redite
+    autrement se lit comme d'habitude. Rend ``(fiche sans elles, cases retirées)``."""
+    avant = p.get(contrat.CLE_ANNULATION_A_CONFIRMER) or {}
+    recues = avant.get("recues") or {}
+    if fiche_du_modele.get(contrat.CASE_CONFIRME) is not True or not recues or int(avant.get("tour", tour)) != int(tour) - 1:
+        return fiche_du_modele, {}
+    attend = (CONV.question_de(p) or {}).get("id")  # une réponse dont la question attend encore (« autre » la garde) n'est pas « reçue » : elle se lit comme d'habitude
+    retirees = {c: v for c, v in recues.items() if c in fiche_du_modele and fiche_du_modele[c] == v and not (c == "reponse" and isinstance(v, dict) and v.get("question_id") == attend)}
+    return {k: v for k, v in fiche_du_modele.items() if k not in retirees}, retirees
 
 
 def _case_passee(f: LaFiche, case: str) -> bool:
