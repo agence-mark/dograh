@@ -110,7 +110,31 @@ async def _etat_pour_le_modele() -> None:
     E.texte(_Piege())
 
 
+async def _commande_ouverture() -> None:
+    from api.services.commande.etat_pour_le_modele import SourceQuiRetient
+
+    async def etat(_mode: str) -> dict:
+        return _Piege()
+
+    await SourceQuiRetient(SimpleNamespace(etat=etat)).etat("emporter")
+
+
+async def _commande_retenir() -> None:
+    from api.services.commande.etat_pour_le_modele import retenir
+
+    retenir({}, _CtxPiege(piege_sur="modes"))
+
+
+async def _commande_etat_pour_le_modele() -> None:
+    from api.services.commande import etat_pour_le_modele as EC
+
+    EC.texte(_Piege())
+
+
 CAS = {
+    "commande_ouverture": _commande_ouverture,
+    "commande_retenir": _commande_retenir,
+    "commande_etat_pour_le_modele": _commande_etat_pour_le_modele,
     "reservation_etat_pour_le_modele": _etat_pour_le_modele,
     "porte_mise_de_cote": _mise_de_cote,
     "porte_rappel_apres_transfert_rate": _rappel_apres_le_transfert_rate,
