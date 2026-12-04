@@ -30,7 +30,7 @@ from api.db.bases_clients import connexion as base_client
 from api.db.bases_clients import restauration
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import OU_EN_EST, commande_complete, remplacee_est_annulee
-from api.db.bases_clients.restauration_commun import STATUTS_MORTS, Connexion, fuseau_de, maintenant
+from api.db.bases_clients.restauration_commun import PANNES_DE_BASE, STATUTS_MORTS, Connexion, fuseau_de, maintenant
 from api.services.actions_communes.euros import en_euros
 from api.services.base_client.rattachement import organisations_rattachees
 from api.services.commande.note import reunir_les_allergies, separer_l_allergie
@@ -387,10 +387,10 @@ async def _suites_de_l_envoi(connexion, organization_id: int | None, etablisseme
     """Ce qui suit l'envoi, quelle qu'en soit l'issue : 10B-c (X8) la neuve est en caisse, ALORS l'ancienne qu'elle remplace est retirée (créer puis annuler ; un envoi raté
     la laisse intacte ; une coupure entre les deux : le filet la retire, ``retirer_l_ancienne``) ; puis le restaurant est prévenu d'un écart de total ou d'un total que
     la caisse n'a pas relu."""
-    if ancienne_vivante and (issue.issue == "refusee" or issue.annulee_par_la_caisse):
+    if ancienne_vivante and (issue.issue == "refusee" or issue.annulee_par_la_caisse or await _annulee_par_la_caisse_en_course(connexion, etablissement_id, numero, issue)):
         # décision du coordinateur du 04/12 : la neuve n'a pas été prise par la caisse (refusée, ou rendue annulée) : l'ancienne reste, le restaurant le sait UNE fois ; le client,
         # dont la commande (l'ancienne) tient, n'apprend aucune « annulation »
-        detail = "annulée par la caisse" if issue.annulee_par_la_caisse else f"refusée : {issue.resultat.raison if issue.resultat and issue.resultat.raison else 'autre'}"
+        detail = "annulée par la caisse" if issue.issue != "refusee" else f"refusée : {issue.resultat.raison if issue.resultat and issue.resultat.raison else 'autre'}"
         await dire_la_neuve_non_prise(connexion, organization_id, etablissement_id, numero, secours, detail)
     elif issue.issue == "envoyee" and ancienne_vivante and issue.statut not in STATUTS_MORTS:  # décision du 04/12 : l'ancienne n'est retirée que si la neuve est reçue
         await retirer_l_ancienne(connexion, organization_id, etablissement_id, prise, str(avant["remplace"]), secours)
@@ -404,6 +404,15 @@ async def _suites_de_l_envoi(connexion, organization_id: int | None, etablisseme
         await _prevenir_d_un_ecart_de_total(connexion, organization_id, etablissement_id, numero, secours, *issue.ecart_de_total)
     if issue.total_non_relu:
         await _prevenir_d_un_total_non_relu(connexion, organization_id, etablissement_id, numero, secours)
+
+
+async def _annulee_par_la_caisse_en_course(connexion, etablissement_id: int, numero: str, issue: EnvoiApplique) -> bool:
+    """Faible de l'audit CMD-14 (04/12 02 h 03) : la caisse dit la neuve annulée, mais un autre geste (son message) l'a passée « annulée » juste avant ce pas (``DEJA_FAIT`` :
+    ``annulee_par_la_caisse`` est faux) : c'est la même neuve non prise, l'ancienne reste ; l'alerte ``neuve_non_prise`` est dite ici aussi (sa marque : une fois)."""
+    if issue.issue != "envoyee" or issue.statut != "annulee" or issue.annulee_par_la_caisse:
+        return False
+    etat = await liaison_db.etat_de_la_commande(connexion, etablissement_id, numero)
+    return etat is not None and etat["statut"] == "annulee" and etat.get("cause_annulation") == "caisse"
 
 
 async def ou_en_est_chez_la_caisse(prise: Prise | None, etat: dict) -> str:
@@ -447,6 +456,8 @@ async def remplace_une_version_vivante(connexion, etablissement_id: int, numero:
     if etat is None or not etat["remplace"]:
         return False
     ancienne = await liaison_db.etat_de_la_commande(connexion, etablissement_id, str(etat["remplace"]))
+    # Laissé (faible noté à l'audit 3 de CMD-14, 04/12 02 h 53) : une ancienne en ``echec`` que le restaurant a saisie à la main compte « morte » ici ; cas rare (la saisie à la
+    # main d'une ancienne échouée, puis une neuve refusée ou annulée par la caisse), à revoir si un essai le montre
     return ancienne is not None and ancienne["statut"] not in STATUTS_MORTS
 
 
@@ -629,11 +640,26 @@ async def au_portail(connexion, etablissement_id: int, numero: str | None, raiso
     code, reste = code_au_portail(raison)
     try:
         async with connexion.transaction():
-            return await liaison_db.ecrire_l_alerte_au_portail(connexion, etablissement_id, numero, code, appel_id=appel_id, allergie=allergie, telephone=telephone,
-                                                              detail=detail or reste)
-    except Exception as erreur:  # noqa: BLE001 -- dire une alerte ne doit pas en faire une panne ; les autres canaux partent quand même
-        logger.error(f"[.mark] Order {numero}: writing the alert ({code}) to the portal failed: {type(erreur).__name__}")
+            alerte_id = await liaison_db.ecrire_l_alerte_au_portail(connexion, etablissement_id, numero, code, appel_id=appel_id, allergie=allergie, telephone=telephone,
+                                                                   detail=detail or reste)
+            if alerte_id is not None and allergie and code != RAISON_ALLERGIE_NON_TRANSMISE:
+                await _reunir_l_allergie_au_portail(connexion, alerte_id, allergie)
+            return alerte_id
+    except PANNES_DE_BASE as erreur:  # dire une alerte ne doit pas en faire une panne ; les autres canaux partent quand même
+        logger.error(f"[.mark] Order {numero}: writing the alert ({code}) to the portal failed, the database failed: {type(erreur).__name__}")
         return None
+    except Exception:  # noqa: BLE001 -- F52 (faibles du lot 3, même famille que F37) : une erreur de NOTRE code n'est pas une panne de base ; les autres canaux partent quand même
+        logger.exception(f"[.mark] Order {numero}: writing the alert ({code}) to the portal failed, a code error of .mark")
+        return None
+
+
+async def _reunir_l_allergie_au_portail(connexion, alerte_id: int, allergie: str) -> None:
+    """F41 (faibles du lot 3 ; DS-2, INV-12) : la ligne déjà écrite (même cause) garde son allergie ET reçoit la nouvelle (``reunir_les_allergies`` : jamais l'une à la place de l'autre,
+    jamais un élément redit). ``allergie_non_transmise`` n'y passe jamais : son allergie est celle de sa marque (DS-3, dans sa clé)."""
+    deja = await liaison_db.allergie_de_l_alerte_au_portail(connexion, alerte_id)
+    reunie = reunir_les_allergies(allergie, deja)
+    if reunie and reunie != deja:
+        await liaison_db.poser_l_allergie_de_l_alerte_au_portail(connexion, alerte_id, reunie)
 
 
 async def noter_le_courriel(connexion, alerte_id: int | None, parti: bool) -> None:

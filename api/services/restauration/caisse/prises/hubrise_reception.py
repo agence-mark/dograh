@@ -121,6 +121,11 @@ async def _commande(connexion, organization_id: int, etablissement_id: int, pris
                     await _dire_si_la_neuve_n_est_pas_prise(connexion, organization_id, etablissement_id, numero, secours)
                 if vers == "refusee":
                     await _alerter_du_refus(connexion, organization_id, etablissement_id, numero, secours, motif)
+        elif actuelle["statut"] == "annulee" and vers in TENUE_PAR_LA_CAISSE and await liaison_db.annulation_en_attente(connexion, etablissement_id, numero):
+            # F47 (décision Q-N6 du 04/12, 99-a-valider.md) : notre annulation est encore dans son échelle de rattrapage (``annulation_a_dire_le``) : aucune alerte ; si l'échelle
+            # échoue, ``dire_l_annulation`` dit « annulation perdue », une fois (même marque que ci-dessous)
+            logger.info(f"[.mark] Order {numero}: the till still holds it, but our cancellation is on its way to the till: no alert yet")
+            effet = "annulation_en_route"
         elif actuelle["statut"] == "annulee" and vers in TENUE_PAR_LA_CAISSE:
             # CMD-12 (E15) : la caisse tient une commande annulée chez nous : l'annulation est perdue, jamais ressuscitée, mais le restaurant le sait
             await alerter_si_la_caisse_tient_une_annulee(connexion, organization_id, etablissement_id, numero, secours)

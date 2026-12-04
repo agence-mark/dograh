@@ -13,7 +13,7 @@
 | ``test_la_montee_069_jouee_deux_fois`` | F43 | la 069 rejouée : même clé, une seule version, la donnée reste |
 | ``test_la_descente_067_sur_une_base_avec_des_alertes`` | F30 | la descente 067 sur une base peuplée : seules les marques d'allergie en plus d'une même cause partent |
 | ``test_une_marque_non_confirmee_puis_une_allergie_plus_large`` | F29 | témoin : rien de perdu ni de doublé quand une marque non confirmée précède une allergie plus large |
-| ``test_une_marque_non_confirmee_ne_reste_pas_orpheline`` | F29 | rouge sur ``restauration_liaison.py`` / ``envoi_a_la_fin.py`` : passe au lot 5 (xfail strict) |
+| ``test_une_marque_non_confirmee_ne_reste_pas_orpheline`` | F29 | corrigé au lot 5 (``envoi_a_la_fin._confirmer_les_marques_dites``) : la marque dite par l'alerte plus large est confirmée |
 """
 
 from __future__ import annotations
@@ -327,7 +327,6 @@ async def test_une_marque_non_confirmee_puis_une_allergie_plus_large(essai_de):
     assert len(vus) == 1 and "noix" in vus[0] and "sésame" in vus[0], vus
 
 
-@pytest.mark.xfail(strict=True, reason="F29 rouge hors du lot 3 (restauration_liaison.py / envoi_a_la_fin.py) : passe au lot 5")
 async def test_une_marque_non_confirmee_ne_reste_pas_orpheline(essai_de):
     """F29 (R2 : une alerte non confirmée est reprise par un autre passage) : la marque « noix » jamais confirmée ne doit pas rester en attente pour toujours au portail une fois
     son allergie dite par une alerte plus large ; aucun passage ne la reprendra (``allergies_deja_alertees`` tient « noix » pour dite)."""
