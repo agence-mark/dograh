@@ -224,13 +224,18 @@ def _panier_revenu(p: dict[str, Any], version: Counter) -> dict[str, Any] | None
     return {**p, "lignes": [{**l, "quantite": version[l.get("ref")]} for l in lignes if version[l.get("ref")] > 0]}
 
 
+CLE_REPONSE_RECUE_AU_PREMIER_PASSAGE = "__reponse_recue_au_premier_passage"  # F61 : posée par le juge (jamais par le moteur) sur le retour qu'il réunit
+
+
 def _avec_la_reponse_recue_avant(premier: dict[str, Any] | None, confirme: dict[str, Any] | None) -> dict[str, Any] | None:
     """Coordinateur 03/12 22 h 20 : « Non, enlevez tout. » : la réponse à « c'est bon ? » est reçue AVANT « vider » (qui attend ensuite sa confirmation, T80) ; le geste se juge sur
     les deux retours : la réponse reçue au premier (son fait, sa consigne), puis la fiche confirmée. Sans réponse reçue au premier, le retour confirmé seul (comme avant)."""
     recues = [x for x in (premier or {}).get("resultats") or [] if x.get("operation") == "reponse"]
     if not recues or confirme is None:
         return confirme
-    return {**confirme, "resultats": [*recues, *(confirme.get("resultats") or [])],
+    # F61 (faibles du lot 3, lot 7) : la réponse est reçue au premier passage quand il ne la refuse pas ; rc5 juge alors le refus de la fiche repassée
+    refusee_au_premier = any(isinstance(x, dict) and "reponse" in (x.get("cases") or []) for x in (premier or {}).get("refus") or [])
+    return {**confirme, "resultats": [*recues, *(confirme.get("resultats") or [])], CLE_REPONSE_RECUE_AU_PREMIER_PASSAGE: not refusee_au_premier,
             "a_faire": " ; ".join(str(x) for x in ((premier or {}).get("a_faire"), confirme.get("a_faire")) if x)}
 
 
@@ -607,7 +612,7 @@ class Partie:
         numero = (self.p.get("enregistree") or {}).get("numero")
         base = await commande_complete(self.e.monde.c, self.e.monde.a, numero) if numero else None
         lignes = await self.e.monde.c.fetch("SELECT numero::text AS numero, statut FROM mark.resto_commande WHERE appel_id = $1", str(self.e.ctx.run_id))
-        return rc_base_fin(self.p, base, list(getattr(self.e.source.prise, "recues", [])), [(r["numero"], r["statut"]) for r in lignes])
+        return rc_base_fin(self.p, base, list(getattr(self.e.source.prise, "recues", [])), [(r["numero"], r["statut"]) for r in lignes], self.base_d_avant)
 
     def _effet_du_rejeu(self):
         """G32 : « je répète » rejoue la fiche d'avant au tour suivant : l'effet est celui de ce geste. 7c : une réponse au numéro d'une question qui n'est plus posée est écartée SEULE
@@ -884,7 +889,27 @@ def _annule_la_commande_rouverte(o: Observation) -> bool:
 # CMD-11 : la consigne du fait ``version_d_avant_reste`` (``porte.A_FAIRE_DES_FAITS``), écrite ici à la main
 A_FAIRE_DE_LA_VERSION_D_AVANT = "dis-lui avec tes mots que sa commande reste comme avant"
 A_FAIRE_DE_LA_CHANGEE = "sa commande est changée"  # le fait accompli « changée » (``porte.A_FAIRE_DU_CHANGEMENT`` et ses variantes), écrit ici à la main
-QUESTION_DANS_UNE_CONSIGNE = "demande-lui"  # coordinateur 03/12 23 h 05 bis : la marque d'une question dans une consigne, écrite ici à la main
+# Coordinateur 04/12 03 h 26 (audit du lot 7, F62 ; suit 23 h 05 bis : le fait se dit seul) : le morceau de consigne d'un fait sans question est ÉGAL au texte du fait, écrit
+# ici à la main (jamais lu de ``porte.A_FAIRE_DES_FAITS``) ; tout autre texte (une question avec n'importe quels mots, une phrase en plus) est une faute. Avant : « demande-lui »,
+# puis une liste de mots, qui laissait passer des questions et en inventait
+TEXTES_DES_FAITS_SANS_QUESTION = {
+    "version_d_avant_reste": "dis-lui avec tes mots que sa commande reste comme avant (la version d'avant est gardée), sans prix",
+    "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste",
+    "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée",
+}
+
+
+def _faits_sans_question_rendus(r: dict[str, Any]) -> list[str]:
+    """Les faits sans question que le retour rend (dans un résultat ou dans ses faits)."""
+    faits = [r.get("faits") or {}, *((x.get("faits") or {}) for x in r.get("resultats") or [] if isinstance(x, dict))]
+    return [k for k in TEXTES_DES_FAITS_SANS_QUESTION if any(isinstance(f, dict) and f.get(k) is True for f in faits)]
+
+
+def _fautes_des_faits_sans_question(r: dict[str, Any]) -> list[Faute]:
+    """RC4 « jamais fait sans être dit » et coordinateur 04/12 03 h 26 : chaque fait sans question rendu a sa consigne, et elle est son texte, seul."""
+    morceaux = str(r.get("a_faire") or "").split(" ; ")
+    return [("RC4", f"le fait « {k} » est rendu et sa consigne n'est pas son texte seul (a_faire : « {r.get('a_faire')} »)")
+            for k in _faits_sans_question_rendus(r) if TEXTES_DES_FAITS_SANS_QUESTION[k] not in morceaux]
 
 
 def _consigne_de_la_version_d_avant(a_faire: str) -> list[Faute]:
@@ -895,8 +920,8 @@ def _consigne_de_la_version_d_avant(a_faire: str) -> list[Faute]:
         return [("RC4", f"la version d'avant est remise et le modèle n'a pas la consigne de le dire (a_faire : « {a_faire} »)")]
     f: list[Faute] = []
     morceau = next(m for m in a_faire.split(" ; ") if A_FAIRE_DE_LA_VERSION_D_AVANT in m)
-    if QUESTION_DANS_UNE_CONSIGNE in morceau:
-        f.append(("RC4", f"« reste comme avant » porte une question (« {morceau} ») : le fait se dit seul, la question est celle de l'outil"))
+    if morceau != TEXTES_DES_FAITS_SANS_QUESTION["version_d_avant_reste"]:  # coordinateur 04/12 03 h 26 : le texte du fait, seul (avant : une liste de mots)
+        f.append(("RC4", f"« reste comme avant » n'est pas le texte du fait seul (« {morceau} ») : le fait se dit seul, la question est celle de l'outil"))
     if A_FAIRE_DE_LA_CHANGEE in a_faire and a_faire.index(A_FAIRE_DE_LA_VERSION_D_AVANT) > a_faire.index(A_FAIRE_DE_LA_CHANGEE):
         f.append(("RC4", f"« non » puis un changement : « changée » est donné avant « reste comme avant » (a_faire : « {a_faire} »)"))
     return f
@@ -970,8 +995,12 @@ def _fautes_face_a_la_version_accordee(o: Observation) -> list[Faute]:
 
 def _rien_d_autre_apres_le_non(o: Observation) -> bool:
     """Après le « non », la fiche ne laisse rien d'autre à écrire : le panier d'après est la version accordée (« Non. » seul), ou une ligne attend sa taille (T15 (b) : rien n'est
-    écrit avant sa réponse). La base doit alors être la version accordée entière."""
-    return _version_d_avant_remise(o) and (_une_ligne_attend(o.apres) or (o.version_accordee_entiere is not None and version_de(o.apres) == o.version_accordee_entiere))
+    écrit avant sa réponse). La base doit alors être la version accordée entière. Audit b8 (faible) et coordinateur 04/12 01 h 12 (P8) : la version accordée entière ou la
+    version d'après inconnue, rien ne dit que le « non » laisse autre chose à écrire : la base est jugée face à la version accordée (et l'inconnu est une faute, jamais un silence)."""
+    if not _version_d_avant_remise(o):
+        return False
+    apres = version_de(o.apres)
+    return _une_ligne_attend(o.apres) or o.version_accordee_entiere is None or apres is None or apres == o.version_accordee_entiere
 
 
 def _rien_d_ecrit_apres_le_non(o: Observation) -> bool:
@@ -1026,6 +1055,8 @@ def rc4(o: Observation) -> list[Faute]:
             f.append(("RC4", f"la version d'avant est remise : un fait accompli « {dit_fait} » est donné en plus de « version_d_avant_reste » (un seul fait)"))
         f += _consigne_de_la_version_d_avant(str(r.get("a_faire") or ""))  # le fait dit, sans question (coordinateur 03/12 23 h 05 bis : « Très bien, je garde votre margherita. »)
         fait = None
+    if o.fiche is not None:
+        f += _fautes_des_faits_sans_question(r)  # coordinateur 04/12 03 h 26 : tout fait sans question rendu se dit par son texte seul
     if fait:
         dit = (o.textes or {}).get("fait_accompli") or {}  # C6 n° 5 : le modèle dit le fait accompli ; le code en garde les faits au journal (B9)
         if not dit:
@@ -1049,6 +1080,12 @@ def rc5(o: Observation) -> list[Faute]:
     faites = set(r.get("cases_executees") or [])
     if len(visees) != len(set(visees)) and not _refusee(r) and faites & {"retirer_article", "changer_quantite"}:  # refusées, le reste de la fiche passe
         f.append(("RC5", f"deux cases visent la même ligne dans la fiche et s'exécutent l'une après l'autre (lignes {visees}) : à refuser avec la question à poser"))
+    # F61 (faibles du lot 3, lot 7) : la réponse reçue au PREMIER passage (quand « vider » ou « annuler » attendait sa confirmation ; réunie par ``_avec_la_reponse_recue_avant``,
+    # qui le marque) et refusée par la fiche repassée avec ``confirme`` : deux consignes contraires au modèle ; l'aide de l'oracle ne le cache plus. Dans un seul passage, le
+    # résultat « reponse » d'une réponse refusée (G27, au mauvais numéro : « question_gardee ») va avec son refus : ce n'est pas une réponse reçue
+    refus_de_la_reponse = [x.get("a_faire") for x in r.get("refus") or [] if isinstance(x, dict) and "reponse" in (x.get("cases") or [])]
+    if r.get(CLE_REPONSE_RECUE_AU_PREMIER_PASSAGE) and refus_de_la_reponse:
+        f.append(("RC5", f"la réponse est reçue au premier passage et la fiche repassée avec confirme la refuse (« {refus_de_la_reponse[0]} ») : deux consignes contraires"))
     return f
 
 
@@ -1225,7 +1262,9 @@ def rc_base(o: Observation) -> list[Faute]:
         return f + _la_base_n_a_pas_bouge(o) + _apres_un_refus(o)
     if _rien_d_autre_apres_le_non(o):
         # coordinateur 04/12 01 h 12 : « Non. » seul : la base est la version accordée ENTIÈRE (la seule comparaison), en plus du panier face à elle
-        return f + _fautes_face_a_la_version_accordee(o) + _panier_face_a_la_base(o.apres, b) + _apres_un_refus(o)
+        # audit b8 (faible, P8) : la version d'après inconnue (sans mode, total ou numéro) : rien ne dit que le panier porte la version revenue en base
+        inconnue = [("BASE", "après le « non », la version d'après est inconnue (P8) : rien ne dit que le panier est la version accordée remise en base")] if version_de(o.apres) is None else []
+        return f + inconnue + _fautes_face_a_la_version_accordee(o) + _panier_face_a_la_base(o.apres, b) + _apres_un_refus(o)
     return f + _panier_face_a_la_base(o.apres, b) + _apres_un_refus(o)
 
 
@@ -1322,11 +1361,14 @@ def _instant(v: Any) -> datetime | None:
     return datetime.fromisoformat(str(v).replace(" ", "T", 1))
 
 
-def rc_base_fin(p: dict[str, Any], b: dict[str, Any] | None, recues: list[dict[str, Any]], lignes_de_l_appel: list[tuple[str, str]]) -> list[Faute]:
+def rc_base_fin(p: dict[str, Any], b: dict[str, Any] | None, recues: list[dict[str, Any]], lignes_de_l_appel: list[tuple[str, str]],
+                base_d_avant: dict[str, Any] | None = None) -> list[Faute]:
     """§ 17, après la fin de l'appel : une commande accordée (enregistrée, pas annulée) est partie, et la caisse l'a reçue UNE fois, telle que la base la porte (lignes, total,
     mode) ; une commande annulée ou jamais accordée n'a rien envoyé (sa ligne, s'il y en a une, est « annulee »). Toute autre ligne de l'appel (``lignes_de_l_appel`` :
-    ``(numero, statut)`` de ``resto_commande``, une ancienne version) est « annulee » : aucune ne reste « retenue » (audit 8b-1a, R3)."""
-    return _autres_lignes_de_l_appel(b, lignes_de_l_appel) + _la_commande_a_la_fin(p, b, recues)
+    ``(numero, statut)`` de ``resto_commande``, une ancienne version) est « annulee » : aucune ne reste « retenue » (audit 8b-1a, R3).
+    Faibles du lot 3, lot 7 (audit b8) : ce que la prise a reçu est la base ENTIÈRE (hors ce que l'envoi écrit, ``CHAMPS_DE_L_ENVOI``) ; une ligne attend sa taille à la fin :
+    la base finale est celle de la dernière observation (``base_d_avant``, T15 (b) : elle ne bouge pas tant que la ligne attend ; inconnue = faute, P8)."""
+    return _autres_lignes_de_l_appel(b, lignes_de_l_appel) + _la_commande_a_la_fin(p, b, recues, base_d_avant)
 
 
 def _autres_lignes_de_l_appel(b: dict[str, Any] | None, lignes_de_l_appel: list[tuple[str, str]]) -> list[Faute]:
@@ -1335,7 +1377,25 @@ def _autres_lignes_de_l_appel(b: dict[str, Any] | None, lignes_de_l_appel: list[
             for numero, statut in lignes_de_l_appel if numero != jugee and statut != "annulee"]
 
 
-def _la_commande_a_la_fin(p: dict[str, Any], b: dict[str, Any] | None, recues: list[dict[str, Any]]) -> list[Faute]:
+# Ce que l'envoi à la caisse écrit dans ``resto_commande`` (et que la commande reçue par la prise ne porte pas encore) : écrits ici à la main, d'après ``commande_complete``
+CHAMPS_DE_L_ENVOI = ("statut", "ref_fournisseur", "tentatives", "envoyee_le", "acceptee_le", "cause_echec")
+
+
+def _sans_l_envoi(c: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in c.items() if k not in CHAMPS_DE_L_ENVOI}
+
+
+def _la_base_finale_est_la_derniere(b: dict[str, Any], base_d_avant: dict[str, Any] | None) -> list[Faute]:
+    """T15 (b) et RC8 : une ligne attend sa taille à la fin de l'appel ; rien n'a été réécrit depuis la dernière observation, c'est cette base qui part (hors ce que l'envoi écrit)."""
+    if base_d_avant is None or str(base_d_avant.get("numero")) != str(b.get("numero")):
+        return [("BASE", "une ligne attend sa taille à la fin de l'appel et la base d'avant la fin est inconnue (P8) : rien ne dit que la base qui part est la version accordée")]
+    a, fin = _sans_l_envoi(base_d_avant), _sans_l_envoi(b)
+    if _base_entiere(a) != _base_entiere(fin):
+        return [("BASE", f"une ligne attend sa taille à la fin de l'appel et la base a bougé ({', '.join(_cles_qui_different(a, fin))}) : elle ne change qu'à la réponse")]
+    return []
+
+
+def _la_commande_a_la_fin(p: dict[str, Any], b: dict[str, Any] | None, recues: list[dict[str, Any]], base_d_avant: dict[str, Any] | None = None) -> list[Faute]:
     e = p.get("enregistree")
     if not e or p.get("annulee") or e.get("annulee"):
         f: list[Faute] = [("BASE", f"la caisse a reçu {len(recues)} envoi(s) d'une commande que l'appel n'a pas accordée")] if recues else []
@@ -1344,7 +1404,8 @@ def _la_commande_a_la_fin(p: dict[str, Any], b: dict[str, Any] | None, recues: l
         return f
     if b is None:
         return [("BASE", f"enregistrée dans le panier (numéro {e.get('numero')}), absente de resto_commande")]
-    f = [] if P.a_completer(p) else _panier_face_a_la_base(p, b)  # RC8 : une ligne attend sa taille ; la base est la version accordée, c'est elle qui part
+    # RC8 : une ligne attend sa taille ; la base est la version accordée, c'est elle qui part, telle que la dernière observation l'a lue (audit b8 : elle est comparée)
+    f = _la_base_finale_est_la_derniere(b, base_d_avant) if P.a_completer(p) else _panier_face_a_la_base(p, b)
     if b.get("statut") in ("retenue", "annulee"):
         f.append(("BASE", f"après la fin de l'appel, resto_commande au statut « {b.get('statut')} » (attendu : partie)"))
     siennes = [r for r in recues if str(r.get("numero")) == str(b.get("numero"))]
@@ -1357,6 +1418,10 @@ def _la_commande_a_la_fin(p: dict[str, Any], b: dict[str, Any] | None, recues: l
             f.append(("BASE", f"la prise a reçu le total {r.get('total')}, resto_commande {b.get('total')}"))
         if r.get("mode") != b.get("mode"):
             f.append(("BASE", f"la prise a reçu le mode {r.get('mode')}, resto_commande {b.get('mode')}"))
+        # audit b8 (faible) et coordinateur 04/12 00 h 41 (aucune comparaison partielle) : la commande reçue ENTIÈRE est la base, hors ce que l'envoi écrit
+        recue, en_base = _sans_l_envoi(r), _sans_l_envoi(b)
+        if _base_entiere(recue) != _base_entiere(en_base):
+            f.append(("BASE", f"la prise a reçu une commande qui n'est pas celle de resto_commande (diffère : {_cles_qui_different(recue, en_base)})"))
     return f
 
 
