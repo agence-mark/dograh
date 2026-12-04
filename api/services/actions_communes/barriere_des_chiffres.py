@@ -25,6 +25,8 @@ from api.services.actions_communes.forme import (
     DIZAINES,
     SEPARATEUR,
     UNITES,
+    _mots_avec_les_petits_mots,
+    heures,
     lecture_a_virgule_decimale,
     norm,
     valeur_dite_par_elle,
@@ -36,6 +38,8 @@ RAPPEL_DU_CHIFFRE = (
     "- Ta réponse précédente portait un chiffre qui n'est dans aucun fait du retour : elle n'a pas été dite, et rien n'est changé. Ne dis que les chiffres des faits, tels quels."
 )
 CHIFFRE = re.compile(r"\d|€|\beuros?\b|centimes?", re.I)
+# L4-1, reprise 4 (coordinateur, 04/12 14 h 59) : un tiret typographique dans un nombre composé (« trente‑cinq ») se lit comme le trait d'union.
+_TIRETS_TYPOGRAPHIQUES = str.maketrans({c: "-" for c in "\u2010\u2011\u2012\u2013"})
 
 
 def a_un_chiffre(texte: Any) -> bool:
@@ -47,123 +51,6 @@ def a_un_chiffre(texte: Any) -> bool:
 UNITES_QUE_LE_CODE_DIT = frozenset({"heure", "heures", "h", "minute", "minutes", "seconde", "secondes"})
 _DUREE_EN_MOTS = re.compile(r"(?<![a-z0-9])(?:(?:un|le|trois)\s+quarts?\s+d\s*heure|demi\s*heure|une?\s+(?:heure|minute|seconde)s?)(?![a-z0-9])")
 _POURCENTAGE = re.compile(r"(?<!\w)pour\s*cent(?!\w)|%", re.I)
-
-# TA-10 (fiche du temps d'attente, 01/12) : les durées dites en mots et leurs minutes, la SEULE table (piège 9), écrite sous la forme de ``forme.norm``.
-# Une durée passe quand ses minutes sont une valeur des faits du tour (règle de VALEUR, comme les autres) : « trois quarts d'heure » avec 45.
-DUREES_EN_MOTS = {"un quart d heure": 15, "une demi heure": 30, "demi heure": 30, "trois quarts d heure": 45,
-                  "une heure": 60, "une heure et quart": 75, "une heure et demie": 90}
-# Lue mot à mot (apostrophes droite et typographique, traits d'union : des séparateurs ; chaque mot sous ``norm``), la plus longue d'abord :
-# « une heure et demie » non couverte n'est jamais avalée par « une heure » couverte.
-_DUREES_PAR_LONGUEUR = sorted(((cle.split(), minutes) for cle, minutes in DUREES_EN_MOTS.items()), key=lambda d: -len(d[0]))
-_SEPARATEURS_DE_MOTS = str.maketrans({c: " " for c in "'’-"})
-
-
-# Deuxième audit de L4-1, décision du coordinateur (04/12 14 h, « liste blanche ») : une durée en mots n'est couverte que dans une FORME SÛRE :
-# (1) elle ouvre la phrase, ou suit un mot de durée de ``_AVANT_UNE_DUREE`` ; (2) elle finit la phrase, porte une ponctuation, ou est suivie d'un mot
-# de ``_APRES_UNE_DUREE`` ; d'un tenant (une ponctuation la coupe). Ex. fait 60 : « Nous fermons à une heure du matin. » reste retenue.
-# Troisième audit, « règle stricte » (04/12 14 h 3x) : une fois les durées couvertes retirées, il ne reste dans TOUTE la réponse aucun autre mot de
-# nombre (``_MOTS_DE_NOMBRE``, « un » et « une » compris) ni aucun mot qui change une durée (« le double », « voire plus ») ; seule exception, une heure
-# dite (« vers dix-neuf heures quarante-cinq »), que la barrière juge elle-même. Sinon rien n'est retiré : la réponse est jugée comme avant (retenue).
-# Ex. fait 60 : « Comptez environ une heure. » passe ; « Comptez une heure, peut-être deux. » et « Comptez une heure pour une personne. » : retenues.
-_AVANT_UNE_DUREE = frozenset({"dans", "environ", "comptez", "compter", "ici", "en", "attendre", "faut", "patienter", "patientez"})
-_APRES_UNE_DUREE = frozenset({"environ", "maximum", "minimum"})
-_FIN_DE_PHRASE = frozenset(".!?:;…")
-_PONCTUATION = _FIN_DE_PHRASE | frozenset(",()«»\"")
-_SIGNES_DE_PONCTUATION = "".join(_PONCTUATION)
-_MOTS_DE_NOMBRE = frozenset({*UNITES, *DIZAINES, "cent", "cents", "mille", "demi", "demie", "quart", "quarts"})
-_MOTS_QUI_CHANGENT_UNE_DUREE = frozenset({"plus", "moins", "double", "triple", "moitie", "premiere", "deuxieme", "troisieme", "second", "seconde",
-                                          "poussieres"})
-_SIGNES_DE_NOMBRE = frozenset("0123456789½¼¾⅓⅔/")
-_UNITES_DE_L_HEURE = frozenset({"heure", "heures", "h"})
-
-
-def _morceaux(texte: str) -> list[tuple[int, str]]:
-    """Les mots du texte et leur ponctuation de tête et de queue, chacun à part : ``(rang du mot dans le texte, morceau)``. « heure, » donne « heure »
-    puis « , » ; « 12,50 » reste un seul morceau. Le rang sert à recoller le texte tel qu'il était."""
-    morceaux = []
-    for rang, mot in enumerate(str(texte or "").translate(_SEPARATEURS_DE_MOTS).split()):
-        tete, queue = len(mot) - len(mot.lstrip(_SIGNES_DE_PONCTUATION)), len(mot.rstrip(_SIGNES_DE_PONCTUATION))
-        coeur = mot[tete:queue] if queue > tete else ""
-        morceaux += [(rang, c) for c in mot[:tete]] + ([(rang, coeur)] if coeur else []) + [(rang, c) for c in mot[max(tete, queue):]]
-    return morceaux
-
-
-def _forme_sure(mots: list[str], nets: list[str], i: int, fin: int) -> bool:
-    """(1) et (2) : la durée des mots ``i`` à ``fin`` (d'un tenant : une ponctuation la coupe) ouvre la phrase ou suit un mot de durée, et finit sa
-    phrase, porte une ponctuation ou est suivie d'un mot sûr."""
-    avant = i == 0 or mots[i - 1] in _FIN_DE_PHRASE or nets[i - 1] in _AVANT_UNE_DUREE
-    apres = fin == len(mots) or mots[fin] in _PONCTUATION or nets[fin] in _APRES_UNE_DUREE
-    return avant and apres
-
-
-def _est_un_nombre(mots: list[str], nets: list[str], k: int) -> bool:
-    return nets[k] in _MOTS_DE_NOMBRE or any(c in _SIGNES_DE_NOMBRE for c in mots[k])
-
-
-def _groupe(mots: list[str], nets: list[str], reste: list[int], p: int, pas: int) -> list[int]:
-    """Les rangs (dans ``reste``) des mots de nombre qui touchent ``reste[p]`` du côté ``pas`` (-1 avant, +1 après), « et » compris."""
-    q, groupe = p + pas, []
-    while 0 <= q < len(reste) and (nets[reste[q]] == "et" or _est_un_nombre(mots, nets, reste[q])):
-        groupe.append(q)
-        q += pas
-    return groupe
-
-
-def _heures_dites(mots: list[str], nets: list[str], reste: list[int]) -> set[int]:
-    """Les mots d'une heure dite : le nombre avant « heures », et les minutes après quand elles finissent la phrase ou la proposition
-    (« vers dix-neuf heures quarante-cinq. ») ; « vingt heures deux de plus » n'exempte pas « deux »."""
-    exemptes: set[int] = set()
-    for p, k in enumerate(reste):
-        if nets[k] not in _UNITES_DE_L_HEURE:
-            continue
-        exemptes.update(reste[q] for q in _groupe(mots, nets, reste, p, -1))
-        minutes = _groupe(mots, nets, reste, p, +1)
-        suite = p + len(minutes) + 1
-        if suite == len(reste) or mots[reste[suite]] in _PONCTUATION:
-            exemptes.update(reste[q] for q in minutes)
-    return exemptes
-
-
-def _un_autre_nombre_reste(mots: list[str], nets: list[str], garder: list[bool]) -> bool:
-    """Règle stricte : reste-t-il dans la réponse un mot de nombre (hors heure dite) ou un mot qui change une durée ?"""
-    reste = [k for k, g in enumerate(garder) if g]
-    exemptes = _heures_dites(mots, nets, reste)
-    return any((_est_un_nombre(mots, nets, k) and k not in exemptes) or nets[k] in _MOTS_QUI_CHANGENT_UNE_DUREE for k in reste)
-
-
-def _duree_au_mot(mots: list[str], nets: list[str], i: int) -> tuple[int, int | None] | None:
-    """La durée de la table qui commence au mot ``i`` (la plus longue) : ``(nombre de mots, minutes)``, minutes ``None`` hors d'une forme sûre
-    (elle reste alors entière dans le texte, et la barrière la retient)."""
-    for cle, minutes in _DUREES_PAR_LONGUEUR:
-        if nets[i:i + len(cle)] == cle:
-            return len(cle), minutes if _forme_sure(mots, nets, i, i + len(cle)) else None
-    return None
-
-
-def sans_durees_couvertes(texte: str, sources: list[str]) -> str:
-    """Le texte sans les durées en mots, de forme sûre, dont les minutes sont une valeur des ``sources`` (faits du tour, paroles), quand aucun autre
-    nombre ne reste (règle stricte) ; sinon le texte tel quel, et la barrière retient toute durée (``_DUREE_EN_MOTS``). Le reste garde tout
-    (ponctuation, « € »)."""
-    morceaux = _morceaux(texte)
-    mots = [m for _, m in morceaux]
-    nets = [norm(m) for m in mots]
-    garder, i = [True] * len(mots), 0
-    while i < len(mots):
-        trouvee = _duree_au_mot(mots, nets, i)
-        if trouvee is None:
-            i += 1
-            continue
-        longueur, minutes = trouvee
-        if minutes is not None and str(minutes) in sources:
-            garder[i:i + longueur] = [False] * longueur
-        i += longueur
-    if all(garder) or _un_autre_nombre_reste(mots, nets, garder):
-        return str(texte or "")
-    recolles: dict[int, str] = {}
-    for (rang, morceau), garde in zip(morceaux, garder, strict=True):
-        if garde:
-            recolles[rang] = recolles.get(rang, "") + morceau
-    return " ".join(recolles.values())
 
 
 def a_un_nombre_en_lettres_que_le_code_dit(texte: Any) -> bool:
@@ -259,9 +146,9 @@ def chiffre_dans_la_phrase(texte: Any, fiches: Iterable[dict] = (), paroles: Ite
     sont dites sans être retenues (constat 0.1 du lot 7b). Une valeur dite avec ou sans virgule est la même (``_sans_virgule``) : la phrase n'est retenue que si ses deux lectures
     le sont (reprise R3 : « vingt-quatre, cinquante euros » face au total de vingt-quatre euros cinquante, le numéro dit sans ses virgules)."""
     fiches = list(fiches or ())
-    sources = [*(paroles or ()), *valeurs_des_faits(faits)]
+    sources = [str(x).translate(_TIRETS_TYPOGRAPHIQUES) for x in (*(paroles or ()), *valeurs_des_faits(faits))]
     sources += [x for x in map(_sans_virgule, sources) if x not in sources]
-    texte = str(texte or "")
+    texte = str(texte or "").translate(_TIRETS_TYPOGRAPHIQUES)
     return all(_retenue(t, fiches, sources) for t in dict.fromkeys((texte, _sans_virgule(texte))))
 
 
@@ -274,8 +161,25 @@ def _sans_virgule(texte: Any) -> str:
     return lecture_a_virgule_decimale(texte) or " ".join(str(texte or "").translate(_VIRGULE_EN_ESPACE).split())
 
 
+def _heures_dites_une_par_une(texte: str) -> list[set[tuple[int, int]]]:
+    """Chaque heure dite, à part (« vingt heures, ou vingt heures dix » : deux heures), avec le lecteur commun (``forme.heures``, ses sens compris)."""
+    mots = _mots_avec_les_petits_mots(texte, ponctuation=True)
+    reperes = [i for i, m in enumerate(mots) if (m.isdigit() and mots[i + 1:i + 2] == ["h"]) or m in ("midi", "minuit")]
+    bornes = [0, *(i + 2 for i in reperes[:-1])], [*reperes[1:], len(mots)]
+    return [heures(mots[debut:fin]) for debut, fin in zip(*bornes, strict=True)]
+
+
+def heure_hors_des_sources(texte: str, sources: list[str]) -> bool:
+    """P8 (coordinateur, 04/12 14 h 59) : une heure dite par le modèle est une heure des faits ou des paroles, heures ET minutes ; sinon la phrase est
+    retenue. Ex. ``quand_dit`` « dix-neuf heures quarante-cinq » : « vers dix-neuf heures quinze » est retenue (avant, seul le 19 était jugé)."""
+    connues = set().union(*(heures(_mots_avec_les_petits_mots(s, ponctuation=True)) for s in sources))
+    return any(dite and not dite & connues for dite in _heures_dites_une_par_une(texte))
+
+
 def _retenue(texte: str, fiches: list, sources: list[str]) -> bool:
-    reste = sans_valeurs_dites(sans_durees_couvertes(texte, sources), sources)
+    if heure_hors_des_sources(texte, sources):
+        return True
+    reste = sans_valeurs_dites(texte, sources)
     for fiche in fiches:
         code = fiche.get("code_de_remise") if isinstance(fiche, dict) else None
         if isinstance(code, str) and code_lu(code):
@@ -288,6 +192,7 @@ def porte_les_chiffres(phrase: Any, attendus: Mapping[str, Any]) -> bool:
     attendue est dite comme les faits la donnent (« quatre personnes », « vingt heures ») ; ses nombres se lisent avec le même lecteur que « elle l'a dit » (``forme.valeurs``),
     une valeur sans nombre (« midi ») se cherche telle quelle. Une valeur attendue vide n'est pas exigée. Règle de VALEUR, jamais de sens. Avec ou sans virgule, une valeur est la
     même (reprise R3 : le numéro dit sans les virgules du fait)."""
+    phrase = str(phrase or "").translate(_TIRETS_TYPOGRAPHIQUES)
     return _porte(phrase, attendus) or _porte(_sans_virgule(phrase), {k: _sans_virgule(v) if isinstance(v, str) else v for k, v in attendus.items()})
 
 
