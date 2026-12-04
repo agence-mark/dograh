@@ -1,10 +1,11 @@
 """[.mark] Module Restauration, lot 15 : le geste « changer le statut d'une commande » venu du portail (Rush : étape suivante, « Annuler » 5 s).
 
-Un seul geste, trois temps, dans cet ordre (contrat portail ↔ fork § 1) :
+Un seul geste, quatre temps, dans cet ordre (contrat portail ↔ fork § 1) :
 1. le chemin fermé du classeur (``changer_statut``, source ``portail``) : ``OK`` / ``DEJA_FAIT`` / ``INTERDIT`` / ``INTROUVABLE`` ;
 2. si ça a passé : la caisse est informée **quand la fiche de sa prise sait le faire** (une annulation ; ``annulation`` dans les capacités),
    sinon rien, jamais une erreur ; un échec de la prise s'écrit au journal d'erreur (R1) et ne défait pas le geste ;
-3. si ça a passé : l'événement ``commande.statut`` (source ``portail``) entre dans le flux, le portail relit la base.
+3. si ça a passé : une annulation est dite au client par SMS si la confirmation est allumée (CMD-14, geste public de ``envoi_a_la_fin.py``, une fois par commande) ;
+4. si ça a passé : l'événement ``commande.statut`` (source ``portail``) entre dans le flux, le portail relit la base.
 
 La prise est celle de la fiche de liaison de l'établissement (lot 9, ``prise_de_l_etablissement``) : sans liaison, c'est le portail, qui n'a rien
 à informer. Un essai pose une prise sans fiche de liaison par le paramètre ``resolveur`` du geste (lot 8a, 157 : jamais un réglage global qui reste d'un test à l'autre).
@@ -82,5 +83,11 @@ async def changer_le_statut(
         return resultat, False
     numero_s = str(resultat.faits["numero"])
     informee = await informer_la_caisse(organisation_id, connexion, etablissement_id, nom_base, numero_s, vers, resolveur)
+    if vers == "annulee":
+        # CMD-14 (tables E17, § E ; 99-a-valider) : le client apprend l'annulation par SMS si la confirmation est allumée (éteinte par défaut, P14), par le geste public
+        # de l'annulation (même clé ``{numero}:annulee`` : un seul SMS, quel que soit qui redit « annulée » ensuite). La porte ne lève jamais : le geste tient.
+        from api.services.restauration.caisse.envoi_a_la_fin import dire_la_commande_annulee_par_la_caisse
+
+        await dire_la_commande_annulee_par_la_caisse(connexion, organisation_id, etablissement_id, numero_s)
     await flux.emettre(organisation_id, etablissement_id, "commande.statut", {"numero": numero_s, "de": de, "vers": vers, "source": SOURCE})
     return resultat, informee

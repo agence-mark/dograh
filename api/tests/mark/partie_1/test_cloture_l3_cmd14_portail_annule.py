@@ -8,10 +8,10 @@ par la vraie route (clé d'API de l'organisation, vraie base du client, SMS du f
 
 from __future__ import annotations
 
+import logging
 import uuid
 
 import pytest
-from loguru import logger
 
 from api.db.bases_clients import connexion as schema
 from api.db.bases_clients import restauration_liaison as liaison_db
@@ -120,21 +120,22 @@ async def test_cmd14_sms_eteint_aucun_sms(db_session, seconde_base, sans_prepara
     assert sms_vus == []
 
 
-async def test_cmd14_sans_telephone_aucun_sms_et_une_ligne_au_journal(db_session, seconde_base, sans_preparation_des_organisations, sms_vus):  # noqa: F811
+async def test_cmd14_sans_telephone_aucun_sms_et_une_ligne_au_journal(db_session, seconde_base, sans_preparation_des_organisations, sms_vus, caplog, monkeypatch):  # noqa: F811
     cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
     etab = cas.sites_a[0]
     await _allumer_la_confirmation(cas.base_a, etab)
     numero = await _commande(cas.base_a, etab, "prete", telephone=None)
-    lignes: list[str] = []
-    identifiant = logger.add(lambda m: lignes.append(str(m)), level="DEBUG")
-    try:
-        async with client_http() as c:
-            r = await c.post(_url(etab, numero), json={"de": "prete", "vers": "annulee"}, headers=_cle(cas.cle_a))
-    finally:
-        logger.remove(identifiant)
+    # décor : le journal du geste est le journal standard (``envoi_a_la_fin.logger``, pas loguru), lu par ``caplog`` ; dans les tests, les migrations de la base d'essai
+    # (``alembic/env.py`` : ``fileConfig``) éteignent les journaux déjà créés : on rallume celui-ci pour ce test seulement (le serveur ne joue pas les migrations en route)
+    nom = "api.services.restauration.caisse.envoi_a_la_fin"
+    monkeypatch.setattr(logging.getLogger(nom), "disabled", False)
+    caplog.set_level(logging.INFO, logger=nom)
+    async with client_http() as c:
+        r = await c.post(_url(etab, numero), json={"de": "prete", "vers": "annulee"}, headers=_cle(cas.cle_a))
     assert r.status_code == 200 and await _statut_et_cause(cas.base_a, numero) == ("annulee", "portail")
     assert sms_vus == []
-    journal = "\n".join(lignes)
+    journal = "\n".join(ligne.getMessage() for ligne in caplog.records)
+    assert TELEPHONE not in journal
     assert f"Order {numero}: cancelled, no client phone number" in journal, journal
 
 
