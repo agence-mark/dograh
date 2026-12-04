@@ -44,6 +44,7 @@ from api.services.restauration.caisse.envoi_caisse import (
     alerter,
     alerter_l_allergie_non_transmise,
     annuler_en_caisse,
+    une_autre_version_tient,
     envoyer_la_commande,
     marquer_puis_alerter,
     ou_en_est_chez_la_caisse,
@@ -439,13 +440,22 @@ async def _dire_la_commande_annulee(
 async def dire_la_commande_annulee_par_la_caisse(c: Any, organization_id: int | None, etablissement_id: int, numero: str) -> None:
     """CMD-13 (tables § E), décision du coordinateur du 03/12 (« suite CMD-12 rendue, trois points tranchés ») : le client apprend que sa commande est annulée PAR LA CAISSE. Même clé
     (``{numero}:annulee``, une fois par commande), même interrupteur (la confirmation SMS, éteinte par défaut) et même texte réglable que l'annulation du client : la porte (``envois``)
-    lit l'interrupteur d'abord et ne lève jamais. Remplace ``dire_au_client_l_annulation_de_la_caisse`` (ex ``annulation_caisse.py``) : ce fichier ne porte plus aucun envoi."""
+    lit l'interrupteur d'abord et ne lève jamais. Remplace ``dire_au_client_l_annulation_de_la_caisse`` (ex ``annulation_caisse.py``) : ce fichier ne porte plus aucun envoi.
+    CMD-14 (tables E17, § E) : le même geste dit au client l'annulation faite PAR LE PORTAIL (``statut.changer_le_statut``) : un seul geste qui envoie, même clé, jamais deux SMS
+    quand la caisse redit ensuite « annulée ». Sans téléphone du client : rien ne part, une ligne au journal (sans donnée personnelle)."""
 
     async def composer() -> tuple[str | None, dict[str, Any]] | None:
         commande = await commande_complete(c, etablissement_id, numero)
         if commande is None:
             return None
+        if await une_autre_version_tient(c, etablissement_id, numero):
+            # décision du coordinateur du 04/12 02 h 03 : l'autre version du remplacement tient, la commande du client existe encore : aucun SMS « annulée »
+            logger.info(f"[.mark] Order {numero}: cancelled, but another version of it still holds, no 'cancelled' SMS")
+            return None
         client = commande.get("client") or {}
+        if not client.get("telephone"):
+            logger.info(f"[.mark] Order {numero}: cancelled, no client phone number, no 'cancelled' SMS")
+            return None
         return client.get("telephone"), {"prenom": client.get("prenom") or "", "numero_court": commande["numero_court"]}
 
     await envois.envoyer_apres(c, organization_id, etablissement_id, envois.COMMANDE_ANNULEE, None, {}, f"{numero}:annulee", composer=composer)

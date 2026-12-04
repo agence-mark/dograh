@@ -1319,7 +1319,10 @@ async def changer_statut(
         await poser_session(connexion, source, f"statut:{source}")
         # Le statut de départ est vérifié PAR LA REQUÊTE : deux gestes simultanés, un seul passe.
         passee = await connexion.fetchrow(
-            "UPDATE mark.resto_commande SET statut = $4, maj_le = $5, tentatives = tentatives + CASE WHEN $4 = 'envoyee' THEN 1 ELSE 0 END, cause_annulation = $6, "
+            # Décision du coordinateur du 04/12 01 h 27 (R-G 2 de CMD-14) : « Renvoyer » (``echec`` -> ``envoyee``) remet le compteur d'essais, comme un premier envoi (1, jamais 0 :
+            # « un envoi tenté » reste vrai, l'annulation qui suivrait est dite à la caisse) : cinq essais avant une nouvelle alerte
+            "UPDATE mark.resto_commande SET statut = $4, maj_le = $5, "
+            "tentatives = CASE WHEN $3 = 'echec' AND $4 = 'envoyee' THEN 1 WHEN $4 = 'envoyee' THEN tentatives + 1 ELSE tentatives END, cause_annulation = $6, "
             "dernier_essai_le = CASE WHEN $4 IN ('nouvelle', 'envoyee') THEN $5 ELSE dernier_essai_le END, "
             # Lot 16 : l'heure de l'envoi (la montre du suivi « restée nouvelle ») et celle de l'acceptation, posées par la couche d'accès, de l'heure de la source d'heure (D6)
             "envoyee_le = CASE WHEN $4 = 'envoyee' THEN $5 ELSE envoyee_le END, acceptee_le = CASE WHEN $4 = 'acceptee' AND acceptee_le IS NULL THEN $5 ELSE acceptee_le END "

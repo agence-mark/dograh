@@ -117,7 +117,8 @@ async def _commande(connexion, organization_id: int, etablissement_id: int, pris
                 if motif:
                     await liaison_db.garder_le_motif_du_refus(connexion, etablissement_id, numero, motif)  # lot 19 bis (N6) : le motif n'est plus perdu, refus ou annulation qui en vient (F2)
                 if vers == "annulee":
-                    await dire_la_commande_annulee_par_la_caisse(connexion, organization_id, etablissement_id, numero)
+                    await dire_la_commande_annulee_par_la_caisse(connexion, organization_id, etablissement_id, numero)  # aucun SMS si l'autre version tient (04/12 02 h 03)
+                    await _dire_si_la_neuve_n_est_pas_prise(connexion, organization_id, etablissement_id, numero, secours)
                 if vers == "refusee":
                     await _alerter_du_refus(connexion, organization_id, etablissement_id, numero, secours, motif)
         elif actuelle["statut"] == "annulee" and vers in TENUE_PAR_LA_CAISSE:
@@ -136,6 +137,14 @@ async def _commande(connexion, organization_id: int, etablissement_id: int, pris
     if await appliquer_l_heure(connexion, organization_id, etablissement_id, numero, lue.get("heure_confirmee")):
         effet = "heure" if effet == "inchange" else f"{effet}+heure"
     return effet
+
+
+async def _dire_si_la_neuve_n_est_pas_prise(connexion, organization_id: int, etablissement_id: int, numero: str, secours) -> None:
+    """Décision du coordinateur du 04/12 02 h 03 : la caisse annule par message une neuve dont l'ancienne tient encore : le restaurant reçoit l'alerte ``neuve_non_prise``, une fois."""
+    from api.services.restauration.caisse.envoi_caisse import dire_la_neuve_non_prise, remplace_une_version_vivante, secours_par_defaut
+
+    if await remplace_une_version_vivante(connexion, etablissement_id, numero):
+        await dire_la_neuve_non_prise(connexion, organization_id, etablissement_id, numero, secours or secours_par_defaut, "annulée par la caisse")
 
 
 async def _alerter_du_refus(connexion, organization_id: int, etablissement_id: int, numero: str, secours, motif: str | None = None) -> None:
