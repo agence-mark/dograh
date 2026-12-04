@@ -28,3 +28,27 @@ async def test_f61_la_fiche_confirmee_ne_refuse_pas_la_reponse_deja_recue(faire_
     assert "aucune question n'attend" not in str(o.retour), o.retour
     fautes = C.juger(partie, o)
     assert not fautes, fautes
+
+
+FAMILLE = [("G12", "G24", "G2"), ("G23", "G12", "G2"), ("G24", "G12", "G17"), ("G26", "G12")]
+
+
+@pytest.mark.parametrize("debranche", [False, True], ids=["mecanisme", "debranche"])
+@pytest.mark.parametrize("codes", FAMILLE, ids=["+".join(c) for c in FAMILLE])
+async def test_f61_famille_la_reponse_recue_avant_vider_n_est_pas_rejouee(faire_monde, monkeypatch, codes, debranche):
+    """Famille F61 : la réponse à « c'est bon ? » est la seule case faite AVANT « vider » ou « annuler » (``_reponse_au_changement_d_abord``) ; avec un article ou une information
+    dans la même fiche (« Non, videz, et une regina. », « Oui, videz, et une regina. », « Non, videz, et en livraison au 12 rue… »), la fiche confirmée ne la rejoue pas.
+    « La grande » (``autre``) garde la question : la réponse se relit comme d'habitude, rien n'est refusé. Débranché (``_sans_les_cases_deja_recues`` neutre), les trois
+    premières sont refusées (vu rouge)."""
+    from api.services.commande import porte
+
+    if debranche:
+        monkeypatch.setattr(porte, "_sans_les_cases_deja_recues", lambda p, fiche, tour: (fiche, {}))
+    partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
+    assert await partie.recette("E18")
+    o = await partie.fusion(codes)
+    assert o is not None, codes
+    fautes = C.juger(partie, o)
+    assert not fautes, fautes
+    refusee = bool(_refus_de_la_reponse(o.retour))
+    assert refusee == (debranche and codes[-1] != "G12"), (refusee, o.retour)
