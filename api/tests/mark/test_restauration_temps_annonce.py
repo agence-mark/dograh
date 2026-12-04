@@ -146,31 +146,28 @@ async def test_une_commande_deja_annoncee_garde_son_heure_quand_la_puce_change(c
     assert ecrite == JEUDI_MIDI + timedelta(minutes=20)
 
 
-@pytest.mark.parametrize(
-    "format_,attendue,phrase",
-    [
-        ("duree", JEUDI_MIDI + timedelta(minutes=22), "dans vingt-deux minutes"),
-        ("heure_fixe", JEUDI_MIDI + timedelta(minutes=25), "à douze heures vingt-cinq"),
-        ("tranche", JEUDI_MIDI + timedelta(minutes=30), "entre douze heures trente et douze heures quarante-cinq"),
-    ],
-)
-async def test_les_trois_formats_se_reglent_par_type_l_heure_ecrite_et_la_phrase_suivent(commerce, format_, attendue, phrase):
+@pytest.mark.parametrize("format_", ["duree", "heure_fixe", "tranche"])
+async def test_le_format_regle_ne_change_plus_l_heure_dite(commerce, format_):
+    """Règle 2, TA-6 et TA-9 (D5 d'Evan, fiche du temps d'attente) : le format réglé (durée, heure fixe, tranche) ne vaut plus pour la voix ni pour l'heure écrite : une seule
+    forme, le chiffre et l'heure arrondie à 5 (avant : « dans vingt-deux minutes », « à douze heures vingt-cinq », « entre douze heures trente et … »). Vérification de
+    remplacement : ``moteur_trois/test_ta2_faits_du_delai.py::test_enregistree``."""
     await _reglage(commerce, emporter={"delai_annonce": 22, "annonce": format_})
     r = await enregistrer_commande(commerce.c, commerce.a, brouillon(), "relu-1")
     assert r.statut == "ENREGISTREE"
-    assert r.faits["heure_annoncee"] == attendue and r.faits["annonce"]["format"] == format_
-    assert (r.suggestion, r.faits["mode"], r.faits["quand_dit"]) == ("", "emporter", phrase)  # C7 B9 (0e89e408) : plus de texte ; « enregistrée, prête/livrée … » est dans les faits mode et quand_dit
+    attendue = JEUDI_MIDI + timedelta(minutes=25)  # 12 h 22 arrondie à 12 h 25
+    assert r.faits["heure_annoncee"] == attendue and (r.faits["delai_minutes"], r.faits["delai_renseigne"]) == (22, True)
+    assert (r.suggestion, r.faits["mode"], r.faits["quand_dit"]) == ("", "emporter", "douze heures vingt-cinq")
     assert await commerce.c.fetchval("SELECT heure_annoncee FROM mark.resto_commande WHERE numero = $1::uuid", r.faits["numero"]) == attendue
 
 
-async def test_le_second_d_un_quart_plein_est_annonce_au_quart_suivant(commerce):
+async def test_la_capacite_n_est_plus_ajoutee_a_l_annonce_en_manuel(commerce):
+    """Règle 2, TA-3 et D6 d'Evan (l'attente de capacité appartient au mode automatique ; fiche du temps d'attente, T6) : la règle « le second d'un quart plein est annoncé au
+    quart suivant » est retirée avec sa règle ; les trois commandes sont annoncées au chiffre (12 h 20). Vérification de remplacement :
+    ``moteur_trois/test_ta2_annonce_manuelle.py::test_capacite_hors_annonce``."""
     await _reglage(commerce, emporter={"capacite_quart_heure": 1, "annonce": "heure_fixe", "delai_annonce": 20})
-    a = await enregistrer_commande(commerce.c, commerce.a, brouillon(), "relu-1")
-    b = await enregistrer_commande(commerce.c, commerce.a, brouillon(appel_id="appel-2"), "relu-2")
-    assert a.faits["heure_annoncee"] == JEUDI_MIDI + timedelta(minutes=20)  # 12 h 20, dans le quart 12 h 15
-    assert b.faits["heure_annoncee"] == JEUDI_MIDI + timedelta(minutes=30)  # le quart 12 h 15 est plein : 12 h 30
-    c = await enregistrer_commande(commerce.c, commerce.a, brouillon(appel_id="appel-3"), "relu-3")
-    assert c.faits["heure_annoncee"] == JEUDI_MIDI + timedelta(minutes=45)
+    for i in range(3):
+        r = await enregistrer_commande(commerce.c, commerce.a, brouillon(appel_id=f"appel-{i}"), f"relu-{i}")
+        assert r.faits["heure_annoncee"] == JEUDI_MIDI + timedelta(minutes=20), r.faits
 
 
 async def test_une_commande_annulee_ne_compte_plus_dans_la_capacite(commerce):
@@ -201,7 +198,7 @@ async def test_l_etat_par_type_rend_les_annonces_par_zone_et_les_types_dans_l_or
     etat = await temps_par_type(commerce.c, commerce.a)
     assert [t["type"] for t in etat["types"]] == ["emporter", "livraison", "sur_place", "reservation"]
     emporter, livraison, _, reservation = etat["types"]
-    assert emporter["ouvert"] and emporter["annonce"]["phrase"] == "dans vingt minutes" and emporter["delai_minutes"] == 20
+    assert emporter["ouvert"] and emporter["annonce"]["phrase"] == "à douze heures vingt" and emporter["delai_minutes"] == 20  # règle 2, TA-6 et TA-14 (D5) : la puce montre l'annonce que l'agent dit (P13), plus le format réglé ; vérification de remplacement : ``moteur_trois/test_ta2_annonce_manuelle.py::test_chiffre_seul``
     assert [(z["nom"], z["delai_zone"], z["annonce"]["minutes"]) for z in livraison["par_zone"]] == [("Senlis", 30, 30), ("Proches", 40, 40)]
     assert reservation["annonce"] is None and reservation["par_zone"] == []
     assert (etat["lecture_seule"], etat["source_de_l_etat"], etat["etat_caisse"]) == (False, "portail", None)

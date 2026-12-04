@@ -52,17 +52,19 @@ async def _lecture(commerce, mode: str = "emporter"):
 
 
 async def test_un_delai_de_retrait_vide_est_un_fait_inconnu_pas_zero_minute(commerce):
+    # Règle 2, V-6 d'Evan (02/12 ; plan du lot 4 § 4, DC-1 remplacé) : plus d'heure annoncée sans le délai (``delai_type_inconnu``, ``heure_sans_le_delai``) : le délai vide
+    # donne ``delai_renseigne`` faux, ni heure ni durée, et sa consigne ; vérification de remplacement : ``moteur_trois/test_ta2_annonce_manuelle.py::test_sans_chiffre_emporter``
     await commerce.c.execute("UPDATE mark.resto_reglage_type SET delai_annonce = NULL WHERE site_id = $1 AND type = 'emporter'", commerce.a)
     annonce = await annonce_pour(commerce.c, commerce.a, "emporter", JEUDI_MIDI)
-    assert annonce["delai_type_inconnu"] is True, annonce
+    assert annonce["delai_renseigne"] is False and annonce["annonce"] is None, annonce
     r = await _lecture(commerce)
-    assert r.statut == "OK" and r.faits.get("heure_sans_le_delai") is True, r
-    assert len(consignes_des_faits([Resultat("OK", {"heure_sans_le_delai": True}, "")])) == 1
+    assert r.statut == "OK" and r.faits.get("delai_renseigne") is False and "quand_dit" not in r.faits and "heure_annoncee" not in r.faits, r
+    assert len(consignes_des_faits([Resultat("OK", {"delai_renseigne": False}, "")])) == 1
 
 
 async def test_temoin_un_delai_de_retrait_saisi_ne_porte_pas_la_marque(commerce):
     r = await _lecture(commerce)  # la base d'essai : emporter à 20 minutes
-    assert r.statut == "OK" and "heure_sans_le_delai" not in r.faits, r
+    assert r.statut == "OK" and r.faits.get("delai_renseigne") is True and r.faits.get("delai_minutes") == 20, r  # règle 2, V-6 : le fait est « renseigné », toujours présent
 
 
 # --------------------------------------------------------------------------- #

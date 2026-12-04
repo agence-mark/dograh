@@ -112,6 +112,10 @@ GLOSSAIRE: dict[str, tuple[frozenset[str], str]] = {
     'deja_dit_par_le_code': (frozenset(['cle_retour']), "La phrase vient d'être dite mot pour mot par le code."),
     'delai': (frozenset(['valeur']), 'Sujet de lecture : le délai.'),
     'delai_minutes': (frozenset(['cle_retour']), 'Le délai, en minutes.'),
+    # Lot 4, L4-5 (fiche du temps d'attente TA-9, V-6 d'Evan ; F16 de Q-N6) : les noms neufs que lit le modèle
+    'delai_renseigne': (frozenset(['cle_retour']), "Fait : le chiffre du temps d'attente est renseigné (vrai) ou vide (faux : ni heure ni durée, la commande est prise sans heure, V-6)."),
+    'CONSIGNE_DELAI_INCONNU': (frozenset(['regle_du_code']), "La consigne d'un délai vide : dire que l'heure sera confirmée, ne donner aucune durée ni aucune heure (TA-8, V-6)."),
+    'articles_gardes': (frozenset(['cle_retour']), "Fait : au « non » à « c'est bon ? », les articles de la version accordée qui reste (nom, quantité, choix ; sans prix), que le modèle dit avec ses mots (F16)."),
     'demande': (frozenset(['case']), 'Sa demande, en une phrase (passation).'),
     'demande ambiguë': (frozenset(['valeur']), "Catégorie d'un problème signalé."),
     'demande_article': (frozenset(['sous_case']), "Une précision sur cet article seul. (Rouge : « demande » veut aussi dire sa demande à l'accueil.)"),

@@ -35,7 +35,8 @@ from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER, allergie_d
 from api.services.commande.note import deja_dit, elements_nouveaux, note_avec_l_allergie, reunir_les_allergies, separer_l_allergie
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.qui_prevenir import (
-    ALERTER_PUIS_ANNULER, ANNULER_SANS_ALERTE, RetenueLue, Sort, la_retenue_part, le_restaurant_l_a_recue, ligne_de_l_alerte_unique, sort_d_une_retenue_qui_ne_part_pas,
+    ALERTER_PUIS_ANNULER, ANNULER_SANS_ALERTE, RAISON_HEURE_A_CONFIRMER, RetenueLue, Sort, heure_a_confirmer, la_retenue_part, le_restaurant_l_a_recue, ligne_de_l_alerte_unique,
+    sort_d_une_retenue_qui_ne_part_pas,
 )
 from api.services.restauration.caisse.envoi_caisse import (
     PARTI,
@@ -44,7 +45,9 @@ from api.services.restauration.caisse.envoi_caisse import (
     Secours,
     alerter,
     alerter_l_allergie_non_transmise,
+    allergie_de_l_alerte,
     annuler_en_caisse,
+    au_portail,
     une_autre_version_tient,
     envoyer_la_commande,
     marquer_puis_alerter,
@@ -393,6 +396,9 @@ async def envoyer_la_commande_retenue(
     if commande is not None and organization_id is not None and not etat["annulation_demandee_par"]:
         # m1 : une commande dont l'annulation est demandée par un autre appel n'est ni « créée » au portail ni confirmée par SMS
         await _dire_au_portail_la_commande_creee(organization_id, etablissement_id, commande)
+        if heure_a_confirmer(commande):
+            # Q4-1 (V-6) : la commande prise sans heure : une alerte au portail seul, une par commande (``resto_alerte_une_par_cause``) ; ``au_portail`` ne lève jamais
+            await au_portail(c, etablissement_id, numero, RAISON_HEURE_A_CONFIRMER, allergie=allergie_de_l_alerte(commande) or None)  # DS-2 (INV-12) : avec l'allergie
         await _dire_la_commande_creee(c, organization_id, etablissement_id, commande, remplace_une_annulee=remplace_une_annulee)
     await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, secours=secours, connexion=c)
 
@@ -543,7 +549,7 @@ async def _dire_au_portail_la_commande_creee(organization_id: int, etablissement
         organization_id, etablissement_id, "commande.creee",
         {"numero": str(commande["numero"]), "numero_court": commande["numero_court"], "mode": commande["mode"], "heure_annoncee": commande.get("heure_annoncee"), "total": commande["total"],
          # V-6 (geste 7 bis) : une commande sans heure est marquée pour la ligne de l'appel (P13) ; avec une heure, le champ facultatif est absent (contrat d'avant)
-         **({"heure_a_confirmer": True} if commande.get("heure_annoncee") is None and commande.get("heure_voulue") is None else {})},
+         **({"heure_a_confirmer": True} if heure_a_confirmer(commande) else {})},
     )
 
 

@@ -23,7 +23,7 @@ from api.db.bases_clients import dates_futures, restauration, restauration_en_pl
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_carte import accord_du_produit
 from api.db.bases_clients.restauration_signalement_carte import signaler_une_regle_inconnue
-from api.db.bases_clients.annonce_heure import dite
+from api.db.bases_clients.annonce_heure import heure_dite
 from api.db.bases_clients.recherche_liste_moteur import Reglages as ReglagesDeRecherche
 from api.db.bases_clients.restauration_commande import (
     OU_EN_EST,
@@ -828,8 +828,11 @@ class SourceClasseur:
             a = await annonce_pour(self.c, self.lieu.etablissement_id, mode, await maintenant(self.c), zone_id)
         except LookupError:
             return None  # une zone qui n'est pas de cet établissement : jamais son délai
+        if a["annonce"] is None:
+            return {"delai_renseigne": False}  # TA-8, V-6 : le chiffre est vide : ni heure ni durée, jamais « zéro minute »
         fuseau = ZoneInfo(await fuseau_de(self.c, self.lieu.etablissement_id))
-        return {"prete": a["annonce"].prete, "texte": dite(a["annonce"], fuseau), "minutes": a["annonce"].minutes, "delai_zone_inconnu": a["delai_zone_inconnu"], "delai_type_inconnu": a["delai_type_inconnu"]}
+        # TA-9 : l'heure arrondie dite (``heure_dite``) et le chiffre ; plus de phrase composée (``dite`` reste à l'écran, TA-12, INV-50)
+        return {"prete": a["annonce"].prete, "quand_dit": heure_dite(a["annonce"].prete, fuseau), "delai_minutes": a["delai_minutes"], "delai_renseigne": True}
 
     async def verifier_adresse(self, texte: str) -> Resultat:
         return await verifier_l_adresse(self.c, self.lieu.etablissement_id, texte)

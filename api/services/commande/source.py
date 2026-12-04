@@ -179,7 +179,8 @@ class Source(Protocol):
         (candidats), ``INCOMPLETE`` (l'heure manque) ou ``INTROUVABLE``."""
 
     async def annonce(self, mode: str, zone_id: int | None) -> dict[str, Any] | None:
-        """L'heure que le code annoncerait maintenant (lot 6) : ``{prete, texte, minutes}``, ou ``None`` si la source ne sait pas."""
+        """L'heure que le code annoncerait maintenant (lot 6 ; TA-9) : ``{prete, quand_dit, delai_minutes, delai_renseigne: True}`` ; ``{delai_renseigne: False}`` quand le
+        chiffre est vide (V-6, jamais 0) ; ``None`` si la source ne sait pas (une zone qui n'est pas la sienne)."""
 
     async def apres_le_geste(self, geste: str, avant: int, p: dict[str, Any], r: Resultat, ctx: Any) -> None:
         """Ce que le portail apprend en direct après un geste réussi (``fiche`` ou ``finaliser``) ; une source qui n'a rien à dire n'en fait rien (lot 8c-2, 109)."""

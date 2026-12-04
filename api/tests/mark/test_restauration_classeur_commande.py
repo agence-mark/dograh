@@ -125,7 +125,7 @@ async def test_une_commande_valide_est_recalculee_enregistree_et_son_envoi_decle
     assert r.statut == "ENREGISTREE", r
     assert r.faits["total"] == 2380 and r.faits["numero_court"] == "C1"
     assert r.faits["heure_annoncee"] == JEUDI_MIDI + timedelta(minutes=20)
-    assert (r.suggestion, r.faits["mode"], r.faits["quand_dit"]) == ("", "emporter", "dans vingt minutes")  # lot 6 : l'annonce suit le format réglé (durée par défaut) ; C7 B9 : au fait
+    assert (r.suggestion, r.faits["mode"], r.faits["quand_dit"]) == ("", "emporter", "douze heures vingt")  # règle 2, TA-9 et TA-12 (D5 d'Evan, INV-50) : ``quand_dit`` est l'heure arrondie (``heure_dite``), plus la phrase « dans … minutes » ; vérification de remplacement : ``moteur_trois/test_ta2_faits_du_delai.py::test_enregistree``
     assert envoyees == [uuid.UUID(r.faits["numero"])]
     ligne = await c.fetchrow("SELECT * FROM mark.resto_commande WHERE numero = $1", uuid.UUID(r.faits["numero"]))
     assert (ligne["statut"], ligne["mode"], ligne["sous_total"], ligne["frais"], ligne["total"], ligne["telephone"], ligne["cree_par"]) == ("nouvelle", "emporter", 2380, 0, 2380, TEL, "agent")

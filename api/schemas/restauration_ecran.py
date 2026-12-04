@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 TypeDeCommande = Literal["emporter", "livraison", "sur_place", "reservation"]
 MoyenDePaiement = Literal["carte", "especes", "titre_restaurant", "cheque", "en_ligne", "carte_livraison"]
@@ -185,7 +185,16 @@ class ZoneDite(BaseModel):
     frais: int | None = Field(default=None, ge=0, le=100_000, description="Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « gratuit » (DC-1).")
     minimum: int | None = Field(default=None, ge=0, le=1_000_000, description="Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « pas de minimum » (DC-1).")
     gratuite_des: int | None = Field(default=None, ge=0, le=1_000_000)
-    delai: int | None = Field(default=None, ge=0, le=600, description="Minutes entières annoncées pour cette zone ; vide ou 0 : non renseigné (jamais écrit 0).")
+    delai: int | None = Field(default=None, ge=0, le=240, description="Minutes annoncées pour cette zone : de 5 à 240 par pas de 5 (la règle du bouton) ; vide ou 0 : non renseigné (jamais écrit 0).")
+
+    @field_validator("delai")
+    @classmethod
+    def _delai_du_bouton(cls, delai: int | None) -> int | None:
+        """Plan du lot 4 § 2 bis (coordinateur 04/12 14 h 30 ; P10, piège 38) : l'écran Livraison suit la règle du bouton (``restauration_temps.chiffre_saisi``) ; 600, 3, 33 : 422."""
+        from api.db.bases_clients.restauration_temps import chiffre_saisi
+
+        chiffre_saisi(delai)  # ``ValueError`` hors bornes : refusé par le schéma
+        return delai
 
 
 class ZoneRendue(ZoneDite):

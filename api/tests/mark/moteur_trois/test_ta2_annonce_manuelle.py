@@ -44,6 +44,12 @@ async def _lire_le_delai(commerce, mode: str, zone_id: int | None = None) -> dic
         return await lire(source, p, None, {"sujet": "delai"})
 
 
+def _au_multiple_de_5(instant):
+    """D5 : la minute pleine arrondie au multiple de 5 au-dessus (le calcul du test, écrit à la main)."""
+    reste = instant.minute % 5
+    return instant + timedelta(minutes=(5 - reste) % 5)
+
+
 async def test_capacite_hors_annonce(commerce):
     """T6 (TA-3, D6) : capacité 1 par quart d'heure, le quart de 12 h 15 déjà plein : l'heure annoncée reste celle du chiffre (12 h 20), jamais repoussée au quart suivant."""
     r = await CLASSEUR.enregistrer(commerce)  # une commande à emporter annoncée 12 h 20 (le chiffre 20) : le quart de 12 h 15 a une commande
@@ -62,10 +68,10 @@ async def test_chiffre_seul(commerce, decalage):
     moment = JEUDI_MIDI + decalage
     emporter = await annonce_pour(commerce.c, commerce.a, "emporter", moment)
     assert (emporter["delai_minutes"], emporter["delai_renseigne"], emporter["annonce"].minutes) == (30, True, 30), emporter
-    assert emporter["annonce"].prete == moment + timedelta(minutes=30), emporter  # minutes pleines, déjà multiples de 5
+    assert emporter["annonce"].prete == _au_multiple_de_5(moment + timedelta(minutes=30)), emporter  # D5 : 19 h 03 + 30 = 19 h 33, dit 19 h 35
     zone = await annonce_pour(commerce.c, commerce.a, "livraison", moment, commerce.zones["Senlis"])
     assert (zone["delai_minutes"], zone["delai_renseigne"], zone["annonce"].minutes) == (40, True, 40), zone
-    assert zone["annonce"].prete == moment + timedelta(minutes=40), zone
+    assert zone["annonce"].prete == _au_multiple_de_5(moment + timedelta(minutes=40)), zone
 
 
 async def test_sans_chiffre_emporter(commerce):

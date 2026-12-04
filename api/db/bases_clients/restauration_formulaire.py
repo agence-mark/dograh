@@ -16,7 +16,8 @@ import asyncpg
 
 from api.db.bases_clients.horaires_caisse import horaires_du_classeur
 from api.db.bases_clients.restauration_carte import importer_carte
-from api.db.bases_clients.restauration_commun import poser_session
+from api.db.bases_clients.restauration_commun import maintenant, poser_session
+from api.db.bases_clients.restauration_temps import chiffre_saisi, poser_le_chiffre
 
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 TYPES_DES_SERVICES = ("emporter", "livraison", "sur_place")
@@ -98,7 +99,8 @@ async def _ecrire_les_services(connexion: asyncpg.Connection, site: int, f: Mapp
             site, type_, ouvert,
         )
         if isinstance(preparation.get(type_), int):
-            await connexion.execute("UPDATE mark.resto_reglage_type SET delai_annonce = $3 WHERE site_id = $1 AND type = $2", site, type_, preparation[type_])
+            # Plan du lot 4 § 2 bis (coordinateur 04/12 14 h 30 ; P10, piège 38) : la même écriture que le bouton ; un 0 saisi est vide, hors bornes : ``ValueError``, rien d'écrit
+            await poser_le_chiffre(connexion, site, type_, chiffre_saisi(preparation[type_]), await maintenant(connexion))
         plus_tard = (f.get("precommande") or {}).get(type_)
         if isinstance(plus_tard, Mapping):
             # Lot 19 (passe de mesure, conversation 7) : la commande pour plus tard, rubrique « precommande » du formulaire (C), jamais écrite avant :
@@ -112,12 +114,12 @@ async def _ecrire_les_services(connexion: asyncpg.Connection, site: int, f: Mapp
     if zones:
         for rang, z in enumerate(zones):
             forme = "rayon" if z.get("rayon_km") else "communes"
-            valeurs = (z["nom"], forme, list(z.get("communes") or []), z.get("rayon_km"), z["minimum"], z.get("frais"), z.get("delai") or None, z.get("gratuite_des"), rang)
+            valeurs = (z["nom"], forme, list(z.get("communes") or []), z.get("rayon_km"), z["minimum"], z.get("frais"), chiffre_saisi(z.get("delai")), z.get("gratuite_des"), rang)
             existante = await connexion.fetchval("SELECT id FROM mark.resto_zone WHERE site_id = $1 AND nom = $2", site, z["nom"])
             if existante is None:  # lot 19 bis (K-reinst) : une zone déjà là est gardée telle quelle (réglée au portail : minimum, frais, gratuité), jamais supprimée ; seule une zone neuve entre
                 await connexion.execute(
                     "INSERT INTO mark.resto_zone (site_id, nom, forme, communes, rayon_km, minimum, frais, delai, gratuite_des, ordre, couleur) "
-                    "VALUES ($1, $2, $3, $4::text[], $5, $6, $7, $8, $9, $10, $10 + 1)",  # frais ($7) et délai ($8) restent NULL s'ils sont inconnus (DC-1, C2 point 29) ; un 0 saisi reste 0
+                    "VALUES ($1, $2, $3, $4::text[], $5, $6, $7, $8, $9, $10, $10 + 1)",  # frais ($7) restent NULL s'ils sont inconnus (DC-1), un 0 saisi reste 0 (gratuit) ; le délai ($8) suit la règle du bouton (5 à 240, pas de 5), un 0 saisi est vide (piège 38)
                     site, *valeurs,
                 )
 

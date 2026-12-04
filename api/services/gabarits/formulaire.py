@@ -315,7 +315,26 @@ def erreurs_de_saisie(f: Mapping[str, Any]) -> dict[str, str]:
             numero_de_transfert(transfert["numero"])
         except ValueError:
             return {"transfert.numero": "numero_invalide"}
-    return {}
+    return _delais_hors_bornes(f)
+
+
+def _delais_hors_bornes(f: Mapping[str, Any]) -> dict[str, str]:
+    """Plan du lot 4 § 2 bis (coordinateur 04/12 14 h 30 ; P10, piège 38) : un délai saisi (temps de préparation d'un service, délai d'une zone) suit la règle du bouton
+    (``restauration_temps.chiffre_saisi`` : vide ou 0 = non renseigné ; sinon 5 à 240 par pas de 5) ; tout autre est refusé à la saisie, jamais installé (600, 3, 33)."""
+    from api.db.bases_clients.restauration_temps import chiffre_saisi
+
+    saisis: list[tuple[str, Any]] = []
+    preparation = f.get("temps_de_preparation")
+    if isinstance(preparation, Mapping):
+        saisis += [(f"temps_de_preparation.{type_}", v) for type_, v in preparation.items() if isinstance(v, int)]
+    saisis += [(f"zones.{rang}.delai", z.get("delai")) for rang, z in enumerate(f.get("zones") or []) if isinstance(z, Mapping) and z.get("delai") is not None]
+    erreurs: dict[str, str] = {}
+    for champ, valeur in saisis:
+        try:
+            chiffre_saisi(valeur)
+        except ValueError:
+            erreurs[champ] = "chiffre_hors_bornes"
+    return erreurs
 
 
 def requise(d: Donnee, missions: set[str], services: set[str]) -> bool:

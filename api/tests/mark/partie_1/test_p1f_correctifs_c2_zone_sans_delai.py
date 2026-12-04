@@ -42,9 +42,11 @@ async def test_une_zone_du_formulaire_avec_son_delai_le_garde(commerce):
 async def test_l_annonce_ne_dit_pas_un_delai_de_zone_inconnu_comme_un_fait(commerce):
     zone = await _sans_delai(commerce)
     a = await annonce_pour(commerce.c, commerce.a, "livraison", JEUDI_MIDI, zone)
-    assert a["delai_zone"] is None
+    # Règle 2, TA-9 et V-6 (fiche du temps d'attente) : le délai de la zone se rend sous un seul nom, ``delai_minutes`` (``delai_zone`` retiré du retour d'``annonce_pour``),
+    # et un délai vide n'annonce rien (``delai_renseigne`` faux) ; vérification de remplacement : ``moteur_trois/test_ta2_annonce_manuelle.py::test_sans_chiffre_zone``
+    assert (a["delai_minutes"], a["delai_renseigne"], a["annonce"]) == (None, False, None), a
     temoin = await annonce_pour(commerce.c, commerce.a, "livraison", JEUDI_MIDI, commerce.zones["Proches"])
-    assert temoin["delai_zone"] == 40 and temoin["annonce"].minutes == 40
+    assert temoin["delai_minutes"] == 40 and temoin["annonce"].minutes == 40
 
 
 async def test_le_panier_chiffre_rend_le_delai_de_zone_non_renseigne(commerce):
