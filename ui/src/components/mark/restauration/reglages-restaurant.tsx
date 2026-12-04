@@ -254,6 +254,7 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
                 conservation_client_mois: reglage.conservation_client_mois, filet_retenue_min: reglage.filet_retenue_min, reprise_de_l_alerte_min: reglage.reprise_de_l_alerte_min,
                 quantite_max: reglage.quantite_max, nombre_de_propositions: reglage.nombre_de_propositions,
                 tolerance_heure_voulue_min: reglage.tolerance_heure_voulue_min, communes_livrees_max: reglage.communes_livrees_max,
+                sms_au_restaurant: reglage.sms_au_restaurant, courriel_au_restaurant: reglage.courriel_au_restaurant,
             },
             ...(seuils ? { seuils: { alerte_sans_reponse_min: seuils.alerte_sans_reponse_min, releve_messages_min: seuils.releve_messages_min } } : {}),
             ...(imprimante ? { imprimante } : {}),
@@ -418,6 +419,17 @@ function Commandes({ etab, r, temps, poser, relireTemps }: { etab: number; r: Re
                     </Ligne>
                     <Ligne libelle={t("Communes livrées citées au plus", "Most delivered towns named")}>
                         <Nombre valeur={String(reglage.communes_livrees_max)} changer={(v) => setReglage({ ...reglage, communes_livrees_max: Math.min(20, Math.max(1, Math.round(Number(v)) || 1)) })} min={1} max={20} libelle={t("Communes livrées citées au plus", "Most delivered towns named")} />
+                    </Ligne>
+                </Champs>
+            </Section>
+
+            <Section titre={t("Alertes en plus du portail", "Alerts besides the portal")} info={t("Toute alerte apparaît au portail ; les deux graves (allergie dite trop tard, commande à saisir à la main) sortent aussi en cuisine quand une imprimante est liée. SMS et courriel en plus : éteints par défaut.", "Every alert shows in the portal; the two serious ones (allergy said too late, order to key in by hand) also print in the kitchen when a printer is linked. SMS and email on top: off by default.")}>
+                <Champs>
+                    <Ligne libelle={t("Alertes par SMS", "Alerts by SMS")} info={t("Aux personnes de l'équipe marquées destinataires. Non par défaut.", "To the team members marked as recipients. Off by default.")}>
+                        <Switch checked={reglage.sms_au_restaurant} onCheckedChange={(v) => setReglage({ ...reglage, sms_au_restaurant: v })} aria-label={t("Alertes par SMS", "Alerts by SMS")} />
+                    </Ligne>
+                    <Ligne libelle={t("Alertes par courriel", "Alerts by email")} info={t("Aux adresses de notification. Non par défaut.", "To the notification addresses. Off by default.")}>
+                        <Switch checked={reglage.courriel_au_restaurant} onCheckedChange={(v) => setReglage({ ...reglage, courriel_au_restaurant: v })} aria-label={t("Alertes par courriel", "Alerts by email")} />
                     </Ligne>
                 </Champs>
             </Section>

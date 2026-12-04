@@ -336,6 +336,9 @@ async def reglages_pour_l_ecran(connexion: asyncpg.Connection, etablissement_id:
         # clôture lot 3, écart 9, deuxième tranche (DC-2, migration 070) : deux chiffres du métier, réglages visibles
         "tolerance_heure_voulue_min": r["tolerance_heure_voulue_min"] if r else PAR_DEFAUT_DU_MODULE["tolerance_heure_voulue_min"],
         "communes_livrees_max": r["communes_livrees_max"] if r else PAR_DEFAUT_DU_MODULE["communes_livrees_max"],
+        # clôture lot 3, P14 (migration 072) : SMS et courriel d'alerte au restaurant, éteints par défaut ; le portail et le ticket des graves n'en dépendent pas
+        "sms_au_restaurant": r["sms_au_restaurant"] if r else PAR_DEFAUT_DU_MODULE["sms_au_restaurant"],
+        "courriel_au_restaurant": r["courriel_au_restaurant"] if r else PAR_DEFAUT_DU_MODULE["courriel_au_restaurant"],
     }
     recurrents = [
         {"id": x["id"], "type": x["type"], "jours": sorted(x["jours"]), "debut": x["debut"].strftime("%H:%M"), "fin": x["fin"].strftime("%H:%M"), "minutes_ajoutees": x["minutes_ajoutees"]}

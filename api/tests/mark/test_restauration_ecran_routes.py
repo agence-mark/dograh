@@ -247,6 +247,7 @@ async def test_les_reglages_s_ecrivent_se_relisent_et_se_journalisent(db_session
                 "reprise_de_l_alerte_min": 7,  # R2, Pierre 02/12, réglage reprise_de_l_alerte_min (défaut 5, réglable)
                 "quantite_max": 12, "nombre_de_propositions": 4,  # DC-2, RE-9 (décision du coordinateur du 03/12) : défauts 20 et 3, réglables
                 "tolerance_heure_voulue_min": 4, "communes_livrees_max": 5,  # DC-2, deuxième tranche (bloc du coordinateur du 04/12 00 h 28) : défauts 1 et 8, réglables
+                "sms_au_restaurant": True,  # P14 (décision du coordinateur du 04/12 04 h 04, migration 072) : éteint par défaut, allumable par le site
             },
             "envoi_heure_changee": {"texte": "Votre commande est décalée à {heure}.", "actif": True},
         }
@@ -269,6 +270,9 @@ async def test_les_reglages_s_ecrivent_se_relisent_et_se_journalisent(db_session
             # DC-2, deuxième tranche (bloc du coordinateur du 04/12 00 h 28, migration 070) : attendu changé (règle 2) ; écrits à 4 et 5 ci-dessus, relus ici ; le défaut 1 et 8
             # est prouvé par ``test_cloture_l3_reglages_2`` (l'écran rend 1 et 8 tant que personne ne règle)
             "tolerance_heure_voulue_min": 4, "communes_livrees_max": 5,
+            # P14 (décision du coordinateur du 04/12 04 h 04, migration 072) : attendu changé (règle 2) ; le SMS au restaurant est allumé ci-dessus et relu ici, le courriel
+            # non touché reste éteint (le défaut) ; le défaut des deux et le null refusé sont prouvés par ``test_cloture_l3_p14_sms_et_courriel_au_restaurant``
+            "sms_au_restaurant": True, "courriel_au_restaurant": False,
         }
         # R2, Pierre 02/12 : le réglage change seul, se relit et se journalise (le journal ne montre que les champs bougés)
         assert (await c.put(url, json={"reglage": {"reprise_de_l_alerte_min": 9}}, headers=cas.session)).status_code == 200

@@ -82,6 +82,8 @@ PAR_DEFAUT_DU_MODULE: dict = {
     # Clôture lot 3, écart 9, deuxième tranche (DC-2) : la tolérance de l'heure voulue (minutes) et le nombre de communes livrées citées hors zone ; les valeurs d'avant
     # (migration 070), écrites ici seulement
     "tolerance_heure_voulue_min": 1, "communes_livrees_max": 8,
+    # Clôture lot 3, P14 (migration 072) : SMS et courriel d'alerte au restaurant, éteints par défaut (le portail, le ticket des graves et les pannes à .mark n'en dépendent pas)
+    "sms_au_restaurant": False, "courriel_au_restaurant": False,
     # Tranche 10B-c : les textes du ticket d'une commande modifiée (la marque en tête de la note, le mot du remplacement devant le numéro remplacé, le texte quand
     # aucun article ne change, le mot d'un ingrédient retiré), et le changement d'une commande d'un autre appel ; les mêmes défauts que la migration 058
     "marque_modification": "MODIFICATION COMMANDE EN COURS", "mot_du_remplacement": "remplace", "aucun_article_change": "aucun article changé", "mot_du_retrait": "sans",
@@ -108,6 +110,13 @@ async def reglages_du_module(connexion: asyncpg.Connection, etablissement_id: in
     """Les réglages du module que le comptoir lit : pause du téléphone avec la caisse (T-05), sources par objet (F4), numéro court, titre-restaurant,
     notes libres. Sans ligne de réglage (ou une base pas encore montée en 030) : les valeurs par défaut, toutes celles de la migration."""
     return _module_de_la_ligne(await ligne_de_reglage(connexion, etablissement_id))
+
+
+async def canaux_d_alerte_du_site(connexion: asyncpg.Connection, etablissement_id: int) -> dict[str, bool]:
+    """P14 (clôture lot 3, migration 072) : les deux canaux d'alerte au restaurant que le site a allumés, relus à la base à chaque alerte (un réglage changé vaut tout de
+    suite) ; sans ligne de réglage : éteints (le défaut)."""
+    module = _module_de_la_ligne(await ligne_de_reglage(connexion, etablissement_id, relire=True))
+    return {"sms": bool(module["sms_au_restaurant"]), "courriel": bool(module["courriel_au_restaurant"])}
 
 
 async def source_tenue_ici(connexion: asyncpg.Connection, etablissement_id: int, objet: str) -> bool:
