@@ -80,6 +80,12 @@ class ProduitDemande(BaseModel):
     allergenes: list[Allergene] | None = None
     alcool: bool | None = Field(default=None, description="Le produit contient de l'alcool (un titre-restaurant ne le paie pas).")
 
+    @model_validator(mode="after")
+    def _pas_de_null_sur_une_colonne_non_nulle(self):
+        """Même famille qu'EnvoiChange (coordinateur 04/12 03 h 26) : ``alcool`` est NOT NULL ; ``allergenes`` garde son ``null`` (« inconnu »), ``ingredients`` aussi (liste vidée)."""
+        _refuser_les_null(self, frozenset({"allergenes", "ingredients"}))
+        return self
+
 
 class SynonymesDemandes(BaseModel):
     """La liste des synonymes d'un produit, REMPLACÉE ; elle est active tout de suite (au plus 10, 80 caractères chacun)."""
@@ -344,6 +350,12 @@ class EnvoiChange(BaseModel):
 
     texte: str | None = Field(default=None, min_length=1, max_length=480)
     actif: bool | None = None
+
+    @model_validator(mode="after")
+    def _pas_de_null_sur_une_colonne_non_nulle(self):
+        """Coordinateur 04/12 03 h 26 (EnvoiChange, même règle que l'écart 9) : ``texte`` et ``actif`` sont NOT NULL dans ``resto_envoi`` ; un ``null`` est un 422."""
+        _refuser_les_null(self)
+        return self
 
 
 class Seuils(BaseModel):
