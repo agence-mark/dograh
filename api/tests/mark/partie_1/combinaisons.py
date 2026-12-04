@@ -1049,6 +1049,12 @@ def rc5(o: Observation) -> list[Faute]:
     faites = set(r.get("cases_executees") or [])
     if len(visees) != len(set(visees)) and not _refusee(r) and faites & {"retirer_article", "changer_quantite"}:  # refusées, le reste de la fiche passe
         f.append(("RC5", f"deux cases visent la même ligne dans la fiche et s'exécutent l'une après l'autre (lignes {visees}) : à refuser avec la question à poser"))
+    # F61 (faibles du lot 3, lot 7) : la réponse reçue (son résultat est rendu, au premier passage quand « vider » ou « annuler » attendait sa confirmation, réuni par
+    # ``_avec_la_reponse_recue_avant``) et refusée par la même fiche (repassée avec ``confirme``) : deux consignes contraires au modèle ; l'aide de l'oracle ne le cache plus
+    recue = any(x.get("operation") == "reponse" for x in r.get("resultats") or [])
+    refus_de_la_reponse = [x.get("a_faire") for x in r.get("refus") or [] if isinstance(x, dict) and "reponse" in (x.get("cases") or [])]
+    if recue and refus_de_la_reponse:
+        f.append(("RC5", f"la réponse est reçue (son résultat est rendu) et la même fiche la refuse (« {refus_de_la_reponse[0]} ») : deux consignes contraires"))
     return f
 
 
