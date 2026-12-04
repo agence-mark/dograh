@@ -7,6 +7,7 @@ L'agent est la source de l'écriture (journal : ``agent``). Le portail l'apprend
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date
@@ -18,6 +19,7 @@ from api.db.bases_clients import restauration
 from api.db.bases_clients.restauration_commun import Connexion
 from api.db.bases_clients.restauration_reservation import (
     annuler_reservation,
+    capacite_du_jour,
     creer_reservation,
     grand_groupe,
     modifier_reservation,
@@ -73,6 +75,15 @@ class SourceReservation:
 
     async def disponibilites(self, jour: date, personnes: int) -> Resultat:
         return _resultat_vers_le_moteur(await restauration.disponibilites_capacite(self.c, self.lieu.etablissement_id, jour, personnes))  # position, pas de nom : la couche d'accès dit « couverts »
+
+    async def disponibilites_pour_un_changement(self, numero: str, jour: date, personnes: int) -> Resultat:
+        """F18 (Q-N6) : les créneaux du jour pour ``personnes``, les tables de la réservation ``numero`` comptées libres (son propre changement), lus AVANT la relecture du changement. La même
+        capacité que l'écriture (``capacite_du_jour``, ``ignorer``). Un numéro illisible : ``ARGUMENT_INVALIDE``."""
+        try:
+            ignorer = uuid.UUID(str(numero))
+        except ValueError:
+            return Resultat("ARGUMENT_INVALIDE", manque="numero")
+        return _resultat_vers_le_moteur(await capacite_du_jour(self.c, self.lieu.etablissement_id, jour, personnes, None, ignorer))
 
     async def grand_groupe(self, personnes: int) -> dict[str, Any] | None:
         return await grand_groupe(self.c, self.lieu.etablissement_id, personnes)

@@ -39,6 +39,10 @@ class Source(Protocol):
     async def apres_le_geste(self, geste: str, r: Resultat, ctx: Any) -> None:
         """Ce que le portail apprend en direct après un geste réussi (facultatif)."""
 
+    async def disponibilites_pour_un_changement(self, numero: str, jour: date, personnes: int) -> Resultat:
+        """F18 : les créneaux du jour pour ``personnes``, les tables de la réservation ``numero`` comptées libres (son propre changement) ; même forme que ``disponibilites``
+        (facultatif : sans elle, le moteur ne lit pas la place d'un changement avant sa relecture, la source la revérifie à l'écriture)."""
+
     async def grand_groupe(self, personnes: int) -> dict[str, Any] | None:
         """V-7 : ``{seuil, passer_d_abord}`` quand ``personnes`` dépasse le seuil réglé du grand groupe ; ``None`` : un groupe comme les autres (facultatif : une source qui ne le porte pas
         n'a pas de grand groupe, le moteur le lit par ``getattr``)."""

@@ -215,6 +215,29 @@ async def _transfert_apres_les_places(source: Source, etat: dict[str, Any], gran
     return _a_passer_d_abord(etat, grand) or _r("INCOMPLETE", manque="jour")
 
 
+async def _places_du_changement(source: Source, etat: dict[str, Any], grand: dict[str, Any] | None, r: dict[str, Any], changements: dict[str, Any]) -> Resultat | None:
+    """F18 (Q-N6, en attendant Pierre ; famille : réglage éteint, allumé, après un transfert raté) : un changement vers un grand groupe lit ses places AVANT la relecture, ses propres tables
+    comptées libres (``disponibilites_pour_un_changement``), comme créer (second audit V-7 (1)) : aucune place du jour, le chemin « pas de place » ; l'heure prise, l'horaire libre le plus proche
+    (Pierre 03/12) ; la place inconnue (durée non réglée) : le transfert d'abord reste s'il est à proposer (13 h 02). Jamais « Je prends : quatorze, c'est bon ? » puis « pas de place ».
+    ``None`` : la relecture suit. Un groupe ordinaire, ou une source qui ne sait pas compter ses tables libres : la règle d'avant (transfert d'abord seul, place revérifiée à l'écriture)."""
+    lire = getattr(source, "disponibilites_pour_un_changement", None)
+    debut, personnes = changements.get("debut") or r.get("debut"), changements.get("personnes", r.get("personnes"))
+    if grand is None or lire is None or not r.get("numero") or not isinstance(debut, datetime):
+        return _a_passer_d_abord(etat, grand)
+    # le jour au fuseau du lieu : celui de l'heure dite (résolue à l'heure du lieu), sinon celui de la réservation, relu par la source
+    jour = changements["debut"].date() if changements.get("debut") else _jour_de(await source.resoudre_une_date(str(r.get("jour_dit") or ""), None))
+    if jour is None:
+        return _a_passer_d_abord(etat, grand)
+    libres = await lire(r["numero"], jour, personnes)
+    if libres.statut != "OK":
+        return _a_passer_d_abord(etat, grand) if _transfert_a_proposer(etat, grand) else _suite_du_grand_groupe(etat, grand, libres)
+    creneaux = libres.faits.get("creneaux") or []
+    if not any(c["debut"] == debut for c in creneaux):
+        etat.pop(TRANSFERT_D_ABORD_DEMANDE, None)   # le transfert qui suit (client qui refuse l'horaire, ou pas de place) est un transfert ordinaire
+        return _sans_place(etat, grand) if not creneaux else _complet(creneaux, debut, etat, grand)
+    return _a_passer_d_abord(etat, grand)
+
+
 async def _autres_horaires_si_l_heure_est_prise(source: Source, resolu: Resultat, personnes: int) -> tuple[datetime, list[dict]] | None:
     """Suites V-7 (Pierre 03/12 : « sans place, proposer d'abord l'heure libre la plus proche, puis transférer si le client refuse ») : l'heure dite n'a plus de place mais la journée en a d'autres :
     ``(heure dite, créneaux libres)``. ``None`` : pas d'heure précise dite, l'heure a de la place, la journée n'en a aucune (traité avant) ou la base ne répond pas « OK » : le transfert d'abord reste."""
@@ -633,9 +656,10 @@ async def modifier(
         return _r("INCOMPLETE", {"reservation": r["quand_dit"]}, manque="changement")
     grand = None
     if "debut" in changements or "personnes" in changements:
-        # V-7 (audit, 03/12 (d)) : modifier suit la règle de créer : un grand groupe, réglage allumé : le transfert d'abord, avant toute relecture
+        # V-7 (audit, 03/12 (d)) : modifier suit la règle de créer : un grand groupe, réglage allumé : le transfert d'abord, avant toute relecture.
+        # F18 (Q-N6) : et comme créer, les places du grand groupe sont lues AVANT (la relecture, et le transfert d'abord : second audit V-7 (1)), ses propres tables comptées libres
         grand = await _grand_groupe(source, changements.get("personnes", r.get("personnes")))
-        if (refus := _a_passer_d_abord(etat, grand)) is not None:
+        if (refus := await _places_du_changement(source, etat, grand, r, changements)) is not None:
             return refus
     empreinte = _empreinte(r["numero"], {k: str(v) for k, v in changements.items()})
     relue = etat.get("lecture_modification")
