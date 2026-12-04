@@ -234,6 +234,10 @@ export interface ReglageDuModule {
     tolerance_heure_voulue_min: number;
     /** Combien de communes livrées l'agent peut citer au plus quand l'adresse est hors de la zone de livraison (1 à 20). */
     communes_livrees_max: number;
+    /** P14 : les alertes au restaurant partent aussi par SMS aux destinataires de l'équipe (éteint par défaut ; le portail montre toujours tout). */
+    sms_au_restaurant: boolean;
+    /** P14 : les alertes au restaurant partent aussi par courriel aux adresses de notification (éteint par défaut). */
+    courriel_au_restaurant: boolean;
 }
 export interface TempsRecurrent {
     id?: number | null;

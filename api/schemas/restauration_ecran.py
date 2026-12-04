@@ -290,6 +290,10 @@ class ReglageDuModule(BaseModel):
     tolerance_heure_voulue_min: int = Field(
         default=1, description="Jusqu'à combien de minutes après maintenant une heure demandée vaut « tout de suite » ; au-delà, c'est une commande pour plus tard.")
     communes_livrees_max: int = Field(default=8, description="Combien de communes livrées l'agent peut citer au plus quand l'adresse est hors de la zone de livraison.")
+    sms_au_restaurant: bool = Field(
+        default=False, description="Les alertes au restaurant partent aussi par SMS aux personnes de l'équipe marquées destinataires. Éteint par défaut : le portail montre toujours tout.")
+    courriel_au_restaurant: bool = Field(
+        default=False, description="Les alertes au restaurant partent aussi par courriel aux adresses de notification. Éteint par défaut : le portail montre toujours tout.")
 
 
 class ReglageChange(BaseModel):
@@ -313,6 +317,8 @@ class ReglageChange(BaseModel):
     nombre_de_propositions: int | None = Field(default=None, ge=1, le=5)  # idem (RE-9)
     tolerance_heure_voulue_min: int | None = Field(default=None, ge=1, le=15)  # les bornes de la migration 070 (clôture lot 3, DC-2, deuxième tranche)
     communes_livrees_max: int | None = Field(default=None, ge=1, le=20)  # idem
+    sms_au_restaurant: bool | None = None  # clôture lot 3, P14 (migration 072) : éteint par défaut ; un null explicite est refusé (422), comme au lot 6
+    courriel_au_restaurant: bool | None = None  # idem
 
     @model_validator(mode="after")
     def _pas_de_null_sur_une_colonne_non_nulle(self):

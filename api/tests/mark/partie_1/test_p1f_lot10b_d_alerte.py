@@ -24,6 +24,12 @@ from api.services.restauration.caisse import envoi_caisse as EC
 from api.services.restauration.envois_et_sms import sms_restauration as sms_resto
 from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import REGINA, retrouver
 from api.tests.mark.partie_1.test_p1f_lot10b_d_prete import NUMERO_DU_RESTAURANT, _enregistreurs, _prete
+from api.tests.mark.partie_1.aides_canaux_du_restaurant import sms_et_courriel_allumes  # noqa: F401  -- P14 : décor, voir pytestmark
+
+# P14 (00-principes, décision du coordinateur du 04/12 04 h 04, migration 072) : SMS et courriel au restaurant sont éteints par défaut. Ces tests visent autre chose
+# que ce réglage et lisent le courriel ou le SMS au restaurant : le site les a allumés (décor, règle 2). Le réglage est prouvé par
+# ``test_cloture_l3_p14_sms_et_courriel_au_restaurant.py``.
+pytestmark = pytest.mark.usefixtures("sms_et_courriel_allumes")
 
 SERVICES = Path(__file__).resolve().parents[3] / "services"
 COURT = "L12"
@@ -268,7 +274,7 @@ async def test_annulation_perdue_et_echouee_partent_avec_leur_raison_et_le_sms_d
     monkeypatch.setattr(AN, "commande_complete", commande_complete)
     monkeypatch.setattr(AN, "au_portail", portail)
     monkeypatch.setattr(AN, "secours_de_la_commande", echelle)
-    monkeypatch.setattr(AN, "noter_le_courriel", courriel)
+    monkeypatch.setattr(EC, "noter_le_courriel", courriel)  # P14 (décor) : l'état du courriel est noté par envoi_caisse.courriel_de_l_alerte, plus par annulation_caisse
     assert await AN._alerter(_Connexion(), 7, 3, commande_d_essai()["numero"], 5, secours, raison) is True
     assert vu == {"portail": raison, "echelle": (raison, EC.TEXTES_D_ALERTE[raison].sms)}, vu
 

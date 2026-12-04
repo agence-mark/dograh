@@ -10,6 +10,8 @@ Dans l'ordre de l'échelle, chaque échelon indépendant des autres (l'échec de
    de compte, vers un numéro : le fork n'a aucun agent qui dicte une commande, et chaque appel est une dépense. Il faut d'abord un agent « dictée de commande » (décision et dépense
    à Evan, ``A-VALIDER``). Le bilan le dit : ``appel: non_fait``.
 
+P14 (clôture lot 3) : le SMS au gérant ne part que si le site l'a allumé (``sms_au_restaurant``, éteint par défaut) ; le ticket ne dépend d'aucun réglage.
+
 ``secours_de_la_commande`` ne lève jamais et rend le bilan (``ticket``, ``sms``, ``appel``) : ce qui a été fait, jamais un échec silencieux.
 """
 
@@ -21,6 +23,7 @@ from loguru import logger
 
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commun import Connexion
+from api.db.bases_clients.restauration_reglage import canaux_d_alerte_du_site
 from api.services.apres_appel.sms import vers_gsm7
 from api.services.restauration.envois_et_sms import sms_restauration as sms_resto
 
@@ -53,12 +56,40 @@ def allergie_du_sms(allergie: str) -> str:
     return gardee + RENVOI_AU_TICKET
 
 
+async def canaux_du_restaurant(connexion: Connexion | None, etablissement_id: int | None) -> dict[str, bool]:
+    """P14 (03 § A, INV-23) : ``{"sms": …, "courriel": …}``, les deux canaux d'alerte EN PLUS du portail que le site a allumés (``resto_reglage.sms_au_restaurant``,
+    ``courriel_au_restaurant`` ; éteints par défaut, migration 072). Ne lève jamais. Réglage illisible (pas de base, base en panne) : on ne peut pas savoir, l'envoi d'avant
+    est gardé (les deux allumés) et dit au journal : le portail n'a sans doute pas pu être écrit non plus, l'alerte ne doit pas se perdre (question rendue au coordinateur)."""
+    if connexion is None or etablissement_id is None:
+        return {"sms": True, "courriel": True}
+    try:
+        return await canaux_d_alerte_du_site(connexion, etablissement_id)
+    except Exception as erreur:  # noqa: BLE001 -- dire une alerte ne doit pas en faire une panne
+        logger.error(f"[.mark] Alert channels of site {etablissement_id} unreadable, the alert keeps SMS and email: {type(erreur).__name__}")
+        return {"sms": True, "courriel": True}
+
+
+async def _poser_le_ticket_d_alerte(connexion: Connexion, etablissement_id: int, alerte_id: int) -> str:
+    """A-2 : le ticket en cuisine de l'alerte grave ``alerte_id`` : ``pose``, ``deja_la`` (l'alerte redite), ``aucune_imprimante`` ou ``echec`` (au journal). Ne lève jamais ;
+    dans son point de reprise (une erreur SQL ne défait pas la transaction de l'appelant)."""
+    try:
+        if await liaison_db.imprimante(connexion, etablissement_id) is None:
+            return "aucune_imprimante"
+        async with connexion.transaction():
+            cree = await liaison_db.creer_le_ticket_d_alerte(connexion, etablissement_id, alerte_id)
+        return "pose" if cree else "deja_la"
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[.mark] Kitchen ticket of alert {alerte_id} failed: {type(erreur).__name__}")
+        return "echec"
+
+
 async def secours_de_la_commande(
     connexion: Connexion, organization_id: int | None, etablissement_id: int, commande: dict[str, Any], raison: str, *, nouvelle: bool = False,
-    modele_sms: str | None = None, ticket: bool = True, cle: str | None = None, detail: str = "", allergie: str = "",
+    modele_sms: str | None = None, ticket: bool = True, cle: str | None = None, detail: str = "", allergie: str = "", ticket_d_alerte: int | None = None,
 ) -> dict[str, Any]:
     """L'échelle de secours. ``modele_sms`` et ``ticket`` viennent de la table des textes d'alerte (10B-d) ; les défauts sont ceux d'un envoi raté (``ticket=True`` : la commande
-    s'imprime pour être saisie). Une commande sans numéro (un client qui n'a pas retrouvé la sienne) n'a ni ticket ni clé propre : ``cle`` est alors exigée."""
+    s'imprime pour être saisie). Une commande sans numéro (un client qui n'a pas retrouvé la sienne) n'a ni ticket ni clé propre : ``cle`` est alors exigée.
+    ``ticket_d_alerte`` (A-2, 03 § A) : l'identifiant de l'alerte grave au portail ; son ticket en cuisine est posé si une imprimante est liée, une fois par alerte."""
     bilan: dict[str, Any] = {"ticket": "aucune_imprimante", "sms": 0, "appel": "non_fait"}
     numero = str(commande.get("numero") or "")
     try:
@@ -69,7 +100,10 @@ async def secours_de_la_commande(
     except Exception as erreur:  # noqa: BLE001
         bilan["ticket"] = "echec"
         logger.error(f"[.mark] Rescue ticket for order {numero} failed: {type(erreur).__name__}")
-    if organization_id is not None:
+    if ticket_d_alerte is not None:
+        bilan["ticket_d_alerte"] = await _poser_le_ticket_d_alerte(connexion, etablissement_id, ticket_d_alerte)
+    # P14 : le SMS au restaurant seulement si le site l'a allumé (éteint par défaut) ; le ticket ci-dessus n'en dépend pas
+    if organization_id is not None and (await canaux_du_restaurant(connexion, etablissement_id))["sms"]:
         try:
             fiche = {"numero_court": commande.get("numero_court") or numero[:8], "resume": _resume(commande), "telephone": (commande.get("client") or {}).get("telephone") or NUMERO_MASQUE,
                      "raison": raison, **({"detail": detail} if detail else {})}

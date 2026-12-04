@@ -15,7 +15,6 @@ Rejouable sans effet double : chaque geste est gardé par l'état du ticket. Une
 
 from __future__ import annotations
 
-import asyncio
 from datetime import timedelta
 from typing import Any
 
@@ -24,7 +23,7 @@ from api.db.bases_clients.restauration_commande import commande_complete
 from api.db.bases_clients.restauration_commun import maintenant
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.envoi_caisse import (
-    DELAI_DU_SECOURS, PARTI, RAISON_TICKET_NON_IMPRIME, Secours, allergie_de_l_alerte, au_portail, marquer_puis_alerter, noter_le_courriel, sans_lever, secours_par_defaut, texte_du_secours,
+    PARTI, RAISON_TICKET_NON_IMPRIME, Secours, allergie_de_l_alerte, au_portail, courriel_de_l_alerte, marquer_puis_alerter, secours_par_defaut, texte_du_secours,
 )
 from api.services.restauration.caisse.rattrapage import liaisons_de_la_base, par_base
 from api.services.restauration.caisse.synchro_caisse import dire_la_liaison
@@ -43,8 +42,8 @@ async def _dire_le_ticket_non_imprime(connexion, organization_id: int, etablisse
     allergie = allergie_de_l_alerte(commande)  # DS-2 (INV-12, P6) : la commande à allergie, son alerte la porte (courriel et portail)
     alerte_id = await au_portail(connexion, etablissement_id, numero, RAISON_TICKET_NON_IMPRIME, allergie=allergie or None)
     sujet, texte = texte_du_secours(commande, RAISON_TICKET_NON_IMPRIME, allergie=allergie)  # D1-23 : son texte à lui (il sortira), jamais celui d'un envoi raté
-    courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Ticket of order {numero}: the rescue message")
-    await noter_le_courriel(connexion, alerte_id, courriel_parti)
+    courriel_parti = await courriel_de_l_alerte(connexion, etablissement_id, organization_id, secours, sujet, texte, alerte_id, panne=False,
+                                                quoi=f"Ticket of order {numero}: the rescue message")  # P14 : au restaurant s'il a allumé le courriel
     return alerte_id is not None or courriel_parti
 
 
@@ -59,6 +58,8 @@ async def surveiller_les_tickets(_ctx=None, bases: list[tuple[int, str]] | None 
             if imprimante is None:
                 continue
             bilan["remis_en_file"] += len(await liaison_db.remettre_en_file(connexion, etab, MINUTES_SANS_CONFIRMATION, TENTATIVES_MAX))
+            # A-2 (clôture lot 3) : le ticket d'une alerte grave dont la confirmation s'est perdue revient aussi (même repli)
+            bilan["remis_en_file"] += len(await liaison_db.remettre_en_file_les_tickets_d_alerte(connexion, etab, MINUTES_SANS_CONFIRMATION, TENTATIVES_MAX))
             for t in await liaison_db.tickets_non_imprimes(connexion, etab, liaison["alerte_sans_reponse_min"]):
                 # D1-18 : la marque se pose après le départ du courriel (rien de parti : défaite, le passage suivant alerte) ; l'événement du portail ne part qu'avec l'alerte
                 parti = await marquer_puis_alerter(

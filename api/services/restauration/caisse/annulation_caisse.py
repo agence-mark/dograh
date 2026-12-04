@@ -9,7 +9,6 @@ vide) n'a pas encore reçu l'envoi : on réessaie.
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from typing import Any
 
@@ -17,18 +16,16 @@ from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import commande_complete
 from api.db.bases_clients.restauration_commun import Connexion
 from api.services.restauration.caisse.envoi_caisse import (
-    DELAI_DU_SECOURS,
     TENTATIVES_MAX,
     TEXTES_D_ALERTE,
     Secours,
     allergie_de_l_alerte,
     au_portail,
+    courriel_de_l_alerte,
     identite_de_la_commande,
     l_heure_promise_est_proche,
     ligne_d_allergie,
     marquer_puis_alerter,
-    noter_le_courriel,
-    sans_lever,
     secours_par_defaut,
 )
 from api.services.restauration.caisse.prises.prise import GesteNonPermis, Prise
@@ -123,8 +120,8 @@ async def _alerter(
     bilan: Any = await _echelle(connexion, organization_id, etablissement_id, commande, raison, TEXTES_D_ALERTE[raison].sms, cle, allergie)  # F51 : le SMS de la table
     # F48 : le journal dit de quelle alerte il s'agit (l'échouée tenue par la caisse n'est pas une annulation)
     logger.info(f"[.mark] Order {numero}: {'failed order held by the till' if echouee else 'cancellation'} rescue ladder {bilan}")
-    courriel_parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the cancellation rescue message")
-    await noter_le_courriel(connexion, alerte_id, courriel_parti)
+    courriel_parti = await courriel_de_l_alerte(connexion, etablissement_id, organization_id, secours, sujet, texte, alerte_id, panne=False,
+                                                quoi=f"Order {numero}: the cancellation rescue message")  # P14 : au restaurant s'il a allumé le courriel
     return alerte_id is not None or courriel_parti or bilan["sms"] > 0
 
 
