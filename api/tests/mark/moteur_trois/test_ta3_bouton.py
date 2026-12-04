@@ -397,3 +397,45 @@ async def test_sans_chiffre_rien_n_est_dit_zero(db_session, seconde_base, sans_p
         assert "chiffre" in ligne and ligne["chiffre"] is None, ligne
     zone = next(z for z in _type(lue, "livraison")["par_zone"] if z["zone_id"] == sans)
     assert (zone["delai_zone"], zone["annonce"]) == (None, None), zone
+
+
+# --------------------------------------------------------------------------------------------------------------------------------- reprise 3 (coordinateur, 04/12 16 h 1x)
+
+
+async def _contrainte_du_delai(c) -> list[str]:
+    return sorted(
+        r["d"] for r in await c.fetch(
+            "SELECT pg_get_constraintdef(k.oid) AS d FROM pg_constraint k JOIN pg_class t ON t.oid = k.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "WHERE n.nspname = 'mark' AND t.relname = 'resto_reglage_type' AND k.contype = 'c' AND pg_get_constraintdef(k.oid) LIKE '%delai_annonce%'"
+        )
+    )
+
+
+async def test_migration_074_un_zero_enregistre_devient_vide(base_prete):  # noqa: F811
+    """Piège 38 et TA-8 (coordinateur, 04/12 16 h 1x) : un 0 déjà enregistré dans ``delai_annonce`` (la 026 accepte ``>= 0``) devient NULL à la montée de la 074,
+    et la base refuse 0 ensuite ; la descente remet la contrainte d'origine (``>= 0``) et les NULL restent NULL. Un restaurant qui avait 0 entend « le
+    restaurant vous confirmera l'heure », jamais « dans zéro minute »."""
+    import asyncpg
+    import pytest
+
+    c = await schema.connecter_proprietaire(base_prete)
+    try:
+        await _jouer(c, f"{RETRAIT:03d}-descente.sql")
+        origine = await _contrainte_du_delai(c)
+        site = await c.fetchval(
+            "WITH e AS (INSERT INTO mark.entreprise (raison_sociale) VALUES ('E') RETURNING id) "
+            "INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'z', 'z', 'Europe/Paris' FROM e RETURNING id"
+        )
+        await c.execute("INSERT INTO mark.resto_reglage_type (site_id, type, delai_annonce) VALUES ($1, 'emporter', 0), ($1, 'sur_place', 25)", site)
+        assert await schema.appliquer_migrations(c) == [RETRAIT]
+        lus = {r["type"]: r["delai_annonce"] for r in await c.fetch("SELECT type, delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1", site)}
+        assert lus == {"emporter": None, "sur_place": 25}, lus
+        with pytest.raises(asyncpg.CheckViolationError):
+            async with c.transaction():
+                await c.execute("UPDATE mark.resto_reglage_type SET delai_annonce = 0 WHERE site_id = $1 AND type = 'sur_place'", site)
+        await _jouer(c, f"{RETRAIT:03d}-descente.sql")
+        assert await _contrainte_du_delai(c) == origine  # la contrainte d'origine revient
+        assert await c.fetchval("SELECT delai_annonce FROM mark.resto_reglage_type WHERE site_id = $1 AND type = 'emporter'", site) is None  # le NULL reste NULL
+        assert await schema.appliquer_migrations(c) == [RETRAIT]
+    finally:
+        await c.close()
