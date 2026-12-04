@@ -36,6 +36,12 @@ from api.tests.mark.equipe_commun import sans_preparation_des_organisations  # n
 from api.tests.mark.test_base_client import base_essai, base_prete  # noqa: F401
 from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
 from api.tests.mark.test_restauration_reservation import salle  # noqa: F401
+from api.tests.mark.partie_1.aides_canaux_du_restaurant import sms_et_courriel_allumes  # noqa: F401  -- P14 : décor, voir pytestmark
+
+# P14 (00-principes, décision du coordinateur du 04/12 04 h 04, migration 072) : SMS et courriel au restaurant sont éteints par défaut. Ces tests visent autre chose
+# que ce réglage et lisent le courriel ou le SMS au restaurant : le site les a allumés (décor, règle 2). Le réglage est prouvé par
+# ``test_cloture_l3_p14_sms_et_courriel_au_restaurant.py``.
+pytestmark = pytest.mark.usefixtures("sms_et_courriel_allumes")
 
 MIGRATIONS = Path(schema.__file__).parent / "migrations"
 

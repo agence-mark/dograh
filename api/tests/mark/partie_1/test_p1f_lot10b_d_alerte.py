@@ -274,7 +274,7 @@ async def test_annulation_perdue_et_echouee_partent_avec_leur_raison_et_le_sms_d
     monkeypatch.setattr(AN, "commande_complete", commande_complete)
     monkeypatch.setattr(AN, "au_portail", portail)
     monkeypatch.setattr(AN, "secours_de_la_commande", echelle)
-    monkeypatch.setattr(AN, "noter_le_courriel", courriel)
+    monkeypatch.setattr(EC, "noter_le_courriel", courriel)  # P14 (décor) : l'état du courriel est noté par envoi_caisse.courriel_de_l_alerte, plus par annulation_caisse
     assert await AN._alerter(_Connexion(), 7, 3, commande_d_essai()["numero"], 5, secours, raison) is True
     assert vu == {"portail": raison, "echelle": (raison, EC.TEXTES_D_ALERTE[raison].sms)}, vu
 
