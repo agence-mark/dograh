@@ -25,6 +25,7 @@ class Source(Protocol):
     libelles_des_moyens: dict[str, str]  # le mot que l'appelant entend pour chaque moyen de règlement (« en espèces »)
     moyens_reserves_au_mode: dict[str, Any]  # M90 : {moyen: modes} ; un moyen absent vaut pour tous les modes (vide si la source n'en réserve aucun)
     champs_du_greffier: dict[str, tuple[str, ...]]  # les champs de la fiche que la commande joint à sa note (``{"note": (...)}``) ; vide sinon
+    lieu: Any  # le site servi (``lieu.etablissement_id``) : la demande non réglée et la prête retrouvée le notent pour que l'alerte de fin d'appel parte à CE site (DS-4, 03-envoi-et-alertes)
 
     def exige_une_zone(self, mode: str) -> bool: ...
 
