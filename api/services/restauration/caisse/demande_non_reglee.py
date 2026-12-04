@@ -22,6 +22,7 @@ from api.db.bases_clients import connexion as base_client
 from api.db.bases_clients.connexion import BaseClientIndisponible, NomDeBaseInvalide
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_commande import commande_complete
+from api.db.bases_clients.restauration_commun import PANNES_DE_BASE
 from api.db.bases_clients.restauration_reglage import reglages_du_module
 from api.services.base_client import rattachement
 from api.services.commande import contrat
@@ -177,28 +178,42 @@ async def _l_allergie_sans_base(organization_id: int, prete: dict, allergie: str
 
 async def _alerter_l_allergie_de_la_prete(c: Any, organization_id: int, run_id: Any, prete: dict, allergie: str, telephone: str, cle: _CleDeFin) -> None:
     """L'allergie dite sur une commande prête : alerte ``allergie_non_transmise`` (courriel ET SMS), une fois par appel, par commande et par allergie (DS-3 : la marque ``resto_alerte``, 067 : la fin rejouée
-    n'alerte pas deux fois). Base qui ne répond pas, OU qui répond puis lève (lecture des sites, pose de la marque : A-3 suite 2) : la même panne, le courriel part seul, sans la commande jointe, sous la clé de la fin.
+    n'alerte pas deux fois). Base qui ne répond pas, OU qui répond puis lève (lecture des sites, pose de la marque : A-3 suite 2) : la même panne, le courriel part seul, sans la commande jointe, sous la clé de la fin. Une erreur de notre code (pas la base) : la même alerte (rien de perdu), journal « code error » à part (F37).
     Une marque posée puis défaite par la porte laisse la fin rejouée alerter ; la marque DS-3 d'une alerte partie ne lève jamais (sa confirmation est avalée plus bas) : pas de doublon."""
     if c is not None:
         try:
             await alerter_l_allergie_de_l_appel(c, organization_id, str(run_id), str(prete["numero"]), allergie)
             return
-        except Exception:  # noqa: BLE001 -- une panne de base sur le chemin de l'allergie n'est jamais tue : c'est la panne « base illisible »
+        except (BaseClientIndisponible, *PANNES_DE_BASE):  # une panne de base sur le chemin de l'allergie n'est jamais tue : c'est la panne « base illisible »
             logger.exception(f"[.mark] Call {run_id}: the database failed on its allergy alert, alerted as unreadable")
+        except Exception:  # noqa: BLE001 -- F37 (faibles du lot 3) : une erreur de NOTRE code, pas la base : la même alerte part (rien de perdu), le journal la dit à part
+            logger.exception(f"[.mark] Call {run_id}: a code error (not the database) on its allergy alert, alerted as unreadable all the same")
     await _l_allergie_sans_base(organization_id, prete, allergie, telephone, cle)
+
+
+def _cle_sans_organisation(run_id: Any, demande: dict | None, prete: dict | None) -> _CleDeFin | None:
+    """La clé « .mark prévenu une fois » d'une fin sans organisation : celle de l'appel ; sans identifiant d'appel (F35, faibles du lot 3), celle tirée de la fiche : le site, la raison
+    et l'heure de la demande (``le``), ou, pour l'allergie d'une prête sans demande, le numéro de la prête. Rien de tout cela : aucune clé (prévenu à chaque fin, jamais tu)."""
+    if run_id:
+        return _CleDeFin({"raison": "sans_organisation", "etablissement_id": "-"}, run_id)
+    if demande is not None and demande.get("le"):
+        return _CleDeFin({"raison": f"sans_organisation:{demande['raison']}", "etablissement_id": demande.get("etablissement_id")}, f"sans-id:{demande['le']}")
+    if prete is not None and prete.get("numero"):
+        return _CleDeFin({"raison": "sans_organisation:allergie_non_transmise", "etablissement_id": prete.get("etablissement_id")}, f"sans-id:{prete['numero']}")
+    return None
 
 
 async def _prevenir_mark_d_une_fin_sans_organisation(organization_id: Any, run_id: Any, demande: dict | None, prete: dict | None) -> None:
     """A-3 suite (03-envoi-et-alertes § A et B, décision du 03/12) : l'appel a fini sans organisation (ou sans identifiant) alors qu'il laissait une demande ou une allergie à dire : le
-    restaurant ne peut pas être prévenu, c'est une panne de notre code : .mark seul, UNE fois (clé par appel ; sans identifiant, aucune clé : une fois par fin). Ne lève jamais."""
+    restaurant ne peut pas être prévenu, c'est une panne de notre code : .mark seul, UNE fois (``_cle_sans_organisation``). Ne lève jamais."""
     from api.services.apres_appel import notification
 
-    cle = _CleDeFin({"raison": "sans_organisation", "etablissement_id": "-"}, run_id) if run_id else None
+    cle = _cle_sans_organisation(run_id, demande, prete)
     if cle is not None and not await cle.prendre():
         return
     quoi = (demande or {}).get("raison") or "allergie_non_transmise"
-    sujet = "Fin d'appel sans organisation : une demande n'a pas pu être dite au restaurant / call ended without its organization"
     sans, without = ("sans organisation", "without its organization") if not organization_id else ("sans identifiant", "without an id")
+    sujet = f"Fin d'appel {sans} : une demande n'a pas pu être dite au restaurant / call ended {without}"  # F36 : le sujet dit la même chose que le texte
     texte = (f"Un appel ({run_id or 'sans identifiant'}) a fini {sans} : sa demande non réglée ({quoi}) n'a pas pu être dite au restaurant. C'est une erreur de .mark.\n"
              f"A call ({run_id or 'no id'}) ended {without}: its unsettled request ({quoi}) could not be told to the restaurant. This is a .mark error.\n")
     if not await sans_lever(notification.notifier(None, sujet, texte, portee="mark"), f"Call {run_id}: telling .mark about a call without organization") and cle is not None:
