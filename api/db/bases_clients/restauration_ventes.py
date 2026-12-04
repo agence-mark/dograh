@@ -25,7 +25,7 @@ REQUETE_DES_VENTES = (
     "SELECT l.code_caisse, sum(l.quantite)::int AS n "
     "FROM mark.resto_commande_ligne l JOIN mark.resto_commande c ON c.site_id = l.site_id AND c.numero = l.numero "
     "WHERE c.site_id = $1 AND c.cree_le >= $2 AND c.cree_le <= $3 AND c.statut <> ALL($4::text[]) AND NOT l.offerte "
-    "AND (SELECT min(p.cree_le) FROM mark.resto_commande p WHERE p.site_id = $1) <= $2 "
+    "AND (SELECT min(p.cree_le) FROM mark.resto_commande p WHERE p.site_id = $1) < $2 "  # CO-6 : PLUS de N semaines (borne stricte, 04/12 12 h 42)
     # Décision du coordinateur (04/12 12 h 28) : l'ancienne n'est écartée que si la neuve qui la remplace compte elle-même (neuve en échec : l'ancienne compte)
     "AND NOT EXISTS (SELECT 1 FROM mark.resto_commande r WHERE r.site_id = c.site_id AND r.remplace = c.numero AND r.statut <> ALL($4::text[])) "
     "GROUP BY l.code_caisse"
@@ -34,7 +34,7 @@ REQUETE_DES_VENTES = (
 
 async def meilleures_ventes(connexion: asyncpg.Connection, etablissement_id: int, moment: datetime) -> dict[str, int]:
     """``{code_caisse: quantité}`` vendue sur les N dernières semaines avant ``moment`` (réglage ``meilleure_vente_semaines``) ; ``{}`` tant que la première
-    commande du site a moins de N semaines. Lue une fois par appel (``stable``), à chaque lecture hors d'un appel."""
+    commande du site n'a pas PLUS de N semaines (pile N semaines : ``{}``). Lue une fois par appel (``stable``), à chaque lecture hors d'un appel."""
 
     async def lire() -> dict[str, int]:
         semaines = (await reglages_du_module(connexion, etablissement_id))["meilleure_vente_semaines"]
