@@ -109,7 +109,7 @@ def _empreinte(*morceaux: Any) -> str:
     return hashlib.sha256(json.dumps(morceaux, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
-def _personnes_dites(n: int) -> str:
+def personnes_dites(n: int) -> str:
     return f"{nombre_en_lettres(n)} personne" + ("s" if n > 1 else "")
 
 
@@ -547,7 +547,7 @@ async def retrouver_une_reservation(source: Source, etat: dict[str, Any], appela
         etat["cible"] = liste[0]["numero"]
         faits = {"reservation": _resume(liste[0])}
         return _r("OK", faits)
-    dites = [f"{r['quand_dit']}, pour {_personnes_dites(r['personnes'])}" for r in liste]
+    dites = [f"{r['quand_dit']}, pour {personnes_dites(r['personnes'])}" for r in liste]
     faits = {"candidats": [{**_resume(r), "debut": r.get("debut"), "dit": d} for r, d in zip(liste, dites)]}
     return _r("AMBIGU", faits, manque="reservation")
 
@@ -574,7 +574,7 @@ def choisir_le_candidat(candidats: list[dict[str, Any]], valeurs: list[str] | No
                 debut = datetime.fromisoformat(debut)
             except ValueError:
                 debut = None
-        jetons = set(norm(f"{c.get('quand_dit', '')} {c.get('prenom') or ''} {_personnes_dites(c['personnes'])} {c['personnes']}").split())
+        jetons = set(norm(f"{c.get('quand_dit', '')} {c.get('prenom') or ''} {personnes_dites(c['personnes'])} {c['personnes']}").split())
         if isinstance(debut, datetime):
             jetons |= {str(debut.day), f"{debut.hour}h"}
         scores.append([len(mots & jetons), c])

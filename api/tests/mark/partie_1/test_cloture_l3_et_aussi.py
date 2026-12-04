@@ -407,8 +407,8 @@ async def test_l3_o_au_clavier_la_transmission_de_fin_est_ecrite_dans_la_fiche_f
     en_base = copy.deepcopy(essai.fiche_de_l_appel)  # écrit à la fin du dernier tour
     en_base["autre_variable"] = "gardée"
     session = SimpleNamespace(checkpoint={"gathered_context": essai.fiche_de_l_appel}, session_data={}, workflow_run=SimpleNamespace(gathered_context=en_base, usage_info={}))
-    issue = T.crochets.issue_de_fin(T._fiche_de_la_partie(session))  # la transmission de fin, dans la copie du point de reprise
-    ecrit = T._build_text_chat_completion_write(text_session=session, completed_at=datetime.now(UTC), disposition="user_hangup", mapped_disposition="user_hangup", extracted={}, issue=issue)
+    issue = T.crochets.issue_de_fin(T.fiche_de_la_partie(session))  # la transmission de fin, dans la copie du point de reprise
+    ecrit = T.build_text_chat_completion_write(text_session=session, completed_at=datetime.now(UTC), disposition="user_hangup", mapped_disposition="user_hangup", extracted={}, issue=issue)
     final = {**en_base, **ecrit["gathered_context"]}  # ce que fait la base
     demandes = [x for x in rappels.rappels_de(final) if rappels.origine(x) == rappels.ORIGINE_RESERVATION]
     assert len(demandes) == 2 and any("lundi" in x["objet"] for x in demandes) and any("dimanche" in x["objet"] for x in demandes), demandes

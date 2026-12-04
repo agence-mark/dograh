@@ -152,7 +152,7 @@ def fin_de_session(monkeypatch):
     monkeypatch.setattr(service, "extract_text_chat_final_variables", AsyncMock(return_value={}))
     monkeypatch.setattr(service, "extract_text_chat_final_disposition", AsyncMock(return_value=None))
     monkeypatch.setattr(service, "map_disposition", AsyncMock(return_value=None))
-    monkeypatch.setattr(service, "_build_text_chat_completion_write", lambda **_k: {})
+    monkeypatch.setattr(service, "build_text_chat_completion_write", lambda **_k: {})
     monkeypatch.setattr(service.db_client, "complete_workflow_run_text_session", ecrire)
     monkeypatch.setattr(service, "_upload_text_chat_transcript", AsyncMock())
     monkeypatch.setattr(service, "_enqueue_text_chat_completion", AsyncMock())

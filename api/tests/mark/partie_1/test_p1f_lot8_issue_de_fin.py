@@ -82,7 +82,7 @@ async def _issue_au_clavier(fiche: dict, monkeypatch, classement: str | None = N
     monkeypatch.setattr(service, "extract_text_chat_final_variables", AsyncMock(return_value={}))
     monkeypatch.setattr(service, "extract_text_chat_final_disposition", classe)
     monkeypatch.setattr(service, "map_disposition", AsyncMock(return_value=None))
-    monkeypatch.setattr(service, "_build_text_chat_completion_write", lambda **kwargs: ecrit.update(kwargs) or {})
+    monkeypatch.setattr(service, "build_text_chat_completion_write", lambda **kwargs: ecrit.update(kwargs) or {})
     monkeypatch.setattr(service.db_client, "complete_workflow_run_text_session", AsyncMock())
     monkeypatch.setattr(service, "_upload_text_chat_transcript", AsyncMock())
     monkeypatch.setattr(service, "_enqueue_text_chat_completion", AsyncMock())
