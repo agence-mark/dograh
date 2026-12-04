@@ -1542,7 +1542,7 @@ def _noter_la_demande_non_reglee(f: LaFiche, raison: str, cases: Iterable[str] =
 def noter_la_demande_non_reglee(ctx: Any, source: Any, raison: str, cases_demandees: dict[str, Any] | None = None) -> None:
     """La note de la demande non réglée, pour toute porte qui a la fiche de l'appel et la source (DS-4 : la porte du service note aussi une commande introuvable). Même écriture partout."""
     visee = ctx.fiche.get(contrat.CLE_COMMANDE_VISEE)
-    lieu = getattr(source, "lieu", None)
+    lieu = source.lieu  # membre déclaré de la ``Source`` : jamais lu en silence comme ``None`` (R1)
     avant = ctx.fiche.get(contrat.CLE_DEMANDE_NON_REGLEE) or {}
     demande = {**(avant.get("demande") or {} if avant.get("raison") == raison else {}), **(cases_demandees or {})}
     ctx.fiche[contrat.CLE_DEMANDE_NON_REGLEE] = {
@@ -1590,7 +1590,7 @@ def _noter_la_prete_retrouvee(f: LaFiche, numero: str, numero_court: str, ou_en_
     """10B-d (A1) : la commande retrouvée est prête : son numéro est gardé dans la fiche de l'appel (sans jamais être relâché par « laissez ») pour qu'une allergie dite dans l'appel
     arrive à la cuisine. Une autre commande retrouvée ensuite, non prête, remplace cette note."""
     fiche_de_l_appel = f.ctx.fiche
-    lieu = getattr(f.source, "lieu", None)
+    lieu = f.source.lieu
     if ou_en_est != "prete":
         fiche_de_l_appel.pop(contrat.CLE_PRETE_RETROUVEE, None)
         return

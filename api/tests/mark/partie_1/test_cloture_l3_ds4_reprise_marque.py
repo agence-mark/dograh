@@ -15,7 +15,7 @@ from datetime import datetime
 
 from api.services.apres_appel.rappels import CLE_RAPPEL
 from api.services.commande import contrat as K
-from api.services.commande.porte import noter_la_demande_non_reglee
+from api.services.commande.porte import noter_la_demande_non_reglee, ouvrir_la_source
 from api.services.equipe.transferts_humains import CLE as CLE_TRANSFERTS
 from api.tests.mark.partie_1.test_cloture_l3_v7_grands_groupes import MOTS, NUMERO_DU_RESTAURANT, QUATORZE, _essai, _grande_salle, _occuper_la_grande_table
 from api.tests.mark.partie_1.test_cloture_l3_v7_suites import _transfert_par_l_outil
@@ -25,9 +25,15 @@ from api.tests.mark.test_restauration_reservation import salle  # noqa: F401
 MARQUE = "transfert_propose"
 
 
-def _noter_introuvable(essai) -> dict:
-    """La note que la porte de la commande écrit à la seconde recherche vaine (le numéro de transfert de l'appel est réglé : « transfert possible »)."""
-    noter_la_demande_non_reglee(essai.ctx, None, "introuvable")
+async def _noter_introuvable(essai, source=None) -> dict:
+    """La note que la porte de la commande écrit à la seconde recherche vaine (le numéro de transfert de l'appel est réglé : « transfert possible »).
+    Décor : la note est écrite avec une vraie source du site de l'appel (son ``lieu`` est un membre déclaré de la ``Source`` ; une source absente ne s'y lit plus comme « aucun site ») :
+    celle que l'essai tient (``source``), sinon celle que la porte de la commande ouvre."""
+    if source is not None:
+        noter_la_demande_non_reglee(essai.ctx, source, "introuvable")
+        return essai.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]
+    async with ouvrir_la_source(essai.ctx) as source:
+        noter_la_demande_non_reglee(essai.ctx, source, "introuvable")
     return essai.fiche_de_l_appel[K.CLE_DEMANDE_NON_REGLEE]
 
 
@@ -36,7 +42,7 @@ async def test_une_reservation_apres_un_introuvable_son_transfert_rate_garde_son
     await _grande_salle(salle)
     await _occuper_la_grande_table(salle)
     essai = _essai(salle, monkeypatch)
-    _noter_introuvable(essai)
+    await _noter_introuvable(essai, source=essai.source)
     r = await essai.tour(MOTS, **QUATORZE)
     assert r["raison"] == "grand_groupe_sans_place" and "transf" in r["a_faire"], r
     entendu = await _transfert_par_l_outil(essai, monkeypatch)
@@ -48,7 +54,7 @@ async def test_note_eteinte_par_un_transfert_decroche_un_autre_transfert_rate_ga
     """DS-5 : un transfert décroché APRÈS la note l'a éteinte (le restaurant l'a eue en direct). Un renvoi raté ensuite ne s'appuie plus sur elle : sa demande à rappeler est écrite."""
     e = await essai_de()
     e.ctx.appel["numero_transfert"] = NUMERO_DU_RESTAURANT
-    note = _noter_introuvable(e)
+    note = await _noter_introuvable(e)
     apres = (datetime.fromisoformat(note["le"]) + timedelta(seconds=5)).isoformat()
     e.fiche_de_l_appel[CLE_TRANSFERTS] = [{"le": apres, "cible": "numero:***", "issue": "decroche"}]
     entendu = await _transfert_par_l_outil(e, monkeypatch, "refuse")
@@ -60,7 +66,7 @@ async def test_le_renvoi_rate_de_la_demande_notee_consomme_la_marque_et_n_ecrit_
     """DS-4 reste juste : introuvable, transfert raté : une alerte (la demande reste notée), aucun rappel en plus, « la demande est notée » ; la marque est consommée."""
     e = await essai_de()
     e.ctx.appel["numero_transfert"] = NUMERO_DU_RESTAURANT
-    note = _noter_introuvable(e)
+    note = await _noter_introuvable(e)
     assert note.get(MARQUE) is True, note
     entendu = await _transfert_par_l_outil(e, monkeypatch, "refuse")
     assert not e.fiche_de_l_appel.get(CLE_RAPPEL), e.fiche_de_l_appel.get(CLE_RAPPEL)
@@ -71,7 +77,7 @@ async def test_le_renvoi_rate_de_la_demande_notee_consomme_la_marque_et_n_ecrit_
 async def test_sans_numero_de_transfert_la_note_ne_porte_pas_de_marque(essai_de):
     """La porte ne donne pas « transfert possible » (aucun numéro réglé) : pas de marque, l'alerte part seule à la fin."""
     e = await essai_de()
-    assert MARQUE not in _noter_introuvable(e)
+    assert MARQUE not in await _noter_introuvable(e)
 
 
 # --------------------------------------------------------------------------- faibles de l'audit : la porte du service
@@ -103,7 +109,7 @@ async def test_la_porte_du_service_efface_la_note_quand_la_commande_est_retrouve
     e1, _, _ = await premiere_commande(essai_de)
     e2 = await second_appel(e1)
     e2.ctx.appel.update(numero_transfert=NUMERO_DU_RESTAURANT, version_du_gabarit=7)
-    _noter_introuvable(e2)
+    await _noter_introuvable(e2)
     e2.dit("pour ma commande de tout à l'heure")
     await porte_du_service.executer_la_fiche_du_service({"retrouver_une_commande_enregistree": {}, "a_dire": "x"}, e2.ctx)
     assert K.CLE_DEMANDE_NON_REGLEE not in e2.fiche_de_l_appel, e2.fiche_de_l_appel
