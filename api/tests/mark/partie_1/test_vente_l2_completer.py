@@ -56,9 +56,12 @@ def _produit(ref: str, nom: str, categorie: str, prix: int, code: str, **plus) -
             "declinaisons": [{"id": f"{ref}-U", "nom": "Unique", "code_caisse": code, "prix": prix, "disponibilite": None}], "groupes": [], **plus}
 
 
-def _carte() -> dict:
-    """Casa Italia et ses rôles, plus (décor du test) : les burgers en plat ``principal``, une rubrique d'accompagnements (frites)."""
+def _carte(sans_menu_du_midi: bool = False) -> dict:
+    """Casa Italia et ses rôles, plus (décor du test) : les burgers en plat ``principal``, une rubrique d'accompagnements (frites). ``sans_menu_du_midi`` : sans le
+    Menu Entreprise (pizza et boisson), pour juger le supplément et le silence sans formule (C12 la propose aussi sur la boisson : R-G de L4-7)."""
     carte = copy.deepcopy(carte_de("casa-italia"))
+    if sans_menu_du_midi:
+        carte["formules"] = [f for f in carte["formules"] if f["nom"] != "Menu Entreprise"]
     for c in carte["categories"]:
         if c["id"] == "burgers":
             c["role"] = "principal"
@@ -150,7 +153,7 @@ async def test_formule_acceptee_remplace_la_ligne(essai_de):
     await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
     assert [l["nom"] for l in e.p["lignes"]] == ["Menu Entreprise"], e.p["lignes"]
     assert _q(e).get("type") == "etape", (_q(e), e.retours[-1])
-    await e.tour("un orangina", reponse={"question_id": _q(e)["id"], "sens": "accepte", "valeurs": ["Orangina"]})
+    await e.tour("un orangina", reponse={"question_id": _q(e)["id"], "valeurs": ["Orangina"]})  # une étape se répond dans valeurs (B4, M9)
     chiffre = await moteur.chiffrer_le_panier(e.source, e.p, moteur.Reglages())
     assert chiffre.faits["sous_total"] == 1190 and len(chiffre.faits["lignes"]) == 1, chiffre.faits
     assert e.p["ventes"]["completer"]["reponse"] == "oui" and e.p["ventes"]["completer"]["montant"] == 100, e.p["ventes"]  # 11,90 € - 10,90 € (C22)
@@ -159,7 +162,7 @@ async def test_formule_acceptee_remplace_la_ligne(essai_de):
     await AC.premier_article(rate)
     rate.p["proposition_en_plus"]["idees"][0].update({"ref": "F-INCONNUE", "nom": "Formule inconnue"})
     await rate.tour("oui", reponse={"question_id": _q(rate)["id"], "sens": "accepte"})
-    assert [l["nom"] for l in rate.p["lignes"]] == ["Margherita"] and rate.p["lignes"][0].get("variante", "Normale") == "Normale", rate.p["lignes"]
+    assert [l["nom"] for l in rate.p["lignes"]] == ["Margherita Normale"], rate.p["lignes"]
 
 
 # --------------------------------------------------------------------------------------------------------------------------- E14 à E16 : boisson, supplément, silence
@@ -176,7 +179,7 @@ async def test_boisson_oui_seul_garde_la_question(essai_de):
     assert len(e.p["lignes"]) == 1 and _q(e).get("id") == q["id"] and _q(e).get("type") == "proposition", (e.p["lignes"], _q(e), r)
     assert e.p["ventes"]["completer"]["reponse"] is None
     await e.tour("oui, un orangina", reponse={"question_id": q["id"], "sens": "accepte", "valeurs": ["Orangina"]})
-    assert sorted(l["nom"] for l in e.p["lignes"]) == ["Margherita", "Orangina"] and _q(e).get("type") != "proposition", e.p["lignes"]
+    assert sorted(l["nom"] for l in e.p["lignes"]) == ["Margherita Mega", "Orangina"] and _q(e).get("type") != "proposition", e.p["lignes"]
     assert (e.p["ventes"]["completer"]["reponse"], e.p["ventes"]["completer"]["montant"]) == ("oui", 200), e.p["ventes"]
 
 
@@ -184,28 +187,28 @@ async def test_supplement_une_ou_plusieurs_cibles(essai_de):
     """E15 (D5, C15) : la pizza et sa boisson : « Un supplément dessus ? » (trois idées) ; « Champignons. » : sur la pizza. Deux pizzas : « sur l'une des pizzas ? » ;
     « Mozzarella. » sans pizza nommée : la question reste avec les lignes possibles ; « Mozzarella sur la regina. » : sur la regina. Un supplément déjà choisi dans
     le groupe : rien de proposé."""
-    e = await _avec_vente(essai_de)
+    e = await _avec_vente(essai_de, _carte(sans_menu_du_midi=True))
     await e.tour("une margherita mega et un orangina", ajouter=[MARGHERITA_MEGA, ORANGINA])
     q = _q(e)
     assert e.p["proposition_en_plus"]["geste"] == "supplement" and q.get("idees") == ["Mozzarella", "Jambon", "Champignons"], (q, e.retours[-1])
     assert e.p["proposition_en_plus"]["sur_l_une_des"] is False and _cles(e.retours[-1], "sur_l_une_des") == [False], e.retours[-1]
     await e.tour("oui, des champignons", reponse={"question_id": q["id"], "sens": "accepte", "valeurs": ["Champignons"]})
-    pizza = next(l for l in e.p["lignes"] if l["nom"] == "Margherita")
+    pizza = next(l for l in e.p["lignes"] if l["nom"].startswith("Margherita"))
     assert [c.get("nom") for c in pizza["choix"] if isinstance(c, dict)] == ["Champignons"], pizza
     assert e.p["ventes"]["completer"]["reponse"] == "oui" and e.p["ventes"]["completer"]["montant"] == 100, e.p["ventes"]
 
-    deux = await _avec_vente(essai_de)
+    deux = await _avec_vente(essai_de, _carte(sans_menu_du_midi=True))
     await deux.tour("une margherita mega, une regina mega et un orangina", ajouter=[MARGHERITA_MEGA, {"article": "regina", "quantite": 1, "variante": "Mega"}, ORANGINA])
     q = _q(deux)
     assert deux.p["proposition_en_plus"]["sur_l_une_des"] is True and len(deux.p["proposition_en_plus"]["cibles"]) == 2, deux.p["proposition_en_plus"]
     r = await deux.tour("oui, mozzarella", reponse={"question_id": q["id"], "sens": "accepte", "valeurs": ["Mozzarella"]})
     assert _q(deux).get("id") == q["id"] and all(not l.get("choix") for l in deux.p["lignes"]), (_q(deux), deux.p["lignes"])
-    assert [sorted(x) for x in _cles(r, "lignes_possibles")] == [["Margherita", "Regina"]], r
+    assert [sorted(x) for x in _cles(r, "lignes_possibles")] == [["Margherita Mega", "Regina Mega"]], r
     await deux.tour("sur la regina", reponse={"question_id": q["id"], "sens": "accepte", "valeurs": ["Mozzarella", "Regina"]})
-    regina = next(l for l in deux.p["lignes"] if l["nom"] == "Regina")
+    regina = next(l for l in deux.p["lignes"] if l["nom"].startswith("Regina"))
     assert [c.get("nom") for c in regina["choix"] if isinstance(c, dict)] == ["Mozzarella"], deux.p["lignes"]
 
-    deja = await _avec_vente(essai_de)
+    deja = await _avec_vente(essai_de, _carte(sans_menu_du_midi=True))
     await deja.tour("une margherita mega jambon et un orangina", ajouter=[{**MARGHERITA_MEGA, "supplements": ["Jambon"]}, ORANGINA])
     assert _q(deja).get("type") != "proposition" and not deja.p.get("ventes"), deja.retours[-1]
 
@@ -213,7 +216,7 @@ async def test_supplement_une_ou_plusieurs_cibles(essai_de):
 async def test_rien_propose_sans_vrai_trou(essai_de):
     """E16 (D3) : Client « Une margherita mega avec du jambon et un Orangina. » : pas de formule (la Mega), la boisson est là, le supplément est pris : aucune
     question, aucune famille consommée, aucune trace."""
-    e = await _avec_vente(essai_de)
+    e = await _avec_vente(essai_de, _carte(sans_menu_du_midi=True))
     await e.tour("une margherita mega jambon et un orangina", ajouter=[{**MARGHERITA_MEGA, "supplements": ["Jambon"]}, ORANGINA])
     assert _q(e).get("type") != "proposition" and not e.p.get("ventes") and "proposition_en_plus" not in e.p, e.retours[-1]
     assert await _trous(e) == []
@@ -337,7 +340,8 @@ async def test_idees_sans_le_refuse_du_conseil_et_meilleure_vente_d_abord(essai_
     e = await essai_de(carte=_carte())
     await poser(e.monde.c, e.monde.a, timedelta(weeks=6), [("PIZ-MARGHERITA-NORMALE", 1)])  # l'historique dépasse les 4 semaines du réglage
     await poser(e.monde.c, e.monde.a, timedelta(weeks=1), [("BOI-FANTA-CITRON-33-CL", 5), ("BOI-SCHWEPPES-33-CL", 2)])
-    await e.monde.c.execute("INSERT INTO mark.resto_surcouche (site_id, objet, ref, etoile) VALUES ($1, 'produit', 'P-BOISSONS-ORANGINA', true)", e.monde.a)
+    await e.monde.c.execute("UPDATE mark.resto_surcouche SET etoile = true WHERE site_id = $1 AND objet = 'produit' AND ref = 'P-BOISSONS-ORANGINA'", e.monde.a)  # le cœur
+    assert await e.monde.c.fetchval("SELECT count(*) FROM mark.resto_surcouche WHERE site_id = $1 AND ref = 'P-BOISSONS-ORANGINA' AND etoile", e.monde.a) == 1
     await AC.a_emporter(e)
     await e.tour("une margherita mega", ajouter=[MARGHERITA_MEGA])
     assert _idees(e) == ["Fanta Citron", "Orangina", "Coca-Cola"], _idees(e)

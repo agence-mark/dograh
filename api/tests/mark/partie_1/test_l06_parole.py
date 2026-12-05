@@ -221,6 +221,9 @@ async def test_recapitulatif_dit_par_le_code(essai_de):
     if q.get("type") == "proposition":
         await e.tour("non merci", reponse={"question_id": q["id"], "sens": "refuse"})
     r = await e.tour("c'est tout", c_est_tout=True)
+    q = CONV.question_de(e.p) or {}
+    if q.get("type") == "proposition":  # décor, L4-7 (F13, V-1) : la question de fin (deux desserts), refusée ; la relecture naît à ce tour
+        r = await e.tour("non merci", reponse={"question_id": q["id"], "sens": "refuse"})
     total = (e.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}).get("suffixe")
     assert (CONV.question_de(e.p) or {}).get("type") == "relecture" and total, r
     d = PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": "Parfait, je vous relis la commande."})

@@ -103,8 +103,13 @@ class Source(Protocol):
         """Les offres que ces lignes chiffrées atteignent ou presque (lot 26, M25) : ``{ref, nom, phrase, etat: "atteinte"|"presque", manque, proposition, choix}``.
         Une source qui n'en a pas rend une liste vide."""
 
-    async def proposer_en_plus(self, mode: str, lignes: list[dict[str, Any]], avec_offre: bool = True) -> dict[str, Any] | None:
-        """UN article précis à proposer en plus (lot 26, M25) : ``{nom, prix, raison, choix, ...}`` ou ``None`` : jamais une phrase générique."""
+    async def trous_de_vente(self, mode: str, lignes: list[dict[str, Any]], quand: str, *, servi_le: datetime | None = None,
+                             avec_offre: bool = True, exclues: set[str] | frozenset[str] = frozenset()) -> list[dict[str, Any]]:
+        """L4-7 (fiche de la vente additionnelle, lot 2) : la liste ordonnée des trous de ces lignes chiffrées au moment ``quand`` (``article`` : juste après
+        un article ; ``fin`` : « c'est tout »), chacun ``{famille, geste, quand, idees: [{ref, nom, code, prix, phrase, du_moment}], cibles, sur_l_une_des}``
+        (``cibles`` : les rangs des lignes visées, à partir de 1). ``servi_le`` : l'heure voulue d'une commande planifiée (les offres s'y jugent, C29) ;
+        ``avec_offre`` faux : sans l'offre (règle des mentions) ; ``exclues`` : des références jamais idées (un plat refusé au conseil, C26). Une source sans vente rend une liste vide (jamais une phrase générique)."""
+        return []
 
     async def retrouver(self, numero: str | None = None, telephone: str | None = None) -> Resultat:
         """Retrouve des commandes passées (lot 7) : ``OK`` (``faits.commandes`` ``[{numero, numero_court, statut, mode, quand_dit, total}]``,

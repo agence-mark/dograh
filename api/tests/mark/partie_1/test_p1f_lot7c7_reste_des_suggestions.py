@@ -159,6 +159,9 @@ class _SourceDesRemises:
     async def noter_la_reponse_a_la_vente(self, appel_id, famille, reponse, montant):
         return None
 
+    async def trous_de_vente(self, mode, lignes, quand, *, servi_le=None, avec_offre=True, exclues=frozenset()):  # L4-7 : protocole ``Source`` (la source unique des trous), aucun ici
+        return []
+
 
 def _panier_pret() -> dict:
     p = P.nouveau()

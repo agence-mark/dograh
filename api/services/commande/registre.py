@@ -111,7 +111,7 @@ def _objet_de_naissance(q: dict[str, Any], p: dict[str, Any], naitre: bool) -> s
             CONV.de(p)["hesitations_nees"] = int(CONV.de(p).get("hesitations_nees") or 0) + 1
         return f"ambiguite:{int(CONV.de(p).get('hesitations_nees') or 0) + (0 if naitre else 1)}"
     if t == "proposition":
-        return f"proposition:{_norme(q.get('article_propose'))}"
+        return f"proposition:{_norme(q.get('geste') or q.get('article_propose'))}"  # L4-7 (geste 10) : une question par famille, nommée par son geste
     if t == TYPE_CHANGEMENT_A_RELIRE and q.get("jeton"):
         return f"{t}:{q['jeton']}"  # Q-N4 : chaque changement, sa question, son numéro
     return str(t)
@@ -149,10 +149,7 @@ def condition(p: dict[str, Any], q: dict[str, Any]) -> bool:
         cle = str(q.get("objet") or "").split(":", 1)[-1]
         return any(str(l.get("ref") or l.get("n")) == cle for l in P.a_completer(p)) if cle and cle != str(q.get("objet")) else bool(P.a_completer(p))
     if t == "proposition":
-        article = _norme(q.get("article_propose"))
-        dans_le_panier = any(_norme(l.get("nom")).startswith(article) for l in p.get("lignes") or []) if article else False
-        # L4-6 (geste 10) : la réponse retire ``proposition_en_plus`` (oui, non, DC3, client pressé) : sa présence suffit, plus de marqueur de refus
-        return isinstance(p.get("proposition_en_plus"), dict) and not dans_le_panier
+        return _proposition_tient(p)
     if t == "heure_proposee":
         return not p.get("heure_voulue")
     if t == "relecture":
@@ -170,6 +167,22 @@ def condition(p: dict[str, Any], q: dict[str, Any]) -> bool:
 QUESTIONS_A_CHOIX = (formule_a_etapes.TYPE_DE_LA_QUESTION, "variante", "ambiguite")  # les types qui gardent leur question sur ``choix_manquant`` (l'ambiguïté à article dit est tranchée avant, par son propre cas)
 
 
+def _une_idee_est_prise(p: dict[str, Any], proposee: dict[str, Any]) -> bool:
+    """Une idée de la question est déjà au panier : pour un supplément, l'option dans les choix d'une ligne visée ; sinon une ligne qui porte son nom."""
+    noms = [_norme(i.get("nom")) for i in proposee.get("idees") or [] if isinstance(i, dict) and i.get("nom")]
+    if proposee.get("geste") == "supplement":
+        cibles = set(proposee.get("cibles") or [])
+        return any(_norme(c.get("nom")) in noms for l in p.get("lignes") or [] if l.get("n") in cibles for c in l.get("choix") or [] if isinstance(c, dict))
+    return any(_norme(l.get("nom")).startswith(n) for l in p.get("lignes") or [] for n in noms)
+
+
+def _proposition_tient(p: dict[str, Any]) -> bool:
+    """L4-6 (geste 10) : la réponse retire ``proposition_en_plus`` (oui, non, DC3, client pressé) : sa présence suffit, plus de marqueur de refus. L4-7 (geste 10) :
+    la question tient tant qu'aucune de ses idées n'est au panier (« oui » seul à plusieurs idées la remet)."""
+    proposee = p.get("proposition_en_plus")
+    return isinstance(proposee, dict) and not _une_idee_est_prise(p, proposee)
+
+
 def _ferme(q: dict[str, Any], sens: str | None, r: Any, valeurs: list[str] | None) -> bool:
     """Lot 7a (n° 7) : cette réponse ferme-t-elle la question ? Lu sur le type, le sens et le statut du résultat, jamais sur un drapeau posé par la réponse.
     La relecture ne se ferme que sur un « oui » ; la question qui demande un « oui » ou un « non » (annulation, numéro) ne se ferme que sur l'un
@@ -183,6 +196,9 @@ def _ferme(q: dict[str, Any], sens: str | None, r: Any, valeurs: list[str] | Non
         return False  # Q-N4 : un « oui » à une question jamais entendue ne ferme rien
     if t in (TYPE_ANNULATION, TYPE_DU_NUMERO, TYPE_DU_NUMERO_DICTE, TYPE_CHANGEMENT_A_RELIRE):  # CMD-11 (second audit) : « c'est bon ? » attend un « oui » ou un « non »
         return sens in ("accepte", "refuse")
+    if t == "proposition":
+        faits = r.faits or {}
+        return not (faits.get("rien_ajoute") and ("idees" in faits or "lignes_possibles" in faits))  # L4-7 (C13, C15) : rien de nommé parmi plusieurs : elle reste
     if t == "heure_proposee":
         return not (sens == "autre" and not any(str(v).strip() for v in valeurs or []))  # le texte nettoyé, comme la réponse à l'heure (R5)
     if t == "ambiguite" and isinstance(q.get(CLE_ARTICLE_DIT), dict):

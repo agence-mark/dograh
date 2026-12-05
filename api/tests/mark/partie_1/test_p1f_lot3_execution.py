@@ -8,6 +8,7 @@ import ast
 from api.outils import inventaire_rustines as I
 from api.services.actions_communes import conversation as CONV
 from api.services.commande import moteur
+from api.tests.mark.partie_1.aides_de_la_commande import casa_sans_dessert  # décor, L4-7
 
 API = I.RACINE_API
 PORTE = API / "services" / "commande" / "porte.py"
@@ -23,7 +24,7 @@ async def test_un_seul_finaliser_par_fiche_meme_quand_plusieurs_cases_menent_a_l
         return await original(*a, **k)
 
     monkeypatch.setattr(moteur, "finaliser", espion)
-    e = await essai_de()
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     par_tour: list[int] = []
 
     async def jouer(propos: str, **fiche):
@@ -80,7 +81,7 @@ async def test_une_fiche_qui_echoue_ne_laisse_rien_a_la_suivante(essai_de, monke
         return await original(*a, **k)
 
     monkeypatch.setattr(moteur, "finaliser", tombe_une_fois)
-    e = await essai_de()
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     await e.tour("à emporter", mode_de_retrait="emporter")
     await e.tour("une margherita normale", ajouter=[{"article": "margherita", "quantite": 1, "variante": "Normale"}])
     await e.tour("non", reponse={"question_id": CONV.question_de(e.p)["id"], "sens": "refuse"})

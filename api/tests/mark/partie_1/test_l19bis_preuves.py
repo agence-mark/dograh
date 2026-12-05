@@ -19,6 +19,7 @@ from api.services.commande import moteur, porte
 from api.services.commande import panier as P
 from api.tests.mark import commande_sur_la_fiche as F
 from api.tests.mark.commande_sur_la_fiche import article as A
+from api.tests.mark.partie_1.aides_de_la_commande import casa_sans_dessert  # décor, L4-7
 
 API = Path(__file__).resolve().parents[3]
 
@@ -112,7 +113,7 @@ async def test_l19bis_v2_du_modele_a_la_phrase_dite(essai_de):
     (la ligne en base, ce que la caisse a reçu), jamais sur les mots seulement."""
     from api.services.actions_communes.parole import CLE_TEXTES_DU_CODE
 
-    e = await essai_de()
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     modele = ModeleSimule(
         '{"mode_de_retrait": "emporter", "ajouter": [{"article": "margherita", "quantite": 1, "variante": "Normale"}]}',
         '{"c_est_tout": true}',

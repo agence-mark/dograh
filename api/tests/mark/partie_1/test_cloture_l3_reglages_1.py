@@ -130,14 +130,21 @@ async def test_les_plus_proches_d_une_option_hors_carte_sont_au_nombre_regle(com
 
 
 async def test_les_choix_d_une_proposition_en_plus_sont_au_nombre_regle(commerce):  # noqa: F811
+    # Règle 2, Q4-4 (Pierre 03/12) et L4-7 (fiche de la vente additionnelle, lot 2) : ``proposition_en_plus`` (un article et ses ``choix``) n'existe plus ;
+    # les idées de la boisson (``trous_de_vente``) lisent le réglage ``nombre_de_propositions`` : même exigence, sur la seule source des trous
     a = Appel(commerce)
     await a.mode()
     await a.ajouter(A("regina", 1, "Normale"))
     lignes = a.p["lignes"]
-    avant = await restauration_en_plus.proposition_en_plus(commerce.c, commerce.a, "emporter", lignes, avec_offre=False)
-    assert avant is not None and len(avant["choix"]) <= 3
-    if len(avant["choix"]) < 2:
+
+    async def idees_de_la_boisson() -> list:
+        trous = await restauration_en_plus.trous_de_vente(commerce.c, commerce.a, "emporter", lignes, quand="article", avec_offre=False)
+        return next((t["idees"] for t in trous if t["geste"] == "boisson"), [])
+
+    avant = await idees_de_la_boisson()
+    assert avant and len(avant) <= 3, avant
+    if len(avant) < 2:
         pytest.skip("le catalogue d'essai ne propose pas deux options")
     await _regler(commerce, nombre_de_propositions=1)
-    apres = await restauration_en_plus.proposition_en_plus(commerce.c, commerce.a, "emporter", lignes, avec_offre=False)
-    assert len(apres["choix"]) == 1, apres
+    apres = await idees_de_la_boisson()
+    assert len(apres) == 1, apres

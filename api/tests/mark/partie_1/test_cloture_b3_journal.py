@@ -10,6 +10,7 @@ from __future__ import annotations
 from api.services.actions_communes import journal_du_dit as J
 from api.services.actions_communes import conversation as CONV
 from api.services.commande import porte as PORTE
+from api.tests.mark.partie_1.aides_de_la_commande import casa_sans_dessert  # décor, L4-7
 
 COMPIEGNE = {"adresse": "8 rue Solférino", "commune": "Compiègne"}
 
@@ -40,7 +41,7 @@ async def test_un_refus_n_est_dit_qu_une_fois_dans_le_tour(essai_de):
 
 
 async def test_la_relecture_changee_apres_le_oui_repart_et_se_dit(essai_de):
-    e = await essai_de()
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     await e.tour("à emporter", mode_de_retrait="emporter")
     await e.tour("une margherita normale", ajouter=[{"article": "margherita", "quantite": 1, "variante": "Normale"}])
     q = CONV.question_de(e.p)

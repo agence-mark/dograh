@@ -12,6 +12,7 @@ from api.services.actions_communes import conversation as CONV
 from api.tests.mark.partie_1 import glossaire as GL
 from api.tests.mark.partie_1.aides_de_la_commande import a_emporter, question_posee
 from api.tests.mark.partie_1.aides_de_la_commande import annuler_en_confirmant
+from api.tests.mark.partie_1.aides_de_la_commande import casa_sans_dessert  # décor, L4-7
 
 MARGHERITA = {"article": "margherita", "quantite": 1, "variante": "Normale"}
 RAISON = "fiche_identique_au_tour_d_avant"
@@ -28,7 +29,7 @@ def _raisons(r: dict) -> set[str]:
 
 async def _margherita_prise_au_dernier_tour(essai_de):
     """La margherita est prise AU TOUR D'AVANT du tour joué ensuite (celui de la fiche recopiée), la relecture est posée : les cases de fin sont montrées. Rend l'essai."""
-    e = await essai_de("casa-italia")
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     await a_emporter(e)
     await e.tour("une margherita normale, c'est tout", ajouter=[MARGHERITA], c_est_tout=True)
     q = question_posee(e)

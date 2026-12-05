@@ -110,6 +110,20 @@ def deja_dit(dossier: Any, cle: str) -> bool:
     return fois(dossier, cle) > 0
 
 
+def cle_du_conseil(ref: Any) -> str:
+    """La clé qu'un plat conseillé porte au journal ; la vente la lit pour ne jamais le reproposer (C26 de la fiche de la vente additionnelle : créée au lot 2,
+    L4-7 ; posée par le conseil, L4-9)."""
+    return f"{_CONSEIL}:{ref}"
+
+
+_CONSEIL = "conseil"
+
+
+def refs_du_conseil(dossier: Any) -> set[str]:
+    """Les références des plats conseillés dans l'appel (leur clé au journal, ``cle_du_conseil``), lues sur la forme de la clé (jamais sur une parole)."""
+    return {ref for tete, sep, ref in (cle.partition(":") for cle in _lu(dossier)) if tete == _CONSEIL and sep and fois(dossier, cle_du_conseil(ref)) > 0}
+
+
 def noter(dossier: dict[str, Any], cle: str, tour: Any = None) -> int:
     """Le fait est dit (une fois de plus, sauf s'il l'est déjà dans ce même tour) : rend le nombre de fois."""
     e = _journal(dossier).setdefault(cle, {"fois": 0, "tour": None})

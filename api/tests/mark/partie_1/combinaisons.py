@@ -283,6 +283,27 @@ def _changement_a_relire_ouvert(p: dict[str, Any]) -> bool:
     return any(isinstance(q, dict) and q.get("type") == TYPE_CHANGEMENT_A_RELIRE for q in (CONV.de(p).get("questions_ouvertes") or {}).values())
 
 
+def _oui_a_la_vente(avant: Counter, p, q: dict[str, Any]) -> Counter | None:
+    """« oui » à une question de vente, selon ce que la QUESTION porte (L4-7, fiche de la vente additionnelle, lot 2 ; plan du lot 4 validé par Pierre le 03/12 : le juge
+    change avec la règle) : plusieurs idées sans idée nommée : rien n'est pris (C13, la question reste) ; un supplément : il s'ajoute à sa ligne, les articles du panier ne
+    changent pas (C15) ; une formule : elle prend la place de sa ligne (C12) ; sinon l'article proposé entre. Une idée inconnue de la carte : effet inconnu, le cas échoue."""
+    idees = [str(i) for i in q.get("idees") or [] if i] or ([str(q["article_propose"])] if q.get("article_propose") else [])
+    if len(idees) != 1 or q.get("geste") == "supplement":
+        return Counter(avant)
+    ref = _ref_du_nom(idees[0])
+    if not ref:
+        return None
+    c = _plus(ref)(avant, p)
+    if q.get("geste") == "formule":
+        cibles = (p.get("proposition_en_plus") or {}).get("cibles") or []
+        remplacee = next((l for l in p.get("lignes") or [] if cibles and l.get("n") == cibles[0]), None)
+        if remplacee is None:
+            return None
+        c[remplacee.get("ref")] -= 1
+        c = +c
+    return c
+
+
 def _oui(avant: Counter, p) -> Counter | None:
     """« oui » : ce qu'il fait au panier dépend de la question posée. Un type de question qui n'est pas dans la table = effet inconnu = le cas échoue."""
     q = question(p)
@@ -290,8 +311,7 @@ def _oui(avant: Counter, p) -> Counter | None:
     if t == "annulation_enregistree":
         return Counter()  # § 17 l.407 : « oui » à l'annulation vide le panier (annuler = vider), plus de panier gardé derrière une commande annulée
     if t == "proposition":
-        ref = _ref_du_nom(q.get("article_propose"))
-        return _plus(ref)(avant, p) if ref else None
+        return _oui_a_la_vente(avant, p, q)
     if t in OUI_SANS_EFFET:
         return Counter(avant)
     return None
@@ -452,6 +472,8 @@ FUSIONNABLES = [g for g in GESTES.values() if g.fusionnable]
 
 # --------------------------------------------------------------------------- les états (E0 à E18), atteints par recette
 
+# L4-7 (fiche de la vente, lot 2 ; F13 « fin de commande ») : « c'est tout » pose la question de fin (deux idées de dessert) ; le pas « fin » de la recette la refuse
+# (« non merci », G24), comme la recette refuse déjà la question après l'article : les états de la relecture et après (E11 à E18) restent ceux d'avant
 RECETTES: dict[str, list[str]] = {
     "E0": [],
     "E1": ["mode:emporter"],
@@ -464,14 +486,14 @@ RECETTES: dict[str, list[str]] = {
     "E8": ["mode:emporter", "formule"],  # « un menu entreprise » : Casa Italia a la formule à étapes « Menu Entreprise » (pizza, boisson), servie de 11 h à 14 h
     "E9": ["mode:emporter"],  # le même geste que E1, mais l'horloge est celle d'un jeudi à 15 h (``FERMETURE``) : Casa est fermé de 14 h à 18 h, la commande est planifiable
     "E10": ["mode:livraison", "adresse:Chantilly", "margherita"],
-    "E11": ["mode:emporter", "margherita", "G24", "G20"],
-    "E12": ["mode:emporter", "margherita", "G24", "G20", "G25"],
-    "E13": ["mode:emporter", "margherita", "G24", "G20", "G23"],
-    "E14": ["mode:emporter", "margherita", "G24", "G20", "relu_par_carte"],
-    "E15": ["mode:emporter", "margherita", "G24", "G20", "relu_par_carte", "G23"],
-    "E16": ["mode:emporter", "margherita", "G24", "G20", "relu_par_carte", "G23", "prenom"],
-    "E17": ["mode:emporter", "margherita", "G24", "G20", "relu_par_carte", "G23", "prenom", "G22", "G23"],  # DC4 : « annulez », puis « oui »
-    "E18": ["mode:emporter", "margherita", "G24", "G20", "relu_par_carte", "G23", "prenom", "G8"],
+    "E11": ["mode:emporter", "margherita", "G24", "fin"],
+    "E12": ["mode:emporter", "margherita", "G24", "fin", "G25"],
+    "E13": ["mode:emporter", "margherita", "G24", "fin", "G23"],
+    "E14": ["mode:emporter", "margherita", "G24", "fin", "relu_par_carte"],
+    "E15": ["mode:emporter", "margherita", "G24", "fin", "relu_par_carte", "G23"],
+    "E16": ["mode:emporter", "margherita", "G24", "fin", "relu_par_carte", "G23", "prenom"],
+    "E17": ["mode:emporter", "margherita", "G24", "fin", "relu_par_carte", "G23", "prenom", "G22", "G23"],  # DC4 : « annulez », puis « oui »
+    "E18": ["mode:emporter", "margherita", "G24", "fin", "relu_par_carte", "G23", "prenom", "G8"],
 }
 ETATS = tuple(RECETTES)
 FERMETURE = datetime(2026, 11, 12, 15, 0, tzinfo=ZoneInfo("Europe/Paris"))  # jeudi 15 h : Casa Italia est fermé (11 h à 14 h, 18 h à 22 h 30) ; E9 se joue sous cette horloge
@@ -824,6 +846,11 @@ class Partie:
                 await self._executer("recette", "Léa", {"prenom": "Léa"}, _inchange)
             elif pas == "regina":
                 await self._executer("recette", "une regina normale", {"ajouter": [{"article": "regina", "quantite": 1, "variante": "Normale"}]}, _plus(REGINA))
+            elif pas == "fin":
+                if await self.geste("G20") is None:
+                    return False
+                if question(self.p).get("type") == "proposition" and await self.geste("G24") is None:
+                    return False
             elif pas == "formule":
                 await self._executer("recette", "un menu entreprise", {"ajouter": [{"article": "menu entreprise", "quantite": 1}]}, _plus("F-MENU-ENTREPRISE"))
             else:

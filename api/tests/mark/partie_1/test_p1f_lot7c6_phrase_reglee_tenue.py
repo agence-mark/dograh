@@ -21,6 +21,7 @@ from api.services.pipecat.reponse_avalee import RepliqueVerifiee
 from api.services.workflow import parole_de_la_fiche as PF
 
 from .aides_de_la_commande import a_emporter, jusqu_au_numero, premier_article, question_posee
+from api.tests.mark.partie_1.aides_de_la_commande import casa_sans_dessert  # décor, L4-7
 
 DIT = numero_en_lettres("+33612345678")
 QUESTION_DC10 = CAT.MOTIFS[CAT.NUMERO_DICTE_RELU].variantes_defaut[0].replace("{numero}", DIT)
@@ -95,7 +96,7 @@ async def test_voisin_sans_fiche_vide_la_question_dc10_part_seule_quand_le_model
 
 async def test_s1_un_article_ajoute_dans_le_tour_l_ancien_total_n_est_pas_dit(essai_de):
     """La relecture naît (son total suit la phrase du modèle) ; dans le même tour, une fiche ajoute une regina : l'ancien total et sa question ne sont pas dits."""
-    e = await essai_de("casa-italia")
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     await a_emporter(e)
     await premier_article(e)
     q = question_posee(e)
@@ -137,7 +138,7 @@ async def test_c7_b_article_ajoute_dans_le_tour_puis_c_est_tout_la_nouvelle_rele
     """C7 (b), suite de S1 de bout en bout. Client « Non merci, c'est tout. » puis, dans le même tour, une regina ajoutée : rien de réglé ne suit la phrase du modèle. Tour
     suivant, Client « C'est tout. » / voulu : la relecture reposée, puis le code « Cela fait <nouveau total>, c'est bon pour vous ? » ; jamais l'ancien total ; la phrase du
     total est notée dite au jeton de la NOUVELLE relecture (un « oui » vaut accord pour elle seule)."""
-    e = await essai_de("casa-italia")
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     await a_emporter(e)
     await premier_article(e)
     q = question_posee(e)
@@ -162,7 +163,7 @@ QUESTION_DU_MODELE = "Une deuxième margherita, ou c'était la même ?"
 
 async def _relecture_puis_la_meme_margherita_redite(essai_de):
     """Le scénario d'origine de S1 : la relecture naît (« Non merci, c'est tout. »), puis, dans le même tour, la fiche redit la margherita du premier tour. Rend l'essai, le retour de la fiche refusée et l'ancien total en lettres."""
-    e = await essai_de("casa-italia")
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     e.voix = False  # rien n'est dit tant que ``_voix`` ne le dit pas : le total de la relecture n'est noté dit que s'il part vraiment à la voix
     await a_emporter(e)
     await premier_article(e)
@@ -224,7 +225,7 @@ async def test_s1_la_meme_margherita_redite_puis_c_etait_la_meme_seul_le_total_e
 async def test_s1_c_est_tout_puis_une_seconde_fiche_qui_appelle_la_fin_un_seul_total_dit_et_le_oui_vaut_accord(essai_de):
     """R8 : Client « Non merci, c'est tout. » (la relecture naît, sa phrase réglée attend la phrase du modèle) puis, dans le même tour, une seconde fiche qui appelle la fin (rien n'a changé).
     Rien n'est noté dit tant que la voix ne le dit pas (``voix = False``) / voulu : UN seul total dit, noté au jeton de la relecture qui attend ; le « oui » du tour suivant vaut accord."""
-    e = await essai_de("casa-italia")
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     e.voix = False
     await a_emporter(e)
     await premier_article(e)

@@ -356,6 +356,9 @@ def _question(q: dict[str, Any]) -> str:
     if q.get("type") == "proposition" and q.get("article_propose"):
         quoi = q["article_propose"] + (f", offert ({q.get('offre') or 'offre'})" if q.get("offerte") else (f", son prix : {montant_en_lettres(int(q['prix']))}, à dire seulement si elle le demande" if q.get("prix") else ""))  # C7 (e) : la forme exigée
         return f"- Question en attente : {q['id']} (proposition) : {quoi} ; réponses : accepte, refuse, autre."
+    if q.get("type") == "proposition" and q.get("idees"):
+        # L4-7 (geste 11) : plusieurs idées, aucun prix (C18) : leurs noms ; sa réponse nomme celle qu'elle prend, dans valeurs
+        return f"- Question en attente : {q['id']} (proposition) : {' ; '.join(str(i) for i in q['idees'])} ; réponses : accepte (avec l'idée choisie dans valeurs), refuse, autre."
     nom = NOMS_DES_QUESTIONS.get(q.get("type"), q.get("type"))
     if q.get("type") in QUESTIONS_DITES_PAR_LE_CODE:
         return f"- Question en attente : {q['id']} ({nom}) : « {q.get('texte') or ''} » ; réponses : accepte, refuse, autre."
