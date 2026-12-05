@@ -12,7 +12,7 @@
 --  zone ou type (``ligne_id``), ancienne et nouvelle valeur (``avant``, ``apres``) ; le restaurateur la voit aussi dans l'historique de son écran. Requête :
 --    SELECT site_id, objet, ligne_id, avant ->> 'nom', avant ->> 'delai', apres ->> 'delai', avant ->> 'delai_annonce', apres ->> 'delai_annonce'
 --    FROM mark.resto_journal WHERE auteur = 'migration:075' ORDER BY site_id, objet, ligne_id;
---  Chaque zone changée est aussi dite à la montée (``RAISE NOTICE``, comme la descente de la 069).
+--  Chaque zone et chaque type changés sont aussi dits à la montée (``RAISE NOTICE``, comme la descente de la 069 ; faible du lot 4 : le type aussi).
 --  Aucune contrainte neuve : la règle reste à l'entrée (bouton, écran, installation).
 --  Idempotente (une valeur dans la règle n'est pas touchée), descente ``descentes/075-descente.sql`` (sans retour des valeurs).
 -- =====================================================================
@@ -21,7 +21,7 @@ SET search_path = mark;
 SELECT set_config('mark.auteur', 'migration:075', false), set_config('mark.source', 'migration', false);
 
 DO $$
-DECLARE z record;
+DECLARE z record; t record;
 BEGIN
     FOR z IN
         SELECT r.id, r.site_id, s.nom AS etablissement, r.nom, r.delai AS ancien,
@@ -31,6 +31,15 @@ BEGIN
         ORDER BY r.site_id, r.id
     LOOP
         RAISE NOTICE 'migration 075 : établissement % (%), zone % (%) : délai % devient %', z.site_id, z.etablissement, z.id, z.nom, z.ancien, coalesce(z.nouveau::text, 'vide');
+    END LOOP;
+    FOR t IN
+        SELECT r.site_id, s.nom AS etablissement, r.type, r.delai_annonce AS ancien,
+               CASE WHEN r.delai_annonce <= 0 OR r.delai_annonce > 240 THEN NULL ELSE ((r.delai_annonce + 4) / 5) * 5 END AS nouveau
+        FROM resto_reglage_type r JOIN site s ON s.id = r.site_id
+        WHERE r.delai_annonce IS NOT NULL AND (r.delai_annonce <= 0 OR r.delai_annonce > 240 OR r.delai_annonce % 5 <> 0)
+        ORDER BY r.site_id, r.type
+    LOOP
+        RAISE NOTICE 'migration 075 : établissement % (%), type % : délai % devient %', t.site_id, t.etablissement, t.type, t.ancien, coalesce(t.nouveau::text, 'vide');
     END LOOP;
 END $$;
 
