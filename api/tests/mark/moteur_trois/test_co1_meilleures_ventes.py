@@ -350,3 +350,17 @@ def test_un_code_en_double_dans_un_produit_compte_une_fois():
         {"id": "P-REGINA", "categorie_id": "pizzas", "declinaisons": [{"id": "r1", "code_caisse": "REGINA"}]},
     ]}
     assert _rv().gagnants_par_categorie(carte, {"MARGHE": 3, "REGINA": 5}) == {"P-REGINA"}
+
+
+def test_un_code_partage_par_deux_produits_compte_pour_le_premier():
+    """R-G (3) appliquée en attendant Pierre (coordinateur, 05/12 03 h) : un même ``code_caisse`` porté par deux produits compte pour le premier dans l'ordre de la
+    carte (comme une égalité, D3), jamais pour les deux. Client « Qu'est-ce qui marche le mieux ? » / Agent « La regina. » : la même vente ne fait plus deux gagnants."""
+    def produit(ref, categorie, *codes):
+        return {"id": ref, "categorie_id": categorie, "declinaisons": [{"id": f"{ref}-{i}", "code_caisse": c} for i, c in enumerate(codes)]}
+
+    # Deux catégories : le second produit n'a que le code partagé, il n'a aucune vente à lui
+    carte = {"produits": [produit("P-REGINA", "pizzas", "X"), produit("P-MENU", "menus", "X")]}
+    assert _rv().gagnants_par_categorie(carte, {"X": 5}) == {"P-REGINA"}
+    # Même catégorie : la calzone n'a que ses 3 ventes à elle (pas 3 + 5), la regina (5) gagne
+    carte = {"produits": [produit("P-REGINA", "pizzas", "X"), produit("P-CALZONE", "pizzas", "X", "Y")]}
+    assert _rv().gagnants_par_categorie(carte, {"X": 5, "Y": 3}) == {"P-REGINA"}
