@@ -52,11 +52,28 @@ _TIRETS_TYPOGRAPHIQUES = str.maketrans({c: "-" for c in "\u2010\u2011\u2012\u201
 _DIZAINES_DU_NORD_ET_DE_L_EST = {"septante": "soixante-dix", "huitante": "quatre-vingts", "octante": "quatre-vingts", "nonante": "quatre-vingt-dix"}
 
 
-def _lu(texte: Any) -> str:
-    """Le texte sous la forme que la barrière lit, la même pour la phrase et pour ses sources (une seule norme) : tirets typographiques en trait
-    d'union, « septante », « huitante », « octante », « nonante » en dizaines lues, le « h » collé à un nombre détaché (« 11h-14h » : les valeurs 11
-    et 14, comme « 11 h - 14 h »). Lu mot à mot, sans expression régulière."""
-    texte = str(texte or "").translate(_TIRETS_TYPOGRAPHIQUES)
+# Faibles 2 du lot 4 (audit du 05/12 03 h 27) : un caractère invisible (U+200B, U+2060, U+FEFF, U+200D, U+00AD…) ou un accent combinant se lit de deux façons, effacé
+# (« heu<U+200B>res » : « heures ») ou comme une espace (« vingt<U+200B>minutes » : « vingt minutes ») ; la barrière juge les deux (``_LECTURES_DES_INVISIBLES``).
+_LECTURES_DES_INVISIBLES = ("", " ")
+
+
+def _espaces_lus(texte: str, invisible: str) -> str:
+    """Toute espace (insécable U+00A0, fine U+202F, U+2009, U+2007, U+3000, tabulation…) devient une espace ; un caractère invisible (catégorie Cf)
+    ou un accent combinant (Mn) devient ``invisible`` (effacé comme ``norm``, ou une espace : l'ancienne lecture « telle_quelle » des heures les
+    séparait). Le lecteur commun (``forme``) efface ces signes sans séparer les mots : « vingt<U+00A0>minutes » s'y lisait « vingtminutes »."""
+    def lu(c: str) -> str:
+        if c.isspace():
+            return " "
+        return invisible if unicodedata.category(c) in ("Mn", "Cf") else c
+
+    return "".join(map(lu, texte))
+
+
+def _lu(texte: Any, invisible: str = "") -> str:
+    """Le texte sous la forme que la barrière lit, la même pour la phrase et pour ses sources (une seule norme, au début, utilisée partout) : espaces
+    et invisibles lus (``_espaces_lus``), tirets typographiques en trait d'union, « septante », « huitante », « octante », « nonante » en dizaines lues,
+    le « h » collé à un nombre détaché (« 11h-14h » : les valeurs 11 et 14, comme « 11 h - 14 h »). Lu mot à mot, sans expression régulière."""
+    texte = _espaces_lus(str(texte or ""), invisible).translate(_TIRETS_TYPOGRAPHIQUES)
     sortie: list[str] = []
     mot: list[str] = []
     for k, c in enumerate(texte + " "):
@@ -79,7 +96,9 @@ def a_un_chiffre(texte: Any) -> bool:
 
 # P1 : les valeurs que le CODE dit (une heure, une durée, un prix, un pourcentage) : dites en lettres elles sont retenues comme en chiffres. Un compte d'articles en lettres
 # (« vos deux articles ») reste dit : le banc l'a prouvé tel quel (égalité banc et fork, L06-41) et le code répète les quantités à la relecture.
-UNITES_QUE_LE_CODE_DIT = frozenset({"heure", "heures", "h", "minute", "minutes", "seconde", "secondes"})
+# Faibles 2 du lot 4 (05/12) : « min », « mins », « mn » sont des minutes (« Comptez trente min. » passait, même avec une espace normale).
+_ABREVIATIONS_DES_MINUTES = frozenset({"min", "mins", "mn"})
+UNITES_QUE_LE_CODE_DIT = frozenset({"heure", "heures", "h", "minute", "minutes", "seconde", "secondes"}) | _ABREVIATIONS_DES_MINUTES
 _DUREE_EN_MOTS = re.compile(r"(?<![a-z0-9])(?:(?:un|le|trois)\s+quarts?\s+d\s*heure|demi\s*heure|une?\s+(?:heure|minute|seconde)s?|bonne\s+heure|plusieurs\s+(?:heure|minute)s)(?![a-z0-9])")
 # R-G (2) appliquée en attendant Pierre (coordinateur, 05/12 03 h ; simplification L4-1) : « une bonne heure », « plusieurs heures » sont des durées sans nombre, retenues.
 _POURCENTAGE = re.compile(r"(?<!\w)pour\s*cent(?!\w)|%", re.I)
@@ -165,7 +184,8 @@ def valeurs_des_faits(faits: Any) -> list[str]:
     if isinstance(faits, float):
         return valeurs_des_faits(round(faits))
     if isinstance(faits, str):
-        return [faits] if any(c.isdigit() for c in faits) or valeurs_et_places(faits)[0] else []
+        # Faibles 2 du lot 4 : un fait se juge avec la même norme que la phrase (``_lu`` : « vingt<U+00A0>minutes » porte 20)
+        return [faits] if any(c.isdigit() for c in faits) or any(valeurs_et_places(_lu(faits, i))[0] for i in _LECTURES_DES_INVISIBLES) else []
     if isinstance(faits, dict):
         return [v for x in faits.values() for v in valeurs_des_faits(x)]
     if isinstance(faits, (list, tuple)):
@@ -178,10 +198,12 @@ def chiffre_dans_la_phrase(texte: Any, fiches: Iterable[dict] = (), paroles: Ite
     sont dites sans être retenues (constat 0.1 du lot 7b). Une valeur dite avec ou sans virgule est la même (``_sans_virgule``) : la phrase n'est retenue que si ses deux lectures
     le sont (reprise R3 : « vingt-quatre, cinquante euros » face au total de vingt-quatre euros cinquante, le numéro dit sans ses virgules)."""
     fiches = list(fiches or ())
-    sources = [_lu(x) for x in (*(paroles or ()), *valeurs_des_faits(faits))]
+    brutes = (*(paroles or ()), *valeurs_des_faits(faits))
+    sources = list(dict.fromkeys(_lu(x, invisible) for x in brutes for invisible in _LECTURES_DES_INVISIBLES))
     sources += [x for x in map(_sans_virgule, sources) if x not in sources]
-    texte = _lu(texte)
-    return all(_retenue(t, fiches, sources) for t in dict.fromkeys((texte, _sans_virgule(texte))))
+    # Faibles 2 du lot 4 : retenue si l'une des lectures des invisibles l'est (jamais plus permissif) ; dans chacune, les deux lectures de la virgule.
+    lus = dict.fromkeys(_lu(texte, invisible) for invisible in _LECTURES_DES_INVISIBLES)
+    return any(all(_retenue(t, fiches, sources) for t in dict.fromkeys((lu, _sans_virgule(lu)))) for lu in lus)
 
 
 _VIRGULE_EN_ESPACE = str.maketrans({",": " ", ";": " "})
@@ -206,10 +228,10 @@ _SIGNES_LUS = frozenset("'’,;.!?:_")
 _MISE_EN_FORME = frozenset("*`~")
 _SEPARATION = " ; "
 # Faibles du lot 4 (04/12 17 h 39) : une phrase se lit de plusieurs façons, et la barrière juge chacune (une heure fausse dans l'une la retient) :
-# « telle_quelle » (la lecture d'avant), « effacee » (les caractères invisibles et les accents combinants effacés comme ``norm``, toute espace
-# insécable une espace, un signe collé entre deux lettres une espace : « heures:quinze », « dix-neuf+heures »), « espacee » (la même, mais un caractère
-# invisible est une espace : « heures<U+200B>quinze »). Une heure des sources, lue de l'une de ces façons, est connue.
-_LECTURES = ("telle_quelle", "effacee", "espacee")
+# « telle_quelle » (la lecture d'avant), « signes_espaces » (un signe collé entre deux lettres est une espace : « heures:quinze », « dix-neuf+heures »).
+# Une heure des sources, lue de l'une de ces façons, est connue. Faibles 2 du lot 4 (05/12) : les espaces spéciales, les invisibles et les accents
+# combinants sont lus une seule fois, au début, pour toute la barrière (``_lu``, ``_espaces_lus``) ; ils ne sont plus relus ici.
+_LECTURES = ("telle_quelle", "signes_espaces")
 
 
 def _signe_lu(texte: str, k: int, lecture: str = "telle_quelle") -> str:
@@ -219,16 +241,8 @@ def _signe_lu(texte: str, k: int, lecture: str = "telle_quelle") -> str:
     forme qui ouvre après une espace : « dix-neuf heures *15 minutes* » n'est pas 19 h 15). Hors de la lecture « telle_quelle », voir ``_LECTURES``."""
     c = texte[k]
     avant, apres = texte[k - 1:k], texte[k + 1:k + 2]
-    if lecture != "telle_quelle":
-        if c.isspace():
-            return " "
-        categorie = unicodedata.category(c)
-        if categorie == "Mn" or (categorie == "Cf" and lecture == "effacee"):
-            return ""
-        if categorie == "Cf":
-            return " "
-        if avant.isalpha() and apres.isalpha() and (c == ":" or not (c.isalnum() or c in _SIGNES_LUS or c == "-")):
-            return " "
+    if lecture != "telle_quelle" and avant.isalpha() and apres.isalpha() and (c == ":" or not (c.isalnum() or c in _SIGNES_LUS or c == "-")):
+        return " "
     if c == "-" and avant.isalnum() and apres.isalnum():
         return c if avant.isdigit() == apres.isdigit() else _SEPARATION
     if c.isalnum() or c.isspace() or c in _SIGNES_LUS:
@@ -302,7 +316,7 @@ def _retenue(texte: str, fiches: list, sources: list[str]) -> bool:
     return a_un_chiffre(reste) or a_un_nombre_en_lettres_que_le_code_dit(reste) or nombre_nu_apres_une_duree(texte, sources)
 
 
-_UNITES_D_UNE_DUREE = frozenset({"minute", "minutes", "heure", "heures", "h"})
+_UNITES_D_UNE_DUREE = frozenset({"minute", "minutes", "heure", "heures", "h"}) | _ABREVIATIONS_DES_MINUTES
 
 
 def nombre_nu_apres_une_duree(texte: str, sources: Iterable[str] = ()) -> bool:
@@ -327,8 +341,13 @@ def porte_les_chiffres(phrase: Any, attendus: Mapping[str, Any]) -> bool:
     """C6 (P2, décision d'Evan 25/11) : la phrase du modèle porte-t-elle chacune des valeurs que le code vérifie (la réservation : ``personnes`` et ``heure``) ? Une valeur
     attendue est dite comme les faits la donnent (« quatre personnes », « vingt heures ») ; ses nombres se lisent avec le même lecteur que « elle l'a dit » (``forme.valeurs``),
     une valeur sans nombre (« midi ») se cherche telle quelle. Une valeur attendue vide n'est pas exigée. Règle de VALEUR, jamais de sens. Avec ou sans virgule, une valeur est la
-    même (reprise R3 : le numéro dit sans les virgules du fait)."""
-    phrase = str(phrase or "").translate(_TIRETS_TYPOGRAPHIQUES)
+    même (reprise R3 : le numéro dit sans les virgules du fait). Faibles 2 du lot 4 (05/12) : la même norme que la barrière (``_lu``) pour la phrase et
+    pour les valeurs attendues ; avec un caractère invisible, la phrase ne porte une valeur que si ses deux lectures la portent (jamais plus permissif)."""
+    return all(_porte_lu(_lu(phrase, invisible), attendus, invisible) for invisible in _LECTURES_DES_INVISIBLES)
+
+
+def _porte_lu(phrase: str, attendus: Mapping[str, Any], invisible: str) -> bool:
+    attendus = {k: _lu(v, invisible) if isinstance(v, str) else v for k, v in attendus.items()}
     return _porte(phrase, attendus) or _porte(_sans_virgule(phrase), {k: _sans_virgule(v) if isinstance(v, str) else v for k, v in attendus.items()})
 
 
