@@ -308,3 +308,44 @@ async def test_reglage(deux_sites):
     finally:
         c.instantane = None
     assert await RV.meilleures_ventes(c, a, MOMENT) == {"MARGHE-S": 1, "REGINA": 9}  # hors d'un appel : relue
+
+
+# ---------------------------------------------------------------------------------------------------------------- faibles du lot 4 (L4-2, audit 1)
+
+
+async def test_commande_creee_apres_le_moment(deux_sites):
+    """Faible de L4-2 (audit 1) : une commande créée APRÈS ``moment`` (horloge passée en argument) ne compte pas ; la fenêtre finit à ``moment``."""
+    RV = _rv()
+    c, a, _b = deux_sites
+    await poser(c, a, ANCIENNE, [("VIEUX", 1)])
+    await poser(c, a, timedelta(days=1), [("REGINA", 1)])
+    await poser(c, a, -timedelta(hours=1), [("MARGHE-S", 7)])  # une heure après ``moment``
+    assert await RV.meilleures_ventes(c, a, MOMENT) == {"REGINA": 1}
+    assert await RV.meilleures_ventes(c, a, MOMENT + timedelta(hours=2)) == {"REGINA": 1, "MARGHE-S": 7}
+
+
+async def test_lue_une_fois_par_appel_et_par_moment(deux_sites):
+    """Faible de L4-2 (audit 1) : la lecture stable de l'appel est gardée par moment ; un autre ``moment`` sous le même instantané n'est jamais servi
+    avec le résultat d'un autre (la clé portait le seul établissement)."""
+    RV = _rv()
+    c, a, _b = deux_sites
+    await poser(c, a, timedelta(weeks=3), [("VIEUX", 1)])  # l'historique a 3 semaines à ``moment``, 5 deux semaines plus tard
+    await poser(c, a, timedelta(days=1), [("REGINA", 4)])
+    c.instantane = Instantane(a)
+    try:
+        assert await RV.meilleures_ventes(c, a, MOMENT) == {}
+        assert await RV.meilleures_ventes(c, a, MOMENT + timedelta(weeks=2)) == {"REGINA": 4}
+        await poser(c, a, timedelta(hours=1), [("REGINA", 9)])
+        assert await RV.meilleures_ventes(c, a, MOMENT) == {}  # même moment : la lecture gardée
+    finally:
+        c.instantane = None
+
+
+def test_un_code_en_double_dans_un_produit_compte_une_fois():
+    """Faible de L4-2 (audit 1) : un même ``code_caisse`` porté deux fois par les déclinaisons d'un produit ne double pas ses ventes ; la regina (5)
+    passe devant la margherita (3 ventes du code « MARGHE », pas 6)."""
+    carte = {"produits": [
+        {"id": "P-MARGHE", "categorie_id": "pizzas", "declinaisons": [{"id": "m1", "code_caisse": "MARGHE"}, {"id": "m2", "code_caisse": "MARGHE"}]},
+        {"id": "P-REGINA", "categorie_id": "pizzas", "declinaisons": [{"id": "r1", "code_caisse": "REGINA"}]},
+    ]}
+    assert _rv().gagnants_par_categorie(carte, {"MARGHE": 3, "REGINA": 5}) == {"P-REGINA"}
