@@ -26,7 +26,13 @@ async def test_dc3_un_tour_sans_oui_ferme_la_proposition(essai_de):
     await _proposition(e)
     await e.tour("bien cuite s'il vous plaît", note_generale="bien cuite")  # un tour sans « oui » (la fiche ne répond pas à la proposition)
     assert (CONV.question_de(e.p) or {}).get("type") != "proposition", CONV.question_de(e.p)
+    geste = e.p["ventes"]["completer"]["geste"]
     r = await e.tour("c'est tout", c_est_tout=True)
+    # Règle 2, V-1 (Evan et Pierre 02/12) et L4-7 (C16) : elle ne revient pas devant la relecture ; la question de fin (une autre famille, deux desserts) reste possible après
+    # un refus neutre : elle n'est jamais la proposition fermée
+    q = CONV.question_de(e.p) or {}
+    assert q.get("type") == "proposition" and e.p["proposition_en_plus"]["famille"] == "proposer" and e.p["proposition_en_plus"]["geste"] != geste, (q, e.p.get("proposition_en_plus"))
+    r = await e.tour("non merci", reponse={"question_id": q["id"], "sens": "refuse"})
     assert (CONV.question_de(e.p) or {}).get("type") == "relecture", (CONV.question_de(e.p), r)  # elle ne revient pas devant la relecture
 
 

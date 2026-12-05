@@ -16,12 +16,13 @@ from api.services.commande import porte as PORTE
 from api.services.commande import registre as RQ
 from api.services.commande.moteur import socle as _socle
 from api.services.workflow import parole_de_la_fiche as PF
+from api.tests.mark.partie_1.aides_de_la_commande import casa_sans_dessert  # décor, L4-7
 
 REFUS = "Je ne prends pas de commande pour plus tard."
 
 
 async def _commande_et_heure_refusee(essai_de, monkeypatch):
-    e = await essai_de("casa-italia")
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     await e.dit("trois margherita à emporter").fiche(ajouter=[{"article": "margherita", "quantite": 3, "variante": "Normale"}], mode_de_retrait="emporter")
     q = CONV.question_de(e.p) or {}
 

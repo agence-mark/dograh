@@ -142,14 +142,17 @@ async def test_vente_d_un_site_invisible_pour_un_autre(essai_de):
 async def test_trace_oui_non_sans_reponse_none_n_est_pas_zero(essai_de):
     """E4 (C22) : Agent « Avec un Coca ? » : la question est tracée sans réponse (montant vide, jamais 0) ; Client « Oui. » : le montant est celui de la ligne
     ajoutée (le chiffrage) ; un autre appel, Client « Non merci. » : 0."""
+    # Règle 2, L4-7 (C12, C13 de la fiche de la vente) : la margherita normale de midi appelle désormais le menu (la ligne remplacée, montant = la différence) ;
+    # la même exigence (montant = le prix chiffré de la ligne ajoutée) se joue sur la boisson : la Mega n'entre dans aucun menu, « oui, un Orangina » nomme l'idée
     e = await essai_de()
-    await _a_la_premiere_proposition(e)
+    await AC.a_emporter(e)
+    await e.tour("une margherita mega", ajouter=[{"article": "margherita", "quantite": 1, "variante": "Mega"}])
     [vente] = await _ventes(e)
     assert (vente["famille"], vente["reponse"], vente["montant_ajoute"], vente["repondue_le"]) == ("completer", None, None, None), vente
     assert vente["appel_id"] == str(e.ctx.run_id) and vente["sous_total_avant"] > 0, vente
-    assert [i["nom"] for i in json.loads(vente["proposee"])] == [_q(e)["article_propose"]], vente
-    prix = e.p["proposition_en_plus"]["prix"]
-    await e.tour("oui", reponse={"question_id": _q(e)["id"], "sens": "accepte"})
+    assert [i["nom"] for i in json.loads(vente["proposee"])] == _q(e)["idees"] and "Orangina" in _q(e)["idees"], vente
+    prix = next(i["prix"] for i in e.p["proposition_en_plus"]["idees"] if i["nom"] == "Orangina")
+    await e.tour("oui, un orangina", reponse={"question_id": _q(e)["id"], "sens": "accepte", "valeurs": ["Orangina"]})
     [vente] = await _ventes(e)
     assert vente["reponse"] == "oui" and vente["montant_ajoute"] == prix and prix > 0 and vente["repondue_le"] >= vente["proposee_le"], (vente, prix)
     assert e.p["ventes"]["completer"]["reponse"] == "oui", e.p["ventes"]

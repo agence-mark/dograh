@@ -585,9 +585,11 @@ async def test_inv55_une_proposition_de_vente_est_enregistree_pour_la_mesure(ess
     (INV-55, F13 « toute proposition enregistrée », L4-6). Le marqueur ``xfail`` du lot 2 est retiré : le test joue le vrai scénario."""
     import json as _json
 
+    # Règle 2, L4-7 (C12, C13) : la margherita normale de midi appelle le menu ; la Mega garde le scénario (« Avec une boisson ? » / « Oui, un Coca. ») ; à plusieurs
+    # idées la question porte leurs noms : la première est la première proposée (la trace la garde dans le même ordre)
     e = await essai_de()
     await AC.a_emporter(e)
-    await AC.premier_article(e)
+    await AC.premier_article(e, variante="Mega")
     posees: dict[str, str] = {}
 
     def noter_la_question() -> dict:
@@ -595,12 +597,12 @@ async def test_inv55_une_proposition_de_vente_est_enregistree_pour_la_mesure(ess
 
         q = CONV.question_de(e.p) or {}
         if q.get("type") == "proposition":
-            posees[q["id"]] = q["article_propose"]
+            posees[q["id"]] = (q.get("idees") or [q.get("article_propose")])[0]
         return q
 
     q = noter_la_question()
     assert q.get("type") == "proposition", e.retours[-1]
-    await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
+    await e.tour("oui, un coca", reponse={"question_id": q["id"], "sens": "accepte", "valeurs": ["Coca-Cola"]})
     await e.tour("c'est tout", c_est_tout=True)
     q = noter_la_question()
     if q.get("type") == "proposition":

@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from api.db.bases_clients.restauration_zone import verifier_adresse
@@ -82,34 +84,39 @@ async def _offre_deux_pizzas_une_boisson(commerce):
     await commerce.c.execute("UPDATE mark.resto_remise SET phrase = '2 pizzas achetées, une boisson offerte.' WHERE ref = 'DEUX-UNE'")
 
 
+async def _apres_l_article(commerce, *articles, **reglages):  # noqa: F811
+    """Règle 2, L4-7 (fiche de la vente, lot 2 ; C10, C13) : la boisson se propose juste après l'article (famille « compléter », trois idées au plus, sans prix vu du
+    modèle) ; la fin propose le dessert. La Mega n'entre dans aucun menu (le menu du midi prend la Normale, C12) : la boisson est le premier trou."""
+    a = await AppelFinal(commerce, **reglages).pret(*articles)
+    r = await moteur.proposer_un_article_en_plus(a.source, a.p, a.regles, tot=True)
+    return a, r
+
+
 async def test_la_vente_en_plus_propose_la_boisson_precise_quand_le_panier_n_en_a_pas(commerce):  # noqa: F811
-    a = await AppelFinal(commerce).pret(A("regina", 1, "Normale"))
-    r = await a.finaliser()
+    a, r = await _apres_l_article(commerce, A("regina", 1, "Mega"))
     assert (r.statut, r.manque) == ("INCOMPLETE", "vente_en_plus")
-    proposition = r.faits["proposition"]
-    assert proposition["raison"] == "categorie_manquante" and proposition["nom"] == "Coca-Cola"
-    # lot 4 (D33) : le modèle pose la question (« proposer Coca-Cola ») ; C6 n° 11 et 12 (décision d'Evan 25/11 9 h 30) : le prix est un fait que le modèle dit dans sa question,
-    # le code ne compose plus ni « Le Coca-Cola est à deux euros. » ni le repli de B8
-    # C7 B5 (Evan 25/11 8 h 45) : plus de texte au retour ; le texte d'avant se refait de la proposition (son nom, sa raison)
-    assert r.suggestion == "" and f"proposer {proposition['nom']}" == "proposer Coca-Cola" and "prix" not in proposition
+    vente = r.faits["vente"]
+    assert vente["geste"] == "boisson" and vente["idees"][0]["nom"] == "Coca-Cola" and len(vente["idees"]) == 3, vente
+    # lot 4 (D33) : le modèle pose la question ; C6 n° 11 et 12 : le code ne compose aucune phrase ; L4-7 (C18) : aucun prix dans ce que voit le modèle, le prix reste au code
+    assert r.suggestion == "" and "prix" not in json.dumps(vente), vente
     cachee = a.p["proposition_en_plus"]
-    assert cachee["prix"] == 200 and "chiffre" not in cachee and "repli" not in cachee, cachee
+    assert cachee["idees"][0]["prix"] == 200 and "chiffre" not in cachee and "repli" not in cachee, cachee
 
 
 async def test_la_meilleure_vente_passe_devant(commerce):  # noqa: F811
     await commerce.c.execute(
         "INSERT INTO mark.resto_surcouche (site_id, objet, ref, etoile) VALUES ($1, 'produit', 'P-BOISSONS-ORANGINA', true)", commerce.a
     )
-    r = await (await AppelFinal(commerce).pret(A("regina", 1, "Normale"))).finaliser()
-    assert r.faits["proposition"]["nom"] == "Orangina" and r.faits["proposition"]["etoile"] is True
+    _, r = await _apres_l_article(commerce, A("regina", 1, "Mega"))
+    assert r.faits["vente"]["idees"][0]["nom"] == "Orangina"  # le cœur passe devant l'ordre de la carte (C4 ; « etoile » n'est plus montré au modèle)
 
 
 async def test_apres_la_boisson_le_dessert_puis_plus_rien_de_generique(commerce):  # noqa: F811
     a = await AppelFinal(commerce).pret(A("regina", 1, "Normale"), "coca")
     r = await a.finaliser()
-    assert r.manque == "vente_en_plus" and r.faits["proposition"]["raison"] == "categorie_manquante"
-    # C6 n° 12 (décision d'Evan 25/11 9 h 30) : plus de repli de B8 composé (le modèle accorde l'article dans sa question)
-    assert r.faits["proposition"]["nom"] == "Mousse au chocolat" and "repli" not in a.p["proposition_en_plus"]
+    assert r.manque == "vente_en_plus" and r.faits["vente"]["geste"] == "fin"
+    # C6 n° 12 : plus de repli de B8 composé ; L4-7 (C16) : deux idées de dessert, dans l'ordre de C4
+    assert [i["nom"] for i in r.faits["vente"]["idees"]][0] == "Mousse au chocolat" and "repli" not in a.p["proposition_en_plus"]
     complet = await AppelFinal(commerce).pret(A("regina", 1, "Normale"), "coca", "mousse au chocolat")
     r = await complet.finaliser()
     assert r.manque == "relecture", r  # rien de pertinent à proposer : la commande continue, sans question générique
@@ -119,9 +126,10 @@ async def test_une_boisson_en_rupture_ou_l_alcool_ne_sont_jamais_proposes(commer
     from api.db.bases_clients.restauration_carte import poser_rupture
 
     assert (await poser_rupture(commerce.c, commerce.a, "BOI-COCA-COLA-33-CL", False, None, "portail")).statut == "OK"
-    r = await (await AppelFinal(commerce).pret(A("regina", 1, "Normale"))).finaliser()
-    assert r.faits["proposition"]["nom"] == "Coca-Cola Zéro"  # le suivant de la carte : la rupture n'est jamais proposée
-    assert r.faits["proposition"]["nom"] not in {"Bière de Senlis", "Gustave", "Heineken", "Chianti"}  # jamais un alcool
+    _, r = await _apres_l_article(commerce, A("regina", 1, "Mega"))
+    noms = [i["nom"] for i in r.faits["vente"]["idees"]]
+    assert noms[0] == "Coca-Cola Zéro" and "Coca-Cola" not in noms  # le suivant de la carte : la rupture n'est jamais proposée
+    assert not set(noms) & {"Bière de Senlis", "Gustave", "Heineken", "Chianti"}  # jamais un alcool
 
 
 async def test_l_offre_atteinte_est_dite_sans_l_article_offert_au_panier(commerce):  # noqa: F811
@@ -150,20 +158,23 @@ async def test_l_offre_ne_se_dit_ni_a_un_appelant_presse_ni_apres_un_refus(comme
 
 
 async def test_la_vente_en_plus_propose_l_article_offert_et_compte_comme_une_mention(commerce):  # noqa: F811
+    # Règle 2, L4-7 (C11, § 4.2 de la fiche) : l'offre atteinte est le geste « offre » (famille « proposer ») ; le fait ``vente`` porte l'idée et le nom de l'offre,
+    # l'idée gardée au code est « offerte » et sans prix : même exigence que le fait ``proposition`` d'avant (raison « offre », nom, offre)
     await _offre_deux_pizzas_une_boisson(commerce)
     a = await AppelFinal(commerce).pret(A("regina", 2, "Normale"))
     r = await a.finaliser()
-    assert r.manque == "vente_en_plus" and r.faits["proposition"]["raison"] == "offre", r
-    # lot 4 (D33) : la question du modèle ; C7 B5 (Evan 25/11 8 h 45) : plus de texte au retour, la proposition (nom, raison « offre ») refait celui d'avant
-    assert r.suggestion == "" and f"proposer {r.faits['proposition']['nom']} offert" == "proposer Coca-Cola offert"
-    # C6 n° 12 (décision d'Evan 25/11 9 h 30) : le repli de B8 n'est plus composé ; l'offre est un fait de la proposition (``offre``, ``offerte``)
-    assert r.faits["proposition"]["offre"] == "Remise DEUX-UNE" and a.p["proposition_en_plus"]["offerte"] is True and "repli" not in a.p["proposition_en_plus"]
+    assert r.manque == "vente_en_plus" and r.faits["vente"]["geste"] == "offre", r
+    # lot 4 (D33) : la question du modèle ; C7 B5 : plus de texte au retour
+    assert r.suggestion == "" and [i["nom"] for i in r.faits["vente"]["idees"]] == ["Coca-Cola"]
+    # C6 n° 12 : le repli de B8 n'est plus composé ; l'offre est un fait de la question (``offre``), l'idée est offerte, sans prix
+    idee = a.p["proposition_en_plus"]["idees"][0]
+    assert r.faits["vente"]["offre"] == "Remise DEUX-UNE" and idee["offerte"] is True and idee["prix"] is None and "repli" not in a.p["proposition_en_plus"]
     assert a.p["mentions_de_remise"] == 1
-    # après un refus de l'appelant, la vente en plus ne parle plus de l'offre : elle propose ce qui manque, sans la mentionner
+    # après un refus de l'appelant, la vente en plus ne parle plus de l'offre : elle propose autre chose, sans la mentionner
     b = await AppelFinal(commerce, mentions_de_remise=3).pret(A("regina", 2, "Normale"))
     b.p["remise_refusee"] = True
     r = await b.finaliser()
-    assert r.faits["proposition"]["raison"] == "categorie_manquante" and "offert" not in r.suggestion
+    assert r.faits["vente"]["geste"] != "offre" and "offre" not in r.faits["vente"] and "offert" not in r.suggestion
 
 
 # --------------------------------------------------------------------------- #

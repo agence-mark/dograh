@@ -65,13 +65,17 @@ def test_b3_voisin_le_meme_groupe_redonne_est_la_meme_question():
 
 def test_b8_la_relance_d_une_proposition_offerte_dit_qu_elle_est_offerte():
     """Modèle muet sur une proposition offerte / avant : la relance ne porte que l'article (« Avec ça, un dessert ? ») / après : « Je vous offre le dessert, je vous le mets ? »."""
-    r = Resultat("OK", {"proposition": {"nom": "Tiramisu", "offre": "Dessert offert"}}, "", "vente_en_plus")
-    q = porte._question_de(r, 1, 1)
+    # Règle 2, L4-7 (fiche de la vente § 4.3, geste 9) : l'objet de la question se lit dans ce que le code garde (``proposition_en_plus`` : ses idées, l'offre), plus dans le
+    # fait ``proposition`` (retiré) ; la même exigence sur la relance
+    p = {"proposition_en_plus": {"geste": "offre", "idees": [{"nom": "Tiramisu", "offerte": True, "prix": None}], "offre": {"nom": "Dessert offert"}}}
+    r = Resultat("OK", {"vente": {"geste": "offre", "idees": [{"nom": "Tiramisu"}]}}, "", "vente_en_plus")
+    q = porte._question_de(r, 1, 1, p)
     relance = question_pour_la_relance(q)
     assert relance.get("offerte") is True and relance.get("offre") == "Dessert offert" and relance["article_propose"] == "Tiramisu", relance
 
 
 def test_b8_voisin_une_proposition_payante_n_a_pas_d_offre_dans_la_relance():
-    q = porte._question_de(Resultat("OK", {"proposition": {"nom": "Tiramisu"}}, "", "vente_en_plus"), 1, 1)
+    p = {"proposition_en_plus": {"geste": "fin", "idees": [{"nom": "Tiramisu", "offerte": False, "prix": 490}]}}  # règle 2, L4-7 (§ 4.3) : comme ci-dessus
+    q = porte._question_de(Resultat("OK", {"vente": {"geste": "fin", "idees": [{"nom": "Tiramisu"}]}}, "", "vente_en_plus"), 1, 1, p)
     relance = question_pour_la_relance(q)
     assert "offerte" not in relance and "offre" not in relance and relance["article_propose"] == "Tiramisu", relance

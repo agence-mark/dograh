@@ -61,8 +61,11 @@ async def test_proposition_une_fois_question_numerotee(essai_de):
     assert r["faits"]["proposition_a_poser"] == {"article": propose, "prix": q["prix"]} and isinstance(q["prix"], int), (r["faits"], q)  # un fait brut, jamais une phrase
     await e.tour("non merci", reponse={"question_id": q["id"], "sens": "refuse"})
     r = await _premier_article(e, "regina")
-    assert _q(e).get("type") != "proposition" and "prix_dit_par_le_code_apres_ta_phrase" not in r, r  # une fois par commande, jamais après un refus
+    assert _q(e).get("type") != "proposition" and "prix_dit_par_le_code_apres_ta_phrase" not in r, r  # une fois par famille et par appel, jamais redemandée
+    # Règle 2, V-1 (Evan et Pierre 02/12) et L4-7 (C16) : le refus neutre du complément laisse la question de fin (deux desserts, une fois) ; refusée, la relecture suit
     r = await e.tour("non c'est tout", c_est_tout=True)
+    assert _q(e).get("type") == "proposition" and e.p["proposition_en_plus"]["geste"] == "fin" and e.p["proposition_en_plus"]["famille"] == "proposer", r
+    r = await e.tour("non merci", reponse={"question_id": _q(e)["id"], "sens": "refuse"})
     assert _q(e).get("type") == "relecture", r
 
 

@@ -83,15 +83,26 @@ async def test_un_autre_article_garde_la_ligne_en_attente(commerce):
 # --------------------------------------------------------------------------- #
 
 
-async def test_le_oui_a_l_offre_en_plus_ajoute_l_article_propose(commerce):
-    a = await Appel(commerce).pret(A("regina", 1, "Normale"))
+async def _idees_de_la_fin(a) -> list[str]:
     r = await a.finaliser()
     assert r.manque == "vente_en_plus", r
-    nom = r.faits["proposition"]["nom"]
+    return [i["nom"] for i in r.faits["vente"]["idees"]]
+
+
+async def test_le_oui_a_l_offre_en_plus_ajoute_l_article_propose(commerce):
+    # Règle 2, L4-7 (C16, C13 de la fiche de la vente) : la fin propose deux idées ; « oui » seul n'en prend aucune (la question reste) ; « oui » qui en nomme une
+    # l'ajoute : même exigence (l'article proposé ajouté, une ligne de plus), vérifiée par son nom ET le total chiffré
+    a = await Appel(commerce).pret(A("regina", 1, "Normale"))
+    idees = await _idees_de_la_fin(a)
+    assert len(idees) == 2, idees
     r = await moteur.repondre_a_la_proposition(a.source, a.p, a.regles, a.appelant, "accepte")
+    assert r.faits.get("idees") == idees and len(a.p["lignes"]) == 1 and a.p.get("proposition_en_plus"), (r, a.p["lignes"])
+    prix = a.p["proposition_en_plus"]["idees"][0]["prix"]
+    r = await moteur.repondre_a_la_proposition(a.source, a.p, a.regles, a.appelant, "accepte", valeurs=[idees[0]])
     assert r.manque != "vente_en_plus", r
-    assert any(l["nom"].startswith(nom) or nom in l["nom"] for l in a.p["lignes"]), a.p["lignes"]
+    assert any(l["nom"].startswith(idees[0]) for l in a.p["lignes"]), a.p["lignes"]
     assert len(a.p["lignes"]) == 2
+    assert (await moteur.sous_total_du_panier(a.source, a.p, a.regles)) == 1290 + prix
 
 
 async def test_le_non_a_l_offre_en_plus_n_ajoute_rien(commerce):
@@ -294,8 +305,7 @@ async def test_deux_moities_et_un_autre_article_dans_la_meme_phrase(carte_avec_d
 async def test_le_oui_a_la_proposition_redit_avec_son_nom_ne_l_ajoute_qu_une_fois(commerce):
     a = Appel(commerce)
     await a.pret(A("regina", 1, "Normale"))
-    r = await a.finaliser()
-    nom = r.faits["proposition"]["nom"]
+    nom = (await _idees_de_la_fin(a))[0]  # règle 2, L4-7 (C16) : la fin a deux idées ; la réponse nomme la première
     await moteur.repondre_a_la_proposition(a.source, a.p, a.regles, a.appelant, "accepte", variante=nom)
     assert sum(l["quantite"] for l in a.p["lignes"] if l["nom"].startswith(nom)) == 1
 
@@ -304,11 +314,10 @@ async def test_le_oui_avec_une_autre_option_de_la_proposition_la_prend_a_sa_plac
     """M73 (appels 2560, 2568) : « oui, mais plutôt X », X parmi les options de la proposition : X remplace l'article proposé, une seule fois."""
     a = Appel(commerce)
     await a.pret(A("regina", 1, "Normale"))
-    r = await a.finaliser()
-    nom = r.faits["proposition"]["nom"]
-    options = [c for c in a.p["proposition_en_plus"]["choix"] or [] if c != nom]  # les options de la proposition, gardées par le code
-    if not options:
-        pytest.skip("le catalogue d'essai ne propose pas d'autre option")
+    # Règle 2, L4-7 (C13, C16) : les « options » de la proposition sont ses idées ; « oui, mais plutôt la seconde » prend la seconde, jamais la première
+    idees = await _idees_de_la_fin(a)
+    nom, options = idees[0], idees[1:]
+    assert options, idees
     await moteur.repondre_a_la_proposition(a.source, a.p, a.regles, a.appelant, "accepte", variante=options[0])
     noms = [l["nom"] for l in a.p["lignes"]]
     assert options[0] in noms and nom not in noms, noms  # noms exacts : « Coca-Cola Zéro » commence par « Coca-Cola »

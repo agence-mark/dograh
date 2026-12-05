@@ -27,6 +27,7 @@ from api.services.actions_communes.plafonds import (
 from api.services.commande import porte
 from api.services.commande import porte_du_service
 from api.tests.mark.partie_1.egalite_b12 import CONVERSATIONS, ECARTS_DE_LA_CUISINE, REPONSES, ecarts_de_la_conversation
+from api.tests.mark.partie_1.aides_de_la_commande import casa_sans_dessert  # décor, L4-7
 
 API = Path(__file__).resolve().parents[3]
 
@@ -409,7 +410,7 @@ async def test_egalite_banc_et_fork(essai_de, nom):
     conversation = next(c for c in REPONSES["conversations"] if c["conversation"] == nom)
     from api.tests.mark.partie_1.test_l06_parole import eteindre_la_question_apres_enregistrement
 
-    e = await essai_de()
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     eteindre_la_question_apres_enregistrement(e)  # DC10 : la relecture du numéro dicté, absente de l'agent du banc, éteinte comme M108
     ecarts = await ecarts_de_la_conversation(e, conversation)
     assert ecarts == [], chr(10).join(ecarts)

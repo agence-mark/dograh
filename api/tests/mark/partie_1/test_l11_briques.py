@@ -19,6 +19,7 @@ from api.tests.mark.banc_a.commun import carte_de
 from api.tests.mark.partie_1.aides_briques import brique, fait, la_brique_change_la_fiche, descendre_jusqu_a
 from api.tests.mark.test_base_client import base_essai  # noqa: F401
 from api.services.commande.moteur import socle as _socle
+from api.tests.mark.partie_1.aides_de_la_commande import casa_sans_dessert  # décor, L4-7
 
 
 def _choix(*codes: str, **sous) -> list[dict]:
@@ -874,7 +875,7 @@ async def test_ferme_propose_le_prochain_service_et_le_fait_confirmer(essai_de, 
     question ; « oui » pose cette heure et la relecture suit."""
     from datetime import datetime, timedelta
 
-    e = await essai_de("casa-italia")
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     await e.dit("deux reines à emporter").fiche(ajouter=[{"article": "regina", "quantite": 2, "variante": "Normale"}], mode_de_retrait="emporter")
     q = CONV.question_de(e.p) or {}
     vrai_etat = e.source.etat

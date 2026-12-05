@@ -15,6 +15,7 @@ from api.services.commande import moteur
 
 from .test_l04_cuisine import _a_emporter, _faits, _jusqu_a_l_enregistrement, _premier_article, _refuser_la_proposition
 from api.services.restauration.carte_et_allergenes import allergie_de_la_commande as ALLERGIE
+from api.tests.mark.partie_1.aides_de_la_commande import casa_sans_dessert  # décor, L4-7
 
 
 async def _enregistree_en_titres(e):
@@ -390,7 +391,7 @@ async def test_12_un_montage_qui_echoue_ferme_la_connexion_de_l_appel(monkeypatc
 
 async def test_f_dc3_et_dc6_ensemble_un_non_merci_apres_un_hein_n_est_pas_la_fin(essai_de):
     """Pierre F : la proposition fermée par « hein ? » (DC3), puis « non merci » au tour suivant (la réponse à la proposition redite par le modèle) n'est pas lue comme la fin de la prise (DC6)."""
-    e = await essai_de()
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     await _a_emporter(e)
     await _premier_article(e)
     q = CONV.question_de(e.p)

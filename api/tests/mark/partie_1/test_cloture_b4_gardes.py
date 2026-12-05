@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from api.services.actions_communes import conversation as CONV
 from api.tests.mark.partie_1.aides_de_la_commande import jusqu_a_l_enregistrement_de_la_proposition
+from api.tests.mark.partie_1.aides_de_la_commande import casa_sans_dessert  # décor, L4-7
 
 REGINA = {"article": "regina", "quantite": 1, "variante": "Normale"}
 
@@ -64,7 +65,7 @@ async def test_enregistree_un_article_sans_taille_pose_sa_question(essai_de):
 
 
 async def test_non_a_la_relecture_la_garde_posee(essai_de):
-    e = await essai_de()
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     await _avec_une_ligne(e)
     await e.tour("c'est tout", c_est_tout=True)
     q = CONV.question_de(e.p)
@@ -107,7 +108,7 @@ async def test_passer_en_livraison_sans_adresse_ne_touche_pas_la_caisse(essai_de
 
 async def test_dc6_non_merci_a_autre_chose_finit_la_prise(essai_de):
     """DC6 (Evan, 22/11) : « Non merci » à « autre chose ? » (question du modèle, aucune question du registre) = la fin de la prise : la relecture."""
-    e = await essai_de()
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     await _avec_une_ligne(e)
     assert not CONV.question_de(e.p)
     await e.tour("non merci", reponse={"question_id": "Q-9", "sens": "refuse"})
@@ -129,7 +130,7 @@ async def _jusqu_au_numero(e, **reglages):
 async def test_dc10_le_numero_dicte_est_relu_et_attend_le_oui(essai_de):
     from api.services.commande import registre as RQ
 
-    e = await essai_de()
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     await _jusqu_au_numero(e)
     q = CONV.question_de(e.p) or {}
     # C6 n° 12 (décision d'Evan 25/11 9 h 30, ordre de « C6 révisée ») : la question réglée suit la phrase du modèle (``suffixe``)
@@ -143,6 +144,6 @@ async def test_dc10_eteint_le_numero_dicte_est_enregistre_sans_relecture(essai_d
     from api.services.commande import porte
 
     monkeypatch.setattr(porte, "question_du_numero_dicte", lambda ctx: None)
-    e = await essai_de()
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     await _jusqu_au_numero(e)
     assert e.p.get("enregistree"), e.retours[-1]

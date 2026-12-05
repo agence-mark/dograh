@@ -408,6 +408,7 @@ class SourceClasseur:
         remises = await remises_actives_a(self.c, etablissement, moment)
         await prise_de_l_etablissement(self.c, etablissement)
         await index_de_la_carte(self.c, etablissement)  # la recherche des noms préparée une fois pour la version de la carte
+        await restauration_en_plus.ventes_de_l_appel(self.c, etablissement)  # L4-7 (C4) : la meilleure vente, lue une fois par appel (aucune lecture de plus à la fiche)
         return {"carte": carte, "reglages": reglages, "remises": remises}
 
     def exige_une_zone(self, mode: str) -> bool:
@@ -647,9 +648,13 @@ class SourceClasseur:
         """Les offres atteintes ou presque atteintes par ces lignes chiffrées, avec l'article offert à proposer (lot 26, M25)."""
         return await restauration_en_plus.offres_a_portee(self.c, self.lieu.etablissement_id, mode, lignes, await maintenant(self.c))
 
-    async def proposer_en_plus(self, mode: str, lignes: list[dict[str, Any]], avec_offre: bool = True) -> dict[str, Any] | None:
-        """UN article précis à proposer en plus de ces lignes chiffrées, ou ``None`` (lot 26, M25)."""
-        return await restauration_en_plus.proposition_en_plus(self.c, self.lieu.etablissement_id, mode, lignes, await maintenant(self.c), avec_offre)
+    async def trous_de_vente(self, mode: str, lignes: list[dict[str, Any]], quand: str, *, servi_le: datetime | None = None,
+                             avec_offre: bool = True, exclues: set[str] | frozenset[str] = frozenset()) -> list[dict[str, Any]]:
+        """L4-7 : les trous de vente de ces lignes chiffrées, jugés au moment de la commande (C29 : l'heure voulue si elle est planifiée, sinon maintenant,
+        par ``moment_de_la_commande``, le seul moment des remises)."""
+        moment = moment_de_la_commande(servi_le, await maintenant(self.c))
+        return await restauration_en_plus.trous_de_vente(self.c, self.lieu.etablissement_id, mode, lignes, moment, quand=quand, avec_offre=avec_offre,
+                                                         exclues=exclues)
 
     async def maintenant_du_lieu(self) -> datetime:
         """L'instant de l'appel à l'heure du lieu (lot 12 : le jour d'une règle de carte, le délai minimal d'un article)."""

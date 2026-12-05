@@ -80,6 +80,9 @@ async def jusqu_a_l_enregistrement_de_la_proposition(e) -> None:
     q = CONV.question_de(e.p)
     await e.tour("non c'est tout", c_est_tout=True, reponse={"question_id": q["id"], "sens": "refuse"})
     q = CONV.question_de(e.p)
+    if q.get("type") == "proposition":  # décor, L4-7 (F13, V-1) : un « non merci » laisse la question de fin (deux desserts), refusée elle aussi
+        await e.tour("non merci", reponse={"question_id": q["id"], "sens": "refuse"})
+        q = CONV.question_de(e.p)
     assert q.get("type") == "relecture", e.retours[-1]
     await e.tour("oui par carte", reponse={"question_id": q["id"], "sens": "accepte"}, moyen_de_paiement="carte_bancaire")
     q = CONV.question_de(e.p)
@@ -228,3 +231,17 @@ async def annuler_en_confirmant(e, parole: str, **cases) -> dict:
     if "confirmation_necessaire" in {x.get("raison") for x in r.get("refus") or []}:
         r = await e.tour("oui, celle-là", **cases, confirme=True)
     return r
+
+
+def casa_sans_dessert() -> dict:
+    """Décor (L4-7, fiche de la vente, lot 2 ; F13 « fin de commande », C3) : Casa Italia dont la rubrique des desserts n'a pas de rôle : « c'est tout » ne pose aucune question
+    de fin (C3 : carte sans dessert, silence), la relecture suit. Pour les tests dont le sujet est la relecture, la parole ou la fin de la prise, jamais la vente."""
+    import copy
+
+    from api.tests.mark.banc_a.commun import carte_de
+
+    carte = copy.deepcopy(carte_de("casa-italia"))
+    for c in carte["categories"]:
+        if c.get("role") == "dessert":
+            c["role"] = None
+    return carte

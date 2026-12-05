@@ -54,7 +54,9 @@ async def test_ordre_l_etape_du_menu_passe_avant_une_proposition_qui_attend_auss
     (``registre.ORDRE`` : l'étape avant la proposition), la proposition reste ouverte derrière."""
     partie = await _partie(faire_monde, monkeypatch, "E7")
     assert C.question(partie.p).get("type") == "proposition"
-    await partie.e.fiche(ajouter=[{"article": "menu entreprise", "quantite": 1}])
+    # décor, L4-7 (C12, geste 10 de la fiche de la vente) : à midi la proposition de E7 est le Menu Entreprise lui-même ; le prendre la comble (elle tombe). Un autre menu
+    # à étapes (le menu burger) garde le sens du test : l'étape et la proposition attendent ensemble
+    await partie.e.fiche(ajouter=[{"article": "menu burger", "quantite": 1}])
     ouvertes = {q.get("type") for q in (CONV.de(partie.p).get(REG.CLE_DES_QUESTIONS) or {}).values() if isinstance(q, dict) and REG.condition(partie.p, q)}
     assert {ETAPE, "proposition"} <= ouvertes, ouvertes  # les deux attendent en même temps
     assert C.question(partie.p).get("type") == ETAPE, C.question(partie.p)

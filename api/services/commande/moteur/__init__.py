@@ -66,6 +66,8 @@ from api.services.commande.moteur.proposition import (
     proposer_un_article_en_plus,
     repondre_a_la_proposition,
     repondre_non,
+    repondre_par_l_ajout,
+    sous_total_du_panier,
 )
 from api.services.commande.moteur.enregistrement import (
     TYPE_DE_LA_QUESTION_DU_NUMERO,
@@ -150,6 +152,8 @@ __all__ = [
     "question_du_mode",
     "remises_disponibles",
     "repondre_a_la_proposition",
+    "repondre_par_l_ajout",
+    "sous_total_du_panier",
     "repondre_a_un_choix",
     "repondre_au_numero_affiche",
     "repondre_au_numero_dicte",

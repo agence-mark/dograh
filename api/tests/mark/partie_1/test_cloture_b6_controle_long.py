@@ -17,6 +17,7 @@ from api.services.actions_communes import conversation as CONV
 from api.services.commande import etape as ETAPE_
 from api.services.commande import registre as RQ
 from api.services.commande.porte import CLE_TEXTES_DU_CODE
+from api.tests.mark.partie_1.aides_de_la_commande import casa_sans_dessert  # décor, L4-7
 
 REGINA = {"article": "regina", "quantite": 1, "variante": "Normale"}
 BUBBLE_TEA = {"article": "bubble tea", "quantite": 1}
@@ -100,7 +101,7 @@ async def test_famille_3_c_est_tout_attend_l_article_en_doute(essai_de):
 async def test_famille_2_annuler_et_un_reglement_ne_fait_rien(essai_de):
     """À la relecture, « annulez, par carte, c'est Léa » : réécrit selon T32 (Evan, 29/11 20 h 53). Le règlement dit avec l'annulation la rend ambiguë : rien n'est annulé, rien n'est pris,
     la relecture reste posée. L'ancien test (RC4) attendait le règlement refusé et l'annulation faite et dite."""
-    e = await essai_de()
+    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
     await e.tour("à emporter", mode_de_retrait="emporter")
     await e.tour("une margherita normale", ajouter=[{"article": "margherita", "quantite": 1, "variante": "Normale"}])
     await e.tour("non merci", reponse={"question_id": CONV.question_de(e.p)["id"], "sens": "refuse"})

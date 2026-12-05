@@ -257,8 +257,8 @@ class SourceDePieces:
     async def offres_a_portee(self, mode, lignes):
         return []
 
-    async def proposer_en_plus(self, mode, lignes, avec_offre=True):
-        return None
+    async def trous_de_vente(self, mode, lignes, quand, *, servi_le=None, avec_offre=True, exclues=frozenset()):  # L4-7 : protocole ``Source`` (la source unique des trous), aucun ici
+        return []
 
 
 async def test_une_autre_source_joue_le_meme_moteur_sans_y_toucher():

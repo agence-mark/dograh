@@ -466,12 +466,9 @@ def _question_de(r: Resultat, numero: int, tour: int, p_de_la_question: dict[str
         return None
     # C7 B3 : le modèle pose la question avec ses mots (Evan 25/11 8 h 45) ; seule une question que le code dit lui-même (M108) garde son texte
     q = {"id": f"Q-{numero}", "type": type_, "texte": r.suggestion if type_ in QUESTIONS_DITES_PAR_LE_CODE else "", "nee_au_tour": tour}
-    proposition = (r.faits or {}).get("proposition")
-    if type_ == "proposition" and isinstance(proposition, dict):
-        q.update({"article_propose": proposition.get("nom"), "offerte": bool(proposition.get("offre")), "offre": proposition.get("offre")})
-        cachee = p_de_la_question.get("proposition_en_plus") if isinstance(p_de_la_question, dict) else None
-        if isinstance(cachee, dict):
-            q["prix"] = cachee.get("prix")  # le prix : un fait donné au modèle, dit seulement si on le lui demande (décision d'Evan 30/11)
+    cachee = p_de_la_question.get("proposition_en_plus") if isinstance(p_de_la_question, dict) else None
+    if type_ == "proposition" and isinstance(cachee, dict):
+        q.update(_objet_de_la_proposition(cachee))
     if type_ == "relecture" and isinstance(p_de_la_question, dict):
         q["jeton"] = (p_de_la_question.get("relecture") or {}).get("jeton")  # C6 : l'identité de la relecture, dont le texte n'est plus au registre (le modèle la dit)
     if type_ == moteur.TYPE_DE_LA_QUESTION_DU_NUMERO and isinstance(p_de_la_question, dict):
@@ -492,6 +489,19 @@ def _question_de(r: Resultat, numero: int, tour: int, p_de_la_question: dict[str
         if (r.faits or {}).get(moteur.CLE_OPTION_DITE):
             q[moteur.CLE_OPTION_DITE] = str(r.faits[moteur.CLE_OPTION_DITE])  # T1
     return q
+
+
+def _objet_de_la_proposition(cachee: dict[str, Any]) -> dict[str, Any]:
+    """L4-7 (geste 9) : ce que la question de vente porte : son geste, les noms de ses idées ; l'article proposé quand il n'y a qu'une idée (``None`` sinon) ; son prix
+    seulement pour une idée unique et non offerte (un fait donné au modèle, dit seulement si on le lui demande, décision d'Evan 30/11 ; C18)."""
+    idees = [i for i in cachee.get("idees") or [] if isinstance(i, dict)]
+    unique = idees[0] if len(idees) == 1 else None
+    offerte = bool(unique and unique.get("offerte"))
+    objet = {"geste": cachee.get("geste"), "idees": [str(i.get("nom")) for i in idees], "article_propose": unique.get("nom") if unique else None,
+             "offerte": offerte, "offre": (cachee.get("offre") or {}).get("nom") if offerte else None}
+    if unique is not None and not offerte:
+        objet["prix"] = unique.get("prix")
+    return objet
 
 
 def _faits_gardes() -> tuple[str, ...]:
@@ -516,6 +526,18 @@ def _refus_pour_le_modele(r: Resultat) -> dict[str, Any]:
     """Un refus de la fiche donné au modèle comme un fait : ce que le module refuse (l'article dit, les plus proches…), sans phrase : le modèle le dit avec ses mots d'après les faits ;
     le module n'écrit plus de texte de secours (lot 7b-C7) : chaque information est un fait."""
     return {"statut_du_module": r.statut, "manque": r.manque, "faits": faits_publics_de_la_commande(r)}
+
+
+async def _fermer_la_proposition_sans_oui(source: Source, p: dict[str, Any], appelant: moteur.Appelant, ex: Execution | None) -> Resultat:
+    """DC3 et L4-6 (geste 9) : la question de vente fermée sans « oui », notée « non » ; la famille est lue AVANT de la retirer. L4-7 (C21) : la même fiche prend
+    d'autres articles : la réponse est notée par l'ajout (``autre_article``), jamais « non » d'abord."""
+    famille = moteur.famille_en_attente(p)
+    p.pop("proposition_en_plus", None)
+    if ex is not None and ex.vente_a_noter_par_l_ajout:
+        ex.famille_de_la_vente = famille
+    else:
+        await moteur.repondre_non(source, p, famille, appelant.appel_id)
+    return Resultat("OK", {"rien_ajoute": True, "proposition_fermee": True}, "")
 
 
 async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: moteur.Reglages, appelant: moteur.Appelant, question: dict, sens: str | None,
@@ -569,14 +591,13 @@ async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: mote
         # Pierre 7 : « autre » (une fiche sans réponse, un mauvais numéro écartés, « euh attendez ») n'abandonne rien : la question reste posée
         return Resultat("OK", {"rien_ajoute": True}, "")
     if question["type"] == "proposition":
-        if sens == "autre":
+        if sens == "autre" or (sens == "refuse" and ex is not None and ex.vente_a_noter_par_l_ajout):
+            # audit 1 de L4-7 (fiche, lot 2, geste 8) : « Non, plutôt un Orangina » (« non » et un ajout dans la même fiche) se note comme « autre » : par l'ajout
             # DC3 (Evan, 22/11) : une proposition se ferme au premier « non » ou au premier tour sans « oui » ; elle ne revient pas (rien n'est ajouté)
-            # L4-6 (geste 9) : fermée sans « oui », elle est notée « non » (montant 0) dans l'état de la vente et dans la trace ; la famille est lue AVANT de la retirer
-            famille = moteur.famille_en_attente(p)
-            p.pop("proposition_en_plus", None)
-            await moteur.repondre_non(source, p, famille, appelant.appel_id)
-            return Resultat("OK", {"rien_ajoute": True, "proposition_fermee": True}, "")
-        return await moteur.repondre_a_la_proposition(source, p, regles, appelant, sens, variante=texte)
+            # L4-6 (geste 9) : fermée sans « oui », elle est notée « non » (montant 0) dans l'état de la vente et dans la trace ; la famille est lue AVANT de la retirer.
+            # L4-7 (C21) : la même fiche prend un autre article : la réponse sera notée par l'ajout (« autre_article »), jamais « non » d'abord
+            return await _fermer_la_proposition_sans_oui(source, p, appelant, ex)
+        return await moteur.repondre_a_la_proposition(source, p, regles, appelant, sens, variante=texte, valeurs=valeurs)
     if question["type"] == formule_a_etapes.TYPE_DE_LA_QUESTION:
         return await repondre_a_l_etape(source, p, regles, question, valeurs)
     if question["type"] == "heure_proposee":
@@ -732,7 +753,7 @@ async def garde_article_deja_en_question(source: Source, p: dict[str, Any], regl
     nommes = {c.casefold() for c in choix if any(v.casefold() == c.casefold() for v in valeurs)}
     if not valeurs and len(choix) == 1:
         nommes = {choix[0].casefold()}  # T41 : un « oui » sans mot ne vaut un choix que s'il n'y en a qu'un
-    propose = str(question.get("article_propose") or "").casefold()
+    proposes = [str(n).casefold() for n in (question.get("idees") or [question.get("article_propose")]) if n]  # L4-7 (geste 9) : chaque idée de la question
     premier: dict[str, Any] | None = None
     doubles: set[int] = set()
     for rang, a in enumerate(fiche.get("ajouter") or []):
@@ -742,7 +763,7 @@ async def garde_article_deja_en_question(source: Source, p: dict[str, Any], regl
         if article is None:
             continue
         nom_carte = str(article.get("nom") or "").casefold()
-        double = ((question.get("type") == "proposition" and reponse.get("sens") == "accepte" and bool(propose) and nom_carte.startswith(propose))
+        double = ((question.get("type") == "proposition" and reponse.get("sens") == "accepte" and any(nom_carte.startswith(x) for x in proposes))
                   or (question.get("type") != "proposition" and article.get("id") in refs_en_attente)
                   or (question.get("type") == "ambiguite" and nom_carte in nommes))
         if double:  # B4 (M6, appel 530) : « oui » au Coca proposé ET un Coca dans ajouter : un seul Coca
@@ -954,6 +975,9 @@ class Execution:
     cle: str = ""  # D1-16 : la clé « déjà exécutée » de la fiche, posée dès qu'elle est retenue ; retirée si la fiche lève
     fiche: dict[str, Any] = field(default_factory=dict)  # D1-16 (G1) : la fiche lue et son tour, pour noter les cases déjà faites quand une autre lève
     tour: Any = None
+    # L4-7 (C21) : la fiche répond sans « oui » à la question de vente ET prend des articles : la réponse est notée par l'ajout (« autre_article » ou « non »)
+    vente_a_noter_par_l_ajout: bool = False
+    famille_de_la_vente: str | None = None
 
 
 @dataclass
@@ -971,6 +995,7 @@ class LaFiche:
     ecartees: set[str] = field(default_factory=set)
     deja_faites: set[str] = field(default_factory=set)
     question_avant: dict | None = None
+    lignes_au_debut: dict = field(default_factory=dict)  # L4-7 (C10) : les quantités des lignes avant la fiche (``P.quantites``) ; la vente ne suit qu'un article pris dans cette fiche
     phase_d_avant: str = ""
     etat_avant: str = ""
     avant_enregistree: dict | None = None
@@ -1049,6 +1074,19 @@ async def _lire_puis_mener(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execut
 
 # --------------------------------------------------------------------------- 1. lire
 
+def _ecarter_la_reponse_perimee(p: dict[str, Any], fiche: dict[str, Any], question: dict[str, Any] | None, deja: dict | None) -> tuple[dict[str, Any], dict | None]:
+    """Q-N14 (R-G 1 de L4-7, appliquée en attendant Pierre) : une réponse dont l'identifiant n'est pas celui de la question en attente (une question qui n'est plus posée,
+    la fiche redite) est écartée SEULE (B1), AVANT le contrôle de forme : sa sous-case qui n'a pas d'objet devant la question d'aujourd'hui (``sens`` devant une étape) ne
+    fait plus refuser toute la fiche ; le reste est lu. Une réponse sans numéro n'est pas périmée : sa forme est jugée comme partout (RC15, même faute même traitement)."""
+    if deja is not None or not isinstance(fiche.get("reponse"), dict) or not question or not fiche["reponse"].get("question_id"):
+        return fiche, deja
+    perimee = RC.question_inconnue(fiche, question)
+    if perimee is None:
+        return fiche, deja
+    RC.bruler_le_numero(p, fiche["reponse"].get("question_id"))  # Q1 (b) : le numéro d'une réponse refusée n'est jamais redonné
+    return {k: v for k, v in fiche.items() if k != "reponse"}, perimee
+
+
 async def _lire_les_cases(ctx: Any, p: dict[str, Any], regles: Any, source: Any, fiche: dict[str, Any]):
     """La fiche entière : lisible, cases montrées dans ce tour (D52), bons types, réponse attendue, bonne question. Rend ``(fiche, réponse écartée, case écartée,
     refus entier, cases des lignes lues sous condition)``."""
@@ -1082,6 +1120,7 @@ async def _lire_les_cases(ctx: Any, p: dict[str, Any], regles: Any, source: Any,
         if reponse_ecartee is not None:
             RC.bruler_le_numero(p, fiche["reponse"].get("question_id"))  # Q1 (b) : le numéro d'une réponse refusée n'est jamais redonné
         fiche = {k: v for k, v in fiche.items() if k != "reponse"}
+    fiche, reponse_ecartee = _ecarter_la_reponse_perimee(p, fiche, question, reponse_ecartee)
     fiche, case_ecartee, entier = B.ecarter_les_cases_sans_objet(fiche, montrees)  # B4 (M9 ; RC2 : l'article dit avec elle n'est plus perdu)
     if non_a_autre_chose and entier is None:
         fiche["c_est_tout"] = True  # DC6 (Evan, 22/11) : « Non merci » à « autre chose ? » (la question du modèle, pas du registre) = la fin de la prise de commande
@@ -1415,6 +1454,7 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
     f = LaFiche(ctx=ctx, ex=ex, fiche=fiche, tour=tour, cle=cle, reponse_ecartee=reponse_ecartee, case_ecartee=case_ecartee,
                 reponse=fiche.get("reponse") if isinstance(fiche.get("reponse"), dict) else None)
     f.d01 = d01
+    f.lignes_au_debut = P.quantites(p)
     f.sous_condition = sous_condition
     f.du_modele, f.recues_avant = fiche_du_modele, recues_avant
     f.cle_du_changement = _cle_du_changement(tour, dite)
@@ -1432,6 +1472,7 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
 # --------------------------------------------------------------------------- 2. appliquer
 
 async def _case_reponse(f: LaFiche) -> tuple[Resultat, str | None]:
+    f.ex.vente_a_noter_par_l_ajout = (f.question_avant or {}).get("type") == "proposition" and bool(f.fiche.get("ajouter")) and "ajouter" not in f.ecartees
     r = await repondre_a_la_question(f.source, f.p, f.regles, f.appelant, f.question_avant or {}, f.reponse.get("sens"), f.reponse.get("valeurs"), f.ex)
     if (f.question_avant or {}).get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE and (r.faits or {}).get("version_d_avant_reste") is True:
         f.version_revenue = copy.deepcopy(f.p)  # coordinateur 03/12 22 h 20 : le « non » a remis la version accordée ; un changement refusé dans la même fiche y revient
@@ -1509,6 +1550,24 @@ def _rouvrir_la_commande_annulee(p: dict[str, Any]) -> None:
         ETAPE.transition(p, ETAPE.PANIER_TOUCHE)
 
 
+async def _avant_l_autre_article(f: LaFiche) -> tuple[str, int | None, dict] | None:
+    """C21 : la question de vente fermée sans « oui » par cette fiche (sa famille gardée par la réponse) : le sous-total et les lignes d'avant l'ajout."""
+    famille = f.ex.famille_de_la_vente
+    if not famille:
+        return None
+    return famille, await moteur.sous_total_du_panier(f.source, f.p, f.regles), P.quantites(f.p)
+
+
+async def _noter_l_autre_article(f: LaFiche, vente: tuple[str, int | None, dict] | None) -> None:
+    """C21 : la réponse à la question de vente, notée par l'ajout : ``autre_article`` (le montant des lignes prises dans cette fiche) ou « non »."""
+    if vente is None:
+        return
+    famille, avant, deja = vente
+    f.ex.famille_de_la_vente = None
+    pris = bool(P.lignes_prises_depuis(f.p, deja))  # audit 1 : une ligne neuve ou une ligne déjà là où l'article s'ajoute
+    await moteur.repondre_par_l_ajout(f.source, f.p, f.regles, famille, avant, pris, f.appelant.appel_id)
+
+
 async def _case_ajouter(f: LaFiche) -> tuple[Resultat, None] | None:
     """Les articles dits, un à un ; chaque article qui demande quelque chose ouvre sa question au registre (D25) ; l'état du panier après les ajouts (chiffrage, minimum de la
     zone) est le résultat du dernier ajout, comme ``moteur.ajouter`` le rend après sa phrase."""
@@ -1523,6 +1582,7 @@ async def _case_ajouter(f: LaFiche) -> tuple[Resultat, None] | None:
     premiere_demande: Resultat | None = None
     derniere_prise: Resultat | None = None
     place_de_la_prise = -1
+    vente = await _avant_l_autre_article(f)
     for article in f.fiche["ajouter"]:
         r = await ajouter_un_article(f.source, f.p, f.regles, article)
         publics.append(_resultat_public("ajouter", r))
@@ -1542,6 +1602,7 @@ async def _case_ajouter(f: LaFiche) -> tuple[Resultat, None] | None:
     # Le résultat de la fiche ne dépend pas de l'ordre des articles : le premier article qui demande est le fait de la fiche ; sinon, dès qu'un article est pris, c'est l'état du
     # panier après le dernier article PRIS (total, proposition), qu'un refus placé avant ou après ne recouvre pas ; les refus se lisent sur tous les résultats (``refusants_de_la_fiche``)
     r = premiere_demande or derniere_prise or r
+    await _noter_l_autre_article(f, vente)
     _ranger_la_fiche_ajoutee(f, len(f.fiche["ajouter"]))
     if r.statut == "OK" and "garde" not in (r.faits or {}):
         etat = await moteur.etat_apres_ajout(f.source, f.p, f.regles, dict(r.faits or {}))
@@ -1852,6 +1913,14 @@ async def _appliquer(f: LaFiche) -> None:
         _ranger_la_fiche_refaite(f)
     if f.sous_condition and (contrat.CASE_RETROUVER in f.ecartees or contrat.CASE_RETROUVER in f.deja_faites or contrat.CASE_RETROUVER not in f.fiche):
         _ecarter_les_cases_sous_condition(f)  # la recherche ne se joue pas dans cette fiche : rien ne dit que la commande est prête
+    if await _appliquer_les_cases(f):
+        return
+    if f.ex.famille_de_la_vente:
+        await _noter_l_autre_article(f, (f.ex.famille_de_la_vente, None, P.quantites(f.p)))  # C21 : l'ajout n'a pas joué : rien de pris, « non » (DC3)
+
+
+async def _appliquer_les_cases(f: LaFiche) -> bool:
+    """Chaque case, dans l'ordre ; ``True`` : la suite de la fiche est refusée (retrouver n'a rien repris)."""
     for case in _ordre_de_la_fiche(f):
         if _case_passee(f, case):
             continue
@@ -1869,7 +1938,8 @@ async def _appliquer(f: LaFiche) -> None:
         if case == contrat.CASE_RETROUVER and f.sous_condition and not _retrouvee_prete(r):
             _ecarter_les_cases_sous_condition(f)
         if case == contrat.CASE_RETROUVER and moteur.commande_de_l_appel(f.p) is None and _refuser_la_suite_de_retrouver(f):
-            return
+            return True
+    return False
 
 
 def _retrouvee_prete(r: Resultat) -> bool:
@@ -1898,7 +1968,8 @@ async def _proposition_apres_les_cases(f: LaFiche) -> None:
     """Les articles gardés faute de mode ou d'adresse sont pris quand la même fiche les pose : la vente en plus suit ce premier article pris ; hors zone, le refus de
     la zone reste le fait de la fiche et la proposition porte la question (B12, conversation 2)."""
     dernier = f.dernier
-    if (dernier is not None and dernier.statut in ("OK", "RETENU", "HORS_ZONE") and not dernier.manque and not CONV.question_de(f.p) and "c_est_tout" not in f.ex.executees):
+    pris = bool(P.lignes_prises_depuis(f.p, f.lignes_au_debut))  # L4-7 (C10 ; audit 1 : une ligne déjà là où l'article s'ajoute compte aussi) : à la fin du tour où un article est pris, jamais après un « non merci » seul
+    if (pris and dernier is not None and dernier.statut in ("OK", "RETENU", "HORS_ZONE") and not dernier.manque and not CONV.question_de(f.p) and "c_est_tout" not in f.ex.executees):
         proposition = await vente_en_plus_apres_le_premier_article(f.source, f.p, f.regles, Resultat("OK", {}, ""), f.appelant.appel_id)
         if proposition is not None:
             f.resultats.append(_resultat_public("proposition", proposition))
@@ -2133,11 +2204,12 @@ def jeton_du_numero_affiche(p: dict[str, Any]) -> str:
     return f"{moteur.TYPE_DE_LA_QUESTION_DU_NUMERO}:{J.fois(p, CLE_NUMERO_PROPOSE)}"
 
 
-def _question_a_entendre(fiche: dict[str, Any], p: dict[str, Any], nee: dict[str, Any] | None, textes: dict[str, Any]) -> None:
+def _question_a_entendre(fiche: dict[str, Any], p: dict[str, Any], nee: dict[str, Any] | None, textes: dict[str, Any], *, quand_d_avant: str | None = None) -> None:
     """Q-N4 (Pierre 03/12 14 h 56 ; coordinateur 15 h 08) : la question du changement ou de l'annulation née (ou reposée) dans ce tour sera ENTENDUE quand ce qui part à la voix la
     porte : la phrase réglée du code qui la pose (le nouveau total et « c'est bon ? »), sinon la phrase du modèle qui pose une question (sa forme) et dit les valeurs exigées (l'heure,
     le montant). Noté à l'état du tour, comme la relecture (``parole.noter_le_total_dit``) ; un « oui » ne vaut que pour elle (``repondre_a_la_question``).
     F7 : à sa naissance, ce qui la rend entendue est gardé à la question du registre (``CLE_CE_QUI_S_ENTEND``) ; reposée, elle se redit avec (``textes_du_code``).
+    Q-N14 (R-G 4 de L4-7) : à sa naissance, l'heure que le changement remplace (``quand_d_avant``) est gardée avec (``avant_le_changement``), rendue quand elle est reposée.
     F15 : la relecture du numéro dicté, que le code dit lui-même (DC10), est entendue quand sa phrase part à la voix (jeton : ``jeton_du_numero_dicte``)."""
     etat = PAROLE.etat_du_tour(fiche)
     if nee is not None and nee.get("type") == RQ.TYPE_DU_NUMERO_DICTE and nee.get("texte") and jeton_du_numero_dicte(p):
@@ -2156,6 +2228,14 @@ def _question_a_entendre(fiche: dict[str, Any], p: dict[str, Any], nee: dict[str
         # la phrase réglée du code a dit le nouveau total : reposée, le modèle le redit (exigé) ; sinon les valeurs exigées de sa phrase (l'heure)
         montant = RQ.montant_enregistre_dit(p)
         ouverte[CLE_CE_QUI_S_ENTEND] = {"exiges": {"montant": montant} if PAROLE.pose_une_question(suffixe) and montant else dict(exiges or {})}
+        _garder_l_heure_d_avant(ouverte[CLE_CE_QUI_S_ENTEND], quand_d_avant)
+
+
+def _garder_l_heure_d_avant(entendue: dict[str, Any], quand_d_avant: str | None) -> None:
+    """Q-N14 (R-G 4 de L4-7 ; Q-N13) : la question d'un changement d'heure garde l'heure d'avant, un fait que le modèle peut dire (« de … à … ») quand il la repose."""
+    quand = entendue["exiges"].get("quand")
+    if quand and quand_d_avant and quand_d_avant != quand:
+        entendue["avant_le_changement"] = {"quand_dit": quand_d_avant}
 
 
 def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[int, str]]:
@@ -2205,7 +2285,7 @@ def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[in
         if nee is not None and nee.get("type") not in QUESTIONS_DITES_PAR_LE_CODE:
             consignes.append((C.QUESTION, A_FAIRE_DE_LA_QUESTION))  # n° 12 : une question que le code dit (DC10) suit la phrase du modèle, il ne la pose pas
     ctx.fiche[CLE_TEXTES_DU_CODE] = textes
-    _question_a_entendre(ctx.fiche, p, nee, textes)
+    _question_a_entendre(ctx.fiche, p, nee, textes, quand_d_avant=(moteur.commande_de_l_appel(avant) or {}).get("quand_dit") if avant else None)
     if textes.get("fait_accompli"):
         # C6 n° 5 : la confirmation dite par le modèle ; le journal en garde le fait (jamais redit par le code, R1). ⚠ Ordre : écrit ici, au retour de la fiche, AVANT que la parole
         # juge la phrase du modèle : ``parole_de_la_fiche._annulation_dite_ce_tour`` le relit (T43 R1 ; tenu par ``test_le_journal_du_tour_est_ecrit_avant_le_jugement``)
@@ -2256,12 +2336,12 @@ def refusants_de_la_fiche(f: LaFiche) -> list[Resultat]:
 
 
 def _a_faire_de_la_proposition(q: dict[str, Any]) -> str:
-    """D33 (B9 § 2 point 4 ; B10 § 1 point 4) : la proposition née dans ce tour est posée par le modèle, avec ses mots. Décision d'Evan 30/11 : il ne dit pas son prix, un fait
-    du retour (``faits.proposition_a_poser``) qu'il donne seulement si la personne le demande. Une proposition offerte n'a pas de prix."""
-    article = q.get("article_propose") or ""
+    """D33 (B9 § 2 point 4 ; B10 § 1 point 4) : la proposition née dans ce tour est posée par le modèle, avec ses mots. L4-7 (geste 11) : une consigne générique, sans mot
+    du métier : ce que donne ``faits.vente`` (ses idées, jamais leur prix). Décision d'Evan 30/11 : un prix se dit seulement si la personne le demande (une idée unique :
+    ``faits.proposition_a_poser``). Une proposition offerte n'a pas de prix. Une consigne au modèle, jamais une phrase à la voix."""
     if q.get("offerte"):
-        return f"propose-lui {article} offert en une question, avec tes mots"
-    return f"propose-lui {article} en une question, avec tes mots, sans son prix : tu le dis seulement si elle le demande (faits.proposition_a_poser)"
+        return "propose-lui en une question, avec tes mots, ce que donne faits.vente, offert"
+    return "propose-lui en une question, avec tes mots, ce que donne faits.vente (ses idées, sans prix) : tu dis un prix seulement si elle le demande"
 
 
 def _faits_de_la_fiche(p, bloquant, dernier, refusants, heures, nee) -> dict[str, Any]:
@@ -2281,14 +2361,26 @@ def _faits_de_la_fiche(p, bloquant, dernier, refusants, heures, nee) -> dict[str
     visee = moteur.commande_visee_par_l_annulation(p)  # R1 : la commande de l'appel, ou celle qu'une allergie a gardée
     if nee is not None and nee.get("type") == RQ.TYPE_ANNULATION and (visee or {}).get("total") is not None:
         faits["annulation_a_confirmer"] = {"montant": visee["total"]}  # DC4 (Q2 = A) : le modèle pose la question, le montant est un fait que la barrière des chiffres laisse passer
-    exiges = ((nee or {}).get(CLE_CE_QUI_S_ENTEND) or {}).get("exiges", {}) if nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE else {}
-    if exiges.get("montant") and (p.get("enregistree") or {}).get("total") is not None:
-        faits["changement_a_confirmer"] = {"total": p["enregistree"]["total"]}  # F7 : le nouveau total, que le modèle redit en reposant la question (comme DC4)
-    elif exiges.get("quand"):
-        faits["changement_a_confirmer"] = {"quand_dit": exiges["quand"]}  # F7 : la question du changement de l'heure reposée redit l'heure ; un fait que le modèle dit tel quel
+    a_confirmer = _changement_a_confirmer(p, nee)
+    if a_confirmer:
+        faits["changement_a_confirmer"] = a_confirmer
     if nee is not None and nee.get("type") == "proposition" and nee.get("prix") and not nee.get("offerte"):
         faits["proposition_a_poser"] = {"article": nee.get("article_propose"), "prix": nee["prix"]}  # le prix, en centimes : un fait que le modèle dit seulement si on le lui demande (décision d'Evan 30/11)
     return faits
+
+
+def _changement_a_confirmer(p: dict[str, Any], nee: dict[str, Any] | None) -> dict[str, Any] | None:
+    """F7 : la question du changement reposée redit ce qui la rend entendue : le nouveau total (comme DC4), ou l'heure (un fait que le modèle dit tel quel) ; Q-N14 (R-G 4 de L4-7) :
+    avec l'heure d'avant, gardée à la naissance de la question (``avant_le_changement``)."""
+    entendue = ((nee or {}).get(CLE_CE_QUI_S_ENTEND) or {}) if nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE else {}
+    exiges = entendue.get("exiges", {})
+    if exiges.get("montant") and (p.get("enregistree") or {}).get("total") is not None:
+        return {"total": p["enregistree"]["total"]}
+    if not exiges.get("quand"):
+        return None
+    if entendue.get("avant_le_changement"):
+        return {"quand_dit": exiges["quand"], "avant_le_changement": dict(entendue["avant_le_changement"])}
+    return {"quand_dit": exiges["quand"]}
 
 
 def _a_faire_de_la_fiche(refus, executees, nee) -> Any:
