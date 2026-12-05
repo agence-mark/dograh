@@ -817,7 +817,9 @@ class Partie:
                 c = ef(c, vu)
                 if c is None:
                     return None
-                if ef is _non and c != lignes_de(vu):
+                # L4-7 (coordinateur 05/12 06 h 45) : seul un « non » REÇU (le geste répond à la question) remet la version accordée ; G37 sans question ne répond à rien
+                # (sa case ``presse`` coupe la vente, jamais le panier) : l'effet de l'autre geste reste le seul, jamais lu comme une version revenue
+                if ef is _non and code in repond and c != lignes_de(vu):
                     vu, revenu = _panier_revenu(vu, c, lignes_visees), True  # juge E18 : « Non, et mettez-en deux. » : la ligne visée ensuite est celle de la version revenue (une margherita), plus celle d'avant le « non »
                     if vu is None:
                         return None
