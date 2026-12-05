@@ -161,6 +161,49 @@ async def test_refus_et_redite():
     assert noms(await conseil(articles, p, rubrique="Desserts")) == ["Tiramisu", "Panna cotta"]  # la demande se compte par rubrique
 
 
+@pytest.mark.parametrize("ecritures", [("Burgers", "burgers", "burger"), ("Burgers", " BURGERS ", "Burgers")])
+async def test_refus_compte_la_rubrique_retenue(ecritures):
+    """D8 (F14 ligne 4, audit L4-9) : la demande se compte sur la rubrique RETENUE, jamais sur le texte dit : « Burgers », « burgers », « burger » (hors liste : toute la carte, qui n'a qu'une rubrique) font la même demande."""
+    articles = [art(str(i), f"Plat {i}") for i in range(5)]
+    p = P.nouveau()
+    un = noms(await conseil(articles, p, rubrique=ecritures[0]))
+    deux = noms(await conseil(articles, p, rubrique=ecritures[1]))
+    assert len(un) == len(deux) == 2 and not set(un) & set(deux), (un, deux)
+    trois = await conseil(articles, p, rubrique=ecritures[2])
+    assert trois["faits"].get("tout_lire_possible") is True and not noms(trois), trois  # un seul plat restait : il n'est pas reproposé, la rubrique se lit
+    assert trois["faits"].get("rubrique") == "Burgers", trois
+
+
+async def test_refus_deux_rubriques_ecrites_autrement():
+    """D8 : avec deux rubriques à la carte, « Burgers » puis « burgers » puis « BURGERS » comptent ensemble ; « Desserts » garde sa propre demande."""
+    articles = [art(str(i), f"Plat {i}") for i in range(5)] + [art("x", "Tiramisu", "Desserts"), art("y", "Panna cotta", "Desserts")]
+    p = P.nouveau()
+    for ecrit in ("Burgers", "burgers"):
+        assert len(noms(await conseil(articles, p, rubrique=ecrit))) == 2
+    assert (await conseil(articles, p, rubrique="BURGERS"))["faits"].get("tout_lire_possible") is True
+    assert noms(await conseil(articles, p, rubrique="Desserts")) == ["Tiramisu", "Panna cotta"]
+
+
+async def test_sans_rubrique_la_troisieme_redonne_les_rubriques():
+    """D8 : sans rubrique dite et plusieurs rubriques, aucune demande ne rend jamais ``tout_lire_possible`` avec ``rubrique: None`` : on redonne les rubriques (la consigne d'en choisir une)."""
+    articles = [art("a", "Classic"), art("b", "Bacon"), art("c", "Tiramisu", "Desserts")]
+    p = P.nouveau()
+    for _ in range(3):
+        r = await conseil(articles, p)
+        assert r["faits"].get("rubriques") == ["Burgers", "Desserts"] and not r["faits"].get("tout_lire_possible") and not noms(r), r
+        assert r.get("a_faire") == INFO.CONSIGNE_CHOISIR_UNE_RUBRIQUE, r
+
+
+async def test_sans_rubrique_tout_propose_redonne_les_rubriques():
+    """D8, R-G 2 sans rubrique : tout a été proposé (une rubrique dite, puis plus aucune) et plusieurs rubriques : les rubriques, jamais ``rubrique: None``."""
+    articles = [art("a", "Classic"), art("b", "Tiramisu", "Desserts")]
+    p = P.nouveau()
+    assert noms(await conseil(articles, p, rubrique="Burgers")) == ["Classic"] and noms(await conseil(articles, p, rubrique="Desserts")) == ["Tiramisu"]
+    r = await conseil(articles, p)
+    assert r["faits"].get("rubriques") == ["Burgers", "Desserts"] and not r["faits"].get("tout_lire_possible"), r
+    assert r.get("a_faire") == INFO.CONSIGNE_CHOISIR_UNE_RUBRIQUE, r
+
+
 async def test_plats_epuises_sans_allergie():
     """R-G 2 (coordinateur 05/12) : tout a été proposé et aucune allergie en jeu : ``tout_lire_possible``, jamais « je ne peux pas le garantir » (réservé à l'allergie)."""
     p = P.nouveau()
@@ -230,9 +273,9 @@ async def test_cle_partagee_avec_la_vente():
 
 
 def test_vocabulaire_hors_moteur():
-    """C19 (piège 11) : ``coeur``, ``meilleure_vente`` et le crochet ``conseiller`` ne sont dans aucun fichier de ``services/commande/`` hors de la porte, du crochet, du protocole de la source et de la lecture de la carte."""
+    """C19 (piège 11) : ``coeur``, ``meilleure_vente`` et le crochet ``conseiller`` ne sont dans aucun fichier de ``services/commande/`` hors de ``lire.py`` et du socle (le crochet)."""
     motif = re.compile(r"coeur|meilleure_vente|conseiller")
-    autorises = {"lire.py", "socle.py", "source.py", "lecture.py"}  # la porte, le crochet, le protocole de la source (méthode des ventes) et la lecture de la carte (CO-10, geste 9)
+    autorises = {"lire.py", "socle.py"}
     trouves = sorted(f"{f.parent.name}/{f.name}" for f in (SERVICES / "commande").rglob("*.py") if f.name not in autorises and motif.search(f.read_text(encoding="utf-8")))
     assert not trouves, trouves
 
@@ -265,6 +308,7 @@ async def test_catalogue_expose_les_faits_du_conseil(commerce):
         articles = (await source.catalogue("emporter"))["articles"]
     assert articles and all({"coeur", "description", "alcool", "modes", "du_moment", "meilleure_vente", "indisponible"} <= set(a) for a in articles), articles[:1]
     assert not any(a["coeur"] or a["meilleure_vente"] or a["indisponible"] for a in articles)  # rien n'est mis en avant : aucun cœur, aucune vente
+    assert any(a["description"] for a in articles), "la carte de référence a des descriptions"
 
 
 async def test_carte_d7(commerce):
