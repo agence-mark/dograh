@@ -20,7 +20,8 @@ Les cas de choix se jouent sur une source d'essai (la carte est un décor), la v
 | C15 | aucune phrase composée ; sans description : ``None`` | ``test_que_des_faits`` |
 | C16 | ``lire`` passe par ``METIER.conseiller`` ; le panier ne change pas ; un seul appelant | ``test_lire_route_le_conseil`` |
 | C18 | D7 : la carte d'une rubrique range cœurs puis meilleures ventes, les nomme, et joint les deux consignes | ``test_carte_d7`` |
-| C19 | aucun mot de restaurant dans ``services/commande/`` hors de ``lire.py`` et du crochet | ``test_vocabulaire_hors_moteur`` |
+| C19 | aucun mot de restaurant dans ``services/commande/`` hors de ``lire.py`` et du crochet (« cœur » écrit avec « œ » compris) | ``test_vocabulaire_hors_moteur``, ``test_vocabulaire_hors_moteur_coeur_avec_oe`` |
+| C21 | rubrique dite au singulier ou sans majuscule : même mot, la rubrique est retenue ; un mot sans rapport : la question, cœurs compris (coordinateur 05/12 20 h 44) | ``test_rubrique_au_singulier_retenue``, ``test_dessert_au_singulier``, ``test_mot_sans_rapport_redonne_les_rubriques`` |
 | C20 | un plat conseillé porte ``cle_du_conseil(id)`` au journal, la clé que la vente lit | ``test_cle_partagee_avec_la_vente`` |
 | démonstration | Casa Italia, la vraie porte : deux plats, deux autres, puis la lecture de la rubrique | ``test_demonstration_casa_italia`` |
 """
@@ -277,6 +278,49 @@ async def test_cle_partagee_avec_la_vente():
     assert J.refs_du_conseil(p) == {"p1", "p2"} and J.deja_dit(p, J.cle_du_conseil("p1")), J._lu(p)
     assert J.entree(p, J.cle_du_conseil("p1")).get("groupe") == "conseil"
     assert noms(await conseil(articles, p, rubrique="Burgers")) == ["Veggie"]
+
+
+def _carte_burgers_desserts(coeurs: bool) -> list[dict[str, Any]]:
+    """Carte Burgers + Desserts ; avec ``coeurs`` : un cœur dans chaque rubrique (le Burger 0 et le Tiramisu)."""
+    burgers = [art(str(i), f"Burger {i}", coeur=coeurs and i == 0) for i in range(5)]
+    return burgers + [art("x", "Tiramisu", "Desserts", coeur=coeurs), art("y", "Panna cotta", "Desserts")]
+
+
+@pytest.mark.parametrize("coeurs", [False, True])
+async def test_rubrique_au_singulier_retenue(coeurs):
+    """Coordinateur 05/12 20 h 44 : « burger », « Burgers », « burgers » sont la rubrique Burgers (même mot, ce n'est pas deviner) : deux burgers, deux autres, puis lire la
+    rubrique. Client « Vous conseillez quoi en burger ? » / Agent cite deux burgers, jamais le Tiramisu."""
+    articles = _carte_burgers_desserts(coeurs)
+    p = P.nouveau()
+    un = await conseil(articles, p, rubrique="burger")
+    assert len(noms(un)) == 2 and all(n.startswith("Burger") for n in noms(un)) and "rubrique_inconnue" not in un["faits"], un
+    deux = noms(await conseil(articles, p, rubrique="Burgers"))
+    assert len(deux) == 2 and all(n.startswith("Burger") for n in deux) and not set(deux) & set(noms(un)), deux
+    trois = await conseil(articles, p, rubrique="burgers")
+    assert trois["faits"].get("tout_lire_possible") is True and trois["faits"].get("rubrique") == "Burgers", trois
+
+
+@pytest.mark.parametrize("coeurs", [False, True])
+async def test_dessert_au_singulier(coeurs):
+    """Coordinateur 05/12 20 h 44 : « dessert » est la rubrique Desserts."""
+    r = await conseil(_carte_burgers_desserts(coeurs), rubrique="dessert")
+    assert noms(r) == ["Tiramisu", "Panna cotta"] and "rubrique_inconnue" not in r["faits"], r
+
+
+@pytest.mark.parametrize("coeurs", [False, True])
+async def test_mot_sans_rapport_redonne_les_rubriques(coeurs):
+    """Coordinateur 05/12 20 h 44 : « pâtes » n'est aucune rubrique de la carte (deux rubriques) : la question des rubriques, même avec des cœurs, jamais deux plats mêlés."""
+    r = await conseil(_carte_burgers_desserts(coeurs), rubrique="pâtes")
+    assert r["faits"].get("rubriques") == ["Burgers", "Desserts"] and r["faits"].get("rubrique_inconnue") is True and not noms(r), r
+    assert r.get("a_faire") == INFO.CONSIGNE_CHOISIR_UNE_RUBRIQUE, r
+
+
+def test_vocabulaire_hors_moteur_coeur_avec_oe():
+    """C19, faible de l'audit 2 : « cœur » écrit avec « œ » (texte ou commentaire) n'est dans aucun fichier de ``services/commande/`` hors de ``lire.py`` et du socle."""
+    motif = re.compile(r"\w*[cC]œur\w*")
+    trouves = sorted(f"{f.parent.name}/{f.name}: {mot}" for f in (SERVICES / "commande").rglob("*.py") if f.name not in {"lire.py", "socle.py"}
+                     for mot in set(motif.findall(f.read_text(encoding="utf-8"))))
+    assert not trouves, trouves
 
 
 def test_vocabulaire_hors_moteur():
