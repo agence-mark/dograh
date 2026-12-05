@@ -3,6 +3,7 @@
 | Test | Règle |
 |---|---|
 | ``test_une_reponse_perimee_rejouee_est_ecartee_seule`` | R-G 1 : une réponse à une question qui n'est plus posée est écartée SEULE (B1), avant le contrôle de forme |
+| ``test_la_question_du_changement_reposee_rend_l_heure_d_avant`` | R-G 4 : la question du changement d'heure reposée rend l'heure d'avant, gardée à sa naissance |
 """
 
 from __future__ import annotations
@@ -75,3 +76,29 @@ async def test_offre_presque_atteinte_propose_ce_qui_la_debloque(essai_de):
     q = _q(e)
     await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
     assert len(e.p["lignes"]) == 1 and _q(e).get("id") == q["id"], (e.p["lignes"], _q(e))
+
+
+async def test_la_question_du_changement_reposee_rend_l_heure_d_avant(essai_de):
+    """R-G 4 (Q-N13 suite, Q-N14) : Client « Plutôt pour dix-neuf heures. » (rien n'est parti à la voix) / « Oui. » (pas entendue : reposée) : le modèle redit la nouvelle heure
+    (``changement_a_confirmer.quand_dit``) et reçoit aussi l'heure d'avant (``changement_a_confirmer.avant_le_changement.quand_dit``), gardée à la naissance de la question :
+    « de dix-neuf heures quarante à dix-neuf heures, c'est bon ? » ne contredit plus rien."""
+    from api.services.commande import moteur
+    from api.services.commande import registre as RQ
+    from api.services.commande import porte as PORTE
+
+    e = await essai_de("casa-italia")
+    await AC.a_emporter(e)
+    await AC.premier_article(e)
+    await AC.refuser_la_proposition(e)
+    await AC.jusqu_a_l_enregistrement(e)
+    avant = (moteur.commande_de_l_appel(e.p) or {}).get("quand_dit")
+    assert avant, moteur.commande_de_l_appel(e.p)
+    e.voix = False
+    await e.tour("Plutôt pour dix-neuf heures.", heure="dix-neuf heures")
+    quand = ((e.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}).get("chiffres_exiges") or {}).get("quand")
+    assert quand and quand != avant, (quand, avant)
+    q = _q(e)
+    assert q.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE, q
+    r = await e.tour("Oui.", reponse={"question_id": q["id"], "sens": "accepte"})
+    assert _q(e).get("id") == q["id"], _q(e)
+    assert r["faits"].get("changement_a_confirmer") == {"quand_dit": quand, "avant_le_changement": {"quand_dit": avant}}, r["faits"]
