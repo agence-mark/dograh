@@ -289,3 +289,22 @@ async def test_minimum_non_comble_ne_lie_aucun_montant(essai_de):
     assert suite.statut == "MINIMUM_NON_ATTEINT" and "idees_pour_combler" not in suite.faits, suite
     [vente] = [dict(v) for v in await e.monde.c.fetch("SELECT geste, reponse, montant_ajoute, commande_numero FROM mark.resto_vente_proposee WHERE site_id = $1", e.monde.a)]
     assert vente["geste"] == "minimum" and vente["montant_ajoute"] in (None, 0) and vente["commande_numero"] is None and vente["reponse"] != "oui", vente
+
+
+def _sans_supplement_en_mega(carte: dict) -> dict:
+    """Décor : la Mega de la margherita ne prend aucun supplément (le quota de son groupe de suppléments y est de zéro)."""
+    for p in carte["produits"]:
+        if p["nom"] == "Margherita":
+            for d in p["declinaisons"]:
+                if d["nom"] == "Mega":
+                    d["quotas"] = {g: {"min": 0, "max": 0} for g in p["groupes"]}
+    return carte
+
+
+async def test_taille_pas_proposee_si_le_supplement_n_existe_pas_a_cette_taille(essai_de):
+    """E24, décision du coordinateur (05/12) : Client « Trois margheritas avec jambon, c'est tout. » (la Mega n'a pas de supplément) / Agent : ne propose PAS la Mega
+    (un « oui » qui ne change rien n'existe pas). Sans supplément, la Mega se propose toujours."""
+    seule = await _fin(essai_de, [{**PIZZA, "quantite": 3, "supplements": ["Jambon"]}], carte=_sans_supplement_en_mega(_carte(taille=True)))
+    assert _geste(await _trous_de_la_fin(seule), "taille") is None, await _trous_de_la_fin(seule)
+    sans = await _fin(essai_de, [{**PIZZA, "quantite": 3}], carte=_sans_supplement_en_mega(_carte(taille=True)))
+    assert _geste(await _trous_de_la_fin(sans), "taille") is not None  # sans supplément, la Mega se propose toujours
