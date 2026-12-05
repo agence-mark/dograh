@@ -337,8 +337,10 @@ def _taille_au_dessus(pan: _Panier, ligne: dict) -> dict[str, Any] | None:
     if not suivantes or _prix(suivantes[0], pan.mode) <= _prix(d, pan.mode):
         return None
     haute = suivantes[0]
-    return {"ref": produit["id"], "nom": f"{produit['nom']} {haute['nom']}", "code": haute["code_caisse"], "prix": _prix(haute, pan.mode) + _frais(produit),
-            "phrase": None, "du_moment": False}
+    # Q-N17 (2) : l'idée porte l'ÉCART de prix (la taille du dessus moins la taille de la ligne), jamais le prix entier ; ``article`` et ``variante`` : de quoi
+    # REMPLACER la ligne (la taille acceptée prend la place de la ligne, jamais un article de plus)
+    return {"ref": produit["id"], "nom": f"{produit['nom']} {haute['nom']}", "code": haute["code_caisse"], "prix": _prix(haute, pan.mode) - _prix(d, pan.mode),
+            "phrase": None, "du_moment": False, "article": produit["nom"], "variante": haute["nom"]}
 
 
 def _trou_taille(pan: _Panier) -> dict[str, Any] | None:
@@ -351,7 +353,8 @@ def _trou_taille(pan: _Panier) -> dict[str, Any] | None:
     for rang, l in principales:
         idee = _taille_au_dessus(pan, l)
         if idee is not None:
-            return _trou(PROPOSER, "taille", FIN, [idee], [rang])
+            trou = _trou(PROPOSER, "taille", FIN, [idee], [rang])
+            return {**trou, "faits": {"ecart_de_prix_dit": montant_en_lettres(idee["prix"])}}  # Q-N17 : le modèle dit l'écart, jamais le prix entier
     return None
 
 
