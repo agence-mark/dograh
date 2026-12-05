@@ -579,10 +579,40 @@ async def test_inv54_un_appel_une_ligne_au_portail_meme_apres_l_appel_eteint(mon
     assert "ecriture" in await chaine._etapes_a_jouer(run, 1, agent)
 
 
-@pytest.mark.xfail(strict=True, reason="V-1 / P15 : le module de vente n'est pas codé, aucune proposition n'est enregistrée pour la mesure (lot 4)")
-async def test_inv55_une_proposition_de_vente_est_enregistree_pour_la_mesure(salle):  # noqa: F811
-    """Agent « Un dessert pour finir ? » : la proposition est tracée (``resto_vente_proposee``, fiche du module de vente)."""
-    assert await salle.c.fetchval("SELECT to_regclass('mark.resto_vente_proposee') IS NOT NULL")
+async def test_inv55_une_proposition_de_vente_est_enregistree_pour_la_mesure(essai_de):
+    """Client « Une margherita. » / Agent « Avec un Coca ? » / Client « Oui. » … « C'est tout. » / Agent « Un dessert pour finir ? » / Client « Non merci. » :
+    chaque question de vente posée est tracée (``resto_vente_proposee``, une ligne par question, avec sa réponse et le montant), et la commande enregistrée y est liée
+    (INV-55, F13 « toute proposition enregistrée », L4-6). Le marqueur ``xfail`` du lot 2 est retiré : le test joue le vrai scénario."""
+    import json as _json
+
+    e = await essai_de()
+    await AC.a_emporter(e)
+    await AC.premier_article(e)
+    posees: dict[str, str] = {}
+
+    def noter_la_question() -> dict:
+        from api.services.actions_communes import conversation as CONV
+
+        q = CONV.question_de(e.p) or {}
+        if q.get("type") == "proposition":
+            posees[q["id"]] = q["article_propose"]
+        return q
+
+    q = noter_la_question()
+    assert q.get("type") == "proposition", e.retours[-1]
+    await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
+    await e.tour("c'est tout", c_est_tout=True)
+    q = noter_la_question()
+    if q.get("type") == "proposition":
+        await e.tour("non merci", reponse={"question_id": q["id"], "sens": "refuse"})
+    await AC.jusqu_a_l_enregistrement(e)
+    lignes = await e.monde.c.fetch("SELECT famille, proposee, reponse, montant_ajoute, commande_numero, appel_id FROM mark.resto_vente_proposee WHERE site_id = $1 ORDER BY id",
+                                   e.monde.a)
+    assert len(lignes) == len(posees) >= 1, (posees, [dict(l) for l in lignes])  # une ligne par question posée, ni plus ni moins
+    assert [_json.loads(l["proposee"])[0]["nom"] for l in lignes] == list(posees.values()), ([dict(l) for l in lignes], posees)
+    assert lignes[0]["reponse"] == "oui" and lignes[0]["montant_ajoute"] > 0, dict(lignes[0])
+    assert all(l["reponse"] in ("oui", "non") and l["appel_id"] == str(e.ctx.run_id) and str(l["commande_numero"]) == str(e.p["enregistree"]["numero"]) for l in lignes), \
+        [dict(l) for l in lignes]
 
 
 @pytest.mark.parametrize("sans_heure", ["transfert", "demande"])

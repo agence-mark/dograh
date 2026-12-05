@@ -356,7 +356,7 @@ async def _finaliser(
     refus = await verifier_le_creneau(source, p)
     if refus is not None:
         return refus
-    proposition = await proposer_un_article_en_plus(source, p, regles, chiffre)
+    proposition = await proposer_un_article_en_plus(source, p, regles, chiffre, appel_id=appelant.appel_id)  # L4-6 : la fin, famille ``proposer`` ; l'appel pour la trace
     if proposition is not None:
         return avec_le_panier(proposition, p)
     attente_allergie = await prealable_du_metier(source, p, regles)  # lot 15 : les faits d'une allergie connue sont donnés au modèle AVANT la relecture et l'enregistrement

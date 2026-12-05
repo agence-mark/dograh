@@ -119,6 +119,7 @@ INVENTAIRE: dict[str, dict[str, tuple[str, str]]] = {
         "tolerance_heure_voulue_min": (C, "reglages_du_module"), "communes_livrees_max": (C, "reglages_du_module"),  # migration 070 (DC-2, deuxième tranche)
         "sms_au_restaurant": (C, "reglages_du_module"), "courriel_au_restaurant": (C, "reglages_du_module"),  # migration 072 (P14)
         "meilleure_vente_semaines": (C, "reglages_du_module"),  # migration 073 (L4-2, D3 du conseil)
+        "vente_seuil_gratuite_centimes": (C, "reglages_du_module"),  # migration 076 (L4-6, C1 de la vente : le seuil « il manque peu » de la livraison offerte)
         # Tranche 10B-c (migration 058) : les textes du ticket d'une commande modifiée, le changement d'un appel à l'autre
         "marque_modification": (C, "reglages_du_module"), "aucun_article_change": (C, "reglages_du_module"), "mot_du_retrait": (C, "reglages_du_module"),
         "changer_d_un_appel_a_l_autre": (C, "reglages_du_module"), "mot_du_remplacement": (C, "reglages_du_module"),
@@ -227,6 +228,7 @@ TABLES_D_EXPLOITATION: dict[str, str] = {
     "resto_plan_soir": "le plan des tables du soir (écran du jour)",
     "resto_remise_offre": "les offres dites pendant les appels",
     "resto_alerte": "une ligne par alerte, écrite par le serveur seul (migration 063)",
+    "resto_vente_proposee": "les propositions de vente en plus dites pendant les appels (migration 076, L4-6)",
 }
 
 # Les modules dont le test d'inventaire lit le code (les cinq de la fiche, et ceux à qui ils confient leurs requêtes).

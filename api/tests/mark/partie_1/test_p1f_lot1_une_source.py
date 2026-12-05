@@ -157,7 +157,8 @@ def test_l_ordre_des_cases_de_fin_est_celui_du_contrat():
     debut = ordre.index(contrat.CASES_DE_FIN[0])
     assert ordre[debut:debut + len(contrat.CASES_DE_FIN)] == list(contrat.CASES_DE_FIN)
     assert ordre == [
-        "vider_le_panier", "annuler_la_commande", "retrouver_une_commande_enregistree", "annuler_une_commande_enregistree", "garder_la_commande", "reponse",
+        # règle 2, L4-6 (fiche de la vente, geste 12 ; décision 11 d'Evan, V-1) : ``presse`` juste avant la réponse, pour qu'un « non non, juste ça » coupe la vente dans le même tour
+        "vider_le_panier", "annuler_la_commande", "retrouver_une_commande_enregistree", "annuler_une_commande_enregistree", "garder_la_commande", "presse", "reponse",
         "retirer_article", "changer_quantite", "ajouter",
         "mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", "moyen_de_paiement", "rendu_sur", "part", "moyen_reste", "telephone", "second_numero", "prenom",
         "note_generale", "code_de_remise", "reduction_annoncee", "c_est_tout"]

@@ -125,7 +125,7 @@ def finie(p: dict[str, Any]) -> bool:
     return bool(p.get("enregistree") or p.get("annulee"))
 
 
-# --------------------------------------------------------------------------- les gestes (G1 à G36)
+# --------------------------------------------------------------------------- les gestes (G1 à G37)
 
 
 @dataclass(frozen=True)
@@ -440,6 +440,10 @@ GESTES: dict[str, Geste] = {g.code: g for g in (
     Geste("G34", "fiche mal formée", "non", lambda p: {"reponse": {"question_id": question(p).get("id", "Q-1"), "sens": "refuse}"}}, _non, fusionnable=False),  # B5 : « refuse} » se lit « refuse » ; CMD-11 : comme G24
     Geste("G35", "phrase sans outil (pas compris)", "pardon ?", lambda p: None, _inchange, fusionnable=False),
     Geste("G36", "détour (rendre la main, retour)", "et pour réserver ?", lambda p: None, _inchange, fusionnable=False),
+    # L4-6 (fiche de la vente, geste 16 ; décision 11 d'Evan, V-1) : refus sec ou client pressé : la réponse « non » (s'il y a une question) et la case ``presse`` ;
+    # le panier ne bouge pas (sauf le « non » à « c'est bon ? », comme G24). La case n'est montrée qu'avec des lignes, tant que la vente est ouverte, hors commande enregistrée
+    Geste("G37", "non non juste ça (pressé)", "non non, juste ça",
+          lambda p: {**(_rep(p, "refuse") or {}), "presse": True} if p.get("lignes") and not (p.get("vente_coupee") or p.get("presse") or p.get("enregistree")) else None, _non),
 )}
 
 # Les gestes qui écrivent une fiche de ce qu'a dit la personne (ceux qui se fusionnent : « oui » + article, changement + « c'est tout »…)
@@ -1597,7 +1601,7 @@ APPELS_DES_CASES = {
     "vider_le_panier": ("api.services.commande.moteur", "vider_commande"), "annuler_la_commande": ("api.services.commande.porte", "annuler"),
     "retirer_article": ("api.services.commande.moteur", "retirer"), "changer_quantite": ("api.services.commande.moteur", "modifier"),
     "ajouter": ("api.services.commande.porte", "ajouter_un_article"), "informations": ("api.services.commande.porte", "_poser_les_informations"),
-    "c_est_tout": ("api.services.commande.porte", "mener_a_la_fin"),
+    "c_est_tout": ("api.services.commande.porte", "mener_a_la_fin"), "presse": ("api.services.commande.porte", "_case_presse"),  # L4-6
 }
 
 
@@ -1741,13 +1745,15 @@ async def reduire(monde, monkeypatch, res: Resultat) -> Resultat:
 def tirer(graine: int, n: int, longueur: int) -> list[tuple[str, tuple[str, ...]]]:
     """``n`` suites de ``longueur`` gestes tirées au sort avec ``graine`` (écrite au rapport : une suite rouge se rejoue à l'identique)."""
     hasard = random.Random(graine)
-    codes = [g.code for g in GESTES.values() if g.code not in ("G36",)]
+    # L4-6 : G37 (né après les graines écrites aux rapports) n'entre pas au tirage : une graine donne toujours les mêmes suites ; il est joué par les profondeurs 1 et 2
+    codes = [g.code for g in GESTES.values() if g.code not in ("G36", "G37")]
+    fusionnables = [g.code for g in FUSIONNABLES if g.code != "G37"]
     tirages = []
     for _ in range(n):
         suite = []
         for _ in range(longueur):
             if hasard.random() < 0.2:
-                a, b = hasard.sample([g.code for g in FUSIONNABLES], 2)
+                a, b = hasard.sample(fusionnables, 2)
                 suite.append(f"{a}+{b}")
             else:
                 suite.append(hasard.choice(codes))

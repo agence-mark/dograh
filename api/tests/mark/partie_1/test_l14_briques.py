@@ -424,7 +424,9 @@ async def test_offre_proposee_une_fois_par_appel(essai_de):
     r1 = await e.tour("une lasagne", ajouter=[{"article": "lasagnes", "quantite": 1}])
     q = r1.get("question")
     assert q and q["type"] == "proposition" and q["id"].startswith("Q-") and q["reponses"] == ["accepte", "refuse", "autre"], fait(r1)
-    assert e.p["vente_en_plus_faite"] is True and e.p["mentions_de_remise"] == 1 and J.deja_dit(e.p, "remise:R-DESSERT")
+    # Règle 2, L4-6 (F13, fiche de la vente § 4.3) : ``vente_en_plus_faite`` (une fois par commande) devient l'état de la vente par appel : la famille du complément est posée
+    assert e.p["ventes"]["completer"]["geste"] == "offre" and e.p["mentions_de_remise"] == 1 and J.deja_dit(e.p, "remise:R-DESSERT")
     r2 = await e.tour("non merci", reponse={"question_id": q["id"], "sens": "refuse"})
     r3 = await e.tour("et un gratin", ajouter=[{"article": "gratin dauphinois", "quantite": 1}])
     assert not r2.get("question") and not r3.get("question") and e.p["mentions_de_remise"] == 1, (fait(r2), fait(r3))
+    assert e.p["ventes"]["completer"]["reponse"] == "non" and set(e.p["ventes"]) == {"completer"}, e.p["ventes"]  # L4-6 : le refus est noté, rien d'autre n'est posé

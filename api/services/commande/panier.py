@@ -41,7 +41,10 @@ def nouveau() -> dict[str, Any]:
         "note": None,
         "etape": ETAPE.EN_COURS,  # l'étape de la commande (``etape.py``, seul module qui l'écrit)
         "relecture": None,  # {version, jeton, lignes, total}
-        "vente_en_plus_faite": False,
+        # L4-6 (fiche de la vente additionnelle, § 4.3) : l'état de la vente, par appel : une seule commande par appel (P2). Écrit par la seule porte de la vente
+        # (``moteur/proposition.py``) : famille posée (``completer``, ``proposer``) -> ``{geste, refs, sous_total_avant, reponse}`` ; refus sec ou client pressé
+        "ventes": {},
+        "vente_coupee": False,
         "enregistree": None,  # {numero, numero_court, heure_annoncee, total}
         "derniere_lecture": None,  # ce qui a été relu la dernière fois : après une correction, seul ce qui a changé est relu
         "derniere_lecture_mode": None,
@@ -78,19 +81,6 @@ def du_dossier(fiche: dict | None) -> dict[str, Any]:
     if not isinstance(existant, dict) or "lignes" not in existant:
         existant = fiche[CLE] = nouveau()
     return ETAPE.monter(existant, empreinte)
-
-
-def repartir_de_zero(fiche: dict | None) -> dict[str, Any]:
-    """Un panier neuf (après une commande enregistrée : la suivante est une autre commande). Le client reste connu, et le mode aussi : le panier neuf est donc une commande commencée (``_action_ouverte`` la voit dès le mode)."""
-    ancien = du_dossier(fiche)
-    neuf = nouveau()
-    neuf["client"] = dict(ancien.get("client") or {})
-    neuf["mode"] = ancien.get("mode")
-    neuf["zone"] = ancien.get("zone")
-    neuf["adresse"] = ancien.get("adresse")
-    if isinstance(fiche, dict):
-        fiche[CLE] = neuf
-    return neuf
 
 
 def remplacer_par(p: dict[str, Any], autre: dict[str, Any]) -> None:

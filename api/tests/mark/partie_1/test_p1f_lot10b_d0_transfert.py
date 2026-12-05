@@ -227,7 +227,8 @@ def test_une_commande_ordinaire_est_inchangee_par_l_outil():
     """La fiche de la commande, les outils des autres étapes et l'ordre des outils de la commande restent ceux d'avant ; seul l'outil de transfert s'ajoute."""
     c7 = _fichier_du_contrat(7)
     fiche = next(o for o in c7["etapes"]["commande"]["outils"] if o["function"]["name"] == "fiche")
-    sans_confirme = json.loads(json.dumps(fiche).replace('"confirme"', '"__"'))  # T80 : la case ``confirme`` est la seule différence voulue avec la fiche d'avant (tranche correctifs B)
+    # T80 : la case ``confirme`` (tranche correctifs B) ; V1 (L4-6, décision 11 d'Evan, écart ``V1-presse``) : la case ``presse`` ; les seules différences voulues avec la fiche d'avant
+    sans_confirme = json.loads(json.dumps(fiche).replace('"confirme"', '"__"').replace('"presse"', '"__"'))
     def _sans(o):
         return {k: _sans(v) for k, v in o.items() if k != "__"} if isinstance(o, dict) else [_sans(x) for x in o] if isinstance(o, list) else o
     assert hashlib.sha256(json.dumps(_sans(sans_confirme), sort_keys=True, ensure_ascii=False).encode()).hexdigest() == FICHE_DE_LA_COMMANDE_V7

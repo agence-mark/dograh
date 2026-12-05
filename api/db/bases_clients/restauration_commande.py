@@ -57,6 +57,7 @@ from api.db.bases_clients.instantane import oublier
 from api.db.bases_clients.restauration_reglage import reglages_de_l_enregistrement, reglages_du_module
 from api.db.bases_clients.restauration_remise import au_mieux, remises_applicables, retenir
 from api.db.bases_clients.restauration_remise_offre import noter_l_acceptation
+from api.db.bases_clients.restauration_vente_proposee import lier_a_la_commande
 from api.db.bases_clients.restauration_temps import annonce_pour, creneau_complet
 from api.db.bases_clients.restauration_zone import zone_de_l_etablissement
 
@@ -1030,6 +1031,7 @@ async def _ecrire_la_commande(connexion: asyncpg.Connection, a: _ACommande) -> t
         oublier(connexion, cle_du_client(etablissement_id, client["telephone"]))
         oublier(connexion, ("nb_commandes_du_client", etablissement_id, client["telephone"]))
         await _noter_les_offres_acceptees(connexion, a, numero)
+        await _lier_les_ventes(connexion, a, numero)
     return None, numero, numero_court
 
 
@@ -1074,6 +1076,16 @@ async def _noter_les_offres_acceptees(connexion: asyncpg.Connection, a: _AComman
             await noter_l_acceptation(connexion, a.etablissement_id, a.brouillon.get("appel_id"), [r["id"] for r in a.retenues if r.get("id") is not None], numero)
     except Exception:  # un compteur d'écran ne défait jamais une commande, mais il se voit
         logging.exception("[.mark] Offer acceptance not counted")  # journal standard, repris par celui de l'application (``InterceptHandler``)
+
+
+async def _lier_les_ventes(connexion: asyncpg.Connection, a: _ACommande, numero: uuid.UUID) -> None:
+    """L4-6 (INV-55, F13) : les questions de vente de cet appel sont liées à la commande enregistrée (``resto_vente_proposee``). Dans son propre point de reprise :
+    une trace de mesure (table absente d'une base pas encore mise à niveau, par exemple) ne défait jamais une commande, mais elle se voit."""
+    try:
+        async with connexion.transaction():
+            await lier_a_la_commande(connexion, a.etablissement_id, a.brouillon.get("appel_id"), numero, a.sous_total)
+    except Exception:  # une trace de mesure ne défait jamais une commande, mais elle se voit
+        logging.exception("[.mark] Upsell trace not linked")  # journal standard, repris par celui de l'application (``InterceptHandler``)
 
 
 async def enregistrer_commande(
@@ -1210,6 +1222,7 @@ async def _reecrire_la_ligne(connexion: asyncpg.Connection, a: _ACommande, numer
         oublier(connexion, ("nb_commandes_du_client", a.etablissement_id, client["telephone"]))
         oublier(connexion, cle_du_client(a.etablissement_id, client["telephone"]))
         await _noter_les_offres_acceptees(connexion, a, numero)
+        await _lier_les_ventes(connexion, a, numero)
     return numero_court
 
 

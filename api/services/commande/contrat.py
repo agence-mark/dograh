@@ -52,6 +52,7 @@ CASES_DES_BRIQUES = {  # chemin -> l'objet de la carte qui l'ouvre (B9 § 1 bis)
 TYPE_RECAPITULATIF = "relecture"
 TYPE_PROPOSITION = "proposition"
 TYPE_ETAPE = "etape"
+CASE_PRESSE = "presse"  # L4-6 (V1-presse) : version 7 ; elle se dit pressée ou refuse sèchement une proposition : le code coupe toute vente de l'appel (décision 11 d'Evan, V-1)
 CASE_CONFIRME = "confirme"  # T80 : version 7 ; le client a confirmé l'annulation ou le vidage du panier en cours (``annuler_la_commande``, ``vider_le_panier``), après la question que le modèle lui a posée
 CLE_VERSION_A_RELIRE = "version_d_avant_a_relire"  # CMD-11 : dans le panier, ce que la base avait reçu avant le dernier changement de la commande enregistrée (remis au « non » à « c'est bon ? »)
 CLE_ANNULATION_A_CONFIRMER = "annulation_a_confirmer_lignes"  # T80 : dans le panier : le nombre de lignes, leur signature et le tour du refus de la porte (effacé au premier changement du panier ou quand une autre case est jouée)
@@ -78,6 +79,7 @@ class VueDeLaCommande:
     commande_visee: bool = False  # une commande déjà passée a été retrouvée dans cet appel (tranche 10B-b)
     annulation_demandee: bool = False  # cet appel a demandé l'annulation d'une commande d'un autre appel (10B-c, audit de Pierre, point 12)
     visee_prete: bool = False  # la commande retrouvée dans cet appel est prête (10B-d, audit : elle ne se change ni ne s'annule, mais la demande se dit et se note : les cases du changement et de l'annulation restent montrées)
+    vente_ouverte: bool = True  # L4-6 : la vente de l'appel n'est ni coupée ni le client pressé (la case ``presse`` se montre)
     reprise_gardee: bool = False  # une allergie a retiré l'accord d'une commande d'un autre appel reprise ici : elle reste la commande visée (10B-c, audit de Pierre, R1)
 
     @classmethod
@@ -135,6 +137,9 @@ def vue_de_l_appel(fiche: dict) -> VueDeLaCommande:
         visee_prete=la_visee_est_prete(fiche or {}),
         annulation_demandee=bool(p.get(ETAPE.CLE_ANNULATION_DEMANDEE)),
         reprise_gardee=ETAPE.reprise_gardee(p) is not None,
+        # L4-6 : coupée ou client pressé, la case ``presse`` n'a plus d'objet ; la vente éteinte par le réglage de l'agent n'est pas dans la fiche : la case reste
+        # montrée et la porte l'ignore (fiche de la vente, § 6, geste 11)
+        vente_ouverte=not (p.get("vente_coupee") or p.get("presse")),
     )
 
 
@@ -261,6 +266,10 @@ def cases_cachees(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> set[s
     cachees |= {"annuler_la_commande", "annuler_une_commande_enregistree"} - cases_d_annulation(vue, retrouver_offerte)
     if {"annuler_la_commande", "vider_le_panier"} <= cachees:
         cachees.add(CASE_CONFIRME)  # T80 : la confirmation se montre avec l'annulation ou le vidage du panier en cours ; la porte ne la lit que devant un panier qui a des lignes
+    if not vue.lignes or not vue.vente_ouverte or vue.enregistree or vue.commande_visee:
+        # L4-6 (C6, C8) : elle n'a de sens qu'avec des lignes, tant que la vente est ouverte : jamais dans ``vide`` (budget de caractères), ni sur une commande enregistrée ou
+        # reprise d'un autre appel (aucune vente n'y est posée, C8 ; « Non non, juste ça. » après le « oui » ne changerait rien)
+        cachees.add(CASE_PRESSE)
     if reponse_selon_la_question(vue) == "absente":
         cachees.add("reponse")
     elif vue.question and vue.question.get("type") == TYPE_ETAPE:

@@ -109,7 +109,9 @@ async def regles_avec_le_site(regles: Any, source: Any) -> Any:
 # L'ordre d'exécution des cases (``banc-b5/contrat_b5.py`` ``fiche_vers_items``, aux noms de la version finale ; vérifié contre le guichet de
 # ``banc-b13/commande_b13.py`` ``executer_fiche``) : vider et annuler, réponse, retraits, changements, ajouts, informations, c'est tout.
 ORDRE_DES_CASES = (
-    "vider_le_panier", "annuler_la_commande", contrat.CASE_RETROUVER, "annuler_une_commande_enregistree", contrat.CASE_GARDER, "reponse", "retirer_article", "changer_quantite", "ajouter",
+    "vider_le_panier", "annuler_la_commande", contrat.CASE_RETROUVER, "annuler_une_commande_enregistree", contrat.CASE_GARDER,
+    # L4-6 (geste 12) : ``presse`` avant la réponse : « non non, juste ça » coupe la vente dans le même tour (la fin n'en pose plus)
+    contrat.CASE_PRESSE, "reponse", "retirer_article", "changer_quantite", "ajouter",
     "mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", *contrat.CASES_DE_FIN, "note_generale",  # les cases de fin viennent du contrat, dans son ordre
     "code_de_remise", "reduction_annoncee", "c_est_tout",
 )
@@ -569,8 +571,10 @@ async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: mote
     if question["type"] == "proposition":
         if sens == "autre":
             # DC3 (Evan, 22/11) : une proposition se ferme au premier « non » ou au premier tour sans « oui » ; elle ne revient pas (rien n'est ajouté)
+            # L4-6 (geste 9) : fermée sans « oui », elle est notée « non » (montant 0) dans l'état de la vente et dans la trace ; la famille est lue AVANT de la retirer
+            famille = moteur.famille_en_attente(p)
             p.pop("proposition_en_plus", None)
-            p["proposition_refusee"] = True
+            await moteur.repondre_non(source, p, famille, appelant.appel_id)
             return Resultat("OK", {"rien_ajoute": True, "proposition_fermee": True}, "")
         return await moteur.repondre_a_la_proposition(source, p, regles, appelant, sens, variante=texte)
     if question["type"] == formule_a_etapes.TYPE_DE_LA_QUESTION:
@@ -863,12 +867,12 @@ async def ajouter_un_article(source: Source, p: dict[str, Any], regles: moteur.R
     return await moteur.ajouter_un_article(source, p, regles, article)
 
 
-async def vente_en_plus_apres_le_premier_article(source: Source, p: dict[str, Any], regles: moteur.Reglages, r: Resultat) -> Resultat | None:
-    """Juste après le premier article pris, la proposition en plus de la cuisine (``moteur.proposer_un_article_en_plus``, une fois par commande ;
-    note de Pierre, méthode Domino's) : sa réponse laisse la commande continuer, jamais un saut vers la fin."""
+async def vente_en_plus_apres_le_premier_article(source: Source, p: dict[str, Any], regles: moteur.Reglages, r: Resultat, appel_id: str | None = None) -> Resultat | None:
+    """Juste après un article pris, la proposition en plus de la cuisine (``moteur.proposer_un_article_en_plus``, famille ``completer`` : une fois par appel ;
+    note de Pierre, méthode Domino's) : sa réponse laisse la commande continuer, jamais un saut vers la fin. ``appel_id`` : l'appel, pour la trace (L4-6)."""
     if r.statut != "OK":
         return None
-    proposition = await moteur.proposer_un_article_en_plus(source, p, regles)
+    proposition = await moteur.proposer_un_article_en_plus(source, p, regles, tot=True, appel_id=appel_id)
     if proposition is None:
         return None
     if isinstance(p.get("proposition_en_plus"), dict):
@@ -1069,7 +1073,8 @@ async def _lire_les_cases(ctx: Any, p: dict[str, Any], regles: Any, source: Any,
     if isinstance(fiche.get("reponse"), dict) and "reponse" not in montrees:
         # B1 : une réponse quand aucune question n'est montrée (la question est close) : sa case seule est écartée, jamais le reste (conv5)
         # DC6 : un « non » SEUL (rien d'autre à faire dans la fiche que sa phrase) ; « Non, on recommence tout » porte une demande (conv6)
-        seul = not any(v not in (None, False, "", [], {}) for k, v in fiche.items() if k not in ("reponse", "a_dire"))
+        # L4-6 : ``presse`` est un signal sur la vente, pas une demande : « Non non, juste ça. » à « autre chose ? » reste la fin de la prise de commande
+        seul = not any(v not in (None, False, "", [], {}) for k, v in fiche.items() if k not in ("reponse", "a_dire", contrat.CASE_PRESSE))
         apres_une_proposition_fermee = RQ.fermee_sans_reponse_au_tour_d_avant(p, "proposition")
         # Pierre F (DC3 avec DC6) : un « non merci » juste après la fermeture d'une proposition (« hein ? ») répond à la proposition que le modèle redit, pas à « autre chose ? »
         non_a_autre_chose = fiche["reponse"].get("sens") == "refuse" and seul and seul_autre_chose_manque(p) and not apres_une_proposition_fermee
@@ -1252,7 +1257,7 @@ def _fiche_dite(du_modele: dict[str, Any], lue: dict[str, Any], reponse_ecartee:
 
 FICHES_GARDEES = 12  # L4-0b : trois clés par fiche qui change le panier (la fiche, sa case ``ajouter``, son changement, ``_cle_du_changement``), deux sinon
 CLE_DES_FICHES_AJOUTEES = "fiches_ajoutees"  # les clés des fiches, et des cases ``ajouter`` du tour, dont un article a été pris (le tour d'avant en fait partie) ; un article refusé n'y entre pas
-CASES_QUI_CHANGENT_LE_PANIER = tuple(c for c in ORDRE_DES_CASES[:ORDRE_DES_CASES.index("ajouter")] if c not in ("reponse", contrat.CASE_RETROUVER))  # T34 : avec l'une d'elles, l'article redit n'est pas « le même » ; retrouver une commande passée ne touche pas au panier (X6)
+CASES_QUI_CHANGENT_LE_PANIER = tuple(c for c in ORDRE_DES_CASES[:ORDRE_DES_CASES.index("ajouter")] if c not in ("reponse", contrat.CASE_RETROUVER, contrat.CASE_PRESSE))  # L4-6 : ``presse`` ne touche pas au panier ; T34 : avec l'une d'elles, l'article redit n'est pas « le même » ; retrouver une commande passée ne touche pas au panier (X6)
 
 
 CASES_QUI_SUIVENT_UNE_ANNULATION = tuple(c for c in ORDRE_DES_CASES if (c in contrat.CASES_QUI_CHANGENT_LA_COMMANDE or c in INFORMATIONS) and c != "vider_le_panier")  # T32 : ce qui, dit avec « annuler », la rend ambiguë
@@ -1435,7 +1440,7 @@ async def _case_reponse(f: LaFiche) -> tuple[Resultat, str | None]:
     if (f.question_avant or {}).get("type") in ("variante", "ambiguite", formule_a_etapes.TYPE_DE_LA_QUESTION):
         # l'article complété par la réponse est pris : la vente en plus suit, comme après un ajout
         f.resultats.append(_resultat_public("reponse", r))
-        proposition = await vente_en_plus_apres_le_premier_article(f.source, f.p, f.regles, r)
+        proposition = await vente_en_plus_apres_le_premier_article(f.source, f.p, f.regles, r, f.appelant.appel_id)
         if proposition is None:
             f.dernier = r
             return r, None
@@ -1543,7 +1548,7 @@ async def _case_ajouter(f: LaFiche) -> tuple[Resultat, None] | None:
         r = Resultat(etat.statut, etat.faits, etat.suggestion, etat.manque)
         publics[place_de_la_prise] = _resultat_public("ajouter", r)  # le dernier article pris dit l'état du panier ; construit avant d'entrer dans la liste, jamais réécrit après coup
     f.resultats.extend(publics)
-    proposition = await vente_en_plus_apres_le_premier_article(f.source, f.p, f.regles, r)
+    proposition = await vente_en_plus_apres_le_premier_article(f.source, f.p, f.regles, r, f.appelant.appel_id)
     if proposition is not None:
         f.resultats.append(_resultat_public("proposition", proposition))
         r = proposition
@@ -1745,7 +1750,31 @@ async def _appliquer_la_case(f: LaFiche, case: str) -> tuple[Resultat, str | Non
         return await _case_garder(f), case
     if case == "reponse":
         return None if f.reponse_sans_objet else await _case_reponse(f)
+    if case == contrat.CASE_PRESSE:
+        await _case_presse(f)
+        return None
     return await _case_du_panier(f, case)
+
+
+def _la_fiche_repond_a_la_proposition(f: LaFiche) -> bool:
+    """La réponse de la fiche vise la proposition de vente posée (elle sera notée par la réponse elle-même : « oui » comme « non »)."""
+    return (isinstance(f.reponse, dict) and (f.question_avant or {}).get("type") == contrat.TYPE_PROPOSITION and not f.reponse_sans_objet
+            and "reponse" not in f.ecartees and "*" not in f.ecartees)
+
+
+async def _case_presse(f: LaFiche) -> None:
+    """L4-6 (geste 12 ; décision 11 d'Evan, V-1, C6) : elle se dit pressée ou refuse sèchement : plus aucune vente de l'appel (``moteur.couper_la_vente``), jamais
+    défait. Une proposition qui attend sans réponse dans la fiche se ferme, notée « non » ; la réponse de la fiche, s'il y en a une, la note elle-même (jouée juste après).
+    La vente éteinte par le réglage de l'agent : la case est ignorée (rien à couper)."""
+    if f.fiche.get(contrat.CASE_PRESSE) is not True or not f.regles.vente_en_plus:
+        return
+    moteur.couper_la_vente(f.p)
+    if _la_fiche_repond_a_la_proposition(f):
+        return
+    famille = moteur.famille_en_attente(f.p)
+    if famille is not None:
+        f.p.pop("proposition_en_plus", None)
+        await moteur.repondre_non(f.source, f.p, famille, f.appelant.appel_id)
 
 
 def heures_a_dire(f: LaFiche) -> list[Resultat]:
@@ -1870,7 +1899,7 @@ async def _proposition_apres_les_cases(f: LaFiche) -> None:
     la zone reste le fait de la fiche et la proposition porte la question (B12, conversation 2)."""
     dernier = f.dernier
     if (dernier is not None and dernier.statut in ("OK", "RETENU", "HORS_ZONE") and not dernier.manque and not CONV.question_de(f.p) and "c_est_tout" not in f.ex.executees):
-        proposition = await vente_en_plus_apres_le_premier_article(f.source, f.p, f.regles, Resultat("OK", {}, ""))
+        proposition = await vente_en_plus_apres_le_premier_article(f.source, f.p, f.regles, Resultat("OK", {}, ""), f.appelant.appel_id)
         if proposition is not None:
             f.resultats.append(_resultat_public("proposition", proposition))
             RQ.ouvrir(f.p, _question_de(proposition, 0, f.tour, f.p))  # sa question est au registre : elle est posée, quel que soit le résultat qui reste celui de la fiche
