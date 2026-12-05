@@ -591,7 +591,8 @@ async def repondre_a_la_question(source: Source, p: dict[str, Any], regles: mote
         # Pierre 7 : « autre » (une fiche sans réponse, un mauvais numéro écartés, « euh attendez ») n'abandonne rien : la question reste posée
         return Resultat("OK", {"rien_ajoute": True}, "")
     if question["type"] == "proposition":
-        if sens == "autre":
+        if sens == "autre" or (sens == "refuse" and ex is not None and ex.vente_a_noter_par_l_ajout):
+            # audit 1 de L4-7 (fiche, lot 2, geste 8) : « Non, plutôt un Orangina » (« non » et un ajout dans la même fiche) se note comme « autre » : par l'ajout
             # DC3 (Evan, 22/11) : une proposition se ferme au premier « non » ou au premier tour sans « oui » ; elle ne revient pas (rien n'est ajouté)
             # L4-6 (geste 9) : fermée sans « oui », elle est notée « non » (montant 0) dans l'état de la vente et dans la trace ; la famille est lue AVANT de la retirer.
             # L4-7 (C21) : la même fiche prend un autre article : la réponse sera notée par l'ajout (« autre_article »), jamais « non » d'abord
@@ -994,7 +995,7 @@ class LaFiche:
     ecartees: set[str] = field(default_factory=set)
     deja_faites: set[str] = field(default_factory=set)
     question_avant: dict | None = None
-    lignes_au_debut: frozenset = frozenset()  # L4-7 (C10) : les numéros des lignes avant la fiche ; la vente ne suit qu'un article pris dans cette fiche
+    lignes_au_debut: dict = field(default_factory=dict)  # L4-7 (C10) : les quantités des lignes avant la fiche (``P.quantites``) ; la vente ne suit qu'un article pris dans cette fiche
     phase_d_avant: str = ""
     etat_avant: str = ""
     avant_enregistree: dict | None = None
@@ -1453,7 +1454,7 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
     f = LaFiche(ctx=ctx, ex=ex, fiche=fiche, tour=tour, cle=cle, reponse_ecartee=reponse_ecartee, case_ecartee=case_ecartee,
                 reponse=fiche.get("reponse") if isinstance(fiche.get("reponse"), dict) else None)
     f.d01 = d01
-    f.lignes_au_debut = frozenset(l.get("n") for l in p.get("lignes") or [])
+    f.lignes_au_debut = P.quantites(p)
     f.sous_condition = sous_condition
     f.du_modele, f.recues_avant = fiche_du_modele, recues_avant
     f.cle_du_changement = _cle_du_changement(tour, dite)
@@ -1549,21 +1550,21 @@ def _rouvrir_la_commande_annulee(p: dict[str, Any]) -> None:
         ETAPE.transition(p, ETAPE.PANIER_TOUCHE)
 
 
-async def _avant_l_autre_article(f: LaFiche) -> tuple[str, int | None, set] | None:
+async def _avant_l_autre_article(f: LaFiche) -> tuple[str, int | None, dict] | None:
     """C21 : la question de vente fermée sans « oui » par cette fiche (sa famille gardée par la réponse) : le sous-total et les lignes d'avant l'ajout."""
     famille = f.ex.famille_de_la_vente
     if not famille:
         return None
-    return famille, await moteur.sous_total_du_panier(f.source, f.p, f.regles), {l.get("n") for l in f.p["lignes"]}
+    return famille, await moteur.sous_total_du_panier(f.source, f.p, f.regles), P.quantites(f.p)
 
 
-async def _noter_l_autre_article(f: LaFiche, vente: tuple[str, int | None, set] | None) -> None:
+async def _noter_l_autre_article(f: LaFiche, vente: tuple[str, int | None, dict] | None) -> None:
     """C21 : la réponse à la question de vente, notée par l'ajout : ``autre_article`` (le montant des lignes prises dans cette fiche) ou « non »."""
     if vente is None:
         return
     famille, avant, deja = vente
     f.ex.famille_de_la_vente = None
-    pris = any(l.get("n") not in deja for l in f.p["lignes"])
+    pris = bool(P.lignes_prises_depuis(f.p, deja))  # audit 1 : une ligne neuve ou une ligne déjà là où l'article s'ajoute
     await moteur.repondre_par_l_ajout(f.source, f.p, f.regles, famille, avant, pris, f.appelant.appel_id)
 
 
@@ -1915,7 +1916,7 @@ async def _appliquer(f: LaFiche) -> None:
     if await _appliquer_les_cases(f):
         return
     if f.ex.famille_de_la_vente:
-        await _noter_l_autre_article(f, (f.ex.famille_de_la_vente, None, {l.get("n") for l in f.p["lignes"]}))  # C21 : l'ajout n'a pas joué : rien de pris, « non » (DC3)
+        await _noter_l_autre_article(f, (f.ex.famille_de_la_vente, None, P.quantites(f.p)))  # C21 : l'ajout n'a pas joué : rien de pris, « non » (DC3)
 
 
 async def _appliquer_les_cases(f: LaFiche) -> bool:
@@ -1967,7 +1968,7 @@ async def _proposition_apres_les_cases(f: LaFiche) -> None:
     """Les articles gardés faute de mode ou d'adresse sont pris quand la même fiche les pose : la vente en plus suit ce premier article pris ; hors zone, le refus de
     la zone reste le fait de la fiche et la proposition porte la question (B12, conversation 2)."""
     dernier = f.dernier
-    pris = any(l.get("n") not in f.lignes_au_debut for l in f.p.get("lignes") or [])  # L4-7 (C10) : à la fin du tour où un article est pris, jamais après un « non merci » seul
+    pris = bool(P.lignes_prises_depuis(f.p, f.lignes_au_debut))  # L4-7 (C10 ; audit 1 : une ligne déjà là où l'article s'ajoute compte aussi) : à la fin du tour où un article est pris, jamais après un « non merci » seul
     if (pris and dernier is not None and dernier.statut in ("OK", "RETENU", "HORS_ZONE") and not dernier.manque and not CONV.question_de(f.p) and "c_est_tout" not in f.ex.executees):
         proposition = await vente_en_plus_apres_le_premier_article(f.source, f.p, f.regles, Resultat("OK", {}, ""), f.appelant.appel_id)
         if proposition is not None:

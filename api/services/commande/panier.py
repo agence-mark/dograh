@@ -272,6 +272,17 @@ def pieces(ligne: dict[str, Any]) -> int:
     return int(ligne.get("quantite") or 0) * int(lot) if lot else int(ligne.get("quantite") or 0)
 
 
+def quantites(p: dict[str, Any]) -> dict[str, int]:
+    """L4-7 (audit 1, C21 et C10) : la quantité de chaque ligne, par son numéro (en texte : l'état se relit en JSON) ; ce qu'on garde avant un geste pour savoir ce qu'il a pris."""
+    return {str(l.get("n")): int(l.get("quantite") or 0) for l in p.get("lignes") or []}
+
+
+def lignes_prises_depuis(p: dict[str, Any], avant: dict[str, int]) -> list[dict[str, Any]]:
+    """Les lignes où un article est entré depuis ``avant`` (``quantites``) : une ligne neuve, ou une ligne déjà là dont la quantité a monté (l'article identique s'y ajoute,
+    ``_fusionner``) ; jamais jugé par les seuls numéros de ligne."""
+    return [l for l in p.get("lignes") or [] if int(l.get("quantite") or 0) > int(avant.get(str(l.get("n")), 0))]
+
+
 def a_completer(p: dict[str, Any]) -> list[dict[str, Any]]:
     return [l for l in p["lignes"] if l.get("attente")]
 

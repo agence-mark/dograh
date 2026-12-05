@@ -173,8 +173,9 @@ def _une_idee_est_prise(p: dict[str, Any], proposee: dict[str, Any]) -> bool:
     if proposee.get("geste") == "supplement":
         cibles = set(proposee.get("cibles") or [])
         return any(_norme(c.get("nom")) in noms for l in p.get("lignes") or [] if l.get("n") in cibles for c in l.get("choix") or [] if isinstance(c, dict))
-    avant = set(proposee.get("lignes_avant") or [])  # Q-N14 (R-G 3) : une offre presque atteinte propose un article déjà au panier ; seule une ligne née après la question compte
-    return any(_norme(l.get("nom")).startswith(n) for l in p.get("lignes") or [] if l.get("n") not in avant for n in noms)
+    # Q-N14 (R-G 3) et audit 1 : une offre presque atteinte propose un article déjà au panier ; seule une ligne où un article est entré après la question compte (neuve ou plus nombreuse)
+    prises = P.lignes_prises_depuis(p, proposee.get("lignes_avant") or {})
+    return any(_norme(l.get("nom")).startswith(n) for l in prises for n in noms)
 
 
 def _proposition_tient(p: dict[str, Any]) -> bool:

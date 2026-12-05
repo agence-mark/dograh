@@ -185,7 +185,7 @@ async def proposer_un_article_en_plus(source: Source, p: dict[str, Any], regles:
               **({"composition": i["composition"]} if i.get("composition") else {})} for i in trou["idees"]]
     p["proposition_en_plus"] = {"famille": trou["famille"], "geste": trou["geste"], "quand": trou.get("quand"), "idees": idees,
                                 "cibles": _cibles(p, trou.get("cibles") or []), "sur_l_une_des": bool(trou.get("sur_l_une_des")), "offre": trou.get("offre"),
-                                "lignes_avant": [l.get("n") for l in p.get("lignes") or []]}
+                                "lignes_avant": P.quantites(p)}
     sous_total = int(chiffre.faits.get("sous_total") or 0)
     noter_la_famille(p, trou["famille"], trou["geste"], [i["ref"] for i in idees if i.get("ref") is not None], sous_total)
     await tracer_la_proposition(source, appel_id, trou["famille"], trou["geste"], [{"ref": i["ref"], "nom": i["nom"]} for i in idees], sous_total)
@@ -235,9 +235,9 @@ async def _prendre_la_formule(source: Source, p: dict[str, Any], regles: Reglage
     rien n'est retiré (une commande jamais faussée). Ses autres étapes se posent par la question d'étape existante."""
     from api.services.commande.moteur.articles import CLE_REF_CHOISIE, ajouter_un_article, retirer
 
-    deja = {l.get("n") for l in p["lignes"]}
+    deja = P.quantites(p)
     r = await ajouter_un_article(source, p, regles, {"article": idee["nom"], "quantite": 1, "composition": [idee["composition"]], CLE_REF_CHOISIE: idee.get("ref")})
-    if not any(l.get("n") not in deja for l in p["lignes"]):
+    if not P.lignes_prises_depuis(p, deja):  # audit 1 de L4-7 : la formule identique à un menu déjà là s'y ajoute (une ligne plus nombreuse) : elle est prise aussi
         return r
     if cible is not None:
         await retirer(source, p, regles, ligne=str(cible))
