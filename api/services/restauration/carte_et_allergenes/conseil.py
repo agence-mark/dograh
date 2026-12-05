@@ -67,8 +67,8 @@ def _fait_du_plat(a: dict[str, Any]) -> dict[str, Any]:
             "texte_du_moment": du_moment.get("texte_du_jour") if du_moment.get("renseigne") and du_moment.get("texte_du_jour") else False}
 
 
-def _a_proposer(permis: list[dict[str, Any]], rubrique: str | None) -> tuple[list[dict[str, Any]], list[str]]:
-    """Les plats à rendre et, quand il faut demander la rubrique, ses noms (CO-5) : l'échelle d'abord ; sinon, sans rubrique dite et plusieurs rubriques qui ont un
+def _a_proposer(permis: list[dict[str, Any]], retenues: list[str]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Les plats à rendre et, quand il faut demander la rubrique, ses noms (CO-5) : l'échelle d'abord ; sinon, sans rubrique retenue et plusieurs rubriques qui ont un
     plat permis, la question ; sinon les deux premiers plats permis."""
     plats = _echelle(permis)
     if plats:
@@ -76,9 +76,29 @@ def _a_proposer(permis: list[dict[str, Any]], rubrique: str | None) -> tuple[lis
         reste = [a for a in permis if a not in plats and a.get("categorie") == plats[0].get("categorie")]
         return plats + reste[: PLATS_AU_PLUS - len(plats)], []
     rubriques = list(dict.fromkeys(a.get("categorie") for a in permis if a.get("categorie")))
-    if not rubrique and len(rubriques) > 1:
+    if not retenues and len(rubriques) > 1:  # la rubrique RETENUE, jamais le texte dit : une valeur hors liste ne vise aucune rubrique
         return [], rubriques
     return permis[:PLATS_AU_PLUS], []
+
+
+def _rubriques_de(articles: list[dict[str, Any]]) -> list[str]:
+    """Les rubriques de la carte quand il y en a plusieurs (``[]`` sinon : il n'y a rien à demander)."""
+    rubriques = list(dict.fromkeys(a.get("categorie") for a in articles if a.get("categorie")))
+    return rubriques if len(rubriques) > 1 else []
+
+
+def _rubriques_visees(articles: list[dict[str, Any]], retenues: list[str]) -> list[str]:
+    """La ou les rubriques que vise la demande : celles que la case a retenues ; sinon, la seule rubrique de la carte ; sinon aucune (il faut la demander)."""
+    if retenues:
+        return list(retenues)
+    seule = list(dict.fromkeys(a.get("categorie") for a in articles if a.get("categorie")))
+    return seule if len(seule) == 1 else []
+
+
+def _tout_lire(cible: list[str], faits_de_la_rubrique: dict[str, Any]) -> Resultat:
+    """D8 : proposer de lire toute la rubrique visée (son nom retenu, jamais le texte dit)."""
+    rubrique = cible[0] if len(cible) == 1 else (cible or None)
+    return Resultat("OK", {"tout_lire_possible": True, "rubrique": rubrique, **faits_de_la_rubrique, "a_faire": INFO.CONSIGNE_TOUT_LIRE}, "")
 
 
 async def conseiller(source: Source, p: dict[str, Any], regles: Any, *, rubrique: str | None = None, a_eviter: str | None = None, autres: Any = ()) -> Resultat:
@@ -91,17 +111,20 @@ async def conseiller(source: Source, p: dict[str, Any], regles: Any, *, rubrique
         if info.get("allergies_renvoyees_au_restaurant"):
             return _renvoi_au_restaurant(info)  # D22 : le restaurant répond lui-même aux questions d'allergène
     catalogue = await source.catalogue(p.get("mode") or source.modes[0])
-    articles, _, inconnue = articles_de_la_rubrique(catalogue.get("articles") or [], rubrique)
+    articles, retenues, inconnue = articles_de_la_rubrique(catalogue.get("articles") or [], rubrique)
     codes, mot_inconnu = _a_eviter(source, a_eviter, allergie)
     permis = _permis(p, articles, codes, mot_inconnu)
     faits_de_la_rubrique = {"rubrique_inconnue": True} if inconnue else {}
-    if J.noter(p, f"conseil_demande:{rubrique or ''}") >= DEMANDES_AVANT_TOUT_LIRE:  # D8 : au second refus, proposer de lire toute la rubrique (la demande se compte par rubrique)
-        return Resultat("OK", {"tout_lire_possible": True, "rubrique": rubrique, **faits_de_la_rubrique, "a_faire": INFO.CONSIGNE_TOUT_LIRE}, "")
+    cible = _rubriques_visees(articles, retenues)
+    if cible and J.noter(p, "conseil_demande:" + "|".join(sorted(cible))) >= DEMANDES_AVANT_TOUT_LIRE:  # D8 : au second refus, proposer de lire toute la rubrique (la demande se compte sur la rubrique RETENUE, jamais sur le texte dit)
+        return _tout_lire(cible, faits_de_la_rubrique)
     if not permis and not (codes or mot_inconnu):  # coordinateur 05/12 (R-G 2) : tout a été proposé : lire la rubrique, jamais « je ne peux pas le garantir »
-        return Resultat("OK", {"tout_lire_possible": True, "rubrique": rubrique, **faits_de_la_rubrique, "a_faire": INFO.CONSIGNE_TOUT_LIRE}, "")
+        if not cible and (rubriques := _rubriques_de(articles)):  # aucune rubrique visée et plusieurs à la carte : la question, jamais ``rubrique: None``
+            return Resultat("OK", {"rubriques": rubriques, **faits_de_la_rubrique, "a_faire": INFO.CONSIGNE_CHOISIR_UNE_RUBRIQUE}, "")
+        return _tout_lire(cible, faits_de_la_rubrique)
     if not permis:  # une allergie en jeu et rien de sûr : la consigne du « non garanti » lui est réservée
         return Resultat("OK", {"conseils": [], "aucun_plat_permis": True, **faits_de_la_rubrique, "a_faire": INFO.CONSIGNE_NON_GARANTI}, "")
-    plats, rubriques = _a_proposer(permis, rubrique)
+    plats, rubriques = _a_proposer(permis, retenues)
     if rubriques:
         return Resultat("OK", {"rubriques": rubriques, **faits_de_la_rubrique, "a_faire": INFO.CONSIGNE_CHOISIR_UNE_RUBRIQUE}, "")
     for a in plats:

@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import copy
 import re
+import uuid
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -45,9 +47,14 @@ from api.services.restauration import crochets
 from api.tests.mark.banc_a.commun import faire_monde  # noqa: F401
 from api.tests.mark.partie_1.aides_signal import Carte
 from api.tests.mark.partie_1.porte_essai import essai_de  # noqa: F401
-from api.tests.mark.test_restauration_classeur_commande import base_essai, base_prete, commerce  # noqa: F401
+from api.tests.mark.test_restauration_classeur_carte import JEUDI_MIDI
+from api.tests.mark.test_restauration_classeur_commande import base_essai, base_prete  # noqa: F401
+from api.tests.mark.test_restauration_classeur_commande import commerce as commerce_de_reference
 
 SERVICES = Path(__file__).resolve().parents[3] / "services"
+# Une LECTURE du crochet, dans tout ``services/`` : ni son affectation (``METIER.conseiller = ...``, le branchement du socle), ni une mention en prose (entre accents graves). L'original
+# (``METIER\.conseiller`` nu, commit rouge dc285a1d8) comptait ces deux-là et ne pouvait jamais rendre ``["lire.py"]`` : la portée (tout ``services/``) est gardée.
+LECTURE_DU_CROCHET = r"(?<!`)METIER\.conseiller\b(?!\s*=[^=])"
 _METIER = ("prealable", "faits_a_donner", "noter_les_faits_donnes", "voir_un_article", "conseiller")
 
 
@@ -257,7 +264,7 @@ async def test_lire_route_le_conseil(monkeypatch):
     monkeypatch.setattr(moteur.METIER, "conseiller", None)
     r = await lire(Carte([]), p, None, {"sujet": "carte", "conseil": True})
     assert r["resultats"][0]["statut_du_module"] == "INDISPONIBLE", r
-    lecteurs = sorted(f.name for f in SERVICES.rglob("*.py") if re.search(r"moteur\.METIER\.conseiller", f.read_text(encoding="utf-8")))
+    lecteurs = sorted(f.name for f in SERVICES.rglob("*.py") if re.search(LECTURE_DU_CROCHET, f.read_text(encoding="utf-8")))
     assert lecteurs == ["lire.py"], lecteurs  # piège 2 : un seul chemin vers le conseil
 
 
@@ -273,16 +280,31 @@ async def test_cle_partagee_avec_la_vente():
 
 
 def test_vocabulaire_hors_moteur():
-    """C19 (piège 11) : ``coeur``, ``meilleure_vente`` et le crochet ``conseiller`` ne sont dans aucun fichier de ``services/commande/`` hors de ``lire.py`` et du socle (le crochet)."""
-    motif = re.compile(r"coeur|meilleure_vente|conseiller")
-    autorises = {"lire.py", "socle.py"}
-    trouves = sorted(f"{f.parent.name}/{f.name}" for f in (SERVICES / "commande").rglob("*.py") if f.name not in autorises and motif.search(f.read_text(encoding="utf-8")))
+    """C19 (piège 11) : ``coeur``, ``meilleure_vente`` et le crochet ``conseiller`` ne sont dans aucun fichier de ``services/commande/`` hors de ``lire.py`` et du socle (le crochet).
+    Décision du coordinateur (05/12) : la fiche impose deux mots précis dans deux autres fichiers, nommés un par un ci-dessous ; tout autre mot de ces fichiers reste refusé."""
+    motif = re.compile(r"\w*(?:coeur|meilleure_vente|conseiller)\w*")
+    entiers = {"lire.py", "socle.py"}  # la porte et le crochet
+    imposes = {"lecture.py": {"coeurs"},  # CO-10 (geste 9) : la lecture de la carte nomme les ``coeurs`` d'une rubrique (ligne 34)
+               "source.py": {"meilleure_vente_par_categorie"}}  # CO-7 : la méthode des ventes, au protocole de la source
+    trouves = sorted(f"{f.parent.name}/{f.name}: {mot}" for f in (SERVICES / "commande").rglob("*.py") if f.name not in entiers
+                     for mot in set(motif.findall(f.read_text(encoding="utf-8"))) if mot not in imposes.get(f.name, ()))
     assert not trouves, trouves
 
 
 # --------------------------------------------------------------------------- #
 # La lecture des données : le vrai catalogue et la vraie carte, sur la vraie base
 # --------------------------------------------------------------------------- #
+
+
+DESCRIPTION_DU_TIRAMISU = "Mascarpone, café, cacao amer"  # le texte que le restaurateur a saisi : le conseil le dit tel quel (D6, C7)
+
+
+@pytest.fixture
+async def commerce(commerce_de_reference):
+    """DÉCOR : la carte de référence n'a aucune description ; le restaurateur en a saisi une (``resto_produit.description``) pour le Tiramisu. Rien d'autre ne change."""
+    c = commerce_de_reference
+    await c.c.execute("UPDATE mark.resto_produit SET description = $3 WHERE site_id = $1 AND ref = $2", c.a, "P-DESSERTS-TIRAMISU", DESCRIPTION_DU_TIRAMISU)
+    return c
 
 
 async def _source(commerce):
@@ -309,6 +331,41 @@ async def test_catalogue_expose_les_faits_du_conseil(commerce):
     assert articles and all({"coeur", "description", "alcool", "modes", "du_moment", "meilleure_vente", "indisponible"} <= set(a) for a in articles), articles[:1]
     assert not any(a["coeur"] or a["meilleure_vente"] or a["indisponible"] for a in articles)  # rien n'est mis en avant : aucun cœur, aucune vente
     assert any(a["description"] for a in articles), "la carte de référence a des descriptions"
+    assert [a["description"] for a in articles if a["nom"] == "Tiramisu"] == [DESCRIPTION_DU_TIRAMISU], "la description saisie arrive telle quelle au catalogue (D6, C7)"
+
+
+async def _vente(commerce, site: int, il_y_a: timedelta, code: str, quantite: int) -> None:
+    """DÉCOR : une commande terminée du site, ``il_y_a`` avant l'instant du jeu, qui vend ``quantite`` du ``code`` de caisse."""
+    numero = uuid.uuid4()
+    await commerce.c.execute("INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, cree_le) VALUES ($1, 'C1', $2, 'emporter', 1000, 'terminee', $3)",
+                             numero, site, JEUDI_MIDI - il_y_a)
+    await commerce.c.execute("INSERT INTO mark.resto_commande_ligne (numero, site_id, rang, code_caisse, nom, prix_unitaire, quantite, offerte) VALUES ($1, $2, 1, $3, $3, 800, $4, false)",
+                             numero, site, code, quantite)
+
+
+async def test_meilleure_vente_et_description_arrivent(commerce):
+    """C7, C18 (D6, D7), INV-53 par la source : la vraie meilleure vente de ce site et la description saisie arrivent au ``catalogue`` et à ``carte_a_lire`` ; une vente d'un AUTRE
+    établissement, plus forte, ne rend jamais son plat meilleure vente ici."""
+    from api.db.bases_clients import horloge, restauration
+
+    source = await _source(commerce)
+    with horloge.remplacer(commerce.base, JEUDI_MIDI):
+        carte = await restauration.carte_du_restaurant(commerce.c, commerce.a, JEUDI_MIDI)
+        codes = {p["nom"]: p["declinaisons"][0]["code_caisse"] for p in carte["produits"] if p["nom"] in ("Tiramisu", "Mousse au chocolat")}
+        assert len(codes) == 2, codes
+        await commerce.c.execute("INSERT INTO mark.resto_reglage (site_id) VALUES ($1)", commerce.b)
+        await _vente(commerce, commerce.a, timedelta(weeks=6), codes["Mousse au chocolat"], 1)  # la première commande du site : l'historique dépasse les 4 semaines du défaut
+        await _vente(commerce, commerce.a, timedelta(days=2), codes["Tiramisu"], 3)
+        await _vente(commerce, commerce.a, timedelta(days=1), codes["Mousse au chocolat"], 1)
+        await _vente(commerce, commerce.b, timedelta(weeks=6), codes["Mousse au chocolat"], 1)
+        await _vente(commerce, commerce.b, timedelta(days=1), codes["Mousse au chocolat"], 50)  # l'autre établissement vend bien plus de mousse : jamais comptée ici
+        articles = {a["nom"]: a for a in (await source.catalogue("emporter"))["articles"]}
+        carte_lue = await source.carte_a_lire("emporter")
+    assert articles["Tiramisu"]["meilleure_vente"] is True and articles["Tiramisu"]["description"] == DESCRIPTION_DU_TIRAMISU, articles["Tiramisu"]
+    assert articles["Mousse au chocolat"]["meilleure_vente"] is False, articles["Mousse au chocolat"]  # INV-53 : les 50 de l'autre site ne comptent pas
+    desserts = next(r for r in carte_lue["rubriques"] if r["nom"] == "Desserts")
+    assert desserts["meilleures_ventes"] == ["Tiramisu"] and desserts["articles"][0] == "Tiramisu", desserts
+    assert INFO.CONSIGNE_MIS_EN_AVANT in carte_lue["a_faire"], carte_lue
 
 
 async def test_carte_d7(commerce):
