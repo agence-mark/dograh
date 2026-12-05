@@ -89,28 +89,55 @@ async def test_chargement_en_requetes_fixes(faire_monde, monkeypatch):
     assert comptes["casa-italia"] <= 25, comptes
 
 
+TRACE_DE_VENTE = ("INSERT INTO mark.resto_vente_proposee ", "UPDATE mark.resto_vente_proposee ")
+ECRITURES = ("INSERT", "UPDATE", "DELETE")
+
+
+def _ecarts_de_la_fiche(geste: str, trace: ConnexionTracee, posee: bool, repondue: bool) -> list[str]:
+    """Q-N12 (05/12, appliquée en attendant Pierre, règle 2) : une lecture au plus (l'état vivant), plus UNE écriture de la trace de vente si la fiche pose une
+    question de vente (``INSERT``) ou y répond (``UPDATE``), et rien d'autre : aucune autre écriture, aucune seconde lecture."""
+    attendues = {TRACE_DE_VENTE[0]: int(posee), TRACE_DE_VENTE[1]: int(repondue)}
+    trace_vue = {t: sum(n for texte, n in trace.textes.items() if texte.startswith(t.strip())) for t in TRACE_DE_VENTE}
+    autres = {texte: n for texte, n in trace.textes.items() if not texte.startswith(TRACE_DE_VENTE)}
+    ecarts = [f"{geste} : trace {t.split()[0]} {trace_vue[t]} au lieu de {attendues[t]}" for t in TRACE_DE_VENTE if trace_vue[t] != attendues[t]]
+    ecarts += [f"{geste} : autre écriture {texte}" for texte in autres if texte.upper().startswith(ECRITURES)]
+    if sum(autres.values()) > 1:
+        ecarts.append(f"{geste} : {sum(autres.values())} lectures ({autres})")
+    if trace.requetes != sum(autres.values()) + sum(trace_vue.values()):
+        ecarts.append(f"{geste} : {trace.requetes} requêtes comptées, {dict(trace.textes)}")
+    return ecarts
+
+
 @pytest.mark.parametrize("slug", CARTES)
 async def test_fiche_sans_enregistrement_une_requete_au_plus(faire_monde, monkeypatch, slug):
-    """L05-02 : ajouter, changer, répondre : une requête au plus (l'état vivant) une fois l'appel chargé."""
+    """L05-02 : ajouter, changer, répondre : une requête au plus (l'état vivant) une fois l'appel chargé. Règle 2, Q-N12 (05/12, appliquée en attendant Pierre ;
+    L4-6, F13 « toute proposition enregistrée », INV-55) : plus UNE écriture de la trace de vente (``resto_vente_proposee``) par question de vente posée ou
+    répondue, et rien d'autre ; une fiche sans question de vente reste à une requête au plus ; la trace écrite est celle de l'établissement de l'appel."""
     a, trace = await appel_trace(faire_monde, monkeypatch, slug)
     await a.charger()
     nom, variante = premier_article(a.monde)
-    vus = {}
-    trace.remettre()
-    await a.tour("à emporter", mode_de_retrait="emporter")
-    vus["mode"] = (trace.requetes, dict(trace.textes))
-    trace.remettre()
-    await a.tour(f"une {nom}", ajouter=[{"article": nom, "quantite": 1, "variante": variante}])
-    vus["ajouter"] = (trace.requetes, dict(trace.textes))
+    ecarts: list[str] = []
+
+    async def jouer(geste: str, parole: str, **cases) -> None:
+        avant_ventes = {k: dict(v) for k, v in (a.p.get("ventes") or {}).items()}
+        trace.remettre()
+        await a.tour(parole, **cases)
+        apres_ventes = a.p.get("ventes") or {}
+        posee = len(set(apres_ventes) - set(avant_ventes)) == 1
+        repondue = any(avant_ventes[k].get("reponse") is None and apres_ventes[k].get("reponse") is not None for k in avant_ventes if k in apres_ventes)
+        assert len(set(apres_ventes) - set(avant_ventes)) <= 1, (geste, apres_ventes)  # une question de vente par fiche au plus
+        ecarts.extend(_ecarts_de_la_fiche(geste, trace, posee, repondue))
+
+    await jouer("mode", "à emporter", mode_de_retrait="emporter")
+    await jouer("ajouter", f"une {nom}", ajouter=[{"article": nom, "quantite": 1, "variante": variante}])
     q = CONV.question_de(a.p) or {}
     if q.get("id"):
-        trace.remettre()
-        await a.tour("non merci", reponse={"question_id": q["id"], "sens": "refuse"})
-        vus["reponse"] = (trace.requetes, dict(trace.textes))
-    trace.remettre()
-    await a.tour("finalement deux", changer_quantite=[{"ligne": a.p["lignes"][0]["n"], "quantite": 2}])
-    vus["changer"] = (trace.requetes, dict(trace.textes))
-    assert all(n <= 1 for n, _ in vus.values()), vus
+        await jouer("reponse", "non merci", reponse={"question_id": q["id"], "sens": "refuse"})
+    await jouer("changer", "finalement deux", changer_quantite=[{"ligne": a.p["lignes"][0]["n"], "quantite": 2}])
+    assert not ecarts, ecarts
+    if a.p.get("ventes"):
+        sites = [r["site_id"] for r in await a.monde.c.fetch("SELECT site_id FROM mark.resto_vente_proposee")]
+        assert sites == [a.monde.a] * len(a.p.get("ventes") or {}), (sites, a.monde.a, a.p.get("ventes"))  # la trace de l'établissement de l'appel, une ligne par question
 
 
 @pytest.mark.latence
