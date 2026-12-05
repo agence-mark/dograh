@@ -10,6 +10,7 @@ L4-6 (fiche de la vente additionnelle, lot 1, geste 7 ; F13, V-1, P15, P2) : l'�
 
 from __future__ import annotations
 
+import copy
 import logging
 from typing import Any
 
@@ -279,9 +280,10 @@ async def _prendre_la_taille(source: Source, p: dict[str, Any], regles: Reglages
     ligne = next((l for l in p["lignes"] if l.get("n") == cible), None)
     deja = P.quantites(p)
     r = await _un_article(source, p, regles, int((ligne or {}).get("quantite") or 1), idee["article"], variante=idee["variante"], ref=idee.get("ref"))
-    if ligne is None or not P.lignes_prises_depuis(p, deja):
+    prises = P.lignes_prises_depuis(p, deja)
+    if ligne is None or not prises:
         return r
-    neuve = next((l for l in reversed(p["lignes"]) if l is not ligne and l.get("n") != ligne.get("n")), None)
+    neuve = _ligne_nee_de_la_taille(p, deja, prises[0])
     if neuve is None:
         return r
     deja_la = {c.get("option_code") for c in neuve.get("choix") or []}
@@ -297,8 +299,38 @@ async def _prendre_la_taille(source: Source, p: dict[str, Any], regles: Reglages
     neuve["retires"] = list(dict.fromkeys([*(neuve.get("retires") or []), *(ligne.get("retires") or [])]))
     if ligne.get("note") and not neuve.get("note"):
         neuve["note"] = ligne["note"]
+    _refondre_la_ligne_identique(p, neuve)
     await retirer(source, p, regles, ligne=str(cible))
     return r
+
+
+def _ligne_nee_de_la_taille(p: dict[str, Any], avant: dict[str, int], prise: dict[str, Any]) -> dict[str, Any] | None:
+    """La ligne que la taille vient de poser, jamais « la dernière du panier » : une ligne neuve est elle-même ; une ligne identique déjà là (``_fusionner`` : la Mega
+    nature d'avant) a grossi de la quantité posée : cette part en est DÉTACHÉE en une ligne à elle, que la suite complète (suppléments, retraits, note) sans toucher
+    la ligne d'avant. ``None`` : rien de reconnu."""
+    if str(prise.get("n")) not in avant:
+        return prise
+    posee = int(prise.get("quantite") or 0) - int(avant[str(prise["n"])])
+    if posee <= 0:
+        return None
+    neuve = copy.deepcopy(prise)
+    neuve["n"], neuve["quantite"] = 0, posee
+    prise["quantite"] = int(avant[str(prise["n"])])
+    p["lignes"].append(neuve)
+    P.numeroter_les_lignes(p)
+    return neuve
+
+
+def _refondre_la_ligne_identique(p: dict[str, Any], neuve: dict[str, Any]) -> None:
+    """La ligne née de la taille, une fois complétée, redevient identique à une ligne prête du panier (la Mega jambon déjà là) : elle s'y ajoute, comme à tout ajout."""
+    from api.services.commande.moteur.articles import _fusionner
+
+    rang = next((i for i, l in enumerate(p["lignes"]) if l is neuve), None)
+    if rang is None:
+        return
+    p["lignes"].pop(rang)
+    if not _fusionner(p, neuve):
+        p["lignes"].insert(rang, neuve)
 
 
 async def _faire(source: Source, p: dict[str, Any], regles: Reglages, proposee: dict[str, Any], idee: dict[str, Any], mots: list[str]) -> Resultat:
