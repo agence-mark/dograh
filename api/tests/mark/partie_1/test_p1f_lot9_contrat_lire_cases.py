@@ -21,7 +21,7 @@ def _lire(etape: str, **kw) -> dict:
 def test_lire_de_la_commande_porte_les_quatre_cases_apres_a_eviter():
     """E9a-1 : l'ordre est celui de la fiche, ``sujet`` seul est requis, aucune case ``sans``."""
     schema = _lire("commande")["parameters"]
-    assert list(schema["properties"]) == ["sujet", "article", "a_eviter", *CASES_AJOUTEES]
+    assert list(schema["properties"]) == ["sujet", "article", "a_eviter", *CASES_AJOUTEES, "conseil"]  # écart v7 M2-conseil (L4-9, CO-2, fiche temps d'attente et conseil) : la case ``conseil`` s'ajoute après la_liste
     assert schema["required"] == ["sujet"]
     assert "sans" not in schema["properties"]
     assert schema["properties"]["la_liste"]["type"] == "boolean"
@@ -41,7 +41,7 @@ def test_les_cases_ajoutees_sont_declarees_dans_les_ecarts_de_la_v7():
 
 def test_le_connecteur_declare_les_memes_cases_toutes_facultatives():
     parametres = K.parametres_de_la_lecture()
-    assert [p.nom for p in parametres] == ["sujet", "article", "a_eviter", *CASES_AJOUTEES]
+    assert [p.nom for p in parametres] == ["sujet", "article", "a_eviter", *CASES_AJOUTEES, "conseil"]  # écart v7 M2-conseil (L4-9, CO-2, fiche temps d'attente et conseil) : la case ``conseil`` s'ajoute après la_liste
     assert [p.nom for p in parametres if p.obligatoire] == ["sujet"]
 
 

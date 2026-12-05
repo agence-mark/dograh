@@ -51,6 +51,7 @@ from api.db.bases_clients.restauration_reglage import (
     types_de_commande_eteints,
 )
 from api.db.bases_clients.restauration_remise import remises_a_code, remises_en_cours
+from api.db.bases_clients.restauration_ventes import gagnants_par_categorie, meilleures_ventes
 from api.db.bases_clients.restauration_remise_offre import noter_une_offre_dite_par_ref
 from api.db.bases_clients import restauration_vente_proposee as vente_proposee
 from api.db.bases_clients.restauration_temps import annonce_pour
@@ -58,6 +59,7 @@ from api.db.bases_clients.restauration_zone import (
     verifier_adresse as verifier_l_adresse,
     zone_de_l_etablissement,
 )
+from api.services.actions_communes import phrases_d_information as INFO
 from api.services.actions_communes.moyens_de_paiement import LIBELLES_DITS, MOYEN_DE_BASE_SELON_LA_FICHE, RESERVES_AU_MODE
 from api.db.bases_clients.recherche_liste import Element
 from api.db.bases_clients.recherche_liste_moteur import chercher_dans_l_index, index_de
@@ -502,28 +504,47 @@ class SourceClasseur:
         moment = await maintenant(self.c)
         carte = await restauration.carte_du_restaurant(self.c, self.lieu.etablissement_id, moment)
         ruptures = {r["code_caisse"] for r in await restauration.ruptures_du_restaurant(self.c, self.lieu.etablissement_id, moment)}
-        rubriques: dict[str, list[str]] = {c["id"]: [] for c in carte["categories"]}
+        gagnants = await self.meilleure_vente_par_categorie()  # D7 (CO-10) : lue une fois, pour mettre en avant les meilleures ventes
+        rubriques: dict[str, list[dict[str, Any]]] = {c["id"]: [] for c in carte["categories"]}
         noms = {c["id"]: c["nom"] for c in carte["categories"]}
-        du_moment = []
+        du_moment, mis_en_avant = [], False
         for p in carte["produits"]:
             if not any(d["vendable"] and d["code_caisse"] not in ruptures for d in p["declinaisons"]):
                 continue
-            rubriques.setdefault(p["categorie_id"], []).append(p["nom"])
+            rubriques.setdefault(p["categorie_id"], []).append(p)
             fait = brique_art3_texte_du_jour(p)
             if fait is not None:
                 du_moment.append({"article": p["nom"], "renseigne": fait["renseigne"], **({"texte_du_jour": fait["texte_du_jour"]} if fait["renseigne"] else {})})
-        return {"rubriques": [{"nom": noms.get(i, "Autres"), "articles": a} for i, a in rubriques.items() if a], **({"du_moment": du_moment} if du_moment else {})}
+        # D7 : dans chaque rubrique, les cœurs, puis les meilleures ventes, puis le reste dans l'ordre de la carte (tri stable) ; la carte reste entière (le client a demandé la rubrique)
+        rangees = []
+        for i, a in rubriques.items():
+            if not a:
+                continue
+            coeurs, meilleures = [p["nom"] for p in a if p.get("etoile")], [p["nom"] for p in a if p["id"] in gagnants]  # CO-10 : par rubrique (coordinateur 05/12, R-G 3)
+            mis_en_avant = mis_en_avant or bool(coeurs or meilleures)
+            rangees.append({"nom": noms.get(i, "Autres"), "articles": [p["nom"] for p in sorted(a, key=lambda p: (not p.get("etoile"), p["id"] not in gagnants))],
+                            **({"coeurs": coeurs} if coeurs else {}), **({"meilleures_ventes": meilleures} if meilleures else {})})
+        return {"rubriques": rangees, **({"du_moment": du_moment} if du_moment else {}), **({"a_faire": INFO.CONSIGNE_MIS_EN_AVANT} if mis_en_avant else {})}
+
+    async def meilleure_vente_par_categorie(self) -> set:
+        """CO-7 : les ``id`` de produit qui sont la meilleure vente de leur catégorie (les N dernières semaines du réglage) ; la seule fonction qui les calcule est celle des ventes."""
+        carte = await restauration.carte_du_restaurant(self.c, self.lieu.etablissement_id, await maintenant(self.c))
+        ventes = await meilleures_ventes(self.c, self.lieu.etablissement_id, await maintenant(self.c))
+        return gagnants_par_categorie(carte, ventes)
 
     async def catalogue(self, mode: str) -> dict[str, Any]:
         """M104 : la carte vendable à cet instant, en UNE lecture, pour chercher ce qui est « sans » une chose : chaque produit avec sa
         catégorie, ses signalements (``None`` = inconnu) et ses choix obligatoires (options et ce qu'on sait de leurs signalements). Les
         formules n'y sont pas : leur contenu dépend du choix, jamais garanti « sans »."""
+        from api.services.commande.briques.produit_du_moment import brique_art3_texte_du_jour
+
         moment = await maintenant(self.c)
         carte = await restauration.carte_du_restaurant(self.c, self.lieu.etablissement_id, moment)
         ruptures = {r["code_caisse"] for r in await restauration.ruptures_du_restaurant(self.c, self.lieu.etablissement_id, moment)}
         categories = {c["id"]: c["nom"] for c in carte["categories"]}
         groupes = {g["id"]: g for g in carte["groupes"] if g["parent_option_id"] is None}
         articles = []
+        gagnants = await self.meilleure_vente_par_categorie()  # CO-7 : une seule lecture des ventes pour tout le catalogue
         for p in carte["produits"]:
             if not any(d["vendable"] and d["code_caisse"] not in ruptures for d in p["declinaisons"]):
                 continue
@@ -540,6 +561,11 @@ class SourceClasseur:
                 "signalements": signalements_de(p["allergenes"]), "obligatoires": obligatoires, "regimes": p.get("regimes"),  # lot 15 (INF3)
                 # Lot 4 (C13) : ce que l'article contient, d'après la carte ; ``None`` quand la carte ne le dit pas (jamais « rien »)
                 "ingredients": [str(i.get("nom") if isinstance(i, dict) else i) for i in ingredients] if ingredients else None,
+                # L4-9 (le conseil) : ce que la carte sait de l'article. ``indisponible`` : hors de sa plage (piège 39 : ce n'est pas une rupture) ; ``coeur`` : le clic du restaurateur
+                # (la colonne reste ``etoile``, CO-1) ; ``meilleure_vente`` : calculée ; ``du_moment`` : le texte du jour, ``None`` si le produit n'est pas « du moment »
+                "indisponible": bool(p.get("indisponible")) or (bool(p["declinaisons"]) and all(d.get("indisponible") for d in p["declinaisons"])),
+                "coeur": bool(p.get("etoile")), "description": p.get("description") or None, "alcool": bool(p.get("alcool")), "modes": p.get("modes"),
+                "du_moment": brique_art3_texte_du_jour(p), "meilleure_vente": p["id"] in gagnants,
             })
         return {"articles": articles, "libelles": {c: libelle for c, (libelle, _) in LES_QUATORZE.items()}}
 

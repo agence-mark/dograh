@@ -20,6 +20,13 @@ CONSIGNE_QUELQUES_NOMS = "dis-lui quelques noms avec tes mots, puis propose-lui 
 # chiffre, aucune durée ni aucune heure. Mécanisme commun (lecture et enregistrement), il les dit avec ses mots.
 CONSIGNE_ESTIMATION = "dis-lui le délai et l'heure du retour avec « environ » : c'est une estimation, jamais une promesse"
 CONSIGNE_DELAI_INCONNU = "tu ne connais pas le délai : dis que l'heure lui sera confirmée, ne donne aucune durée ni aucune heure"
+# Consignes du conseil au client qui hésite (L4-9, fiche « temps d'attente et conseil », CO-8 à CO-10, D2, D6 à D8 d'Evan) : le modèle parle avec ses mots, le code ne compose aucune phrase ;
+# aucune phrase n'est imposée au client (Q-N4). Le mot « rubrique » est celui de la case commune.
+CONSIGNE_CONSEIL = ("propose-lui ces plats, deux au plus, avec seulement les mots de leur description ; sans description, le nom seul ; "
+                    "aucun mot de plus pour les vanter ; un coeur ou une meilleure_vente se signale d'un mot")
+CONSIGNE_CHOISIR_UNE_RUBRIQUE = "dis-lui les rubriques de rubriques et demande-lui laquelle l'intéresse ; ne propose aucun plat avant"
+CONSIGNE_TOUT_LIRE = "propose-lui de lui lire toute la rubrique"
+CONSIGNE_MIS_EN_AVANT = "dis d'abord ceux de coeurs et meilleures_ventes, chacun signalé d'un mot"
 POUR_LES_AUTRES_NON_GARANTI = "Pour les autres, je ne peux pas le garantir."
 POUR_LES_AUTRES_NON_CONFIRMABLE = "Pour les autres, je ne peux pas vous le confirmer."
 CA_DEPEND_DU_CHOIX_NON_GARANTI = "ça dépend du choix : je ne peux pas le garantir."
