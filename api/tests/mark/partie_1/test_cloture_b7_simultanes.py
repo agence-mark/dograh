@@ -99,7 +99,8 @@ async def _deux_appels(faire_monde, monkeypatch, *, saute=(), remplace=None):
 
 
 def _recette_regina(monkeypatch) -> None:
-    monkeypatch.setitem(C.RECETTES, "E16R", ["mode:emporter", "regina", "G24", "G20", "relu_par_carte", "G23", "prenom"])
+    # décor (L4-7, 684924a5d) : « c'est tout » pose la question de fin de la vente, le pas « fin » la refuse, comme dans la recette de E16
+    monkeypatch.setitem(C.RECETTES, "E16R", ["mode:emporter", "regina", "G24", "fin", "relu_par_carte", "G23", "prenom"])
     monkeypatch.setitem(C.ATTEINT, "E16R", C.ATTEINT["E16"])
 
 

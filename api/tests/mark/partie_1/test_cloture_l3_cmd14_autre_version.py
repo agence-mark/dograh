@@ -17,7 +17,7 @@ from api.services.restauration.envois_et_sms import envois
 from api.services.restauration.envois_et_sms import sms_restauration as sms_resto
 from api.services.restauration.envois_et_sms.sms_restauration import Envoi
 from api.tests.mark.equipe_commun import client_http, sans_preparation_des_organisations  # noqa: F401
-from api.tests.mark.partie_1.test_cloture_l3_cmd14_portail_annule import _allumer_la_confirmation, _commande, _url, flux_court  # noqa: F401
+from api.tests.mark.partie_1.test_cloture_l3_cmd14_portail_annule import _allumer_la_confirmation, commande_a_statut, _url, flux_court  # noqa: F401
 from api.tests.mark.test_base_client import base_essai  # noqa: F401
 from api.tests.mark.test_contacts_portail import _cle, seconde_base  # noqa: F401
 from api.tests.mark.test_restauration_caisse_routes import _caisse_enregistree, application_configuree  # noqa: F401
@@ -70,8 +70,8 @@ async def test_a_le_portail_annule_la_neuve_restee_envoyee_l_ancienne_tient_aucu
     cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
     etab = cas.sites_a[0]
     await _allumer_la_confirmation(cas.base_a, etab)
-    ancienne = await _commande(cas.base_a, etab, "acceptee")  # la margherita, en caisse
-    neuve = await _commande(cas.base_a, etab, "envoyee")  # la regina, restée envoyee (caisse en panne)
+    ancienne = await commande_a_statut(cas.base_a, etab, "acceptee")  # la margherita, en caisse
+    neuve = await commande_a_statut(cas.base_a, etab, "envoyee")  # la regina, restée envoyee (caisse en panne)
     await _remplace(cas.base_a, neuve, ancienne)
     assert await _annuler_au_portail(cas, etab, neuve, "envoyee") == 200
     assert sms_vus == []  # la margherita tient : jamais « C1A annulée »
@@ -81,8 +81,8 @@ async def test_b_le_portail_annule_l_ancienne_la_neuve_est_vivante_aucun_sms(db_
     cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
     etab = cas.sites_a[0]
     await _allumer_la_confirmation(cas.base_a, etab)
-    ancienne = await _commande(cas.base_a, etab, "acceptee")
-    neuve = await _commande(cas.base_a, etab, "envoyee")
+    ancienne = await commande_a_statut(cas.base_a, etab, "acceptee")
+    neuve = await commande_a_statut(cas.base_a, etab, "envoyee")
     await _remplace(cas.base_a, neuve, ancienne)
     assert await _annuler_au_portail(cas, etab, ancienne, "acceptee") == 200
     assert sms_vus == []  # la regina tient
@@ -93,8 +93,8 @@ async def test_temoin_l_autre_version_est_morte_le_sms_part(db_session, seconde_
     cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
     etab = cas.sites_a[0]
     await _allumer_la_confirmation(cas.base_a, etab)
-    ancienne = await _commande(cas.base_a, etab, "annulee")
-    neuve = await _commande(cas.base_a, etab, "acceptee")
+    ancienne = await commande_a_statut(cas.base_a, etab, "annulee")
+    neuve = await commande_a_statut(cas.base_a, etab, "acceptee")
     await _remplace(cas.base_a, neuve, ancienne)
     assert await _annuler_au_portail(cas, etab, neuve, "acceptee") == 200
     assert [s["a"] for s in sms_vus] == [TELEPHONE]
