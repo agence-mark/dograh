@@ -133,12 +133,20 @@ def du_du_retour(retour: dict[str, Any]) -> Du:
 # livraison, la règle d'une ligne limitée par un prix, les règles d'un article ajouté.
 CLES_DES_FAITS_DU_REFUS = ("fait_bloquant", "refus_de_la_fiche", "minimum_de_la_commande", "regle_de_la_ligne", "regles_a_dire", "heure_a_dire", "horaires_libres", "annulation_a_confirmer",
                            "remises_a_dire", "proposition_a_poser", "prix_au_poids")  # C6 n° 11 : la remise d'un code, le prix d'une proposition, le prix au poids, dit seulement sur demande
+# Q-N13 (coordinateur 05/12 07 h 20, en attendant Pierre) : la valeur qu'un changement remplace (l'heure, le nombre de personnes d'avant) est un fait du tour : ses valeurs passent
+# la barrière et ne contredisent pas la relecture exigée (``porte_les_chiffres``). Jamais un fait bloquant : hors de ``CLES_DES_FAITS_DU_REFUS`` (qui rend le retour bloquant).
+# La réservation la rend au retour, la commande dans le résultat de son module.
+CLE_AVANT_LE_CHANGEMENT = "avant_le_changement"
 
 
 def faits_du_refus(retour: Any) -> list[Any]:
-    """Les faits que ce retour donne au modèle pour dire un refus : leurs valeurs (montants, heures, quantités) passent la barrière des chiffres (constat 0.1, lot 7b)."""
+    """Les faits que ce retour donne au modèle pour dire un refus : leurs valeurs (montants, heures, quantités) passent la barrière des chiffres (constat 0.1, lot 7b) ; et la valeur
+    qu'un changement remplace (``CLE_AVANT_LE_CHANGEMENT``), au retour ou dans un résultat."""
     faits = retour.get("faits") if isinstance(retour, dict) else None
-    return [faits[k] for k in CLES_DES_FAITS_DU_REFUS if isinstance(faits, dict) and k in faits]
+    du_retour = [faits[k] for k in CLES_DES_FAITS_DU_REFUS if isinstance(faits, dict) and k in faits]
+    resultats = retour.get("resultats") if isinstance(retour, dict) and isinstance(retour.get("resultats"), list) else []
+    sources = [faits, *(r.get("faits") for r in resultats if isinstance(r, dict))]
+    return du_retour + [f[CLE_AVANT_LE_CHANGEMENT] for f in sources if isinstance(f, dict) and f.get(CLE_AVANT_LE_CHANGEMENT)]
 
 
 def ce_qui_se_voit(dossier: dict[str, Any]) -> Any:

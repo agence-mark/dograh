@@ -78,7 +78,7 @@ class EtatDuTour:
 CLE_TOTAL_DIT = "total_de_la_relecture_dit"  # entrée du journal du dit : ``jeton`` = la relecture dont la phrase du total a été dite (l'accord ne vaut que pour elle)
 
 
-def _relecture_entendue_dans(attendu: dict, dit: str) -> bool:
+def _relecture_entendue_dans(attendu: dict, dit: str, faits: Any = ()) -> bool:
     """La phrase partie à la voix porte la phrase réglée attendue (si elle est donnée) ET les valeurs exigées (si elles le sont) ; rien d'attendu : rien n'est entendu.
     Q-N4 (Pierre, 03/12 14 h 56) : ``question`` : la question est posée par le modèle avec ses mots, sans phrase réglée ; elle est entendue quand la phrase partie à la voix pose une
     question (sa forme, jamais ses mots) et dit les valeurs exigées."""
@@ -87,7 +87,7 @@ def _relecture_entendue_dans(attendu: dict, dit: str) -> bool:
     question = bool(attendu.get("question"))
     if not texte and exiges is None and not question:
         return False
-    return (not texte or texte in sans_balisage(dit)) and (exiges is None or porte_les_chiffres(dit, exiges)) and (not question or pose_une_question(dit))
+    return (not texte or texte in sans_balisage(dit)) and (exiges is None or porte_les_chiffres(dit, exiges, faits)) and (not question or pose_une_question(dit))
 
 
 def noter_le_total_dit(p: Any, etat: EtatDuTour, dit: str | None) -> None:
@@ -95,7 +95,7 @@ def noter_le_total_dit(p: Any, etat: EtatDuTour, dit: str | None) -> None:
     au journal du dit, à son jeton. Un « oui » ne vaut accord que pour une relecture ainsi entendue (``total_dit``) : relance échouée sans elle, phrase réglée « pas compris », rien n'est
     noté, aucun accord."""
     attendu = etat.total_a_dire if isinstance(etat.total_a_dire, dict) else None
-    if attendu and isinstance(p, dict) and dit and _relecture_entendue_dans(attendu, dit):
+    if attendu and isinstance(p, dict) and dit and _relecture_entendue_dans(attendu, dit, etat.faits_du_refus):  # Q-N13 (coordinateur 05/12 07 h 20) : les faits du tour
         J.poser(p, CLE_TOTAL_DIT, etat.tour, jeton=attendu.get("jeton"))
         etat.total_a_dire = None
 
