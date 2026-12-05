@@ -135,7 +135,7 @@ async def test_fin_deux_idees_meilleure_vente_d_abord_ou_silence(essai_de):
     assert [t["geste"] for t in trous] == ["fin"] and len(trous[0]["idees"]) == 2
     avec_manque = await _trous_de_la_fin(e, {"manque_livraison_offerte": 200})
     assert [t["geste"] for t in avec_manque] == ["livraison_offerte", "fin"]
-    d = await _fin(essai_de, [PIZZA, {"article": "tiramisu", "quantite": 1}])
+    d = await _fin(essai_de, [PIZZA, {"article": "flan savary nature", "quantite": 1}])
     assert await _trous_de_la_fin(d) == []
     # la gratuité proche, dessert déjà pris : l'idée devient une boisson (l'exception du dessert, C3)
     plus = _geste(await _trous_de_la_fin(d, {"manque_livraison_offerte": 200}), "livraison_offerte")
