@@ -28,6 +28,15 @@ def frais_inconnus(zone: dict[str, Any], sous_total: int) -> bool:
     return zone.get("frais") is None and not (seuil is not None and sous_total >= seuil)
 
 
+def manque_pour_la_gratuite(zone: dict[str, Any], sous_total: int) -> int | None:
+    """L4-8 (vente additionnelle, C1, piège 6) : ce qui manque (centimes) pour que la livraison devienne offerte ; ``None`` quand rien ne manque ou qu'il n'y a rien à offrir
+    (pas de seuil, des frais nuls ou non saisis, seuil déjà atteint). Calculé ICI, une seule fois : le chiffrage le pose en fait, le module de vente ne le recalcule jamais."""
+    seuil = zone.get("gratuite_des")
+    if seuil is not None and int(zone.get("frais") or 0) > 0 and sous_total < seuil:
+        return int(seuil) - sous_total
+    return None
+
+
 enregistrer(Brique(
     "OFF4", "offres", "C", (), brique_off4_frais_retires, change_la_fiche_du_modele=False, vue_sur_carte=True, sans_la_brique=lambda carte: carte, carte_d_essai="briques/OFF4",
     phrase="au-delà du seuil de la zone, les frais de livraison sont à zéro : un fait (livraison_offerte) que le modèle dit",

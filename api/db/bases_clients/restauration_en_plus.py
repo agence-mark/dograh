@@ -23,6 +23,9 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 
+from api.services.commande.briques.retrait_d_ingredient import options_retirables
+from api.services.commande.briques.taille_fixant_le_nombre import appliquer_les_quotas
+
 from api.db.bases_clients import remises_moteur as moteur
 from api.db.bases_clients.instantane import stable
 from api.db.bases_clients.restauration_carte import accord_du_produit, carte_du_restaurant, disponible_a, ruptures_du_restaurant
@@ -32,6 +35,7 @@ from api.db.bases_clients.restauration_remise import FAMILLE_DU_MECANISME, remis
 from api.db.bases_clients.restauration_ventes import gagnants_par_categorie, meilleures_ventes
 from api.services.commande.briques import formule as FO
 from api.services.commande.briques.consigne_et_emballage import LISTE_DES_FRAIS, brique_prx7_ligne_de_frais
+from api.services.mots_dits import montant_en_lettres
 
 # Lot 8 (E17) : le rôle que la fiche de la catégorie donne (``resto_categorie.role``, liste fermée du format commun) décide de la vente en plus ; aucun mot de
 # restaurant n'est lu dans un nom. Les rôles que la vente propose ; ``jamais_propose`` n'est jamais proposé (l'alcool, par exemple, selon ce que le restaurateur
@@ -47,6 +51,8 @@ ARTICLE, FIN = "article", "fin"
 ORDRE_COMPLETER = ("offre", "formule", "boisson", "accompagnement", "supplement")
 ORDRE_FIN = ("minimum", "livraison_offerte", "offre", "taille", "fin")
 IDEES_DE_LA_FIN = 2  # décision 7 d'Evan : deux idées à la fin (Q4-4 : fixe, jamais le réglage)
+A_PLUSIEURS = 3  # C17 : à partir de trois plats principaux, une taille au-dessus se propose
+TYPES_DE_TAILLE = ("taille", "contenance")  # C17 : les déclinaisons qui sont des tailles
 
 
 def _roles_de_la_lignee(categories: dict[str, dict], ref: str | None) -> list[str]:
@@ -224,8 +230,10 @@ async def ventes_de_l_appel(connexion: asyncpg.Connection, etablissement_id: int
 class _Panier:
     """Ce que les trous lisent d'un panier chiffré : la carte du moment, ses index, les ruptures, le mode, les gagnants, le nombre d'idées réglé."""
 
-    def __init__(self, carte: dict, ruptures: set[str], mode: str, lignes: list[dict], gagnants: set, combien: int, exclues: set | frozenset = frozenset()):
+    def __init__(self, carte: dict, ruptures: set[str], mode: str, lignes: list[dict], gagnants: set, combien: int, exclues: set | frozenset = frozenset(),
+                 faits: dict | None = None, seuil: int = 0):
         self.carte, self.ruptures, self.mode, self.lignes, self.gagnants, self.combien = carte, ruptures, mode, lignes, gagnants, combien
+        self.faits, self.seuil = faits or {}, seuil  # L4-8 : les faits du chiffrage (minimum, manque de gratuité) et le réglage « il manque peu » (C1)
         self.exclues = set(exclues)
         self.categories = {c["id"]: c for c in carte["categories"]}
         self.groupes = {g["id"]: g for g in carte["groupes"]}
@@ -285,6 +293,93 @@ def _trou_accompagnement(pan: _Panier) -> dict[str, Any] | None:
 def _trou_fin(pan: _Panier) -> dict[str, Any] | None:
     """C16, C3 : deux idées de dessert si aucune ligne dessert ; dessert déjà là, ou carte sans dessert : silence."""
     return _trou_de_role(pan, "dessert", IDEES_DE_LA_FIN, FIN)
+
+
+def _roles_absents(pan: _Panier, roles: tuple[str, ...]) -> list[str]:
+    return [r for r in roles if r not in pan.familles]
+
+
+def _idees_des_roles(pan: _Panier, roles: list[str]) -> list[dict[str, Any]]:
+    """Au plus ``IDEES_DE_LA_FIN`` idées : la première de chaque rôle absent, dans l'ordre des rôles ; un seul rôle absent : ses deux premières."""
+    par_role = [liste for liste in ([_idee(c) for c in pan.candidats(r)] for r in roles) if liste]  # Q-N17 (1) : un rôle sans article à la carte (pas de boisson) ne compte pas
+    if len(par_role) == 1:
+        return par_role[0][:IDEES_DE_LA_FIN]
+    return [liste[0] for liste in par_role][:IDEES_DE_LA_FIN]
+
+
+def _trou_minimum(pan: _Panier) -> dict[str, Any] | None:
+    """C20 (L4-8) : sous le minimum de la zone (faits du chiffrage : ``minimum`` et ``sous_total``), deux idées au plus pour le combler, une boisson puis un dessert
+    absents du panier. Famille *proposer*, geste ``minimum`` ; la suite du minimum reste celle de la porte."""
+    minimum, sous_total = pan.faits.get("minimum"), pan.faits.get("sous_total")
+    if not isinstance(minimum, int) or not isinstance(sous_total, int) or sous_total >= minimum:
+        return None
+    return _trou(PROPOSER, "minimum", FIN, _idees_des_roles(pan, _roles_absents(pan, ("boisson", "dessert"))))
+
+
+def _trou_gratuite(pan: _Panier) -> dict[str, Any] | None:
+    """C1, C18 (L4-8) : il manque peu pour la livraison offerte (``0 < manque <= le réglage``) : deux idées de dessert (de boisson si le dessert est déjà là) et le
+    manque en lettres, fait que le modèle dit. Le manque vient du chiffrage (la brique), jamais recalculé ici."""
+    manque = pan.faits.get("manque_livraison_offerte")
+    if not isinstance(manque, int) or not 0 < manque <= pan.seuil:
+        return None
+    roles = _roles_absents(pan, ("dessert",)) or _roles_absents(pan, ("boisson",))
+    trou = _trou(PROPOSER, "livraison_offerte", FIN, _idees_des_roles(pan, roles))
+    return {**trou, "faits": {"manque_pour_la_livraison_offerte_dit": montant_en_lettres(manque)}} if trou else None
+
+
+def _la_ligne_tient_a_la_taille(pan: _Panier, produit: dict, haute: dict, ligne: dict) -> bool:
+    """Coordinateur 05/12 : les suppléments et les retraits de la ligne existent à la taille du dessus (options vendables, quotas de cette taille, ingrédients
+    retirables) ; sinon la taille ne se propose pas (un « oui » qui ne change rien n'existe pas)."""
+    groupes = appliquer_les_quotas([pan.groupes[g] for g in produit["groupes"] if g in pan.groupes and pan.groupes[g]["parent_option_id"] is None], haute)
+    pris: dict[str, int] = {}
+    for c in ligne.get("choix") or []:
+        if not isinstance(c, dict) or c.get("groupe") == LISTE_DES_FRAIS:
+            continue
+        code = c.get("option_code")
+        g = next((g for g in groupes if any(code in (o.get("code_caisse"), o.get("code")) and o.get("vendable", True) and not o.get("indisponible") for o in g["options"])), None)
+        if g is None:
+            return False
+        pris[g["id"]] = pris.get(g["id"], 0) + int(c.get("quantite") or 1)
+        if pris[g["id"]] > int(g["max"]) or int(c.get("quantite") or 1) > int(g.get("max_par_option") or g["max"]):
+            return False
+    retirables = {x["nom"] for x in produit.get("ingredients") or [] if x.get("retirable")} | set(options_retirables(groupes))
+    return all(r in retirables for r in ligne.get("retires") or [])
+
+
+def _taille_au_dessus(pan: _Panier, ligne: dict) -> dict[str, Any] | None:
+    """La déclinaison de même type (taille, contenance) au rang suivant de la ligne, vendable, servie et plus chère ; ``None`` sinon."""
+    trouve = pan.decl.get(ligne.get("code_caisse"))
+    if trouve is None:
+        return None
+    produit, d = trouve
+    if d.get("type") not in TYPES_DE_TAILLE:
+        return None
+    rangs = produit["declinaisons"]
+    suivantes = [x for x in rangs[rangs.index(d) + 1:rangs.index(d) + 2] if x.get("type") == d["type"] and x in _declinaisons_servies(produit, pan.ruptures)]
+    if not suivantes or _prix(suivantes[0], pan.mode) <= _prix(d, pan.mode):
+        return None
+    haute = suivantes[0]
+    if not _la_ligne_tient_a_la_taille(pan, produit, haute, ligne):
+        return None
+    # Q-N17 (2) : l'idée porte l'ÉCART de prix (la taille du dessus moins la taille de la ligne), jamais le prix entier ; ``article`` et ``variante`` : de quoi
+    # REMPLACER la ligne (la taille acceptée prend la place de la ligne, jamais un article de plus)
+    return {"ref": produit["id"], "nom": f"{produit['nom']} {haute['nom']}", "code": haute["code_caisse"], "prix": _prix(haute, pan.mode) - _prix(d, pan.mode),
+            "phrase": None, "du_moment": False, "article": produit["nom"], "variante": haute["nom"], "quantite": int(ligne.get("quantite") or 1)}
+
+
+def _trou_taille(pan: _Panier) -> dict[str, Any] | None:
+    """C17 (L4-8) : à plusieurs (la somme des quantités des lignes de rôle ``principal`` atteint ``A_PLUSIEURS``), la première ligne qui a une taille au-dessus :
+    une idée, la ligne en cible. À deux, ou à la plus grande taille : silence."""
+    principales = [(rang, l) for rang, l in enumerate(pan.lignes, start=1) if l.get("code_caisse") in pan.decl
+                   and PRINCIPAL in _roles_de_la_lignee(pan.categories, pan.decl[l["code_caisse"]][0]["categorie_id"])]
+    if sum(int(l.get("quantite") or 1) for _, l in principales) < A_PLUSIEURS:
+        return None
+    for rang, l in principales:
+        idee = _taille_au_dessus(pan, l)
+        if idee is not None:
+            trou = _trou(PROPOSER, "taille", FIN, [idee], [rang])
+            return {**trou, "faits": {"ecart_de_prix_dit": montant_en_lettres(idee["prix"]), "quantite": idee["quantite"]}}  # Q-N17 : le modèle dit l'écart, jamais le prix entier ; Q-N19 : par article, la quantité est dans le fait
+    return None
 
 
 def _ligne_sans_changement(l: dict) -> bool:
@@ -395,18 +490,19 @@ async def _trou_offre(connexion: asyncpg.Connection, etablissement_id: int, pan:
     return None
 
 
-# Les trous qui se lisent sur le panier seul, par geste (ceux de la fin que ce lot ne pose pas encore : lot 3 de la fiche, L4-8)
+# Les trous qui se lisent sur le panier (et, pour ceux de la fin, sur les faits du chiffrage), par geste
 _TROUS: dict[str, Callable[[_Panier], dict[str, Any] | None]] = {
     "formule": _trou_formule, "boisson": _trou_boisson, "accompagnement": _trou_accompagnement, "supplement": _trou_supplement, "fin": _trou_fin,
+    "minimum": _trou_minimum, "livraison_offerte": _trou_gratuite, "taille": _trou_taille,
 }
 
 
 async def trous_de_vente(
     connexion: asyncpg.Connection, etablissement_id: int, mode: str, lignes: list[dict], moment: datetime | None = None, *, quand: str,
-    allergie_connue: bool = False, avec_offre: bool = True, exclues: set | frozenset = frozenset(),
+    allergie_connue: bool = False, avec_offre: bool = True, exclues: set | frozenset = frozenset(), faits_du_chiffre: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """La liste ordonnée des trous de ce panier chiffré (``lignes``) au moment ``quand`` (``article`` ou ``fin``). ``moment`` : celui de la commande (C29) ;
-    ``allergie_connue`` : aucune (C9, par prudence, la porte le sait déjà) ; ``exclues`` : des références jamais idées (un plat refusé au conseil, C26) ; ``avec_offre`` faux : pas d'offre (règle des mentions, T-08). Une lecture de la
+    ``allergie_connue`` : aucune (C9, par prudence, la porte le sait déjà) ; ``exclues`` : des références jamais idées (un plat refusé au conseil, C26) ; ``faits_du_chiffre`` (L4-8) : les faits du chiffrage de ce panier, d'où viennent le minimum et le manque de gratuité ; ``avec_offre`` faux : pas d'offre (règle des mentions, T-08). Une lecture de la
     carte par appel (son cache), les ventes une fois par appel (C4)."""
     if allergie_connue or not lignes:
         return []
@@ -414,8 +510,8 @@ async def trous_de_vente(
     carte = await carte_du_restaurant(connexion, etablissement_id, moment)
     ruptures = {r["code_caisse"] for r in await ruptures_du_restaurant(connexion, etablissement_id, moment)}
     gagnants = gagnants_par_categorie(carte, await ventes_de_l_appel(connexion, etablissement_id))
-    combien = (await reglages_du_module(connexion, etablissement_id))["nombre_de_propositions"]  # Q4-4 : boisson et supplément lisent le réglage
-    pan = _Panier(carte, ruptures, mode, lignes, gagnants, combien, exclues)
+    reglages = await reglages_du_module(connexion, etablissement_id)  # Q4-4 : boisson et supplément lisent le réglage ; C1 : le seuil « il manque peu »
+    pan = _Panier(carte, ruptures, mode, lignes, gagnants, reglages["nombre_de_propositions"], exclues, faits_du_chiffre, int(reglages["vente_seuil_gratuite_centimes"]))
     sortie = []
     for geste in ORDRE_COMPLETER if quand == ARTICLE else ORDRE_FIN:
         if geste == "offre":

@@ -353,6 +353,10 @@ def _objet_de_la_question(q: dict[str, Any]) -> str | None:
 
 
 def _question(q: dict[str, Any]) -> str:
+    if q.get("type") == "proposition" and q.get("article_propose") and q.get("ecart_par_article"):
+        # Q-N19 : la taille au-dessus : un écart PAR ARTICLE (la quantité dans le fait), jamais le prix de l'article ; à dire seulement si la personne le demande
+        return (f"- Question en attente : {q['id']} (proposition) : {q['article_propose']}, {montant_en_lettres(int(q['ecart_par_article']))} de plus par article "
+                f"(pour {q.get('quantite') or 1} articles, l'écart seulement, pas le prix de l'article) ; réponses : accepte, refuse, autre.")
     if q.get("type") == "proposition" and q.get("article_propose"):
         quoi = q["article_propose"] + (f", offert ({q.get('offre') or 'offre'})" if q.get("offerte") else (f", son prix : {montant_en_lettres(int(q['prix']))}, à dire seulement si elle le demande" if q.get("prix") else ""))  # C7 (e) : la forme exigée
         return f"- Question en attente : {q['id']} (proposition) : {quoi} ; réponses : accepte, refuse, autre."

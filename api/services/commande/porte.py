@@ -499,7 +499,9 @@ def _objet_de_la_proposition(cachee: dict[str, Any]) -> dict[str, Any]:
     offerte = bool(unique and unique.get("offerte"))
     objet = {"geste": cachee.get("geste"), "idees": [str(i.get("nom")) for i in idees], "article_propose": unique.get("nom") if unique else None,
              "offerte": offerte, "offre": (cachee.get("offre") or {}).get("nom") if offerte else None}
-    if unique is not None and not offerte:
+    if unique is not None and not offerte and cachee.get("geste") == "taille":
+        objet["ecart_par_article"], objet["quantite"] = unique.get("prix"), int(unique.get("quantite") or 1)  # Q-N19 : l'écart par article et la quantité, jamais « prix » (le modèle le lirait comme le prix de la Mega)
+    elif unique is not None and not offerte:
         objet["prix"] = unique.get("prix")
     return objet
 
@@ -2364,7 +2366,9 @@ def _faits_de_la_fiche(p, bloquant, dernier, refusants, heures, nee) -> dict[str
     a_confirmer = _changement_a_confirmer(p, nee)
     if a_confirmer:
         faits["changement_a_confirmer"] = a_confirmer
-    if nee is not None and nee.get("type") == "proposition" and nee.get("prix") and not nee.get("offerte"):
+    if nee is not None and nee.get("type") == "proposition" and nee.get("ecart_par_article") and not nee.get("offerte"):
+        faits["proposition_a_poser"] = {"article": nee.get("article_propose"), "ecart_par_article": nee["ecart_par_article"], "quantite": nee.get("quantite") or 1}  # Q-N19 : la taille au-dessus dit l'écart par article, jamais un prix d'article
+    elif nee is not None and nee.get("type") == "proposition" and nee.get("prix") and not nee.get("offerte"):
         faits["proposition_a_poser"] = {"article": nee.get("article_propose"), "prix": nee["prix"]}  # le prix, en centimes : un fait que le modèle dit seulement si on le lui demande (décision d'Evan 30/11)
     return faits
 

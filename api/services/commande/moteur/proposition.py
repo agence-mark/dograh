@@ -10,6 +10,7 @@ L4-6 (fiche de la vente additionnelle, lot 1, geste 7 ; F13, V-1, P15, P2) : l'�
 
 from __future__ import annotations
 
+import copy
 import logging
 from typing import Any
 
@@ -156,6 +157,7 @@ def _faits_de_la_vente(trou: dict[str, Any]) -> dict[str, Any]:
              "idees": [{"nom": i["nom"], "phrase": i.get("phrase"), "du_moment": bool(i.get("du_moment"))} for i in trou["idees"]]}
     if trou.get("offre"):
         vente["offre"] = trou["offre"].get("nom")  # l'offre qui rend l'idée offerte : le modèle le dit (offert), sans prix
+    vente.update(trou.get("faits") or {})  # L4-8 (C18) : le manque pour la livraison offerte, en lettres, le seul montant poussé sans demande
     return vente
 
 
@@ -174,7 +176,7 @@ async def proposer_un_article_en_plus(source: Source, p: dict[str, Any], regles:
         return None  # sous le minimum de la zone, on propose quand même (le minimum se juge à la fin, lot 17)
     lignes = chiffre.faits.get("lignes") or []
     trous = await source.trous_de_vente(p["mode"], lignes, ARTICLE if tot else FIN, servi_le=_servi_le(p), avec_offre=_peut_parler_d_offre(p, regles),
-                                       exclues=_refuses_au_conseil(p))
+                                       exclues=_refuses_au_conseil(p), faits_du_chiffre=chiffre.faits)  # L4-8 : le minimum, le manque de gratuité, la taille se lisent au chiffrage
     trou = _premier_trou(p, regles, trous)
     if trou is None:
         return None
@@ -182,7 +184,8 @@ async def proposer_un_article_en_plus(source: Source, p: dict[str, Any], regles:
     if trou["geste"] == "offre" and J.une_fois(p, cle_de_la_remise(trou["offre"]["ref"])):
         p["mentions_de_remise"] = p.get("mentions_de_remise", 0) + 1
     idees = [{"ref": i.get("ref"), "nom": i["nom"], "code": i.get("code"), "prix": None if offerte else i.get("prix"), "offerte": offerte,
-              **({"composition": i["composition"]} if i.get("composition") else {})} for i in trou["idees"]]
+              **({"composition": i["composition"]} if i.get("composition") else {}),
+              **({"article": i["article"], "variante": i["variante"], "quantite": i.get("quantite", 1)} if i.get("variante") else {})} for i in trou["idees"]]  # la taille : de quoi remplacer la ligne
     p["proposition_en_plus"] = {"famille": trou["famille"], "geste": trou["geste"], "quand": trou.get("quand"), "idees": idees,
                                 "cibles": _cibles(p, trou.get("cibles") or []), "sur_l_une_des": bool(trou.get("sur_l_une_des")), "offre": trou.get("offre"),
                                 "lignes_avant": P.quantites(p)}
@@ -190,6 +193,31 @@ async def proposer_un_article_en_plus(source: Source, p: dict[str, Any], regles:
     noter_la_famille(p, trou["famille"], trou["geste"], [i["ref"] for i in idees if i.get("ref") is not None], sous_total)
     await tracer_la_proposition(source, appel_id, trou["famille"], trou["geste"], [{"ref": i["ref"], "nom": i["nom"]} for i in idees], sous_total)
     return _r("INCOMPLETE", {"vente": _faits_de_la_vente(trou)}, "", "vente_en_plus")  # C7 B5 : la proposition est un fait ; le modèle la pose
+
+
+async def idees_pour_combler(source: Source, p: dict[str, Any], regles: Reglages, chiffre: Resultat, *, appel_id: str | None = None) -> list[dict[str, Any]] | None:
+    """L4-8 (E22, C20) : sous le minimum de la zone, deux idées au plus pour le combler (une boisson puis un dessert, Q-N17), rendues comme un fait de la réponse
+    du minimum (``idees_pour_combler``, jamais une phrase). La famille *proposer* est consommée et la proposition tracée ; AUCUNE question n'est ouverte : la suite
+    du minimum (emporter, ajouter, renoncer) reste celle de la porte. ``None`` : rien à proposer (vente éteinte, famille déjà posée, allergie, carte sans idée)."""
+    if not famille_libre(p, regles, PROPOSER) or not P.lignes_pretes(p):
+        return None
+    trous = await source.trous_de_vente(p["mode"], chiffre.faits.get("lignes") or [], FIN, servi_le=_servi_le(p), avec_offre=False, exclues=_refuses_au_conseil(p),
+                                       faits_du_chiffre=chiffre.faits)
+    trou = _premier_trou(p, regles, [t for t in trous if t["geste"] == "minimum"])
+    if trou is None:
+        return None
+    sous_total = int(chiffre.faits.get("sous_total") or 0)
+    noter_la_famille(p, trou["famille"], trou["geste"], [i["ref"] for i in trou["idees"] if i.get("ref") is not None], sous_total)
+    await tracer_la_proposition(source, appel_id, trou["famille"], trou["geste"], [{"ref": i["ref"], "nom": i["nom"]} for i in trou["idees"]], sous_total)
+    return [{"nom": i["nom"], "phrase": i.get("phrase"), "du_moment": bool(i.get("du_moment"))} for i in trou["idees"]]
+
+
+async def avec_les_idees_du_minimum(source: Source, p: dict[str, Any], regles: Reglages, chiffre: Resultat, appel_id: str | None) -> Resultat:
+    """L4-8 : sous le minimum, le chiffrage gagne ``idees_pour_combler`` (un fait de plus, aucune question ouverte) ; sinon il reste tel quel."""
+    if chiffre.statut != "MINIMUM_NON_ATTEINT":
+        return chiffre
+    idees = await idees_pour_combler(source, p, regles, chiffre, appel_id=appel_id)
+    return Resultat(chiffre.statut, {**chiffre.faits, "idees_pour_combler": idees}, chiffre.suggestion, chiffre.manque) if idees else chiffre
 
 
 async def sous_total_du_panier(source: Source, p: dict[str, Any], regles: Reglages) -> int | None:
@@ -244,6 +272,67 @@ async def _prendre_la_formule(source: Source, p: dict[str, Any], regles: Reglage
     return r
 
 
+async def _prendre_la_taille(source: Source, p: dict[str, Any], regles: Reglages, idee: dict[str, Any], cible: int | None) -> Resultat:
+    """C17 (L4-8, Q-N17) : la taille acceptée REMPLACE la ligne, avec sa quantité, ses suppléments (choix), ses retraits et sa note (coordinateur, 05/12), jamais un
+    article de plus ; si la nouvelle ligne n'est pas prise, ou ne peut pas garder ce que la personne avait demandé, rien n'est retiré (une commande jamais faussée)."""
+    from api.services.commande.moteur.articles import _un_article, modifier, retirer
+
+    ligne = next((l for l in p["lignes"] if l.get("n") == cible), None)
+    deja = P.quantites(p)
+    r = await _un_article(source, p, regles, int((ligne or {}).get("quantite") or 1), idee["article"], variante=idee["variante"], ref=idee.get("ref"))
+    prises = P.lignes_prises_depuis(p, deja)
+    if ligne is None or not prises:
+        return r
+    neuve = _ligne_nee_de_la_taille(p, deja, prises[0])
+    if neuve is None:
+        return r
+    deja_la = {c.get("option_code") for c in neuve.get("choix") or []}
+    a_garder = [c for c in ligne.get("choix") or [] if c.get("option_code") not in deja_la and c.get("nom")]
+    if a_garder:
+        texte = ", ".join(f"{c['quantite']} {c['nom']}" if int(c.get("quantite") or 1) > 1 else str(c["nom"]) for c in a_garder)
+        r = await modifier(source, p, regles, ligne=str(neuve["n"]), choix=texte)
+        tenue = next((l for l in p["lignes"] if l.get("n") == neuve["n"]), {})
+        if not {c.get("option_code") for c in a_garder} <= {c.get("option_code") for c in tenue.get("choix") or []}:
+            await retirer(source, p, regles, ligne=str(neuve["n"]))  # la taille ne garde pas le supplément : la ligne d'avant reste, rien n'est faussé
+            return r
+    neuve = next((l for l in p["lignes"] if l.get("n") == neuve["n"]), neuve)
+    neuve["retires"] = list(dict.fromkeys([*(neuve.get("retires") or []), *(ligne.get("retires") or [])]))
+    if ligne.get("note") and not neuve.get("note"):
+        neuve["note"] = ligne["note"]
+    _refondre_la_ligne_identique(p, neuve)
+    await retirer(source, p, regles, ligne=str(cible))
+    return r
+
+
+def _ligne_nee_de_la_taille(p: dict[str, Any], avant: dict[str, int], prise: dict[str, Any]) -> dict[str, Any] | None:
+    """La ligne que la taille vient de poser, jamais « la dernière du panier » : une ligne neuve est elle-même ; une ligne identique déjà là (``_fusionner`` : la Mega
+    nature d'avant) a grossi de la quantité posée : cette part en est DÉTACHÉE en une ligne à elle, que la suite complète (suppléments, retraits, note) sans toucher
+    la ligne d'avant. ``None`` : rien de reconnu."""
+    if str(prise.get("n")) not in avant:
+        return prise
+    posee = int(prise.get("quantite") or 0) - int(avant[str(prise["n"])])
+    if posee <= 0:
+        return None
+    neuve = copy.deepcopy(prise)
+    neuve["n"], neuve["quantite"] = 0, posee
+    prise["quantite"] = int(avant[str(prise["n"])])
+    p["lignes"].append(neuve)
+    P.numeroter_les_lignes(p)
+    return neuve
+
+
+def _refondre_la_ligne_identique(p: dict[str, Any], neuve: dict[str, Any]) -> None:
+    """La ligne née de la taille, une fois complétée, redevient identique à une ligne prête du panier (la Mega jambon déjà là) : elle s'y ajoute, comme à tout ajout."""
+    from api.services.commande.moteur.articles import _fusionner
+
+    rang = next((i for i, l in enumerate(p["lignes"]) if l is neuve), None)
+    if rang is None:
+        return
+    p["lignes"].pop(rang)
+    if not _fusionner(p, neuve):
+        p["lignes"].insert(rang, neuve)
+
+
 async def _faire(source: Source, p: dict[str, Any], regles: Reglages, proposee: dict[str, Any], idee: dict[str, Any], mots: list[str]) -> Resultat:
     """Le geste de l'idée acceptée : la formule remplace la ligne, le supplément s'ajoute à sa ligne, les autres sont un article de plus."""
     from api.services.commande.moteur.articles import modifier
@@ -251,6 +340,8 @@ async def _faire(source: Source, p: dict[str, Any], regles: Reglages, proposee: 
     cibles = list(proposee.get("cibles") or [])
     if proposee.get("geste") == "formule":
         return await _prendre_la_formule(source, p, regles, idee, cibles[0] if cibles else None)
+    if proposee.get("geste") == "taille":
+        return await _prendre_la_taille(source, p, regles, idee, cibles[0] if cibles else None)
     if proposee.get("geste") == "supplement":
         ligne = _ligne_dite(p, cibles, [m for m in mots if recherche_liste.normaliser(m) != recherche_liste.normaliser(idee["nom"])])
         if ligne is None:

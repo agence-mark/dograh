@@ -537,7 +537,7 @@ async def chiffrer_panier(
     calculees, sous_total, erreur = _lignes(panier, lignes, await deja_commandees(connexion, etablissement_id, remplace))
     if erreur:
         return erreur
-    frais, delai_zone, offerte, frais_inconnus = 0, None, False, False  # ``delai_zone`` : ``None`` = « non renseigné » (C2 point 29), jamais 0
+    frais, delai_zone, offerte, frais_inconnus, manque_offerte = 0, None, False, False, None  # ``delai_zone`` : ``None`` = « non renseigné » (C2 point 29), jamais 0
     if mode == "livraison" and zone_id:
         zone, frais, erreur = await _zone_de_livraison(connexion, etablissement_id, zone_id, sous_total)
         if erreur:
@@ -548,6 +548,7 @@ async def chiffrer_panier(
         delai_zone = zone["delai"]
         offerte = livraison_offerte.brique_off4_frais_retires(zone, sous_total)["livraison_offerte"]
         frais_inconnus = livraison_offerte.frais_inconnus(zone, sous_total)
+        manque_offerte = livraison_offerte.manque_pour_la_gratuite(zone, sous_total)  # L4-8 (E21, piège 8) : la clé n'existe que si quelque chose manque, jamais 0
     # Lot 7 : les remises, choisies au mieux pour le client, calculées au centime ; ce que l'agent dit vient d'ici.
     retenues, offertes, _ = await _remises_du_panier(connexion, etablissement_id, panier, mode, calculees, sous_total, moment_de_la_commande(servi_le, moment), client, None, codes)
     offerts_total = sum(l["prix_unitaire"] * l["quantite"] for l in offertes)
@@ -556,6 +557,7 @@ async def chiffrer_panier(
         "OK",
         {
             "lignes": calculees, "sous_total": sous_total, "frais": frais, "delai_zone": delai_zone, "livraison_offerte": offerte,
+            **({"manque_livraison_offerte": manque_offerte} if manque_offerte is not None else {}),
             **({"frais_inconnus": True} if frais_inconnus else {}),  # DC-1 : des frais non saisis ne sont jamais « gratuits », le modèle dit qu'ils seront confirmés
             "offerts": [{"code_caisse": l["code_caisse"], "nom": l["nom"], "prix_unitaire": l["prix_unitaire"], "quantite": l["quantite"]} for l in offertes],
             "remises": [
