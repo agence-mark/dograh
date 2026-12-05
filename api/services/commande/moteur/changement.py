@@ -455,6 +455,9 @@ def _faits_de_la_nouvelle_version(
         faits.update(_ce_qui_est_note(avant, p, visee["ou_en_est"]))
     if p.get("adresse") and p.get("adresse") != avant.get("adresse"):
         faits["adresse"] = P.voie_de_l_adresse(p["adresse"])  # E-2 : le modèle dit la nouvelle adresse (exigée de sa phrase)
+    if commande.get("quand_dit") and faits.get("quand_dit") != commande["quand_dit"]:
+        # Q-N13 (coordinateur 05/12 07 h 20) : l'heure que le changement remplace est un fait : « de dix-neuf heures à dix-neuf heures trente » ne contredit pas l'heure exigée
+        faits["avant_le_changement"] = {"quand_dit": commande["quand_dit"]}
     return faits
 
 
