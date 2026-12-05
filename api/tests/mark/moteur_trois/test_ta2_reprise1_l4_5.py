@@ -29,6 +29,7 @@ from api.tests.mark.equipe_commun import (  # noqa: F401
     entetes,
     sans_preparation_des_organisations,
 )
+from api.tests.mark.partie_1.aides_briques import descendre_jusqu_a
 from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
 from api.tests.mark.test_restauration_flux import _deux_organisations_avec_des_etablissements
 
@@ -36,6 +37,9 @@ base_essai, base_prete, commerce = BASE.base_essai, BASE.base_prete, CLASSEUR.co
 RACINE = "/api/v1/restauration/etablissements"
 DESCENTES = Path(schema.__file__).parent / "migrations" / "descentes"
 MIGRATION = 75  # Q-N10 (c) : la suivante après la 074
+# décor (R-C, clôture L4-rouges-2) : la 076 (L4-6) est venue au-dessus ; les plus hautes descendent d'abord (``descendre_jusqu_a``, commun avec la 068 et la 076),
+# la 075 se descend et se remonte comme avant, puis ``appliquer_migrations`` remonte la 075 et toutes les plus hautes. Une 077 ne recasse rien.
+HAUTES = [m.version for m in schema.migrations() if m.version > MIGRATION]
 LONG = "Z" * 90  # plus long que l'entrée de l'écran (80) : écrit par le portail, qui écrit directement dans la base
 
 
@@ -136,7 +140,10 @@ async def test_q_n10_c_migration_075(base_prete):  # noqa: F811
     """La 075 ramène les délais existants dans la règle du bouton : 33 → 35, 238 → 240, au-delà de 240 → vide, 0 → vide ; les justes et les vides ne bougent
     pas ; zones et ``delai_annonce`` des types. Descente : les valeurs ne reviennent pas (dit dans son commentaire), la version part ; rejouable ; remontée."""
     numeros = [m.version for m in schema.migrations()]
-    assert numeros[-1] == MIGRATION and numeros.count(MIGRATION) == 1 and len(list(DESCENTES.parent.glob(f"{MIGRATION:03d}-*.sql"))) == 1, numeros[-3:]
+    # décor (R-C) : « tête unique » ne peut plus dire « la 075 est la dernière » (la 076 est au-dessus) ; il reste vérifié tel quel : la 075 une seule fois,
+    # un seul fichier 075, et chaque numéro une seule fois (donc une seule tête), la 075 sous la tête
+    assert numeros.count(MIGRATION) == 1 and len(list(DESCENTES.parent.glob(f"{MIGRATION:03d}-*.sql"))) == 1, numeros[-3:]
+    assert numeros == sorted(set(numeros)) and numeros[-1] >= MIGRATION and numeros[-1 - len(HAUTES)] == MIGRATION, numeros[-3:]
     descente = (DESCENTES / f"{MIGRATION:03d}-descente.sql").read_text(encoding="utf-8")
     assert "ne reviennent pas" in descente, descente[:400]
     c = await schema.connecter_proprietaire(base_prete)
@@ -145,6 +152,7 @@ async def test_q_n10_c_migration_075(base_prete):  # noqa: F811
             return [r["version"] for r in await c.fetch("SELECT version FROM mark.schema_version ORDER BY version")]
 
         async def jouer_la_descente():
+            await descendre_jusqu_a(c, MIGRATION + 1)  # décor : les plus hautes d'abord
             async with c.transaction():
                 await c.execute(descente)
 
@@ -168,15 +176,15 @@ async def test_q_n10_c_migration_075(base_prete):  # noqa: F811
 
         apres_zones = {"a": 35, "b": 240, "c": None, "d": None, "e": 35, "f": None, "g": 5, "h": 5}
         apres_types = {"emporter": 35, "livraison": None, "sur_place": 20}
-        assert await schema.appliquer_migrations(c) == [MIGRATION]
+        assert await schema.appliquer_migrations(c) == [MIGRATION, *HAUTES]
         assert (await zones(), await types()) == (apres_zones, apres_types)
         await jouer_la_descente()
         await jouer_la_descente()  # rejouable
         assert MIGRATION not in await versions()
         assert (await zones(), await types()) == (apres_zones, apres_types)  # sans retour possible des valeurs
-        assert await schema.appliquer_migrations(c) == [MIGRATION]
+        assert await schema.appliquer_migrations(c) == [MIGRATION, *HAUTES]
         assert (await zones(), await types()) == (apres_zones, apres_types)
-        assert (await versions())[-1] == MIGRATION
+        assert MIGRATION in await versions() and (await versions())[-1] == numeros[-1]  # décor : la tête après la remontée est la plus haute, la 075 comprise
     finally:
         await c.close()
 
@@ -187,6 +195,7 @@ async def test_q_n10_c_compte_rendu_des_zones_changees(base_prete):  # noqa: F81
     descente = (DESCENTES / f"{MIGRATION:03d}-descente.sql").read_text(encoding="utf-8")
     c = await schema.connecter_proprietaire(base_prete)
     try:
+        await descendre_jusqu_a(c, MIGRATION + 1)  # décor : les plus hautes d'abord
         async with c.transaction():
             await c.execute(descente)
         site = await c.fetchval(
@@ -199,7 +208,7 @@ async def test_q_n10_c_compte_rendu_des_zones_changees(base_prete):  # noqa: F81
         await c.execute("INSERT INTO mark.resto_reglage_type (site_id, type, delai_annonce) VALUES ($1, 'emporter', 33)", site)
         notices: list[str] = []
         c.add_log_listener(lambda _c, message: notices.append(str(message)))
-        assert await schema.appliquer_migrations(c) == [MIGRATION]
+        assert await schema.appliquer_migrations(c) == [MIGRATION, *HAUTES]
         lignes = await c.fetch(
             "SELECT site_id, objet, ligne_id, source, avant, apres FROM mark.resto_journal WHERE auteur = 'migration:075' AND site_id = $1 ORDER BY objet, ligne_id", site)
         vus = {(r["objet"], r["ligne_id"]): (json.loads(r["avant"]), json.loads(r["apres"]), r["source"]) for r in lignes}
