@@ -264,15 +264,32 @@ async def _prendre_la_formule(source: Source, p: dict[str, Any], regles: Reglage
 
 
 async def _prendre_la_taille(source: Source, p: dict[str, Any], regles: Reglages, idee: dict[str, Any], cible: int | None) -> Resultat:
-    """C17 (L4-8, Q-N17) : la taille acceptée REMPLACE la ligne, avec sa quantité, jamais un article de plus ; si la nouvelle ligne n'est pas prise, rien n'est
-    retiré (une commande jamais faussée)."""
-    from api.services.commande.moteur.articles import _un_article, retirer
+    """C17 (L4-8, Q-N17) : la taille acceptée REMPLACE la ligne, avec sa quantité, ses suppléments (choix), ses retraits et sa note (coordinateur, 05/12), jamais un
+    article de plus ; si la nouvelle ligne n'est pas prise, ou ne peut pas garder ce que la personne avait demandé, rien n'est retiré (une commande jamais faussée)."""
+    from api.services.commande.moteur.articles import _un_article, modifier, retirer
 
     ligne = next((l for l in p["lignes"] if l.get("n") == cible), None)
     deja = P.quantites(p)
     r = await _un_article(source, p, regles, int((ligne or {}).get("quantite") or 1), idee["article"], variante=idee["variante"], ref=idee.get("ref"))
-    if ligne is not None and P.lignes_prises_depuis(p, deja):
-        await retirer(source, p, regles, ligne=str(cible))
+    if ligne is None or not P.lignes_prises_depuis(p, deja):
+        return r
+    neuve = next((l for l in reversed(p["lignes"]) if l is not ligne and l.get("n") != ligne.get("n")), None)
+    if neuve is None:
+        return r
+    deja_la = {c.get("option_code") for c in neuve.get("choix") or []}
+    a_garder = [c for c in ligne.get("choix") or [] if c.get("option_code") not in deja_la and c.get("nom")]
+    if a_garder:
+        texte = ", ".join(f"{c['quantite']} {c['nom']}" if int(c.get("quantite") or 1) > 1 else str(c["nom"]) for c in a_garder)
+        r = await modifier(source, p, regles, ligne=str(neuve["n"]), choix=texte)
+        tenue = next((l for l in p["lignes"] if l.get("n") == neuve["n"]), {})
+        if not {c.get("option_code") for c in a_garder} <= {c.get("option_code") for c in tenue.get("choix") or []}:
+            await retirer(source, p, regles, ligne=str(neuve["n"]))  # la taille ne garde pas le supplément : la ligne d'avant reste, rien n'est faussé
+            return r
+    neuve = next((l for l in p["lignes"] if l.get("n") == neuve["n"]), neuve)
+    neuve["retires"] = list(dict.fromkeys([*(neuve.get("retires") or []), *(ligne.get("retires") or [])]))
+    if ligne.get("note") and not neuve.get("note"):
+        neuve["note"] = ligne["note"]
+    await retirer(source, p, regles, ligne=str(cible))
     return r
 
 
