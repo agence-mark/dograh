@@ -46,6 +46,10 @@ class Source(Protocol):
     async def catalogue(self, mode: str) -> dict[str, Any]:
         """M104 : la carte vendable à cet instant en UNE lecture (``articles`` : catégorie, signalements, choix obligatoires ; ``libelles`` des allergènes), pour chercher ce qui est « sans » une chose."""
 
+    async def meilleure_vente_par_categorie(self) -> set:
+        """CO-7 (L4-9) : les ``id`` de produit qui sont la meilleure vente de leur catégorie (calculée sur les N dernières semaines) ; aucun par défaut : une source sans ventes n'en a pas."""
+        return set()
+
     def codes_d_un_nom(self, nom: str) -> list[str]:
         """Les signalements que le NOM d'un ingrédient affirme (« thon » : poissons)."""
 

@@ -145,22 +145,24 @@ def racines(texte: str) -> set[str]:
     return trouvees
 
 
-def _sans_espace(nom: str) -> str:
-    return "".join(nom.split()).casefold()
+def _meme_mot(nom: str) -> str:
+    """La forme comparée d'un nom de rubrique : sans espace ni casse, chaque mot sans son « s » ou « x » final (« Burgers » et « burger », « Tartes salées » et « tarte salée »)."""
+    return "".join(m[:-1] if len(m) > 3 and m[-1] in "sx" else m for m in nom.casefold().split())
 
 
 def rubriques_retenues(rubrique: str | None, noms: Iterable[Any]) -> tuple[list[str], bool]:
-    """Lot 9b (E9b-3) : les rubriques que nomme la case ``rubrique`` (une valeur de la liste fermée de l'appel), parmi ``noms`` : toutes celles de ce nom, comparé sans
-    espace ni casse (deux catégories du même nom sont une rubrique), jamais par racine. ``[]`` : toute la carte. Vrai en second : la valeur n'est pas une rubrique de la
-    carte (``autre``, exactement, ou un texte que la liste n'offre pas) : toute la carte, et le fait le dit ; jamais une devinette."""
+    """Lot 9b (E9b-3) : les rubriques que nomme la case ``rubrique`` (une valeur de la liste fermée de l'appel), parmi ``noms`` : toutes celles de ce nom (deux catégories du
+    même nom sont une rubrique), comparé sans espace ni casse et au singulier comme au pluriel (coordinateur 05/12 20 h 44 : « burger » est « Burgers », même mot, ce n'est
+    pas deviner) ; jamais un autre mot (« pâtes » n'est aucune rubrique d'une carte Burgers + Desserts). ``[]`` : toute la carte. Vrai en second : la valeur n'est pas une
+    rubrique de la carte (``autre``, exactement, ou un texte que la liste n'offre pas) : toute la carte, et le fait le dit ; jamais une devinette."""
     from api.services.commande.contrat import AUTRE  # la valeur fermée du contrat ; import local : le contrat lit les textes du gabarit
 
     if not rubrique:
         return [], False
     if rubrique == AUTRE:
         return [], True  # une catégorie nommée « Autre » se lit par son nom ; la valeur fermée, elle, est « hors de la liste »
-    voulu = _sans_espace(rubrique)
-    retenues = list(dict.fromkeys(n for n in noms if isinstance(n, str) and _sans_espace(n) == voulu))
+    voulu = _meme_mot(rubrique)
+    retenues = list(dict.fromkeys(n for n in noms if isinstance(n, str) and _meme_mot(n) == voulu))
     return retenues, not retenues
 
 
@@ -206,22 +208,26 @@ class _Metier:
     - ``faits_a_donner(ctx, source, p, regles, retour)`` : les faits connus de l'appel que le code donne au modèle dans le retour de la fiche ;
     - ``noter_les_faits_donnes(p)`` : les faits que ``faits_a_donner`` a rendus sont notés « donnés », une fois que la parole a choisi un mode où le modèle les reçoit ;
     - ``voir_un_article(source, p, regles, article, a_eviter, *, contient, rubrique, regime, la_liste)`` : ``lire`` d'un article ou d'une recherche dans la carte, selon les
-      cases que le modèle a remplies (lot 9b) ; les cases arrivent telles quelles, aucun mot n'en est lu pour choisir."""
+      cases que le modèle a remplies (lot 9b) ; les cases arrivent telles quelles, aucun mot n'en est lu pour choisir ;
+    - ``conseiller(source, p, regles, *, rubrique, a_eviter, autres)`` : ``lire`` avec la case ``conseil`` (L4-9, le client qui hésite) : des faits, jamais une phrase."""
 
     prealable: Any = None
     faits_a_donner: Any = None
     noter_les_faits_donnes: Any = None
     voir_un_article: Any = None
+    conseiller: Any = None
 
 
 METIER = _Metier()
 
 
-def enregistrer_metier(*, prealable: Any = None, faits_a_donner: Any = None, noter_les_faits_donnes: Any = None, voir_un_article: Any = None) -> None:
+def enregistrer_metier(*, prealable: Any = None, faits_a_donner: Any = None, noter_les_faits_donnes: Any = None, voir_un_article: Any = None,
+                       conseiller: Any = None) -> None:
     """La SEULE écriture de ``METIER`` : le module du métier s'inscrit ici au démarrage de chaque processus qui joue des appels (``modules/crochets.au_demarrage``), jamais par un
     effet d'import. Sans argument : plus aucun métier branché (un essai du moteur commun seul)."""
     METIER.prealable, METIER.faits_a_donner = prealable, faits_a_donner
     METIER.noter_les_faits_donnes, METIER.voir_un_article = noter_les_faits_donnes, voir_un_article
+    METIER.conseiller = conseiller
 
 
 async def prealable_du_metier(source: Source, p: dict[str, Any], regles: Reglages) -> Resultat | None:

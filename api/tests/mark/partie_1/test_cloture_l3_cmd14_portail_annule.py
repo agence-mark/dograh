@@ -49,7 +49,7 @@ def sms_vus(monkeypatch):
     return vus
 
 
-async def _commande(base: str, etab: int, statut: str, *, telephone: str | None = TELEPHONE) -> str:
+async def commande_a_statut(base: str, etab: int, statut: str, *, telephone: str | None = TELEPHONE) -> str:
     """Décor : une commande de l'établissement à ``statut``, avec les horloges que le statut exige (063) et, si donné, le téléphone du client."""
     numero = uuid.uuid4()
     c = await schema.connecter(base)
@@ -93,7 +93,7 @@ async def test_cmd14_le_portail_annule_sms_annulee_une_fois_si_la_confirmation_e
     cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
     etab = cas.sites_a[0]
     await _allumer_la_confirmation(cas.base_a, etab)
-    numero = await _commande(cas.base_a, etab, depart)
+    numero = await commande_a_statut(cas.base_a, etab, depart)
     async with client_http() as c:
         r = await c.post(_url(etab, numero), json={"de": depart, "vers": "annulee"}, headers=_cle(cas.cle_a))
         rejoue = await c.post(_url(etab, numero), json={"de": depart, "vers": "annulee"}, headers=_cle(cas.cle_a))
@@ -113,7 +113,7 @@ async def test_cmd14_le_portail_annule_sms_annulee_une_fois_si_la_confirmation_e
 async def test_cmd14_sms_eteint_aucun_sms(db_session, seconde_base, sans_preparation_des_organisations, sms_vus):  # noqa: F811
     cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
     etab = cas.sites_a[0]
-    numero = await _commande(cas.base_a, etab, "acceptee")
+    numero = await commande_a_statut(cas.base_a, etab, "acceptee")
     async with client_http() as c:
         r = await c.post(_url(etab, numero), json={"de": "acceptee", "vers": "annulee"}, headers=_cle(cas.cle_a))
     assert r.status_code == 200 and await _statut_et_cause(cas.base_a, numero) == ("annulee", "portail")
@@ -124,7 +124,7 @@ async def test_cmd14_sans_telephone_aucun_sms_et_une_ligne_au_journal(db_session
     cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
     etab = cas.sites_a[0]
     await _allumer_la_confirmation(cas.base_a, etab)
-    numero = await _commande(cas.base_a, etab, "prete", telephone=None)
+    numero = await commande_a_statut(cas.base_a, etab, "prete", telephone=None)
     # décor : le journal du geste est le journal standard (``envoi_a_la_fin.logger``, pas loguru), lu par ``caplog`` ; dans les tests, les migrations de la base d'essai
     # (``alembic/env.py`` : ``fileConfig``) éteignent les journaux déjà créés : on rallume celui-ci pour ce test seulement (le serveur ne joue pas les migrations en route)
     nom = "api.services.restauration.caisse.envoi_a_la_fin"
@@ -143,7 +143,7 @@ async def test_cmd14_un_autre_pas_du_portail_n_envoie_pas_annulee(db_session, se
     cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
     etab = cas.sites_a[0]
     await _allumer_la_confirmation(cas.base_a, etab)
-    numero = await _commande(cas.base_a, etab, "acceptee")
+    numero = await commande_a_statut(cas.base_a, etab, "acceptee")
     async with client_http() as c:
         r = await c.post(_url(etab, numero), json={"de": "acceptee", "vers": "prete"}, headers=_cle(cas.cle_a))
     assert r.status_code == 200 and sms_vus == []
@@ -156,7 +156,7 @@ async def test_cmd15_le_portail_renvoie_une_commande_en_echec_et_la_reprise_la_r
     cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
     etab = cas.sites_a[0]
     await _allumer_la_confirmation(cas.base_a, etab)
-    numero = await _commande(cas.base_a, etab, "echec")
+    numero = await commande_a_statut(cas.base_a, etab, "echec")
     async with client_http() as c:
         r = await c.post(_url(etab, numero), json={"de": "echec", "vers": "envoyee"}, headers=_cle(cas.cle_a))
     assert r.status_code == 200 and r.json()["statut"] == "envoyee"

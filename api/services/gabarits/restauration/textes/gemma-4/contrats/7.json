@@ -525,6 +525,10 @@
         "la_liste": {
          "type": "boolean",
          "description": "Vrai quand elle demande la liste des allergènes d'un article : cet article va dans article."
+        },
+        "conseil": {
+         "type": "boolean",
+         "description": "Vrai si elle hésite ou veut un conseil."
         }
        },
        "required": [
