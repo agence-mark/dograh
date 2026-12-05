@@ -55,10 +55,13 @@ async def meilleures_ventes(connexion: asyncpg.Connection, etablissement_id: int
 def gagnants_par_categorie(carte: dict, ventes: dict[str, int]) -> set:
     """Les ``id`` des produits gagnants : par ``categorie_id``, le produit dont les déclinaisons (``code_caisse``) totalisent la plus grosse quantité ;
     à égalité, le premier dans l'ordre de ``carte["produits"]`` ; un produit sans vente n'est jamais gagnant. Un code porté deux fois par les déclinaisons
-    d'un même produit compte une fois (faible de L4-2)."""
+    d'un même produit compte une fois (faible de L4-2) ; un code porté par deux produits compte pour le premier dans l'ordre de la carte, comme une égalité
+    (D3 ; R-G appliquée en attendant Pierre, coordinateur 05/12 03 h)."""
     meilleur: dict = {}  # categorie_id -> (quantité, id du produit)
+    deja_comptes: set = set()
     for produit in carte.get("produits") or []:
-        codes = {d.get("code_caisse") for d in produit.get("declinaisons") or [] if d.get("code_caisse")}
+        codes = {d.get("code_caisse") for d in produit.get("declinaisons") or [] if d.get("code_caisse")} - deja_comptes
+        deja_comptes |= codes
         total = sum(ventes.get(code, 0) for code in codes)
         categorie = produit.get("categorie_id")
         if total > 0 and total > meilleur.get(categorie, (0, None))[0]:

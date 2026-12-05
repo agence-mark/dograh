@@ -25,10 +25,12 @@ from api.services.actions_communes.forme import (
     CASE_D_UN_NOMBRE,
     CASE_DE_L_ARGENT,
     DIZAINES,
+    FIN_DE_PHRASE,
     SEPARATEUR,
     UNITES,
     _est_un_delai,
     _minutes_apres_l_heure,
+    _mots_de_valeur,
     _mots_avec_les_petits_mots,
     heures,
     lecture_a_virgule_decimale,
@@ -78,7 +80,8 @@ def a_un_chiffre(texte: Any) -> bool:
 # P1 : les valeurs que le CODE dit (une heure, une durée, un prix, un pourcentage) : dites en lettres elles sont retenues comme en chiffres. Un compte d'articles en lettres
 # (« vos deux articles ») reste dit : le banc l'a prouvé tel quel (égalité banc et fork, L06-41) et le code répète les quantités à la relecture.
 UNITES_QUE_LE_CODE_DIT = frozenset({"heure", "heures", "h", "minute", "minutes", "seconde", "secondes"})
-_DUREE_EN_MOTS = re.compile(r"(?<![a-z0-9])(?:(?:un|le|trois)\s+quarts?\s+d\s*heure|demi\s*heure|une?\s+(?:heure|minute|seconde)s?)(?![a-z0-9])")
+_DUREE_EN_MOTS = re.compile(r"(?<![a-z0-9])(?:(?:un|le|trois)\s+quarts?\s+d\s*heure|demi\s*heure|une?\s+(?:heure|minute|seconde)s?|bonne\s+heure|plusieurs\s+(?:heure|minute)s)(?![a-z0-9])")
+# R-G (2) appliquée en attendant Pierre (coordinateur, 05/12 03 h ; simplification L4-1) : « une bonne heure », « plusieurs heures » sont des durées sans nombre, retenues.
 _POURCENTAGE = re.compile(r"(?<!\w)pour\s*cent(?!\w)|%", re.I)
 
 
@@ -296,7 +299,28 @@ def _retenue(texte: str, fiches: list, sources: list[str]) -> bool:
         code = fiche.get("code_de_remise") if isinstance(fiche, dict) else None
         if isinstance(code, str) and code_lu(code):
             reste = sans_le_code(reste, code_lu(code))
-    return (a_un_chiffre(reste) or a_un_nombre_en_lettres_que_le_code_dit(reste))
+    return a_un_chiffre(reste) or a_un_nombre_en_lettres_que_le_code_dit(reste) or nombre_nu_apres_une_duree(texte, sources)
+
+
+_UNITES_D_UNE_DUREE = frozenset({"minute", "minutes", "heure", "heures", "h"})
+
+
+def nombre_nu_apres_une_duree(texte: str, sources: Iterable[str] = ()) -> bool:
+    """R-G (1) appliquée en attendant Pierre (coordinateur, 05/12 03 h) : un nombre NU (rien ne le suit dans sa proposition : ni unité, ni nom) dit après
+    une durée de la même phrase se lit comme une durée : « Comptez soixante minutes, peut-être deux. » Un nombre des ``sources`` (faits, paroles :
+    ``valeur_dite_par_elle``) n'est jamais retenu ; une quantité nommée (« vos deux pizzas ») ou une autre phrase (« Vous êtes deux ? ») non plus."""
+    sources = list(sources)
+    places, mots = valeurs_et_places(texte)
+    fins = _mots_de_valeur(texte, fins_de_phrase=True)
+    for debut, fin, valeur, genre in places:
+        if genre != "nombre" or mots[fin + 1:fin + 2] not in ([], [SEPARATEUR]) or valeur_dite_par_elle(valeur, CASE_D_UN_NOMBRE, sources):
+            continue
+        k = debut - 1
+        while k >= 0 and fins[k] != FIN_DE_PHRASE:
+            if mots[k] in _UNITES_D_UNE_DUREE:
+                return True
+            k -= 1
+    return False
 
 
 def porte_les_chiffres(phrase: Any, attendus: Mapping[str, Any]) -> bool:
