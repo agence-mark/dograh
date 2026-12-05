@@ -199,9 +199,10 @@ async def test_historique_pile_a_n_semaines(deux_sites):
 async def test_anciennete_survit_a_la_purge(deux_sites, base_prete):
     """Décision du coordinateur (04/12, « purge à 30 jours », Q-N7) : la purge de nuit efface le détail des commandes de plus de 30 jours ; l'ancienneté
     du restaurant se lit aussi dans ``resto_recap_jour`` (une ligne par jour, par site et par mode, gardée par la purge). Première commande purgée mais
-    récapitulatif ancien : la meilleure vente existe ; le récapitulatif d'un autre site, ou celui des réservations, n'ouvre rien."""
+    récapitulatif ancien : la meilleure vente existe. Le cloisonnement par site et l'écart des réservations sont prouvés par
+    ``test_anciennete_du_recapitulatif_cloisonnee`` (faible de L4-2, audit 3 : cette docstring les annonçait sans les vérifier)."""
     RV = _rv()
-    c, a, b = deux_sites
+    c, a, _b = deux_sites
     await poser(c, a, timedelta(days=40), [("VIEUX", 1)])  # la vraie première commande de a, que la purge va effacer
     await poser(c, a, timedelta(days=10), [("REGINA", 2)])
     with horloge.remplacer(base_prete, MOMENT):

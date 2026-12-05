@@ -40,7 +40,8 @@ REQUETE_DES_VENTES = (
 
 async def meilleures_ventes(connexion: asyncpg.Connection, etablissement_id: int, moment: datetime) -> dict[str, int]:
     """``{code_caisse: quantité}`` vendue sur les N dernières semaines avant ``moment`` (réglage ``meilleure_vente_semaines``) ; ``{}`` tant que la première
-    commande du site (détail ou récapitulatif de la purge) n'a pas PLUS de N semaines (pile N semaines : ``{}``). Lue une fois par appel (``stable``), à chaque lecture hors d'un appel."""
+    commande du site (détail ou récapitulatif de la purge) n'a pas PLUS de N semaines (pile N semaines : ``{}``). Lue une fois par appel et par ``moment``
+    (``stable`` ; faible de L4-2 : la clé porte le moment, un autre moment n'est jamais servi avec le résultat d'un autre), à chaque lecture hors d'un appel."""
 
     async def lire() -> dict[str, int]:
         semaines = (await reglages_du_module(connexion, etablissement_id))["meilleure_vente_semaines"]
@@ -48,15 +49,17 @@ async def meilleures_ventes(connexion: asyncpg.Connection, etablissement_id: int
         lignes = await connexion.fetch(REQUETE_DES_VENTES, etablissement_id, debut, moment)
         return {r["code_caisse"]: r["n"] for r in lignes}
 
-    return await stable(connexion, ("meilleures_ventes", etablissement_id), lire)
+    return await stable(connexion, ("meilleures_ventes", etablissement_id, moment), lire)
 
 
 def gagnants_par_categorie(carte: dict, ventes: dict[str, int]) -> set:
     """Les ``id`` des produits gagnants : par ``categorie_id``, le produit dont les déclinaisons (``code_caisse``) totalisent la plus grosse quantité ;
-    à égalité, le premier dans l'ordre de ``carte["produits"]`` ; un produit sans vente n'est jamais gagnant."""
+    à égalité, le premier dans l'ordre de ``carte["produits"]`` ; un produit sans vente n'est jamais gagnant. Un code porté deux fois par les déclinaisons
+    d'un même produit compte une fois (faible de L4-2)."""
     meilleur: dict = {}  # categorie_id -> (quantité, id du produit)
     for produit in carte.get("produits") or []:
-        total = sum(ventes.get(d.get("code_caisse"), 0) for d in produit.get("declinaisons") or [] if d.get("code_caisse"))
+        codes = {d.get("code_caisse") for d in produit.get("declinaisons") or [] if d.get("code_caisse")}
+        total = sum(ventes.get(code, 0) for code in codes)
         categorie = produit.get("categorie_id")
         if total > 0 and total > meilleur.get(categorie, (0, None))[0]:
             meilleur[categorie] = (total, produit["id"])
