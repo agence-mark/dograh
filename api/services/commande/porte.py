@@ -1076,8 +1076,8 @@ async def _lire_puis_mener(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execut
 def _ecarter_la_reponse_perimee(p: dict[str, Any], fiche: dict[str, Any], question: dict[str, Any] | None, deja: dict | None) -> tuple[dict[str, Any], dict | None]:
     """Q-N14 (R-G 1 de L4-7, appliquée en attendant Pierre) : une réponse dont l'identifiant n'est pas celui de la question en attente (une question qui n'est plus posée,
     la fiche redite) est écartée SEULE (B1), AVANT le contrôle de forme : sa sous-case qui n'a pas d'objet devant la question d'aujourd'hui (``sens`` devant une étape) ne
-    fait plus refuser toute la fiche ; le reste est lu."""
-    if deja is not None or not isinstance(fiche.get("reponse"), dict) or not question:
+    fait plus refuser toute la fiche ; le reste est lu. Une réponse sans numéro n'est pas périmée : sa forme est jugée comme partout (RC15, même faute même traitement)."""
+    if deja is not None or not isinstance(fiche.get("reponse"), dict) or not question or not fiche["reponse"].get("question_id"):
         return fiche, deja
     perimee = RC.question_inconnue(fiche, question)
     if perimee is None:
