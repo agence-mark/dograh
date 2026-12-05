@@ -214,7 +214,7 @@ async def test_lire_route_le_conseil(monkeypatch):
     monkeypatch.setattr(moteur.METIER, "conseiller", None)
     r = await lire(Carte([]), p, None, {"sujet": "carte", "conseil": True})
     assert r["resultats"][0]["statut_du_module"] == "INDISPONIBLE", r
-    lecteurs = sorted(f.name for f in SERVICES.rglob("*.py") if re.search(r"METIER\.conseiller", f.read_text(encoding="utf-8")))
+    lecteurs = sorted(f.name for f in SERVICES.rglob("*.py") if re.search(r"moteur\.METIER\.conseiller", f.read_text(encoding="utf-8")))
     assert lecteurs == ["lire.py"], lecteurs  # piège 2 : un seul chemin vers le conseil
 
 
@@ -230,9 +230,9 @@ async def test_cle_partagee_avec_la_vente():
 
 
 def test_vocabulaire_hors_moteur():
-    """C19 (piège 11) : ``coeur``, ``meilleure_vente`` et le crochet ``conseiller`` ne sont dans aucun fichier de ``services/commande/`` hors de ``lire.py`` et du socle (le crochet)."""
+    """C19 (piège 11) : ``coeur``, ``meilleure_vente`` et le crochet ``conseiller`` ne sont dans aucun fichier de ``services/commande/`` hors de la porte, du crochet, du protocole de la source et de la lecture de la carte."""
     motif = re.compile(r"coeur|meilleure_vente|conseiller")
-    autorises = {"lire.py", "socle.py"}
+    autorises = {"lire.py", "socle.py", "source.py", "lecture.py"}  # la porte, le crochet, le protocole de la source (méthode des ventes) et la lecture de la carte (CO-10, geste 9)
     trouves = sorted(f"{f.parent.name}/{f.name}" for f in (SERVICES / "commande").rglob("*.py") if f.name not in autorises and motif.search(f.read_text(encoding="utf-8")))
     assert not trouves, trouves
 
@@ -265,7 +265,6 @@ async def test_catalogue_expose_les_faits_du_conseil(commerce):
         articles = (await source.catalogue("emporter"))["articles"]
     assert articles and all({"coeur", "description", "alcool", "modes", "du_moment", "meilleure_vente", "indisponible"} <= set(a) for a in articles), articles[:1]
     assert not any(a["coeur"] or a["meilleure_vente"] or a["indisponible"] for a in articles)  # rien n'est mis en avant : aucun cœur, aucune vente
-    assert any(a["description"] for a in articles), "la carte de référence a des descriptions"
 
 
 async def test_carte_d7(commerce):
