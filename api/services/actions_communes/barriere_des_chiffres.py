@@ -337,18 +337,19 @@ def nombre_nu_apres_une_duree(texte: str, sources: Iterable[str] = ()) -> bool:
     return False
 
 
-def porte_les_chiffres(phrase: Any, attendus: Mapping[str, Any]) -> bool:
+def porte_les_chiffres(phrase: Any, attendus: Mapping[str, Any], faits: Any = ()) -> bool:
     """C6 (P2, décision d'Evan 25/11) : la phrase du modèle porte-t-elle chacune des valeurs que le code vérifie (la réservation : ``personnes`` et ``heure``) ? Une valeur
     attendue est dite comme les faits la donnent (« quatre personnes », « vingt heures ») ; ses nombres se lisent avec le même lecteur que « elle l'a dit » (``forme.valeurs``),
     une valeur sans nombre (« midi ») se cherche telle quelle. Une valeur attendue vide n'est pas exigée. Règle de VALEUR, jamais de sens. Avec ou sans virgule, une valeur est la
     même (reprise R3 : le numéro dit sans les virgules du fait). Faibles 2 du lot 4 (05/12) : la même norme que la barrière (``_lu``) pour la phrase et
-    pour les valeurs attendues ; avec un caractère invisible, la phrase ne porte une valeur que si ses deux lectures la portent (jamais plus permissif)."""
-    return all(_porte_lu(_lu(phrase, invisible), attendus, invisible) for invisible in _LECTURES_DES_INVISIBLES)
+    pour les valeurs attendues ; avec un caractère invisible, la phrase ne porte une valeur que si ses deux lectures la portent (jamais plus permissif).
+    Faibles 3 (Q-N13, coordinateur 05/12 07 h) : ``faits``, les faits du tour (``valeurs_des_faits``) : une heure ou un compte qu'ils portent ne contredit pas la valeur exigée."""
+    return all(_porte_lu(_lu(phrase, invisible), attendus, invisible, faits) for invisible in _LECTURES_DES_INVISIBLES)
 
 
-def _porte_lu(phrase: str, attendus: Mapping[str, Any], invisible: str) -> bool:
+def _porte_lu(phrase: str, attendus: Mapping[str, Any], invisible: str, faits: Any = ()) -> bool:
     attendus = {k: _lu(v, invisible) if isinstance(v, str) else v for k, v in attendus.items()}
-    if _contredit(phrase, attendus):
+    if _contredit(phrase, attendus, [_lu(x, invisible) for x in valeurs_des_faits(faits)]):
         return False
     return _porte(phrase, attendus) or _porte(_sans_virgule(phrase), {k: _sans_virgule(v) if isinstance(v, str) else v for k, v in attendus.items()})
 
@@ -373,12 +374,18 @@ def _heures_de_la_phrase(phrase: str) -> list[set[tuple[int, int]]]:
     return [dite for lu in _lectures(phrase) for dite in _heures_dites_une_par_une(lu) if dite]
 
 
-def _contredit(phrase: str, attendus: Mapping[str, Any]) -> bool:
-    """Vrai si la phrase porte une autre heure que l'heure exigée, ou un autre compte de personnes que celui exigé (``personnes``)."""
+def _heures_connues(connues: Iterable[str]) -> set[tuple[int, int]]:
+    """Les heures que portent les faits du tour, lues comme la barrière lit ses sources (``heure_hors_des_sources``)."""
+    return set().union(*(heures(_mots_d_heure(lu)) for s in connues for lu in _lectures(s)))
+
+
+def _contredit(phrase: str, attendus: Mapping[str, Any], connues: Iterable[str] = ()) -> bool:
+    """Vrai si la phrase porte une autre heure que l'heure exigée, ou un autre compte de personnes que celui exigé (``personnes``), qui n'est pas une
+    valeur des faits du tour (``connues`` : l'ancienne heure d'un changement, la fermeture ; Q-N13, coordinateur 05/12 07 h)."""
     permises = set().union(*(_heures_de(str(v)) for v in attendus.values() if v is not None))
-    if permises and any(not dite & permises for dite in _heures_de_la_phrase(phrase)):
+    if permises and any(not dite & (permises | _heures_connues(connues)) for dite in _heures_de_la_phrase(phrase)):
         return True
-    comptes = {v for v, _ in valeurs(attendus.get("personnes"))} if attendus.get("personnes") is not None else set()
+    comptes = {v for v, _ in valeurs(attendus.get("personnes"))} | {v for s in connues for v, _ in valeurs(s)} if attendus.get("personnes") is not None else set()
     places, mots = valeurs_et_places(phrase)
     return bool(comptes) and any(mots[fin + 1:fin + 2] and mots[fin + 1] in _MOTS_D_UN_COMPTE_DE_GENS and valeur not in comptes
                                  for _, fin, valeur, genre in places if genre == "nombre")
