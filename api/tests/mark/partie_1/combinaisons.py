@@ -781,6 +781,7 @@ class Partie:
                 return c
             c, vu = Counter(avant), p
             revenu = False  # Q-N9 : un « non » a remis la version accordée dans cette fiche
+            formule_prise = False  # Q-N15 : un « oui » à la formule a pris la place de sa ligne dans cette fiche
             reponse = fiche.get("reponse") if isinstance(fiche.get("reponse"), dict) else {}
             accord = reponse.get("sens") == "accepte" and question(p).get("type") == "relecture" and reponse.get("question_id") == question(p).get("id")
             # D8 (``cases_liees.DEPEND_DE_TOUT``, dit au retour) : une case de la fin (règlement, numéro, prénom) avant l'accord à la relecture est refusée, et « vider » (qui agit
@@ -814,11 +815,18 @@ class Partie:
                     continue
                 ef = sans_conflit.get(code, ef) if conflit else ef
                 ef = _par_numero_apres_le_non(ef, fragments[code]) if revenu and not conflit and code in _GESTES_QUI_VISENT_UNE_LIGNE else ef  # Q-N9
+                if formule_prise and not conflit and code in _GESTES_QUI_VISENT_UNE_LIGNE:
+                    ef = (lambda fr: lambda a, v: _effet_par_numero(fr, a, v))(fragments[code])  # Q-N15 : la suite vise ses lignes par numéro, dans le panier d'après la formule
                 c = ef(c, vu)
                 if c is None:
                     return None
                 # L4-7 (coordinateur 05/12 06 h 45) : seul un « non » REÇU (le geste répond à la question) remet la version accordée ; G37 sans question ne répond à rien
                 # (sa case ``presse`` coupe la vente, jamais le panier) : l'effet de l'autre geste reste le seul, jamais lu comme une version revenue
+                if ef is _oui and code in repond and c != lignes_de(vu) and question(p).get("type") == "proposition" and question(p).get("geste") == "formule":
+                    # Q-N15 (99-a-valider, appliquée en attendant Pierre ; suit Q-N9 et les numéros attachés à leur ligne) : la ligne que la formule remplace n'existe plus pour la
+                    # suite de la même fiche (« Oui, et mettez-en deux. » : la ligne 1 est devenue le menu, le changement qui la vise est refusé)
+                    cibles = (p.get("proposition_en_plus") or {}).get("cibles") or []
+                    vu, formule_prise = {**vu, "lignes": [l for l in vu.get("lignes") or [] if not cibles or l.get("n") != cibles[0]]}, True
                 if ef is _non and code in repond and c != lignes_de(vu):
                     vu, revenu = _panier_revenu(vu, c, lignes_visees), True  # juge E18 : « Non, et mettez-en deux. » : la ligne visée ensuite est celle de la version revenue (une margherita), plus celle d'avant le « non »
                     if vu is None:
