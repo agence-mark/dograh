@@ -185,7 +185,7 @@ async def proposer_un_article_en_plus(source: Source, p: dict[str, Any], regles:
         p["mentions_de_remise"] = p.get("mentions_de_remise", 0) + 1
     idees = [{"ref": i.get("ref"), "nom": i["nom"], "code": i.get("code"), "prix": None if offerte else i.get("prix"), "offerte": offerte,
               **({"composition": i["composition"]} if i.get("composition") else {}),
-              **({"article": i["article"], "variante": i["variante"]} if i.get("variante") else {})} for i in trou["idees"]]  # la taille : de quoi remplacer la ligne
+              **({"article": i["article"], "variante": i["variante"], "quantite": i.get("quantite", 1)} if i.get("variante") else {})} for i in trou["idees"]]  # la taille : de quoi remplacer la ligne
     p["proposition_en_plus"] = {"famille": trou["famille"], "geste": trou["geste"], "quand": trou.get("quand"), "idees": idees,
                                 "cibles": _cibles(p, trou.get("cibles") or []), "sur_l_une_des": bool(trou.get("sur_l_une_des")), "offre": trou.get("offre"),
                                 "lignes_avant": P.quantites(p)}

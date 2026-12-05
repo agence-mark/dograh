@@ -301,10 +301,10 @@ def _roles_absents(pan: _Panier, roles: tuple[str, ...]) -> list[str]:
 
 def _idees_des_roles(pan: _Panier, roles: list[str]) -> list[dict[str, Any]]:
     """Au plus ``IDEES_DE_LA_FIN`` idées : la première de chaque rôle absent, dans l'ordre des rôles ; un seul rôle absent : ses deux premières."""
-    par_role = [[_idee(c) for c in pan.candidats(r)] for r in roles]
+    par_role = [liste for liste in ([_idee(c) for c in pan.candidats(r)] for r in roles) if liste]  # Q-N17 (1) : un rôle sans article à la carte (pas de boisson) ne compte pas
     if len(par_role) == 1:
         return par_role[0][:IDEES_DE_LA_FIN]
-    return [liste[0] for liste in par_role if liste][:IDEES_DE_LA_FIN]
+    return [liste[0] for liste in par_role][:IDEES_DE_LA_FIN]
 
 
 def _trou_minimum(pan: _Panier) -> dict[str, Any] | None:
@@ -364,7 +364,7 @@ def _taille_au_dessus(pan: _Panier, ligne: dict) -> dict[str, Any] | None:
     # Q-N17 (2) : l'idée porte l'ÉCART de prix (la taille du dessus moins la taille de la ligne), jamais le prix entier ; ``article`` et ``variante`` : de quoi
     # REMPLACER la ligne (la taille acceptée prend la place de la ligne, jamais un article de plus)
     return {"ref": produit["id"], "nom": f"{produit['nom']} {haute['nom']}", "code": haute["code_caisse"], "prix": _prix(haute, pan.mode) - _prix(d, pan.mode),
-            "phrase": None, "du_moment": False, "article": produit["nom"], "variante": haute["nom"]}
+            "phrase": None, "du_moment": False, "article": produit["nom"], "variante": haute["nom"], "quantite": int(ligne.get("quantite") or 1)}
 
 
 def _trou_taille(pan: _Panier) -> dict[str, Any] | None:
@@ -378,7 +378,7 @@ def _trou_taille(pan: _Panier) -> dict[str, Any] | None:
         idee = _taille_au_dessus(pan, l)
         if idee is not None:
             trou = _trou(PROPOSER, "taille", FIN, [idee], [rang])
-            return {**trou, "faits": {"ecart_de_prix_dit": montant_en_lettres(idee["prix"])}}  # Q-N17 : le modèle dit l'écart, jamais le prix entier
+            return {**trou, "faits": {"ecart_de_prix_dit": montant_en_lettres(idee["prix"]), "quantite": idee["quantite"]}}  # Q-N17 : le modèle dit l'écart, jamais le prix entier ; Q-N19 : par article, la quantité est dans le fait
     return None
 
 

@@ -124,6 +124,7 @@ GLOSSAIRE: dict[str, tuple[frozenset[str], str]] = {
     'dit_par_le_code_apres_ta_phrase': (frozenset(['cle_retour']), "Le chiffre que le code dit juste après la phrase du modèle (T3 : le prix d'une proposition)."),
     'dit_par_le_code_juste_avant_ta_phrase': (frozenset(['cle_retour']), 'Les chiffres que le code vient de dire, juste avant la phrase du modèle.'),
     'elle_a_un_code': (frozenset(['case']), 'Vrai quand elle dit avoir un code de remise sans le dire (Rouge au contrôle 3 : partage « code » avec code_de_remise ; nom à trancher).'),
+    'ecart_par_article': (frozenset(['cle_retour']), "Sous vente, geste taille : l'écart de prix PAR ARTICLE de la taille du dessus, en centimes, avec « quantite » (Q-N19) ; jamais le prix de l'article."),
     'ecart_de_prix_dit': (frozenset(['cle_retour']), "Sous vente, geste taille : l'écart de prix de la taille du dessus, en lettres ; le modèle le dit (Q-N17), jamais le prix entier."),
     'emporter': (frozenset(['cle_retour', 'valeur']), 'Mode : elle vient chercher sa commande.'),
     'en préparation': (frozenset(['statut']), "État d'une commande retrouvée, tel que le cahier le rend."),
