@@ -36,6 +36,7 @@ PORTAIL_ECRIT = ENSEIGNE + ["resto_reglage_type", "resto_zone", "resto_client", 
 PORTAIL_LIT = ["resto_rupture", "resto_etat_caisse", "resto_commande", "resto_commande_ligne", "resto_liaison", "resto_reservation",
                "resto_journal", "resto_recap_jour", "resto_recap_jour_taux", "resto_remise_offre", "resto_version_carte", "resto_ticket",
                "resto_signalement_carte", "resto_envoi_echec",  # 037 (E29) : lecture seule pour le portail ; 062 : les envois non partis
+               "resto_vente_proposee",  # 076 (L4-6, INV-55) : la trace de la vente, lue par le portail pour la carte de mesure ; écrite par le fork seul
                "resto_ticket_alerte",  # 071 (A-2, 03 § A et § B) : comme resto_ticket, le portail lit l'état d'impression des tickets d'alerte de ses sites, n'y écrit pas
                "resto_alerte"]  # 068 (A-1, INV-23, 03 § F) : le portail lit les alertes de ses établissements (décision du 03/12) ; il y pose « vu » seulement :
                                 # test_cloture_l3_a1_alerte_au_portail.py::test_le_portail_du_site_a_ne_lit_pas_les_alertes_du_site_b_et_ne_marque_vu_que_les_siennes
@@ -69,6 +70,7 @@ SEMER = {
     "resto_client": "INSERT INTO mark.resto_client (site_id, telephone) VALUES ($1, '+3360000' || lpad($4, 4, '0'))",
     "resto_remise": "INSERT INTO mark.resto_remise (site_id, nom, mecanisme) VALUES ($1, 'R', 'pourcentage')",
     "resto_remise_offre": "INSERT INTO mark.resto_remise_offre (site_id, remise_id, dite_le) VALUES ($1, (SELECT id FROM mark.resto_remise WHERE site_id = $1 LIMIT 1), now())",
+    "resto_vente_proposee": "INSERT INTO mark.resto_vente_proposee (site_id, appel_id, famille, geste, proposee, sous_total_avant, proposee_le) VALUES ($1, 'a' || $4, 'completer', 'boisson', '[]', 0, now())",  # 076
     "resto_envoi": "INSERT INTO mark.resto_envoi (site_id, type, declencheur, texte) VALUES ($1, 'sms', 'commande', 'txt')",
     "resto_reglage": "INSERT INTO mark.resto_reglage (site_id) VALUES ($1)",
     "resto_salle": "INSERT INTO mark.resto_salle (site_id, nom) VALUES ($1, 'S')",

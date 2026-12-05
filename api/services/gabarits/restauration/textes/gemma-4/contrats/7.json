@@ -429,6 +429,10 @@
           "sens"
          ]
         },
+        "presse": {
+         "type": "boolean",
+         "description": "Vrai si elle se dit pressée ou refuse sèchement une proposition (« non non, juste ça »)."
+        },
         "vider_le_panier": {
          "type": "boolean",
          "description": "Vrai si elle veut tout recommencer de zéro."

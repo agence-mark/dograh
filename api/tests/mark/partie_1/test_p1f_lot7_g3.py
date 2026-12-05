@@ -40,7 +40,8 @@ async def test_apres_une_fiche_le_journal_n_est_pas_a_plat_dans_la_reservation(s
 CLES_DE_LA_COMMANDE = frozenset({
     "a_planifier", "adresse", "client", "codes_dits", "commune_hors_zone", "connu", "consigne", "derniere_lecture", "derniere_lecture_mode", "dits_en_attente",
     "enregistree", "etape", "heure_voulue", "heure_voulue_dite", "lignes", "mentions_de_remise", "mode", "mode_dit", "moment_du_jour", "moment_voulu", "note",
-    "notes_du_greffier", "paiement", "presse", "prochaine_ligne", "reglement_voulu", "relecture", "remise_refusee", "remises_du_code", "vente_en_plus_faite",
+    "notes_du_greffier", "paiement", "presse", "prochaine_ligne", "reglement_voulu", "relecture", "remise_refusee", "remises_du_code",
+    "vente_coupee", "ventes",  # règle 2, L4-6 (F13, fiche de la vente § 4.3) : ``vente_en_plus_faite`` remplacé par l'état de la vente par appel
     "version", "zone", CONV.CLE,
 })
 CLES_DE_LA_RESERVATION = frozenset({"brouillon", "lecture", "numero_affiche", CONV.CLE})

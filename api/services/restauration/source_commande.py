@@ -52,6 +52,7 @@ from api.db.bases_clients.restauration_reglage import (
 )
 from api.db.bases_clients.restauration_remise import remises_a_code, remises_en_cours
 from api.db.bases_clients.restauration_remise_offre import noter_une_offre_dite_par_ref
+from api.db.bases_clients import restauration_vente_proposee as vente_proposee
 from api.db.bases_clients.restauration_temps import annonce_pour
 from api.db.bases_clients.restauration_zone import (
     verifier_adresse as verifier_l_adresse,
@@ -669,6 +670,17 @@ class SourceClasseur:
 
     async def remises_en_cours(self, servi_le: datetime | None = None) -> list[dict[str, Any]]:
         return await remises_en_cours(self.c, self.lieu.etablissement_id, moment_de_la_commande(servi_le, await maintenant(self.c)))  # I1 (audit C2) : à l'heure voulue
+
+    async def noter_une_vente_proposee(self, appel_id: str | None, famille: str, geste: str, proposee: list[dict[str, Any]], sous_total_avant: int) -> None:
+        """L4-6 (INV-55) : la question de vente posée, tracée pour la mesure (``resto_vente_proposee``), dans son propre point de reprise : une table absente
+        ne laisse jamais la connexion de l'appel dans une transaction cassée."""
+        async with self.c.transaction():
+            await vente_proposee.noter_une_vente_proposee(self.c, self.lieu.etablissement_id, appel_id, famille, geste, proposee, sous_total_avant)
+
+    async def noter_la_reponse_a_la_vente(self, appel_id: str | None, famille: str, reponse: str, montant: int) -> None:
+        """L4-6 : la réponse à la question de vente et le montant ajouté, dans son propre point de reprise."""
+        async with self.c.transaction():
+            await vente_proposee.noter_la_reponse(self.c, self.lieu.etablissement_id, appel_id, famille, reponse, montant)
 
     async def noter_une_offre_dite(self, ref: str, appel_id: str | None) -> None:
         """M38 : l'agent vient de dire cette offre (colonne « Dite » de l'écran Remises). Une fois par appel."""

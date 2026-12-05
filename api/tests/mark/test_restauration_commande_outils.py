@@ -248,6 +248,12 @@ class SourceDePieces:
     async def noter_une_offre_dite(self, ref, appel_id):
         return None
 
+    async def noter_une_vente_proposee(self, appel_id, famille, geste, proposee, sous_total_avant):  # L4-6 : la trace de la vente (protocole ``Source``), rien à écrire ici
+        return None
+
+    async def noter_la_reponse_a_la_vente(self, appel_id, famille, reponse, montant):
+        return None
+
     async def offres_a_portee(self, mode, lignes):
         return []
 

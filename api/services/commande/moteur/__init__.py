@@ -60,8 +60,12 @@ from api.services.commande.moteur.reglement import (
     relecture_entendue,
 )
 from api.services.commande.moteur.proposition import (
+    couper_la_vente,
+    famille_en_attente,
+    famille_libre,
     proposer_un_article_en_plus,
     repondre_a_la_proposition,
+    repondre_non,
 )
 from api.services.commande.moteur.enregistrement import (
     TYPE_DE_LA_QUESTION_DU_NUMERO,
@@ -138,6 +142,10 @@ __all__ = [
     "remise_du_code_qui_tombe_a_l_heure",
     "remises_du_code_qui_s_appliquent",
     "proposer_un_article_en_plus",
+    "couper_la_vente",
+    "famille_en_attente",
+    "famille_libre",
+    "repondre_non",
     "question_de_la_ligne_en_attente",
     "question_du_mode",
     "remises_disponibles",

@@ -216,7 +216,7 @@ def test_un_mode_choisi_sans_article_est_une_commande_ouverte_sans_rien_a_perdre
 
 
 def test_une_commande_finie_garde_son_mode_sans_etre_ouverte():
-    """Voisin : enregistrée ou annulée, la commande garde son mode (``repartir_de_zero`` le reprend aussi) et n'est plus une action ouverte."""
+    """Voisin : enregistrée ou annulée, la commande garde son mode et n'est plus une action ouverte."""
     from api.services.integrations.connectors.actions import commande as A
 
     for fin in (lambda p: E.transition(p, E.ENREGISTREE_EN_BASE, faits={"numero": "1"}, empreinte="e"),
@@ -240,8 +240,9 @@ def test_un_appelant_connu_n_ouvre_pas_la_commande_au_bonjour():
 
 
 def test_seuls_le_choix_du_mode_et_le_panier_neuf_ecrivent_le_mode():
-    """Le mode n'est jamais écrit par le chargement de l'appelant connu : dans ``services/commande``, seuls le choix du mode (``mode_et_adresse``) et
-    ``repartir_de_zero`` (``panier``) l'écrivent DIRECTEMENT (``["mode"] =``). Un troisième écrivain direct ouvrirait la commande dès le bonjour d'un habitué.
+    """Le mode n'est jamais écrit par le chargement de l'appelant connu : dans ``services/commande``, seul le choix du mode (``mode_et_adresse``) l'écrit
+    DIRECTEMENT (``["mode"] =``). Un second écrivain direct ouvrirait la commande dès le bonjour d'un habitué. Règle 2, DC-6 (L4-6, P2 : une commande par appel) :
+    ``repartir_de_zero`` (``panier``), code mort sans appelant, est retiré : ``panier.py`` n'écrit plus le mode.
     (§ 17 l.407 : ``registre.repartir`` n'existe plus, une commande annulée reprend dans le même panier.)"""
     import re
 
@@ -250,7 +251,7 @@ def test_seuls_le_choix_du_mode_et_le_panier_neuf_ecrivent_le_mode():
         for p in (API / "services" / "commande").rglob("*.py")
         if re.search(r"""\[['"]mode['"]\]\s*=(?!=)|setdefault\(['"]mode['"]|update\([^)]*mode\s*=""", p.read_text(encoding="utf-8"))
     )
-    assert ecrivains == ["moteur/mode_et_adresse.py", "panier.py"], ecrivains
+    assert ecrivains == ["moteur/mode_et_adresse.py"], ecrivains
 
 
 

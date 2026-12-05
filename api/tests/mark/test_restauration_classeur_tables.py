@@ -37,6 +37,7 @@ TABLES = {
     62: ["resto_envoi_echec"],  # D2-I5 : le journal des envois (SMS) non partis, lu par le portail ; 038 à 061 : des colonnes ou des contraintes seulement
     63: ["resto_alerte"],  # 063 (lot 1 de la clôture, R1/CMD-9) : une ligne par alerte, écrite par le serveur seul ; lue par le portail depuis la 068 (A-1)
     71: ["resto_ticket_alerte"],  # 071 (lot 3 de la clôture, A-2) : le ticket en cuisine des alertes graves, une ligne par alerte ; lue par le portail
+    76: ["resto_vente_proposee"],  # 076 (lot 4 du moteur, L4-6) : une ligne par question de vente posée, écrite par le fork ; lue par le portail
     37: ["resto_signalement_carte"],  # lot 1 (partie 1) : les signalements de la carte ; 038 à 041 : des colonnes seulement, aucune table
 }
 TOUTES = [t for v in sorted(TABLES) for t in TABLES[v]]

@@ -151,7 +151,8 @@ def condition(p: dict[str, Any], q: dict[str, Any]) -> bool:
     if t == "proposition":
         article = _norme(q.get("article_propose"))
         dans_le_panier = any(_norme(l.get("nom")).startswith(article) for l in p.get("lignes") or []) if article else False
-        return isinstance(p.get("proposition_en_plus"), dict) and not p.get("proposition_refusee") and not dans_le_panier
+        # L4-6 (geste 10) : la réponse retire ``proposition_en_plus`` (oui, non, DC3, client pressé) : sa présence suffit, plus de marqueur de refus
+        return isinstance(p.get("proposition_en_plus"), dict) and not dans_le_panier
     if t == "heure_proposee":
         return not p.get("heure_voulue")
     if t == "relecture":

@@ -173,7 +173,13 @@ async def test_l_enregistrement_lie_les_ventes_et_survit_a_une_panne_de_trace(es
     assert ventes and all(str(v["commande_numero"]) == numero for v in ventes), (ventes, numero)
 
     panne = await essai_de()
-    await panne.monde.c.execute("DROP TABLE mark.resto_vente_proposee")
+    from api.db.bases_clients import connexion as schema
+
+    proprietaire = await schema.connecter_proprietaire(panne.monde.base)  # décor : la base pas encore mise à niveau (la table de la trace manque)
+    try:
+        await proprietaire.execute("ALTER TABLE mark.resto_vente_proposee RENAME TO resto_vente_proposee_absente")
+    finally:
+        await proprietaire.close()
     q = await _a_la_premiere_proposition(panne)
     assert q["type"] == "proposition"
     await AC.refuser_la_proposition(panne)
@@ -195,6 +201,8 @@ async def test_case_presse_cachee_sans_lignes(essai_de):
     assert "presse" not in contrat.cases_visibles_de_la_vue(contrat.VueDeLaCommande())
     assert "presse" in contrat.cases_visibles_de_la_vue(contrat.VueDeLaCommande(lignes=1))
     assert "presse" not in contrat.cases_visibles_de_la_vue(contrat.VueDeLaCommande(lignes=1, vente_ouverte=False))
+    assert "presse" not in contrat.cases_visibles_de_la_vue(contrat.VueDeLaCommande(lignes=1, enregistree=True))  # C8 : aucune vente sur une commande enregistrée
+    assert "presse" not in contrat.cases_visibles_de_la_vue(contrat.VueDeLaCommande(lignes=1, commande_visee=True))  # ni sur une commande reprise
 
     e = await essai_de()
     await AC.a_emporter(e)
@@ -280,6 +288,8 @@ async def test_une_question_par_famille_et_rien_apres_l_enregistrement(essai_de)
     assert moteur.famille_libre(p, regles, "completer") and moteur.famille_libre(p, regles, "proposer")
     reprise = {**P.nouveau(), ETAPE.CLE_DE_LA_REPRISE: {"remplace": str(uuid.uuid4())}}
     assert not moteur.famille_libre(reprise, regles, "completer") and not moteur.famille_libre(reprise, regles, "proposer")
+    enregistree = {**P.nouveau(), "enregistree": {"numero": str(uuid.uuid4())}}
+    assert not moteur.famille_libre(enregistree, regles, "completer") and not moteur.famille_libre(enregistree, regles, "proposer")
     allergie = {**P.nouveau(), "notes_du_greffier": {"allergie": "noix"}}
     assert not moteur.famille_libre(allergie, regles, "completer")
     assert not moteur.famille_libre(P.nouveau(), moteur.Reglages(vente_en_plus=False), "completer")

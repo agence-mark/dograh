@@ -90,6 +90,15 @@ class Source(Protocol):
     async def noter_une_offre_dite(self, ref: str, appel_id: str | None) -> None:
         """M38 : l'agent vient de dire cette offre (pour la colonne « Dite » de l'écran des remises)."""
 
+    async def noter_une_vente_proposee(self, appel_id: str | None, famille: str, geste: str, proposee: list[dict[str, Any]], sous_total_avant: int) -> None:
+        """L4-6 (F13 « toute proposition enregistrée », INV-55) : l'agent vient de poser une question de vente (``famille`` : ``completer`` ou ``proposer`` ;
+        ``proposee`` : ``[{ref, nom}]``), pour la mesure du portail. Une fois par appel et par famille. Une source sans trace n'écrit rien."""
+        return None
+
+    async def noter_la_reponse_a_la_vente(self, appel_id: str | None, famille: str, reponse: str, montant: int) -> None:
+        """L4-6 : la réponse à cette question (``oui``, ``non``, ``autre_article``) et le montant ajouté (centimes ; 0 pour un non). Une source sans trace n'écrit rien."""
+        return None
+
     async def offres_a_portee(self, mode: str, lignes: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Les offres que ces lignes chiffrées atteignent ou presque (lot 26, M25) : ``{ref, nom, phrase, etat: "atteinte"|"presque", manque, proposition, choix}``.
         Une source qui n'en a pas rend une liste vide."""
