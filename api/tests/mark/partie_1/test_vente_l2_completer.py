@@ -345,3 +345,24 @@ async def test_idees_sans_le_refuse_du_conseil_et_meilleure_vente_d_abord(essai_
     await AC.a_emporter(e)
     await e.tour("une margherita mega", ajouter=[MARGHERITA_MEGA])
     assert _idees(e) == ["Fanta Citron", "Orangina", "Coca-Cola"], _idees(e)
+
+
+def test_trous_de_vente_seule_source_des_trous():
+    """Piège 2 du lot 2 (geste 13 du lot 1 étendu) : ``trous_de_vente`` est la seule source des trous ; ``proposer_en_plus`` et ``proposition_en_plus(`` (l'ancienne
+    fonction d'un article) n'existent plus nulle part dans ``services`` ni ``db`` ; le moteur commun ne lit les trous que par la source."""
+    import re
+    from pathlib import Path
+
+    api = Path(__file__).resolve().parents[3]
+    morts, lecteurs = [], set()
+    for dossier in ("services", "db"):
+        for f in (api / dossier).rglob("*.py"):
+            texte = f.read_text(encoding="utf-8")
+            nom = f.relative_to(api).as_posix()
+            if re.search(r"proposer_en_plus|def proposition_en_plus|\.proposition_en_plus\(", texte):
+                morts.append(nom)
+            if re.search(r"trous_de_vente\(", texte):
+                lecteurs.add(nom)
+    assert not morts, morts
+    assert lecteurs == {"db/bases_clients/restauration_en_plus.py", "services/restauration/source_commande.py", "services/commande/source.py",
+                        "services/commande/moteur/proposition.py"}, sorted(lecteurs)
