@@ -348,17 +348,63 @@ def porte_les_chiffres(phrase: Any, attendus: Mapping[str, Any]) -> bool:
 
 def _porte_lu(phrase: str, attendus: Mapping[str, Any], invisible: str) -> bool:
     attendus = {k: _lu(v, invisible) if isinstance(v, str) else v for k, v in attendus.items()}
+    if _contredit(phrase, attendus):
+        return False
     return _porte(phrase, attendus) or _porte(_sans_virgule(phrase), {k: _sans_virgule(v) if isinstance(v, str) else v for k, v in attendus.items()})
 
 
+# Faibles 3 du lot 4 (coordinateur, 05/12 04 h 03) : la relecture exigée porte la valeur du CODE, jamais une autre du même genre. Une heure exigée
+# se porte par une heure dite (heures et minutes) ; toute autre heure de la phrase la contredit (Client « vers 19h45 », code à dix-neuf heures :
+# « à 19h45 » est retenue, la valeur dite par le client ne l'excuse pas). Un montant se porte par de l'argent ; un compte, par un nombre qui n'est
+# ni une heure ni une durée ; un autre compte de personnes le contredit. La lecture des heures est celle de la barrière (``_heures_dites_une_par_une``).
+_MOTS_D_UN_COMPTE_DE_GENS = frozenset({"personne", "personnes", "pers", "couvert", "couverts", "convive", "convives"})
+
+
+def _heures_de(texte: str, midi: bool = True) -> set[tuple[int, int]]:
+    """Les heures exactes (``large=False``) qu'une valeur exigée dit, dans toutes ses lectures ; sans « midi » ni « minuit » si ``midi`` est faux."""
+    def mots(lu: str) -> list[str]:
+        return _mots_d_heure(lu) if midi else _sans_midi_ni_minuit(_mots_d_heure(lu))
+
+    return set().union(*(heures(mots(lu), large=False) for lu in _lectures(texte)))
+
+
+def _heures_de_la_phrase(phrase: str) -> list[set[tuple[int, int]]]:
+    """Chaque heure dite en nombres dans la phrase (``_heures_dites_une_par_une``, toutes ses lectures), à part."""
+    return [dite for lu in _lectures(phrase) for dite in _heures_dites_une_par_une(lu) if dite]
+
+
+def _contredit(phrase: str, attendus: Mapping[str, Any]) -> bool:
+    """Vrai si la phrase porte une autre heure que l'heure exigée, ou un autre compte de personnes que celui exigé (``personnes``)."""
+    permises = set().union(*(_heures_de(str(v)) for v in attendus.values() if v is not None))
+    if permises and any(not dite & permises for dite in _heures_de_la_phrase(phrase)):
+        return True
+    comptes = {v for v, _ in valeurs(attendus.get("personnes"))} if attendus.get("personnes") is not None else set()
+    places, mots = valeurs_et_places(phrase)
+    return bool(comptes) and any(mots[fin + 1:fin + 2] and mots[fin + 1] in _MOTS_D_UN_COMPTE_DE_GENS and valeur not in comptes
+                                 for _, fin, valeur, genre in places if genre == "nombre")
+
+
+def _genre_lu(mots: list[str], fin: int, genre: str) -> str:
+    """Le genre d'une valeur lue à sa place : « argent », « duree » (suivie d'une unité d'heure ou de durée : « vingt minutes », « vingt heures ») ou « nombre »."""
+    if genre == "argent":
+        return genre
+    return "duree" if mots[fin + 1:fin + 2] and mots[fin + 1] in _UNITES_D_UNE_DUREE else "nombre"
+
+
 def _porte(phrase: Any, attendus: Mapping[str, Any]) -> bool:
-    dites = valeurs(phrase)
+    places, mots = valeurs_et_places(phrase)
+    dites = {valeur for _, _, valeur, _ in places}
+    lues = {(valeur, _genre_lu(mots, fin, genre)) for _, fin, valeur, genre in places}
+    heures_dites = set().union(*_heures_de_la_phrase(str(phrase)))
     net = norm(phrase)
     for attendu in attendus.values():
         if attendu is None or not str(attendu).strip():
             continue
-        voulues = valeurs(attendu)
-        if voulues and not all(v in {valeur for valeur, _ in dites} for v, _ in voulues):
+        voulues, mots_voulus = valeurs_et_places(attendu)
+        heure = _heures_de(str(attendu), midi=False)
+        if heure and not (heure & heures_dites and all(v in dites for _, _, v, _ in voulues)):
+            return False  # une heure exigée : dite comme heure, et ses nombres dits (jamais plus permissif qu'avant)
+        if not heure and not all((v, _genre_lu(mots_voulus, fin, g)) in lues for _, fin, v, g in voulues):
             return False
         if not voulues and norm(attendu) not in net:
             return False
