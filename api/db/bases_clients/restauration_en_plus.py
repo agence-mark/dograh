@@ -23,6 +23,9 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 
+from api.services.commande.briques.retrait_d_ingredient import options_retirables
+from api.services.commande.briques.taille_fixant_le_nombre import appliquer_les_quotas
+
 from api.db.bases_clients import remises_moteur as moteur
 from api.db.bases_clients.instantane import stable
 from api.db.bases_clients.restauration_carte import accord_du_produit, carte_du_restaurant, disponible_a, ruptures_du_restaurant
@@ -324,6 +327,25 @@ def _trou_gratuite(pan: _Panier) -> dict[str, Any] | None:
     return {**trou, "faits": {"manque_pour_la_livraison_offerte_dit": montant_en_lettres(manque)}} if trou else None
 
 
+def _la_ligne_tient_a_la_taille(pan: _Panier, produit: dict, haute: dict, ligne: dict) -> bool:
+    """Coordinateur 05/12 : les suppléments et les retraits de la ligne existent à la taille du dessus (options vendables, quotas de cette taille, ingrédients
+    retirables) ; sinon la taille ne se propose pas (un « oui » qui ne change rien n'existe pas)."""
+    groupes = appliquer_les_quotas([pan.groupes[g] for g in produit["groupes"] if g in pan.groupes and pan.groupes[g]["parent_option_id"] is None], haute)
+    pris: dict[str, int] = {}
+    for c in ligne.get("choix") or []:
+        if not isinstance(c, dict) or c.get("groupe") == LISTE_DES_FRAIS:
+            continue
+        code = c.get("option_code")
+        g = next((g for g in groupes if any(code in (o.get("code_caisse"), o.get("code")) and o.get("vendable", True) and not o.get("indisponible") for o in g["options"])), None)
+        if g is None:
+            return False
+        pris[g["id"]] = pris.get(g["id"], 0) + int(c.get("quantite") or 1)
+        if pris[g["id"]] > int(g["max"]) or int(c.get("quantite") or 1) > int(g.get("max_par_option") or g["max"]):
+            return False
+    retirables = {x["nom"] for x in produit.get("ingredients") or [] if x.get("retirable")} | set(options_retirables(groupes))
+    return all(r in retirables for r in ligne.get("retires") or [])
+
+
 def _taille_au_dessus(pan: _Panier, ligne: dict) -> dict[str, Any] | None:
     """La déclinaison de même type (taille, contenance) au rang suivant de la ligne, vendable, servie et plus chère ; ``None`` sinon."""
     trouve = pan.decl.get(ligne.get("code_caisse"))
@@ -337,6 +359,8 @@ def _taille_au_dessus(pan: _Panier, ligne: dict) -> dict[str, Any] | None:
     if not suivantes or _prix(suivantes[0], pan.mode) <= _prix(d, pan.mode):
         return None
     haute = suivantes[0]
+    if not _la_ligne_tient_a_la_taille(pan, produit, haute, ligne):
+        return None
     # Q-N17 (2) : l'idée porte l'ÉCART de prix (la taille du dessus moins la taille de la ligne), jamais le prix entier ; ``article`` et ``variante`` : de quoi
     # REMPLACER la ligne (la taille acceptée prend la place de la ligne, jamais un article de plus)
     return {"ref": produit["id"], "nom": f"{produit['nom']} {haute['nom']}", "code": haute["code_caisse"], "prix": _prix(haute, pan.mode) - _prix(d, pan.mode),
