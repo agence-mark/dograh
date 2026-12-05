@@ -16,6 +16,7 @@ Une phrase du modèle (``a_dire`` comprise) qui porte un autre chiffre n'est jam
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -42,7 +43,32 @@ RAPPEL_DU_CHIFFRE = (
 )
 CHIFFRE = re.compile(r"\d|€|\beuros?\b|centimes?", re.I)
 # L4-1, reprise 4 (coordinateur, 04/12 14 h 59) : un tiret typographique dans un nombre composé (« trente‑cinq ») se lit comme le trait d'union.
-_TIRETS_TYPOGRAPHIQUES = str.maketrans({c: "-" for c in "\u2010\u2011\u2012\u2013"})
+# Faibles du lot 4 (04/12 17 h 39) : le tiret long, la barre horizontale et le signe moins aussi (« trente—cinq », « trente−cinq ») ; entourés d'espaces, ils
+# séparent toujours (``_signe_lu`` : un trait d'union seul n'est pas collé à deux mots).
+_TIRETS_TYPOGRAPHIQUES = str.maketrans({c: "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"})
+# Faibles du lot 4 : les dizaines de Belgique et de Suisse sont des nombres (« septante minutes » : 70), lues sous la forme que ``forme`` sait lire.
+_DIZAINES_DU_NORD_ET_DE_L_EST = {"septante": "soixante-dix", "huitante": "quatre-vingts", "octante": "quatre-vingts", "nonante": "quatre-vingt-dix"}
+
+
+def _lu(texte: Any) -> str:
+    """Le texte sous la forme que la barrière lit, la même pour la phrase et pour ses sources (une seule norme) : tirets typographiques en trait
+    d'union, « septante », « huitante », « octante », « nonante » en dizaines lues, le « h » collé à un nombre détaché (« 11h-14h » : les valeurs 11
+    et 14, comme « 11 h - 14 h »). Lu mot à mot, sans expression régulière."""
+    texte = str(texte or "").translate(_TIRETS_TYPOGRAPHIQUES)
+    sortie: list[str] = []
+    mot: list[str] = []
+    for k, c in enumerate(texte + " "):
+        if c.isalpha():
+            mot.append(c)
+            continue
+        if mot:
+            lu = "".join(mot)
+            if lu in ("h", "H") and texte[k - 2:k - 1].isdigit():
+                lu = " h "  # « 11h-14h », « 19h30 » : le « h » seul collé à un nombre
+            sortie.append(_DIZAINES_DU_NORD_ET_DE_L_EST.get(lu.lower(), lu))
+            mot = []
+        sortie.append(c)
+    return "".join(sortie)[:-1]
 
 
 def a_un_chiffre(texte: Any) -> bool:
@@ -149,9 +175,9 @@ def chiffre_dans_la_phrase(texte: Any, fiches: Iterable[dict] = (), paroles: Ite
     sont dites sans être retenues (constat 0.1 du lot 7b). Une valeur dite avec ou sans virgule est la même (``_sans_virgule``) : la phrase n'est retenue que si ses deux lectures
     le sont (reprise R3 : « vingt-quatre, cinquante euros » face au total de vingt-quatre euros cinquante, le numéro dit sans ses virgules)."""
     fiches = list(fiches or ())
-    sources = [str(x).translate(_TIRETS_TYPOGRAPHIQUES) for x in (*(paroles or ()), *valeurs_des_faits(faits))]
+    sources = [_lu(x) for x in (*(paroles or ()), *valeurs_des_faits(faits))]
     sources += [x for x in map(_sans_virgule, sources) if x not in sources]
-    texte = str(texte or "").translate(_TIRETS_TYPOGRAPHIQUES)
+    texte = _lu(texte)
     return all(_retenue(t, fiches, sources) for t in dict.fromkeys((texte, _sans_virgule(texte))))
 
 
@@ -176,14 +202,33 @@ def _sans_midi_ni_minuit(mots: list[str]) -> list[str]:
 _SIGNES_LUS = frozenset("'’,;.!?:_")
 _MISE_EN_FORME = frozenset("*`~")
 _SEPARATION = " ; "
+# Faibles du lot 4 (04/12 17 h 39) : une phrase se lit de plusieurs façons, et la barrière juge chacune (une heure fausse dans l'une la retient) :
+# « telle_quelle » (la lecture d'avant), « effacee » (les caractères invisibles et les accents combinants effacés comme ``norm``, toute espace
+# insécable une espace, un signe collé entre deux lettres une espace : « heures:quinze », « dix-neuf+heures »), « espacee » (la même, mais un caractère
+# invisible est une espace : « heures<U+200B>quinze »). Une heure des sources, lue de l'une de ces façons, est connue.
+_LECTURES = ("telle_quelle", "effacee", "espacee")
 
 
-def _signe_lu(texte: str, k: int) -> str:
+def _signe_lu(texte: str, k: int, lecture: str = "telle_quelle") -> str:
     """Le signe ``texte[k]`` tel que la barrière le lit pour les heures : tel quel (lettre, chiffre, espace, apostrophe, ponctuation, « : », trait
-    d'union entre deux lettres ou chiffres) ; effacé (« * », « ` », « ~ » collés à la fin d'un mot : « *dix-neuf* heures ») ; une séparation sinon
-    (« ( », « / », « — », « … », et la mise en forme qui ouvre après une espace : « dix-neuf heures *15 minutes* » n'est pas 19 h 15)."""
+    d'union entre deux lettres ou entre deux chiffres) ; effacé (« * », « ` », « ~ » collés à la fin d'un mot : « *dix-neuf* heures ») ; une séparation
+    sinon (« ( », « / », « — », « … », un trait d'union entre une lettre et un chiffre : « 11h-14h » est 11 h puis 14 h, jamais 11 h 14, et la mise en
+    forme qui ouvre après une espace : « dix-neuf heures *15 minutes* » n'est pas 19 h 15). Hors de la lecture « telle_quelle », voir ``_LECTURES``."""
     c = texte[k]
-    if c.isalnum() or c.isspace() or c in _SIGNES_LUS or (c == "-" and texte[k - 1:k].isalnum() and texte[k + 1:k + 2].isalnum()):
+    avant, apres = texte[k - 1:k], texte[k + 1:k + 2]
+    if lecture != "telle_quelle":
+        if c.isspace():
+            return " "
+        categorie = unicodedata.category(c)
+        if categorie == "Mn" or (categorie == "Cf" and lecture == "effacee"):
+            return ""
+        if categorie == "Cf":
+            return " "
+        if avant.isalpha() and apres.isalpha() and (c == ":" or not (c.isalnum() or c in _SIGNES_LUS or c == "-")):
+            return " "
+    if c == "-" and avant.isalnum() and apres.isalnum():
+        return c if avant.isdigit() == apres.isdigit() else _SEPARATION
+    if c.isalnum() or c.isspace() or c in _SIGNES_LUS:
         return c
     debut = k
     while debut > 0 and texte[debut - 1] in _MISE_EN_FORME:
@@ -193,9 +238,14 @@ def _signe_lu(texte: str, k: int) -> str:
     return _SEPARATION
 
 
-def _sans_mise_en_forme(texte: str) -> str:
+def _sans_mise_en_forme(texte: str, lecture: str = "telle_quelle") -> str:
     texte = str(texte or "")
-    return "".join(_signe_lu(texte, k) for k in range(len(texte)))
+    return "".join(_signe_lu(texte, k, lecture) for k in range(len(texte)))
+
+
+def _lectures(texte: str) -> list[str]:
+    """Les lectures distinctes du texte (``_LECTURES``), mise en forme ôtée."""
+    return list(dict.fromkeys(_sans_mise_en_forme(texte, lecture) for lecture in _LECTURES))
 
 
 def _ici_ou_en_devant_une_heure(mots: list[str]) -> set[int]:
@@ -214,18 +264,18 @@ def _ici_ou_en_devant_une_heure(mots: list[str]) -> set[int]:
     return places
 
 
-def _mots_d_heure(texte: str) -> list[str]:
-    """La lecture des heures, la même pour la phrase du modèle et pour ses sources (une seule norme) : les mots du lecteur commun, la mise en forme
-    collée ôtée (``_sans_mise_en_forme``), et l'heure dite après « d'ici » ou « en » gardée comme une heure (``_ici_ou_en_devant_une_heure``)."""
-    mots = _mots_avec_les_petits_mots(_sans_mise_en_forme(texte), ponctuation=True)
+def _mots_d_heure(lu: str) -> list[str]:
+    """La lecture des heures, la même pour la phrase du modèle et pour ses sources (une seule norme) : les mots du lecteur commun d'une lecture du texte
+    (``_lectures`` : mise en forme collée ôtée), et l'heure dite après « d'ici » ou « en » gardée comme une heure (``_ici_ou_en_devant_une_heure``)."""
+    mots = _mots_avec_les_petits_mots(lu, ponctuation=True)
     places = _ici_ou_en_devant_une_heure(mots)
     return [("~" if k in places else m) for k, m in enumerate(mots)]
 
 
-def _heures_dites_une_par_une(texte: str) -> list[set[tuple[int, int]]]:
-    """Chaque heure dite EN NOMBRES, à part (« vingt heures, ou vingt heures dix » : deux heures), avec le lecteur commun (``forme.heures``, ses sens
-    compris). Un mot d'heure sans nombre (« ce soir », « tout à l'heure », « midi ») n'est pas une heure dite."""
-    mots = _sans_midi_ni_minuit(_mots_d_heure(texte))
+def _heures_dites_une_par_une(lu: str) -> list[set[tuple[int, int]]]:
+    """Chaque heure dite EN NOMBRES dans une lecture du texte, à part (« vingt heures, ou vingt heures dix » : deux heures), avec le lecteur commun
+    (``forme.heures``, ses sens compris). Un mot d'heure sans nombre (« ce soir », « tout à l'heure », « midi ») n'est pas une heure dite."""
+    mots = _sans_midi_ni_minuit(_mots_d_heure(lu))
     reperes = [i for i, m in enumerate(mots) if m.isdigit() and mots[i + 1:i + 2] == ["h"]]
     bornes = [0, *(i + 2 for i in reperes[:-1])], [*reperes[1:], len(mots)]
     return [heures(mots[debut:fin]) for debut, fin in zip(*bornes, strict=True)]
@@ -234,8 +284,8 @@ def _heures_dites_une_par_une(texte: str) -> list[set[tuple[int, int]]]:
 def heure_hors_des_sources(texte: str, sources: list[str]) -> bool:
     """P8 (coordinateur, 04/12 14 h 59) : une heure dite par le modèle est une heure des faits ou des paroles, heures ET minutes ; sinon la phrase est
     retenue. Ex. ``quand_dit`` « dix-neuf heures quarante-cinq » : « vers dix-neuf heures quinze » est retenue (avant, seul le 19 était jugé)."""
-    connues = set().union(*(heures(_mots_d_heure(s)) for s in sources))
-    return any(dite and not dite & connues for dite in _heures_dites_une_par_une(texte))
+    connues = set().union(*(heures(_mots_d_heure(lu)) for s in sources for lu in _lectures(s)))
+    return any(dite and not dite & connues for lu in _lectures(texte) for dite in _heures_dites_une_par_une(lu))
 
 
 def _retenue(texte: str, fiches: list, sources: list[str]) -> bool:
