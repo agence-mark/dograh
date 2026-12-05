@@ -399,7 +399,15 @@ async def test_ouverture_en_ce_moment_par_la_porte(essai_de, monkeypatch):
 async def test_heure_annoncee_par_la_porte(essai_de, monkeypatch):
     """V3 : « c'est prêt pour quand ? » : l'heure annoncée est calculée par le code (jamais le modèle), le panier ne change pas."""
     e, r = await _accueil(essai_de, monkeypatch, "heure_annoncee", {"mode_de_retrait": "emporter"})
-    assert r["statut"] == "LU" and r["faits"].get("heure_annoncee") and r["faits"].get("texte"), r
+    # Règle 2, TA-9 et TA-11 (fiche du temps d'attente, L4-5 ; INV-50, piège 5) : le fait ``texte`` (une phrase composée par le code) est retiré. Vérification de
+    # remplacement : les faits du délai sont le chiffre ``delai_minutes``, l'heure arrondie ``quand_dit``, ``delai_renseigne`` vrai et la consigne « environ » en
+    # ``a_faire`` ; ni ``texte`` ni ``minutes``.
+    from api.services.actions_communes import phrases_d_information as INFO
+
+    faits = r["faits"]
+    assert r["statut"] == "LU" and faits.get("heure_annoncee") and faits.get("delai_renseigne") is True, r
+    assert isinstance(faits.get("delai_minutes"), int) and faits["delai_minutes"] > 0 and str(faits.get("quand_dit") or "").strip(), r
+    assert not {"texte", "minutes"} & set(faits) and r.get("a_faire") == INFO.CONSIGNE_ESTIMATION, r
     assert not e.p["lignes"]
 
 

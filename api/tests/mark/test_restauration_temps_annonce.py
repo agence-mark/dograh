@@ -28,7 +28,7 @@ from api.db.bases_clients import annonce_heure as ah
 from api.db.bases_clients import horloge
 from api.db.bases_clients.restauration_carte import etat_combine
 from api.db.bases_clients.restauration_commande import enregistrer_commande
-from api.db.bases_clients.restauration_temps import PAS_DE_CHANGEMENT, annonce_pour, ecrire_temps, fin_du_service, temps_par_type
+from api.db.bases_clients.restauration_temps import PAS_DE_CHANGEMENT, annonce_pour, creneau_complet, ecrire_temps, fin_du_service, temps_par_type
 from api.tests.mark.test_base_client import base_essai, base_prete  # noqa: F401
 from api.tests.mark.test_restauration_classeur_carte import JEUDI_MIDI
 from api.tests.mark.test_restauration_classeur_commande import brouillon, commerce  # noqa: F401
@@ -171,9 +171,15 @@ async def test_la_capacite_n_est_plus_ajoutee_a_l_annonce_en_manuel(commerce):
 
 
 async def test_une_commande_annulee_ne_compte_plus_dans_la_capacite(commerce):
+    """Faible du lot 4 (rendu de L4-5) : depuis TA-3 et D6 d'Evan (l'attente de capacité hors de l'annonce en manuel), l'heure de ``b`` égale celle de ``a`` même si
+    l'annulée comptait encore : le test ne prouvait plus rien. Vérification de remplacement (règle 2) : la capacité se compte encore là où elle vit, au créneau voulu
+    (``creneau_complet``) : ``a`` remplit le quart, son annulation le libère ; et l'heure annoncée de ``b`` reste au chiffre (D6)."""
     await _reglage(commerce, emporter={"capacite_quart_heure": 1, "annonce": "heure_fixe"})
     a = await enregistrer_commande(commerce.c, commerce.a, brouillon(), "relu-1")
+    heure = a.faits["heure_annoncee"]
+    assert await creneau_complet(commerce.c, commerce.a, "emporter", heure) == heure + timedelta(minutes=10), "décor : a remplit le quart de 12 h 15"
     await commerce.c.execute("UPDATE mark.resto_commande SET statut = 'annulee' WHERE numero = $1::uuid", a.faits["numero"])
+    assert await creneau_complet(commerce.c, commerce.a, "emporter", heure) is None  # l'annulée ne compte plus
     b = await enregistrer_commande(commerce.c, commerce.a, brouillon(appel_id="appel-2"), "relu-2")
     assert b.faits["heure_annoncee"] == a.faits["heure_annoncee"]
 
@@ -185,8 +191,15 @@ async def test_la_capacite_d_un_type_ne_compte_pas_les_commandes_d_un_autre(comm
                                           paiement={"moyens": [{"moyen": "carte", "montant": 3270}]}), "relu-1",
     )
     assert liv.statut == "ENREGISTREE", liv  # la livraison occupe le quart de 12 h 30 (zone de 30 minutes), pas celui de l'emporter
+    # Faible du lot 4 (rendu de L4-5) : depuis TA-3 et D6 d'Evan, l'heure de l'emporter ne lit plus la capacité : l'attendu ci-dessous passait sans rien prouver.
+    # Vérification de remplacement (règle 2) : au créneau voulu (``creneau_complet``, qui compte encore la capacité), la livraison ne remplit pas le quart de
+    # l'emporter ; témoin : la même commande, du type de l'emporter, le remplit (seul le type change).
+    heure = liv.faits["heure_annoncee"]
+    assert await creneau_complet(commerce.c, commerce.a, "emporter", heure) is None
     emporter = await enregistrer_commande(commerce.c, commerce.a, brouillon(appel_id="appel-9"), "relu-2")
     assert emporter.faits["heure_annoncee"] == JEUDI_MIDI + timedelta(minutes=20)
+    await commerce.c.execute("UPDATE mark.resto_commande SET mode = 'emporter' WHERE numero = $1::uuid", liv.faits["numero"])
+    assert await creneau_complet(commerce.c, commerce.a, "emporter", heure) is not None
 
 
 # --------------------------------------------------------------------------- #

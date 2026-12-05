@@ -199,9 +199,10 @@ async def test_historique_pile_a_n_semaines(deux_sites):
 async def test_anciennete_survit_a_la_purge(deux_sites, base_prete):
     """Décision du coordinateur (04/12, « purge à 30 jours », Q-N7) : la purge de nuit efface le détail des commandes de plus de 30 jours ; l'ancienneté
     du restaurant se lit aussi dans ``resto_recap_jour`` (une ligne par jour, par site et par mode, gardée par la purge). Première commande purgée mais
-    récapitulatif ancien : la meilleure vente existe ; le récapitulatif d'un autre site, ou celui des réservations, n'ouvre rien."""
+    récapitulatif ancien : la meilleure vente existe. Le cloisonnement par site et l'écart des réservations sont prouvés par
+    ``test_anciennete_du_recapitulatif_cloisonnee`` (faible de L4-2, audit 3 : cette docstring les annonçait sans les vérifier)."""
     RV = _rv()
-    c, a, b = deux_sites
+    c, a, _b = deux_sites
     await poser(c, a, timedelta(days=40), [("VIEUX", 1)])  # la vraie première commande de a, que la purge va effacer
     await poser(c, a, timedelta(days=10), [("REGINA", 2)])
     with horloge.remplacer(base_prete, MOMENT):
@@ -308,3 +309,58 @@ async def test_reglage(deux_sites):
     finally:
         c.instantane = None
     assert await RV.meilleures_ventes(c, a, MOMENT) == {"MARGHE-S": 1, "REGINA": 9}  # hors d'un appel : relue
+
+
+# ---------------------------------------------------------------------------------------------------------------- faibles du lot 4 (L4-2, audit 1)
+
+
+async def test_commande_creee_apres_le_moment(deux_sites):
+    """Faible de L4-2 (audit 1) : une commande créée APRÈS ``moment`` (horloge passée en argument) ne compte pas ; la fenêtre finit à ``moment``."""
+    RV = _rv()
+    c, a, _b = deux_sites
+    await poser(c, a, ANCIENNE, [("VIEUX", 1)])
+    await poser(c, a, timedelta(days=1), [("REGINA", 1)])
+    await poser(c, a, -timedelta(hours=1), [("MARGHE-S", 7)])  # une heure après ``moment``
+    assert await RV.meilleures_ventes(c, a, MOMENT) == {"REGINA": 1}
+    assert await RV.meilleures_ventes(c, a, MOMENT + timedelta(hours=2)) == {"REGINA": 1, "MARGHE-S": 7}
+
+
+async def test_lue_une_fois_par_appel_et_par_moment(deux_sites):
+    """Faible de L4-2 (audit 1) : la lecture stable de l'appel est gardée par moment ; un autre ``moment`` sous le même instantané n'est jamais servi
+    avec le résultat d'un autre (la clé portait le seul établissement)."""
+    RV = _rv()
+    c, a, _b = deux_sites
+    await poser(c, a, timedelta(weeks=3), [("VIEUX", 1)])  # l'historique a 3 semaines à ``moment``, 5 deux semaines plus tard
+    await poser(c, a, timedelta(days=1), [("REGINA", 4)])
+    c.instantane = Instantane(a)
+    try:
+        assert await RV.meilleures_ventes(c, a, MOMENT) == {}
+        assert await RV.meilleures_ventes(c, a, MOMENT + timedelta(weeks=2)) == {"REGINA": 4}
+        await poser(c, a, timedelta(hours=1), [("REGINA", 9)])
+        assert await RV.meilleures_ventes(c, a, MOMENT) == {}  # même moment : la lecture gardée
+    finally:
+        c.instantane = None
+
+
+def test_un_code_en_double_dans_un_produit_compte_une_fois():
+    """Faible de L4-2 (audit 1) : un même ``code_caisse`` porté deux fois par les déclinaisons d'un produit ne double pas ses ventes ; la regina (5)
+    passe devant la margherita (3 ventes du code « MARGHE », pas 6)."""
+    carte = {"produits": [
+        {"id": "P-MARGHE", "categorie_id": "pizzas", "declinaisons": [{"id": "m1", "code_caisse": "MARGHE"}, {"id": "m2", "code_caisse": "MARGHE"}]},
+        {"id": "P-REGINA", "categorie_id": "pizzas", "declinaisons": [{"id": "r1", "code_caisse": "REGINA"}]},
+    ]}
+    assert _rv().gagnants_par_categorie(carte, {"MARGHE": 3, "REGINA": 5}) == {"P-REGINA"}
+
+
+def test_un_code_partage_par_deux_produits_compte_pour_le_premier():
+    """R-G (3) appliquée en attendant Pierre (coordinateur, 05/12 03 h) : un même ``code_caisse`` porté par deux produits compte pour le premier dans l'ordre de la
+    carte (comme une égalité, D3), jamais pour les deux. Client « Qu'est-ce qui marche le mieux ? » / Agent « La regina. » : la même vente ne fait plus deux gagnants."""
+    def produit(ref, categorie, *codes):
+        return {"id": ref, "categorie_id": categorie, "declinaisons": [{"id": f"{ref}-{i}", "code_caisse": c} for i, c in enumerate(codes)]}
+
+    # Deux catégories : le second produit n'a que le code partagé, il n'a aucune vente à lui
+    carte = {"produits": [produit("P-REGINA", "pizzas", "X"), produit("P-MENU", "menus", "X")]}
+    assert _rv().gagnants_par_categorie(carte, {"X": 5}) == {"P-REGINA"}
+    # Même catégorie : la calzone n'a que ses 3 ventes à elle (pas 3 + 5), la regina (5) gagne
+    carte = {"produits": [produit("P-REGINA", "pizzas", "X"), produit("P-CALZONE", "pizzas", "X", "Y")]}
+    assert _rv().gagnants_par_categorie(carte, {"X": 5, "Y": 3}) == {"P-REGINA"}
