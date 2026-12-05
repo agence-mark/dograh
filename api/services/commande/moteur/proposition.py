@@ -211,6 +211,14 @@ async def idees_pour_combler(source: Source, p: dict[str, Any], regles: Reglages
     return [{"nom": i["nom"], "phrase": i.get("phrase"), "du_moment": bool(i.get("du_moment"))} for i in trou["idees"]]
 
 
+async def avec_les_idees_du_minimum(source: Source, p: dict[str, Any], regles: Reglages, chiffre: Resultat, appel_id: str | None) -> Resultat:
+    """L4-8 : sous le minimum, le chiffrage gagne ``idees_pour_combler`` (un fait de plus, aucune question ouverte) ; sinon il reste tel quel."""
+    if chiffre.statut != "MINIMUM_NON_ATTEINT":
+        return chiffre
+    idees = await idees_pour_combler(source, p, regles, chiffre, appel_id=appel_id)
+    return Resultat(chiffre.statut, {**chiffre.faits, "idees_pour_combler": idees}, chiffre.suggestion, chiffre.manque) if idees else chiffre
+
+
 async def sous_total_du_panier(source: Source, p: dict[str, Any], regles: Reglages) -> int | None:
     """Le sous-total chiffré du panier (``None`` : le chiffrage ne le dit pas)."""
     valeur = (await chiffrer_le_panier(source, p, regles)).faits.get("sous_total")
