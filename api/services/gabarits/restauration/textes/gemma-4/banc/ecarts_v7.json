@@ -248,6 +248,21 @@
     "description": "Vrai si elle se dit pressée ou refuse sèchement une proposition (« non non, juste ça »)."
    },
    "ou": "case presse de la fiche de la commande (module vente additionnelle, décision 11 d'Evan : le modèle signale, le code décide ; version 7 seulement ; cachée sans lignes, et sur une commande enregistrée ou reprise : aucune vente n'y est posée, C8)"
+  },
+  {
+   "n": "M2-conseil",
+   "apres": "la_liste",
+   "quand": [
+    "sujet",
+    "article",
+    "a_eviter"
+   ],
+   "case": "conseil",
+   "schema": {
+    "type": "boolean",
+    "description": "Vrai si elle hésite ou veut un conseil."
+   },
+   "ou": "case conseil de l'outil lire de la commande (moteur, conseil au client qui hésite, D2 du 30/11)"
   }
  ],
  "cases_decrites": [

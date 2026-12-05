@@ -206,22 +206,26 @@ class _Metier:
     - ``faits_a_donner(ctx, source, p, regles, retour)`` : les faits connus de l'appel que le code donne au modèle dans le retour de la fiche ;
     - ``noter_les_faits_donnes(p)`` : les faits que ``faits_a_donner`` a rendus sont notés « donnés », une fois que la parole a choisi un mode où le modèle les reçoit ;
     - ``voir_un_article(source, p, regles, article, a_eviter, *, contient, rubrique, regime, la_liste)`` : ``lire`` d'un article ou d'une recherche dans la carte, selon les
-      cases que le modèle a remplies (lot 9b) ; les cases arrivent telles quelles, aucun mot n'en est lu pour choisir."""
+      cases que le modèle a remplies (lot 9b) ; les cases arrivent telles quelles, aucun mot n'en est lu pour choisir ;
+    - ``conseiller(source, p, regles, *, rubrique, a_eviter, autres)`` : ``lire`` avec la case ``conseil`` (L4-9, le client qui hésite) : des faits, jamais une phrase."""
 
     prealable: Any = None
     faits_a_donner: Any = None
     noter_les_faits_donnes: Any = None
     voir_un_article: Any = None
+    conseiller: Any = None
 
 
 METIER = _Metier()
 
 
-def enregistrer_metier(*, prealable: Any = None, faits_a_donner: Any = None, noter_les_faits_donnes: Any = None, voir_un_article: Any = None) -> None:
+def enregistrer_metier(*, prealable: Any = None, faits_a_donner: Any = None, noter_les_faits_donnes: Any = None, voir_un_article: Any = None,
+                       conseiller: Any = None) -> None:
     """La SEULE écriture de ``METIER`` : le module du métier s'inscrit ici au démarrage de chaque processus qui joue des appels (``modules/crochets.au_demarrage``), jamais par un
     effet d'import. Sans argument : plus aucun métier branché (un essai du moteur commun seul)."""
     METIER.prealable, METIER.faits_a_donner = prealable, faits_a_donner
     METIER.noter_les_faits_donnes, METIER.voir_un_article = noter_les_faits_donnes, voir_un_article
+    METIER.conseiller = conseiller
 
 
 async def prealable_du_metier(source: Source, p: dict[str, Any], regles: Reglages) -> Resultat | None:

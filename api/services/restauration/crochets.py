@@ -63,13 +63,14 @@ def inscrire() -> None:
     from api.services.restauration.carte_et_allergenes import (
         allergie_de_la_commande as allergie,
     )
-    from api.services.restauration.carte_et_allergenes import voir_un_article
+    from api.services.restauration.carte_et_allergenes import conseil, voir_un_article
 
     enregistrer_metier(
         prealable=allergie.allergie_sans_reponse,
         faits_a_donner=allergie.poser_les_faits_de_l_allergie,
         noter_les_faits_donnes=allergie.noter_les_faits_a_dire,
         voir_un_article=voir_un_article.voir_produit,
+        conseiller=conseil.conseiller,
     )
     # Lot 8c-2 (106) : les sources du classeur (commande, réservation) s'inscrivent ici, au démarrage, et non plus à l'import d'un connecteur.
     for nom in ("source_commande", "source_reservation"):

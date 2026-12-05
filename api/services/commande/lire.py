@@ -35,13 +35,19 @@ def cases_de_la_lecture(arguments: dict[str, Any]) -> dict[str, Any]:
         return str(arguments.get(cle) or "").strip() or None
 
     return {"article": texte("article"), "a_eviter": texte("a_eviter"), "contient": texte("contient"), "rubrique": texte("rubrique"), "regime": texte("regime"),
-            "la_liste": arguments.get("la_liste") is True}
+            "la_liste": arguments.get("la_liste") is True, "conseil": arguments.get("conseil") is True}
 
 
 async def _resultat_de_la_lecture(source: Any, copie: dict[str, Any], regles: Any, sujet: str, cases: dict[str, Any], appel_id: str | None):
     if sujet in SUJETS_DU_PANIER:
         return await moteur.voir_commande(source, copie, regles)
     if sujet in SUJETS_DE_LA_CARTE:
+        if cases["conseil"]:  # CO-2 : la case ``conseil`` (L4-9) ; le métier répond, le moteur n'a que le crochet
+            conseiller = moteur.METIER.conseiller
+            if conseiller is None:
+                return Resultat("INDISPONIBLE", {}, "")
+            return await conseiller(source, copie, regles, rubrique=cases["rubrique"], a_eviter=cases["a_eviter"],
+                                    autres=[c for c in ("article", "contient", "regime", "la_liste") if cases[c]])
         if not cases["article"] and not any(cases[c] for c in CASES_DE_RECHERCHE) and (sujet == "carte" or cases["rubrique"]):
             return await moteur.voir_la_carte(source, copie, regles, rubrique=cases["rubrique"])  # « carte » ou une rubrique seule : ses rubriques, jamais une erreur
         voir = moteur.METIER.voir_un_article
