@@ -195,11 +195,14 @@ async def offres_a_portee(
             continue
         dans = _cible(offert, carte)
         propositions = _candidats(carte, ruptures, mode, dans) if dans else []
+        achats = _cible(perimetre, carte) if etat == "presque" else set()
         sortie.append(
             {
                 "ref": r["ref"] or str(r["id"]), "nom": r["nom"], "phrase": r["phrase"], "etat": etat, "manque": manque,
                 "offerts_a_prendre": a_prendre if etat == "atteinte" else y,
                 "proposition": propositions[0] if propositions else None, "choix": [p["nom"] for p in propositions[:combien]],
+                # Q-N14 (R-G 3 de L4-7) : presque atteinte, ce qui la débloque (les articles achetés qui manquent), dans l'ordre de C4
+                "pour_l_atteindre": _candidats(carte, ruptures, mode, achats)[:combien] if achats else [],
             }
         )
     return sortie
@@ -375,13 +378,20 @@ def _trou_supplement(pan: _Panier) -> dict[str, Any] | None:
 
 
 async def _trou_offre(connexion: asyncpg.Connection, etablissement_id: int, pan: _Panier, moment: datetime, quand: str) -> dict[str, Any] | None:
-    """C11 : l'offre atteinte (son article offert pas encore au panier), famille *proposer* : posée dès qu'elle est à portée, elle remplace la question de fin.
+    """C11 : l'offre atteinte (son article offert pas encore au panier), sinon presque atteinte (ce qui la débloque), famille *proposer* : posée dès qu'elle est à portée, elle remplace la question de fin.
     Jugée au moment de la commande (C29 : l'heure voulue si elle est planifiée)."""
-    for offre in await offres_a_portee(connexion, etablissement_id, pan.mode, pan.lignes, moment):
+    offres = await offres_a_portee(connexion, etablissement_id, pan.mode, pan.lignes, moment)
+    for offre in offres:
         if offre["etat"] == "atteinte" and offre["proposition"]:
             idee = {**_idee(offre["proposition"]), "offerte": True, "prix": None}
             trou = _trou(PROPOSER, "offre", quand, [idee])
             return {**trou, "offre": {"ref": offre["ref"], "nom": offre["nom"], "phrase": offre["phrase"]}, "choix": offre["choix"]}
+    for offre in offres:
+        # Q-N14 (R-G 3 de L4-7, C11 précisé) : presque atteinte : les idées sont les articles qui la débloquent (payants) ; sans idée nommée, la question reste
+        idees = [_idee(c) for c in offre.get("pour_l_atteindre") or [] if c["ref"] not in pan.exclues]
+        trou = _trou(PROPOSER, "offre", quand, idees) if offre["etat"] == "presque" else None
+        if trou is not None:
+            return {**trou, "offre": {"ref": offre["ref"], "nom": offre["nom"], "phrase": offre["phrase"]}}
     return None
 
 

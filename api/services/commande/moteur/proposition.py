@@ -178,13 +178,14 @@ async def proposer_un_article_en_plus(source: Source, p: dict[str, Any], regles:
     trou = _premier_trou(p, regles, trous)
     if trou is None:
         return None
-    offerte = trou["geste"] == "offre"
-    if offerte and J.une_fois(p, cle_de_la_remise(trou["offre"]["ref"])):
+    offerte = trou["geste"] == "offre" and all(i.get("offerte") for i in trou["idees"])  # Q-N14 : une offre presque atteinte propose des articles payants
+    if trou["geste"] == "offre" and J.une_fois(p, cle_de_la_remise(trou["offre"]["ref"])):
         p["mentions_de_remise"] = p.get("mentions_de_remise", 0) + 1
     idees = [{"ref": i.get("ref"), "nom": i["nom"], "code": i.get("code"), "prix": None if offerte else i.get("prix"), "offerte": offerte,
               **({"composition": i["composition"]} if i.get("composition") else {})} for i in trou["idees"]]
     p["proposition_en_plus"] = {"famille": trou["famille"], "geste": trou["geste"], "quand": trou.get("quand"), "idees": idees,
-                                "cibles": _cibles(p, trou.get("cibles") or []), "sur_l_une_des": bool(trou.get("sur_l_une_des")), "offre": trou.get("offre")}
+                                "cibles": _cibles(p, trou.get("cibles") or []), "sur_l_une_des": bool(trou.get("sur_l_une_des")), "offre": trou.get("offre"),
+                                "lignes_avant": [l.get("n") for l in p.get("lignes") or []]}
     sous_total = int(chiffre.faits.get("sous_total") or 0)
     noter_la_famille(p, trou["famille"], trou["geste"], [i["ref"] for i in idees if i.get("ref") is not None], sous_total)
     await tracer_la_proposition(source, appel_id, trou["famille"], trou["geste"], [{"ref": i["ref"], "nom": i["nom"]} for i in idees], sous_total)

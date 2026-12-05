@@ -70,7 +70,7 @@ async def test_offre_presque_atteinte_propose_ce_qui_la_debloque(essai_de):
     proposee = e.p.get("proposition_en_plus") or {}
     assert proposee.get("geste") == "offre" and proposee.get("famille") == "proposer", (proposee, r)
     idees = proposee["idees"]
-    assert idees and all(not i["offerte"] and i["prix"] for i in idees) and r["faits"]["vente"]["offre"] == "Remise DEUX-UNE", (idees, r["faits"])
+    assert idees and all(not i["offerte"] and i["prix"] for i in idees) and r["resultats"][-1]["faits"]["vente"]["offre"] == "Remise DEUX-UNE", (idees, r)
     assert {i["nom"] for i in idees} <= {"Margherita", "Regina", "4 Formaggi", "Capre e Miel", "Calzone", "Mediterraneo", "Napoli"}, idees
     q = _q(e)
     await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
