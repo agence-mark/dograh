@@ -55,3 +55,23 @@ async def test_la_formule_ne_vise_jamais_une_boisson_un_dessert_ou_un_accompagne
     await AC.premier_article(temoin)
     chiffre = await moteur.chiffrer_le_panier(temoin.source, temoin.p, moteur.Reglages())
     assert "formule" in [t["geste"] for t in await temoin.source.trous_de_vente(temoin.p["mode"], chiffre.faits["lignes"], "article")]
+
+
+async def test_offre_presque_atteinte_propose_ce_qui_la_debloque(essai_de):
+    """R-G 3 (C11 précisé) : « deux pizzas achetées, une boisson offerte », Client « Une margherita mega. » : l'offre est presque atteinte ; la question de vente (famille
+    *proposer*, geste offre) a pour idées les pizzas qui la débloquent, payantes, et le nom de l'offre ; « Oui. » sans pizza nommée : rien n'est pris, la question reste."""
+    from api.tests.mark.test_restauration_remises_classeur import _poser
+
+    e = await essai_de()
+    await _poser(e.monde.c, e.monde.a, "DEUX-UNE", "x_achetes_y_offert", {"achetes": 2}, {"offerts": 1, "perimetre_offert": {"categories": ["boissons"]}},
+                 {"categories": ["pizzas-tomate"]})
+    await AC.a_emporter(e)
+    r = await e.tour("une margherita mega", ajouter=[{"article": "margherita", "quantite": 1, "variante": "Mega"}])
+    proposee = e.p.get("proposition_en_plus") or {}
+    assert proposee.get("geste") == "offre" and proposee.get("famille") == "proposer", (proposee, r)
+    idees = proposee["idees"]
+    assert idees and all(not i["offerte"] and i["prix"] for i in idees) and r["faits"]["vente"]["offre"] == "Remise DEUX-UNE", (idees, r["faits"])
+    assert {i["nom"] for i in idees} <= {"Margherita", "Regina", "4 Formaggi", "Capre e Miel", "Calzone", "Mediterraneo", "Napoli"}, idees
+    q = _q(e)
+    await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
+    assert len(e.p["lignes"]) == 1 and _q(e).get("id") == q["id"], (e.p["lignes"], _q(e))
