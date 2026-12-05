@@ -92,6 +92,12 @@ def bruler_le_numero(p: dict[str, Any], question_id: Any) -> None:
     conversation[CLE_DU_PROCHAIN] = max(int(conversation.get(CLE_DU_PROCHAIN) or 1), int(suite) + 1)
 
 
+def numero_deja_donne(p: dict[str, Any], question_id: Any) -> bool:
+    """Q-N14 (1) (L4-rouges-3) : ce numéro a été donné à une question de l'appel (``numero``) : une réponse qui le cite est périmée (la fiche redite). Un numéro jamais donné
+    (« Q-99 », ou seulement brûlé par un refus) ne l'est pas."""
+    return str(question_id or "") in {f"{PREFIXE_DU_NUMERO}{n}" for n in (CONV.de(p).get(CLE_DES_NUMEROS) or {}).values()}
+
+
 def _meme_question(a: dict[str, Any], b: dict[str, Any]) -> bool:
     """C7 B3 (refus 11) : deux questions sont la même par leur structure (``CONV.identite_de_la_question``, hors numéro), jamais par leur texte, vide quand le modèle la dit."""
     return CONV.identite_de_la_question({**a, "id": None}) == CONV.identite_de_la_question({**b, "id": None})

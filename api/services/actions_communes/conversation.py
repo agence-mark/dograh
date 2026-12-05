@@ -48,5 +48,5 @@ def identite_de_la_question(q: dict[str, Any] | None) -> tuple[Any, ...]:
         return ()  # un dossier vide n'est pas une question (RC6, clôture lot 4 : sinon « aucune question » comptait comme la même question redite)
     candidats = tuple(str(c.get("libelle")) if isinstance(c, dict) else str(c) for c in q.get("candidats_par_identifiant") or q.get("candidats_dits") or q.get("choix") or [])
     objet = (q.get("article_en_question"), q.get("article_propose"), q.get("heure_dite") or q.get("heure"), candidats, q.get("texte") if q.get("type") in QUESTIONS_DITES_PAR_LE_CODE else None, q.get("jeton"),
-             q.get("groupe_id") or q.get("groupe"))
+             q.get("groupe_id") or q.get("groupe"), q.get("geste"))  # L4-rouges-3 : une proposition à plusieurs idées a pour objet son geste de vente (boisson, fin…)
     return (q.get("id"), q.get("type"), objet)

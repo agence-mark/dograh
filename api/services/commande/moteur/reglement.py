@@ -208,7 +208,9 @@ def poser_la_relecture(source: Source, p: dict[str, Any], chiffre: Resultat) -> 
     tombees = remises_tombees((p.get(ETAPE.CLE_DE_LA_REPRISE) or {}).get("remises"), chiffre)
     if tombees:
         faits["remise_ne_s_applique_plus"] = tombees
-    if avant and p.get("derniere_lecture_mode") == p["mode"]:
+    # L4-rouges-3 : une relecture entière pas encore entendue (posée plus tôt dans la même fiche : « non merci » à la question de fin, puis « c'est tout ») se repose entière
+    jamais_entendue = (p.get("relecture") or {}).get("motif_du_total") == TOTAL_RELECTURE and not relecture_entendue(p)
+    if avant and p.get("derniere_lecture_mode") == p["mode"] and not jamais_entendue:
         changes = _ce_qui_a_change(avant, maintenant)
         if p.get("heure_voulue_dite") and p.get("heure_voulue_dite") != p.get("derniere_lecture_heure"):
             changes.append({"geste": HEURE, "heure": p["heure_voulue_dite"]})  # B3 (RC10) : l'heure fait partie de la relecture ; changée, elle se redit
