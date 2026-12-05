@@ -1073,6 +1073,19 @@ async def _lire_puis_mener(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execut
 
 # --------------------------------------------------------------------------- 1. lire
 
+def _ecarter_la_reponse_perimee(p: dict[str, Any], fiche: dict[str, Any], question: dict[str, Any] | None, deja: dict | None) -> tuple[dict[str, Any], dict | None]:
+    """Q-N14 (R-G 1 de L4-7, appliquée en attendant Pierre) : une réponse dont l'identifiant n'est pas celui de la question en attente (une question qui n'est plus posée,
+    la fiche redite) est écartée SEULE (B1), AVANT le contrôle de forme : sa sous-case qui n'a pas d'objet devant la question d'aujourd'hui (``sens`` devant une étape) ne
+    fait plus refuser toute la fiche ; le reste est lu."""
+    if deja is not None or not isinstance(fiche.get("reponse"), dict) or not question:
+        return fiche, deja
+    perimee = RC.question_inconnue(fiche, question)
+    if perimee is None:
+        return fiche, deja
+    RC.bruler_le_numero(p, fiche["reponse"].get("question_id"))  # Q1 (b) : le numéro d'une réponse refusée n'est jamais redonné
+    return {k: v for k, v in fiche.items() if k != "reponse"}, perimee
+
+
 async def _lire_les_cases(ctx: Any, p: dict[str, Any], regles: Any, source: Any, fiche: dict[str, Any]):
     """La fiche entière : lisible, cases montrées dans ce tour (D52), bons types, réponse attendue, bonne question. Rend ``(fiche, réponse écartée, case écartée,
     refus entier, cases des lignes lues sous condition)``."""
@@ -1106,6 +1119,7 @@ async def _lire_les_cases(ctx: Any, p: dict[str, Any], regles: Any, source: Any,
         if reponse_ecartee is not None:
             RC.bruler_le_numero(p, fiche["reponse"].get("question_id"))  # Q1 (b) : le numéro d'une réponse refusée n'est jamais redonné
         fiche = {k: v for k, v in fiche.items() if k != "reponse"}
+    fiche, reponse_ecartee = _ecarter_la_reponse_perimee(p, fiche, question, reponse_ecartee)
     fiche, case_ecartee, entier = B.ecarter_les_cases_sans_objet(fiche, montrees)  # B4 (M9 ; RC2 : l'article dit avec elle n'est plus perdu)
     if non_a_autre_chose and entier is None:
         fiche["c_est_tout"] = True  # DC6 (Evan, 22/11) : « Non merci » à « autre chose ? » (la question du modèle, pas du registre) = la fin de la prise de commande

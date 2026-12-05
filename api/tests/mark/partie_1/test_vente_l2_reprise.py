@@ -33,5 +33,5 @@ async def test_une_reponse_perimee_rejouee_est_ecartee_seule(essai_de):
     await e.tour("une margherita et une regina, oui", **fiche)
     assert _q(e).get("type") == "etape", _q(e)
     r = await e.tour("une margherita et une regina, oui", **fiche)
-    assert "case_sans_objet" not in _raisons(r) and "question_inconnue" in _raisons(r), r
-    assert "fiche_identique_au_tour_d_avant" in _raisons(r), r
+    assert "case_sans_objet" not in _raisons(r) and r.get("raison") == "fiche_identique_au_tour_d_avant", r
+    assert "reponse" in (r.get("faits") or {}).get("cases_non_prises", []) or "question_inconnue" in _raisons(r), r  # la réponse périmée : écartée seule, et dite
