@@ -89,7 +89,7 @@ async def test_echelle_meilleure_vente_puis_du_moment():
     assert noms(r) == ["Bacon", "Veggie"], r
     r = await conseil([art("a", "Classic"), art("b", "Bacon", du_moment={"renseigne": False}), art("d", "Cheese", du_moment={"renseigne": True, "texte_du_jour": "au bleu"})],
                       rubrique="Burgers")
-    assert noms(r) == ["Cheese"] and r["faits"]["conseils"][0]["du_moment"] == "au bleu", r  # le texte du jour tel que saisi ; l'échelle n'a qu'un plat (CO-5)
+    assert noms(r) == ["Cheese", "Classic"] and r["faits"]["conseils"][0]["texte_du_moment"] == "au bleu", r  # le texte du jour tel que saisi ; complété (R-G 1)
 
 
 @pytest.mark.parametrize("cas", ["rupture", "non_vendable", "hors_plage"])
@@ -98,7 +98,7 @@ async def test_rupture_sautee(cas):
     coeur = art("a", "Bacon", coeur=True, **({"indisponible": {"jusqu_a": "11:00"}} if cas == "hors_plage" else {}))
     articles = [art("b", "Classic"), art("c", "Veggie", meilleure_vente=True)] + ([] if cas != "hors_plage" else [coeur])
     r = await conseil(articles, rubrique="Burgers")
-    assert noms(r) == ["Veggie"], r  # l'échelle (CO-5) : la meilleure vente seule, le cœur sauté n'est pas remplacé par un plat hors échelle
+    assert noms(r) == ["Veggie", "Classic"], r  # le cœur sauté ; l'échelle n'a qu'un plat, complété du premier plat permis de sa rubrique (coordinateur 05/12, R-G 1)
 
 
 async def test_question_sur_les_rubriques():
@@ -161,6 +161,15 @@ async def test_refus_et_redite():
     assert noms(await conseil(articles, p, rubrique="Desserts")) == ["Tiramisu", "Panna cotta"]  # la demande se compte par rubrique
 
 
+async def test_plats_epuises_sans_allergie():
+    """R-G 2 (coordinateur 05/12) : tout a été proposé et aucune allergie en jeu : ``tout_lire_possible``, jamais « je ne peux pas le garantir » (réservé à l'allergie)."""
+    p = P.nouveau()
+    articles = [art("a", "Classic"), art("b", "Bacon")]
+    assert noms(await conseil(articles, p, rubrique="Burgers")) == ["Classic", "Bacon"]
+    r = await conseil(articles, p, rubrique="Burgers")
+    assert r["faits"].get("tout_lire_possible") is True and not noms(r) and r.get("a_faire") == INFO.CONSIGNE_TOUT_LIRE, r
+
+
 async def test_cases_incompatibles():
     """C14 : ``conseil`` avec ``article`` (ou contient, regime, la_liste) pose deux questions : ``cases_incompatibles``, aucun plat."""
     for autre in ({"article": "Bacon"}, {"contient": "bacon"}, {"regime": "halal"}, {"la_liste": True}):
@@ -181,11 +190,11 @@ def _cles(valeur: Any):
 async def test_que_des_faits():
     """C15 : aucune phrase composée par le code ; sans description, ``description`` vaut ``None`` (jamais ``""``) ; un plat du moment sans texte vaut ``False``."""
     r = await conseil([art("a", "Classic", description=""), art("b", "Bacon", du_moment={"renseigne": False}, coeur=True)], rubrique="Burgers")
-    assert not {"texte", "phrase"} & set(_cles(r["faits"])), r
+    assert not {"texte", "phrase"} & set(_cles(r["faits"])), r  # ``texte_du_moment`` est un autre nom, un fait saisi
     par_nom = {c["nom"]: c for c in r["faits"]["conseils"]}
     assert par_nom["Classic"]["description"] is None and par_nom["Bacon"]["description"] is None, r
-    assert par_nom["Bacon"]["du_moment"] is False and par_nom["Classic"]["du_moment"] is False, r
-    assert set(par_nom["Bacon"]) == {"nom", "description", "coeur", "meilleure_vente", "du_moment"}, r  # CO-8
+    assert par_nom["Bacon"]["texte_du_moment"] is False and par_nom["Classic"]["texte_du_moment"] is False, r
+    assert set(par_nom["Bacon"]) == {"nom", "description", "coeur", "meilleure_vente", "texte_du_moment"}, r  # CO-8 ; ``du_moment`` garde son sens côté vente (R-G 4)
 
 
 async def test_lire_route_le_conseil(monkeypatch):
@@ -268,12 +277,12 @@ async def test_carte_d7(commerce):
     with horloge.remplacer(commerce.base, JEUDI_MIDI):
         avant = await lire(source, P.nouveau(), None, {"sujet": "carte", "rubrique": "Desserts"})
         liste = avant["faits"]["rubriques"][0]["articles"]
-        assert len(liste) > 1 and "coeurs" not in avant["faits"], avant  # sans cœur, la carte est inchangée (D7 : rien à mettre en avant)
+        assert len(liste) > 1 and "coeurs" not in avant["faits"]["rubriques"][0], avant  # sans cœur, la carte est inchangée (D7 : rien à mettre en avant)
         dernier = next(a for a in (await source.catalogue("emporter"))["articles"] if a["nom"] == liste[-1])
         await _coeur(commerce, dernier["id"])
         r = await lire(source, P.nouveau(), None, {"sujet": "carte", "rubrique": "Desserts"})
-    assert r["faits"]["rubriques"][0]["articles"][0] == liste[-1] and r["faits"]["coeurs"] == [liste[-1]], r
-    assert "meilleures_ventes" not in r["faits"], r
+    assert r["faits"]["rubriques"][0]["articles"][0] == liste[-1] and r["faits"]["rubriques"][0]["coeurs"] == [liste[-1]], r  # par rubrique (R-G 3)
+    assert "meilleures_ventes" not in r["faits"]["rubriques"][0] and "coeurs" not in r["faits"], r
     assert INFO.CONSIGNE_MIS_EN_AVANT in r["a_faire"] and INFO.CONSIGNE_QUELQUES_NOMS in r["a_faire"], r  # les deux consignes, aucune écrasée (CO-10)
 
 
