@@ -277,3 +277,15 @@ async def test_taille_acceptee_garde_les_supplements_et_la_quantite(essai_de):
     [ligne] = e.p["lignes"]
     assert (ligne["nom"], ligne["quantite"]) == ("Margherita Mega", 3), e.p["lignes"]
     assert any("jambon" in str(c).lower() for c in ligne["choix"]), ligne  # les suppléments gardés
+
+
+async def test_minimum_non_comble_ne_lie_aucun_montant(essai_de):
+    """E26, cas « non » : Client « Une margherita en livraison. » / Agent « Il vous manque trente-neuf euros dix : un Coca et un flan ? » / Client « Non, juste une
+    margherita de plus. » : le panier reste sous le minimum, le minimum est redit sans nouvelle idée, et la trace ne porte ni montant ni commande (rien n'est lié)."""
+    e = await _en_livraison_sous_le_minimum(essai_de)
+    assert (await moteur.finaliser(e.source, e.p, moteur.Reglages(), _appelant(e))).faits["idees_pour_combler"]
+    await e.tour("juste une de plus", ajouter=[PIZZA])
+    suite = await moteur.finaliser(e.source, e.p, moteur.Reglages(), _appelant(e))
+    assert suite.statut == "MINIMUM_NON_ATTEINT" and "idees_pour_combler" not in suite.faits, suite
+    [vente] = [dict(v) for v in await e.monde.c.fetch("SELECT geste, reponse, montant_ajoute, commande_numero FROM mark.resto_vente_proposee WHERE site_id = $1", e.monde.a)]
+    assert vente["geste"] == "minimum" and vente["montant_ajoute"] in (None, 0) and vente["commande_numero"] is None and vente["reponse"] != "oui", vente
