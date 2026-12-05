@@ -315,12 +315,14 @@ def _cout_a_la_carte(pan: _Panier, lignes_f: list[dict], l: dict, produit: dict,
 
 
 def _trou_formule(pan: _Panier) -> dict[str, Any] | None:
-    """C12, C28 : la première ligne (sans retrait ni choix payant) qu'une formule servie accepte sur une de ses lignes obligatoires, quand la formule est
+    """C12, C28 : la première ligne (un plat, sans retrait ni choix payant) qu'une formule servie accepte sur une de ses lignes obligatoires, quand la formule est
     STRICTEMENT moins chère que la ligne plus le moins cher de chaque autre ligne obligatoire ; une idée, la ligne en cible."""
     for rang, l in enumerate(pan.lignes, start=1):
         if not _ligne_sans_changement(l) or l.get("code_caisse") not in pan.decl:
             continue
         produit, d = pan.decl[l["code_caisse"]]
+        if _famille(pan.categories, produit["categorie_id"]) in ROLES_PROPOSES:
+            continue  # Q-N14 (R-G 2 de L4-7, C12 précisé) : la formule ne vise qu'un plat, jamais une boisson, un dessert ou un accompagnement
         for f in pan.carte["formules"]:
             cout = _cout_a_la_carte(pan, [FO.ligne_normale(x) for x in f["lignes"]], l, produit, d) if _formule_servie(f, pan) else None
             if cout is not None and int(f["prix"]) < cout:

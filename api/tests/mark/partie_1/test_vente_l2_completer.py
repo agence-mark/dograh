@@ -56,12 +56,9 @@ def _produit(ref: str, nom: str, categorie: str, prix: int, code: str, **plus) -
             "declinaisons": [{"id": f"{ref}-U", "nom": "Unique", "code_caisse": code, "prix": prix, "disponibilite": None}], "groupes": [], **plus}
 
 
-def _carte(sans_menu_du_midi: bool = False) -> dict:
-    """Casa Italia et ses rôles, plus (décor du test) : les burgers en plat ``principal``, une rubrique d'accompagnements (frites). ``sans_menu_du_midi`` : sans le
-    Menu Entreprise (pizza et boisson), pour juger le supplément et le silence sans formule (C12 la propose aussi sur la boisson : R-G de L4-7)."""
+def _carte() -> dict:
+    """Casa Italia et ses rôles, plus (décor du test) : les burgers en plat ``principal``, une rubrique d'accompagnements (frites)."""
     carte = copy.deepcopy(carte_de("casa-italia"))
-    if sans_menu_du_midi:
-        carte["formules"] = [f for f in carte["formules"] if f["nom"] != "Menu Entreprise"]
     for c in carte["categories"]:
         if c["id"] == "burgers":
             c["role"] = "principal"
@@ -187,7 +184,7 @@ async def test_supplement_une_ou_plusieurs_cibles(essai_de):
     """E15 (D5, C15) : la pizza et sa boisson : « Un supplément dessus ? » (trois idées) ; « Champignons. » : sur la pizza. Deux pizzas : « sur l'une des pizzas ? » ;
     « Mozzarella. » sans pizza nommée : la question reste avec les lignes possibles ; « Mozzarella sur la regina. » : sur la regina. Un supplément déjà choisi dans
     le groupe : rien de proposé."""
-    e = await _avec_vente(essai_de, _carte(sans_menu_du_midi=True))
+    e = await _avec_vente(essai_de)
     await e.tour("une margherita mega et un orangina", ajouter=[MARGHERITA_MEGA, ORANGINA])
     q = _q(e)
     assert e.p["proposition_en_plus"]["geste"] == "supplement" and q.get("idees") == ["Mozzarella", "Jambon", "Champignons"], (q, e.retours[-1])
@@ -197,7 +194,7 @@ async def test_supplement_une_ou_plusieurs_cibles(essai_de):
     assert [c.get("nom") for c in pizza["choix"] if isinstance(c, dict)] == ["Champignons"], pizza
     assert e.p["ventes"]["completer"]["reponse"] == "oui" and e.p["ventes"]["completer"]["montant"] == 100, e.p["ventes"]
 
-    deux = await _avec_vente(essai_de, _carte(sans_menu_du_midi=True))
+    deux = await _avec_vente(essai_de)
     await deux.tour("une margherita mega, une regina mega et un orangina", ajouter=[MARGHERITA_MEGA, {"article": "regina", "quantite": 1, "variante": "Mega"}, ORANGINA])
     q = _q(deux)
     assert deux.p["proposition_en_plus"]["sur_l_une_des"] is True and len(deux.p["proposition_en_plus"]["cibles"]) == 2, deux.p["proposition_en_plus"]
@@ -208,7 +205,7 @@ async def test_supplement_une_ou_plusieurs_cibles(essai_de):
     regina = next(l for l in deux.p["lignes"] if l["nom"].startswith("Regina"))
     assert [c.get("nom") for c in regina["choix"] if isinstance(c, dict)] == ["Mozzarella"], deux.p["lignes"]
 
-    deja = await _avec_vente(essai_de, _carte(sans_menu_du_midi=True))
+    deja = await _avec_vente(essai_de)
     await deja.tour("une margherita mega jambon et un orangina", ajouter=[{**MARGHERITA_MEGA, "supplements": ["Jambon"]}, ORANGINA])
     assert _q(deja).get("type") != "proposition" and not deja.p.get("ventes"), deja.retours[-1]
 
@@ -216,7 +213,7 @@ async def test_supplement_une_ou_plusieurs_cibles(essai_de):
 async def test_rien_propose_sans_vrai_trou(essai_de):
     """E16 (D3) : Client « Une margherita mega avec du jambon et un Orangina. » : pas de formule (la Mega), la boisson est là, le supplément est pris : aucune
     question, aucune famille consommée, aucune trace."""
-    e = await _avec_vente(essai_de, _carte(sans_menu_du_midi=True))
+    e = await _avec_vente(essai_de)
     await e.tour("une margherita mega jambon et un orangina", ajouter=[{**MARGHERITA_MEGA, "supplements": ["Jambon"]}, ORANGINA])
     assert _q(e).get("type") != "proposition" and not e.p.get("ventes") and "proposition_en_plus" not in e.p, e.retours[-1]
     assert await _trous(e) == []
