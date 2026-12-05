@@ -261,3 +261,19 @@ async def test_taille_acceptee_remplace_la_ligne_et_dit_l_ecart(essai_de):
     await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
     assert [(l["nom"], l["quantite"]) for l in e.p["lignes"]] == [("Margherita Mega", 3)], e.p["lignes"]
     assert e.p["ventes"]["proposer"]["reponse"] == "oui" and e.p["ventes"]["proposer"]["montant"] == 3 * ecart, e.p["ventes"]
+
+
+async def test_taille_acceptee_garde_les_supplements_et_la_quantite(essai_de):
+    """E24, décision du coordinateur (05/12) : la taille acceptée remplace la ligne EN GARDANT ses suppléments et sa quantité. Client « Trois margheritas avec supplément
+    jambon, c'est tout. » / Agent « En Mega, c'est deux euros de plus par pizza ? » / Client « Oui. » : trois Mega margherita avec jambon, jamais le jambon perdu."""
+    e = await _fin(essai_de, [{**PIZZA, "quantite": 3, "supplements": ["Jambon"]}], carte=_carte(taille=True))
+    avant = [l["choix"] for l in e.p["lignes"]]
+    assert avant and any("jambon" in str(c).lower() for c in avant[0]), avant  # le décor : le jambon est bien sur la ligne
+    e.ctx.configurations = {}
+    await e.tour("non c'est tout", c_est_tout=True)
+    q = AC.question_posee(e)
+    assert e.p["proposition_en_plus"]["geste"] == "taille", e.retours[-1]
+    await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
+    [ligne] = e.p["lignes"]
+    assert (ligne["nom"], ligne["quantite"]) == ("Margherita Mega", 3), e.p["lignes"]
+    assert any("jambon" in str(c).lower() for c in ligne["choix"]), ligne  # les suppléments gardés
