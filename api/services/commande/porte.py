@@ -2203,11 +2203,12 @@ def jeton_du_numero_affiche(p: dict[str, Any]) -> str:
     return f"{moteur.TYPE_DE_LA_QUESTION_DU_NUMERO}:{J.fois(p, CLE_NUMERO_PROPOSE)}"
 
 
-def _question_a_entendre(fiche: dict[str, Any], p: dict[str, Any], nee: dict[str, Any] | None, textes: dict[str, Any]) -> None:
+def _question_a_entendre(fiche: dict[str, Any], p: dict[str, Any], nee: dict[str, Any] | None, textes: dict[str, Any], *, quand_d_avant: str | None = None) -> None:
     """Q-N4 (Pierre 03/12 14 h 56 ; coordinateur 15 h 08) : la question du changement ou de l'annulation née (ou reposée) dans ce tour sera ENTENDUE quand ce qui part à la voix la
     porte : la phrase réglée du code qui la pose (le nouveau total et « c'est bon ? »), sinon la phrase du modèle qui pose une question (sa forme) et dit les valeurs exigées (l'heure,
     le montant). Noté à l'état du tour, comme la relecture (``parole.noter_le_total_dit``) ; un « oui » ne vaut que pour elle (``repondre_a_la_question``).
     F7 : à sa naissance, ce qui la rend entendue est gardé à la question du registre (``CLE_CE_QUI_S_ENTEND``) ; reposée, elle se redit avec (``textes_du_code``).
+    Q-N14 (R-G 4 de L4-7) : à sa naissance, l'heure que le changement remplace (``quand_d_avant``) est gardée avec (``avant_le_changement``), rendue quand elle est reposée.
     F15 : la relecture du numéro dicté, que le code dit lui-même (DC10), est entendue quand sa phrase part à la voix (jeton : ``jeton_du_numero_dicte``)."""
     etat = PAROLE.etat_du_tour(fiche)
     if nee is not None and nee.get("type") == RQ.TYPE_DU_NUMERO_DICTE and nee.get("texte") and jeton_du_numero_dicte(p):
@@ -2226,6 +2227,14 @@ def _question_a_entendre(fiche: dict[str, Any], p: dict[str, Any], nee: dict[str
         # la phrase réglée du code a dit le nouveau total : reposée, le modèle le redit (exigé) ; sinon les valeurs exigées de sa phrase (l'heure)
         montant = RQ.montant_enregistre_dit(p)
         ouverte[CLE_CE_QUI_S_ENTEND] = {"exiges": {"montant": montant} if PAROLE.pose_une_question(suffixe) and montant else dict(exiges or {})}
+        _garder_l_heure_d_avant(ouverte[CLE_CE_QUI_S_ENTEND], quand_d_avant)
+
+
+def _garder_l_heure_d_avant(entendue: dict[str, Any], quand_d_avant: str | None) -> None:
+    """Q-N14 (R-G 4 de L4-7 ; Q-N13) : la question d'un changement d'heure garde l'heure d'avant, un fait que le modèle peut dire (« de … à … ») quand il la repose."""
+    quand = entendue["exiges"].get("quand")
+    if quand and quand_d_avant and quand_d_avant != quand:
+        entendue["avant_le_changement"] = {"quand_dit": quand_d_avant}
 
 
 def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[int, str]]:
@@ -2275,7 +2284,7 @@ def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[in
         if nee is not None and nee.get("type") not in QUESTIONS_DITES_PAR_LE_CODE:
             consignes.append((C.QUESTION, A_FAIRE_DE_LA_QUESTION))  # n° 12 : une question que le code dit (DC10) suit la phrase du modèle, il ne la pose pas
     ctx.fiche[CLE_TEXTES_DU_CODE] = textes
-    _question_a_entendre(ctx.fiche, p, nee, textes)
+    _question_a_entendre(ctx.fiche, p, nee, textes, quand_d_avant=(moteur.commande_de_l_appel(avant) or {}).get("quand_dit") if avant else None)
     if textes.get("fait_accompli"):
         # C6 n° 5 : la confirmation dite par le modèle ; le journal en garde le fait (jamais redit par le code, R1). ⚠ Ordre : écrit ici, au retour de la fiche, AVANT que la parole
         # juge la phrase du modèle : ``parole_de_la_fiche._annulation_dite_ce_tour`` le relit (T43 R1 ; tenu par ``test_le_journal_du_tour_est_ecrit_avant_le_jugement``)
@@ -2351,14 +2360,26 @@ def _faits_de_la_fiche(p, bloquant, dernier, refusants, heures, nee) -> dict[str
     visee = moteur.commande_visee_par_l_annulation(p)  # R1 : la commande de l'appel, ou celle qu'une allergie a gardée
     if nee is not None and nee.get("type") == RQ.TYPE_ANNULATION and (visee or {}).get("total") is not None:
         faits["annulation_a_confirmer"] = {"montant": visee["total"]}  # DC4 (Q2 = A) : le modèle pose la question, le montant est un fait que la barrière des chiffres laisse passer
-    exiges = ((nee or {}).get(CLE_CE_QUI_S_ENTEND) or {}).get("exiges", {}) if nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE else {}
-    if exiges.get("montant") and (p.get("enregistree") or {}).get("total") is not None:
-        faits["changement_a_confirmer"] = {"total": p["enregistree"]["total"]}  # F7 : le nouveau total, que le modèle redit en reposant la question (comme DC4)
-    elif exiges.get("quand"):
-        faits["changement_a_confirmer"] = {"quand_dit": exiges["quand"]}  # F7 : la question du changement de l'heure reposée redit l'heure ; un fait que le modèle dit tel quel
+    a_confirmer = _changement_a_confirmer(p, nee)
+    if a_confirmer:
+        faits["changement_a_confirmer"] = a_confirmer
     if nee is not None and nee.get("type") == "proposition" and nee.get("prix") and not nee.get("offerte"):
         faits["proposition_a_poser"] = {"article": nee.get("article_propose"), "prix": nee["prix"]}  # le prix, en centimes : un fait que le modèle dit seulement si on le lui demande (décision d'Evan 30/11)
     return faits
+
+
+def _changement_a_confirmer(p: dict[str, Any], nee: dict[str, Any] | None) -> dict[str, Any] | None:
+    """F7 : la question du changement reposée redit ce qui la rend entendue : le nouveau total (comme DC4), ou l'heure (un fait que le modèle dit tel quel) ; Q-N14 (R-G 4 de L4-7) :
+    avec l'heure d'avant, gardée à la naissance de la question (``avant_le_changement``)."""
+    entendue = ((nee or {}).get(CLE_CE_QUI_S_ENTEND) or {}) if nee is not None and nee.get("type") == RQ.TYPE_CHANGEMENT_A_RELIRE else {}
+    exiges = entendue.get("exiges", {})
+    if exiges.get("montant") and (p.get("enregistree") or {}).get("total") is not None:
+        return {"total": p["enregistree"]["total"]}
+    if not exiges.get("quand"):
+        return None
+    if entendue.get("avant_le_changement"):
+        return {"quand_dit": exiges["quand"], "avant_le_changement": dict(entendue["avant_le_changement"])}
+    return {"quand_dit": exiges["quand"]}
 
 
 def _a_faire_de_la_fiche(refus, executees, nee) -> Any:
