@@ -31,7 +31,7 @@ async def voir_la_carte(source: Source, p: dict[str, Any], regles: Reglages, rub
         rubriques = [r for r in carte.get("rubriques") or [] if r.get("nom") in retenues]
         dedans = {n for r in rubriques for n in r.get("articles") or []}
         carte = {**carte, "rubriques": rubriques, **({"du_moment": [d for d in carte["du_moment"] if d.get("article") in dedans]} if carte.get("du_moment") else {})}
-        if not any(r.get("coeurs") or r.get("meilleures_ventes") for r in rubriques):  # CO-10 : sans cœur ni meilleure vente dans la rubrique lue, la consigne tombe
+        if not any(r.get("coeurs") or r.get("meilleures_ventes") for r in rubriques):  # CO-10 : sans plat mis en avant dans la rubrique lue, la consigne tombe
             carte = {k: v for k, v in carte.items() if k != "a_faire"}
     if inconnue:
         carte = {**carte, "rubrique_inconnue": True}

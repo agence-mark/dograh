@@ -145,22 +145,24 @@ def racines(texte: str) -> set[str]:
     return trouvees
 
 
-def _sans_espace(nom: str) -> str:
-    return "".join(nom.split()).casefold()
+def _meme_mot(nom: str) -> str:
+    """La forme comparée d'un nom de rubrique : sans espace ni casse, chaque mot sans son « s » ou « x » final (« Burgers » et « burger », « Tartes salées » et « tarte salée »)."""
+    return "".join(m[:-1] if len(m) > 3 and m[-1] in "sx" else m for m in nom.casefold().split())
 
 
 def rubriques_retenues(rubrique: str | None, noms: Iterable[Any]) -> tuple[list[str], bool]:
-    """Lot 9b (E9b-3) : les rubriques que nomme la case ``rubrique`` (une valeur de la liste fermée de l'appel), parmi ``noms`` : toutes celles de ce nom, comparé sans
-    espace ni casse (deux catégories du même nom sont une rubrique), jamais par racine. ``[]`` : toute la carte. Vrai en second : la valeur n'est pas une rubrique de la
-    carte (``autre``, exactement, ou un texte que la liste n'offre pas) : toute la carte, et le fait le dit ; jamais une devinette."""
+    """Lot 9b (E9b-3) : les rubriques que nomme la case ``rubrique`` (une valeur de la liste fermée de l'appel), parmi ``noms`` : toutes celles de ce nom (deux catégories du
+    même nom sont une rubrique), comparé sans espace ni casse et au singulier comme au pluriel (coordinateur 05/12 20 h 44 : « burger » est « Burgers », même mot, ce n'est
+    pas deviner) ; jamais un autre mot (« pâtes » n'est aucune rubrique d'une carte Burgers + Desserts). ``[]`` : toute la carte. Vrai en second : la valeur n'est pas une
+    rubrique de la carte (``autre``, exactement, ou un texte que la liste n'offre pas) : toute la carte, et le fait le dit ; jamais une devinette."""
     from api.services.commande.contrat import AUTRE  # la valeur fermée du contrat ; import local : le contrat lit les textes du gabarit
 
     if not rubrique:
         return [], False
     if rubrique == AUTRE:
         return [], True  # une catégorie nommée « Autre » se lit par son nom ; la valeur fermée, elle, est « hors de la liste »
-    voulu = _sans_espace(rubrique)
-    retenues = list(dict.fromkeys(n for n in noms if isinstance(n, str) and _sans_espace(n) == voulu))
+    voulu = _meme_mot(rubrique)
+    retenues = list(dict.fromkeys(n for n in noms if isinstance(n, str) and _meme_mot(n) == voulu))
     return retenues, not retenues
 
 
