@@ -11,6 +11,10 @@ Fiche ``labo-agent-vocal/plans/moteur-trois-modules/vente-additionnelle-fiche.md
 | ``test_minimum_porte_les_idees_a_combler`` | E22 (C20) |
 | ``test_fin_deux_idees_meilleure_vente_d_abord_ou_silence`` | E23 (C3, C4, C16) |
 | ``test_taille_au_dessus_seulement_a_plusieurs`` | E24 (C17) |
+| ``test_minimum_par_finaliser_porte_les_idees_et_consomme_la_fin`` (et deux voisins) | E22 (C20, pièges 13) |
+| ``test_minimum_comble_le_montant_se_calcule_a_l_enregistrement`` | E26 |
+| ``test_offre_a_portee_remplace_la_fin`` | E25 (C11) |
+| ``test_taille_acceptee_remplace_la_ligne_et_dit_l_ecart`` | E24, Q-N17 (2) |
 """
 
 from __future__ import annotations
@@ -21,6 +25,8 @@ import pytest
 
 from api.db.bases_clients import restauration_en_plus as EN_PLUS
 from api.services.commande import moteur
+from api.services.commande.moteur.proposition import proposer_un_article_en_plus
+from api.services.commande.moteur.socle import CLE_NOTES_DU_GREFFIER
 from api.services.commande.briques.livraison_offerte import manque_pour_la_gratuite
 from api.services.mots_dits import montant_en_lettres
 from api.tests.mark.banc_a.commun import carte_de
@@ -153,3 +159,105 @@ async def test_taille_au_dessus_seulement_a_plusieurs(essai_de):
     assert _geste(await _trous_de_la_fin(deux), "taille") is None
     grande = await _fin(essai_de, [{**PIZZA, "quantite": 3, "variante": "Mega"}], carte=_carte(taille=True))
     assert _geste(await _trous_de_la_fin(grande), "taille") is None
+
+
+# --------------------------------------------------------------------------------------------------------------------------- E22, E24, E25, E26 : le parcours entier
+
+
+def _appelant(e) -> moteur.Appelant:
+    """L'appelant de l'essai : l'identifiant de l'appel est celui que la porte donne (``run_id``), celui que l'enregistrement relit pour lier la vente."""
+    return moteur.Appelant(telephone_affiche="+33612345678", appel_id=str(e.ctx.run_id))
+
+
+async def _en_livraison_sous_le_minimum(essai_de):
+    """Décor : Casa Italia, livraison à Chantilly, minimum 50 €, une margherita au panier, la vente éteinte le temps des articles (aucune question en route)."""
+    e = await essai_de(carte=_carte(), minimum=5000)
+    e.ctx.configurations = {"commande_vente_en_plus": False}
+    await e.tour("en livraison au 9 avenue du Bouteiller à Chantilly", mode_de_retrait="livraison", commune="Chantilly", adresse="9 avenue du Bouteiller")
+    await e.tour("une margherita normale", ajouter=[PIZZA])
+    return e
+
+
+async def test_minimum_par_finaliser_porte_les_idees_et_consomme_la_fin(essai_de):
+    """E22 (C20, piège 13) : Client « Une margherita en livraison. C'est tout. » (minimum 50 €) / Agent « Il vous manque trente-neuf euros dix : un Coca et un
+    flan ? ». ``finaliser`` rend toujours ``MINIMUM_NON_ATTEINT`` ; ses faits gagnent ``idees_pour_combler`` (deux au plus, la boisson d'abord, aucun prix, aucune phrase)
+    et les faits d'avant restent ; la famille *proposer* est consommée, la proposition tracée, aucune question ouverte ; la seconde fois, rien de plus."""
+    e = await _en_livraison_sous_le_minimum(essai_de)
+    r = await moteur.finaliser(e.source, e.p, moteur.Reglages(), _appelant(e))
+    assert r.statut == "MINIMUM_NON_ATTEINT" and r.faits["minimum"] == 5000, r
+    idees = r.faits["idees_pour_combler"]
+    assert len(idees) == 2 and all(set(i) == {"nom", "phrase", "du_moment"} for i in idees), idees  # des faits : jamais de prix, jamais de phrase du code
+    noms_des_boissons = {p["nom"] for p in _carte()["produits"] if p["categorie_id"] == "boissons"}
+    assert idees[0]["nom"] in noms_des_boissons and idees[1]["nom"] not in noms_des_boissons, idees  # la boisson d'abord, puis un dessert
+    assert e.p["ventes"]["proposer"]["geste"] == "minimum" and not e.p.get("proposition_en_plus")
+    [trace] = [v for v in await e.monde.c.fetch("SELECT geste, sous_total_avant FROM mark.resto_vente_proposee WHERE site_id = $1", e.monde.a)]
+    assert (trace["geste"], trace["sous_total_avant"]) == ("minimum", 1090), dict(trace)
+    suite = await moteur.finaliser(e.source, e.p, moteur.Reglages(), _appelant(e))
+    assert suite.statut == "MINIMUM_NON_ATTEINT" and "idees_pour_combler" not in suite.faits, suite  # une question par famille et par appel
+
+
+async def test_minimum_sans_la_table_de_trace_garde_les_idees(essai_de, monkeypatch):
+    """E22 (piège 13) : la trace en panne (table absente) ne défait jamais la réponse : les idées sont rendues quand même."""
+    e = await _en_livraison_sous_le_minimum(essai_de)
+
+    async def panne(*_a, **_k):
+        raise RuntimeError("relation absente")
+
+    monkeypatch.setattr(e.source, "noter_une_vente_proposee", panne)
+    r = await moteur.finaliser(e.source, e.p, moteur.Reglages(), _appelant(e))
+    assert r.statut == "MINIMUM_NON_ATTEINT" and len(r.faits["idees_pour_combler"]) == 2, r
+
+
+async def test_minimum_sans_idee_quand_la_vente_est_eteinte_ou_apres_allergie(essai_de):
+    """E22 (C9, V-1) : vente éteinte, ou allergie connue : aucune idée, le minimum reste dit comme avant."""
+    e = await _en_livraison_sous_le_minimum(essai_de)
+    eteinte = await moteur.finaliser(e.source, e.p, moteur.Reglages(vente_en_plus=False), _appelant(e))
+    assert eteinte.statut == "MINIMUM_NON_ATTEINT" and "idees_pour_combler" not in eteinte.faits and not e.p.get("ventes"), eteinte
+    e.p[CLE_NOTES_DU_GREFFIER] = {"allergie": "arachides"}  # l'allergie que le greffier a notée
+    allergique = await moteur.finaliser(e.source, e.p, moteur.Reglages(), _appelant(e))
+    assert allergique.statut == "MINIMUM_NON_ATTEINT" and "idees_pour_combler" not in allergique.faits, allergique
+
+
+async def test_minimum_comble_le_montant_se_calcule_a_l_enregistrement(essai_de):
+    """E26 : Client « Une margherita en livraison (minimum 50 €). » / Agent « Il vous manque trente-neuf euros dix : un Coca et une mousse ? » / Client « Ajoute
+    quatre margheritas de plus. » : à l'enregistrement, la question du minimum prend sa réponse au sous-total de la commande : « oui », 54,50 - 10,90 = 43,60 €
+    ajoutés (lus au chiffrage, jamais recalculés à la main)."""
+    e = await _en_livraison_sous_le_minimum(essai_de)
+    assert (await moteur.finaliser(e.source, e.p, moteur.Reglages(), _appelant(e))).faits["idees_pour_combler"]
+    await e.tour("quatre de plus", ajouter=[{**PIZZA, "quantite": 4}])
+    e.ctx.configurations = {}
+    await AC.jusqu_a_l_enregistrement(e)
+    [vente] = [dict(v) for v in await e.monde.c.fetch("SELECT geste, reponse, montant_ajoute, commande_numero FROM mark.resto_vente_proposee WHERE site_id = $1", e.monde.a)]
+    assert (vente["geste"], vente["reponse"], vente["montant_ajoute"]) == ("minimum", "oui", 5450 - 1090) and vente["commande_numero"] is not None, vente
+
+
+async def test_offre_a_portee_remplace_la_fin(essai_de):
+    """E25 (C11) : Client « Un double burger. » / Agent « Avec un burger acheté, un dessert offert : ça vous dit ? » ; l'offre est de la famille *proposer* : à
+    « c'est tout », aucun dessert ne suit (une question par famille et par appel). Le décor de l'offre est celui de ``test_ordre_des_complements``."""
+    from api.tests.mark.partie_1.test_vente_l2_completer import _carte as carte_burgers, _offre
+
+    e = await essai_de(carte=carte_burgers())
+    await _offre(e.monde.c, e.monde.a, "BURGER-DESSERT", ["burgers"], ["desserts"])
+    await AC.a_emporter(e)
+    await e.tour("un double burger ketchup", ajouter=[{"article": "double burger", "quantite": 1, "supplements": ["Ketchup"]}])
+    assert e.p["proposition_en_plus"]["geste"] == "offre" and set(e.p["ventes"]) == {"proposer"}, e.retours[-1]
+    chiffre = await moteur.chiffrer_le_panier(e.source, e.p, moteur.Reglages())
+    trous = await e.source.trous_de_vente(e.p["mode"], chiffre.faits["lignes"], "fin", faits_du_chiffre=chiffre.faits)
+    assert "fin" in [t["geste"] for t in trous]  # le dessert existe comme trou...
+    assert await proposer_un_article_en_plus(e.source, e.p, moteur.Reglages(), chiffre, appel_id="l48-offre") is None  # ...mais la famille est prise : rien ne suit
+
+
+async def test_taille_acceptee_remplace_la_ligne_et_dit_l_ecart(essai_de):
+    """E24, Q-N17 (2) : Client « Trois margheritas normales. C'est tout. » / Agent « En Mega, c'est deux euros de plus par pizza ? » (l'écart de prix, jamais le prix
+    entier, en fait ``ecart_de_prix_dit``) / Client « Oui. » : la ligne est REMPLACÉE (trois Mega), jamais un article de plus."""
+    e = await _fin(essai_de, [{**PIZZA, "quantite": 3}], carte=_carte(taille=True))
+    e.ctx.configurations = {}  # la vente rallumée pour la fin
+    await e.tour("non c'est tout", c_est_tout=True)
+    q = AC.question_posee(e)
+    vente = e.retours[-1]["resultats"][0]["faits"]["vente"]
+    assert q.get("type") == "proposition" and vente["geste"] == "taille" and vente["famille"] == "proposer", e.retours[-1]
+    ecart = e.p["proposition_en_plus"]["idees"][0]["prix"]
+    assert 0 < ecart < 1000 and vente["ecart_de_prix_dit"] == montant_en_lettres(ecart), (ecart, vente)  # l'écart, pas le prix de la Mega
+    await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
+    assert [(l["nom"], l["quantite"]) for l in e.p["lignes"]] == [("Margherita Mega", 3)], e.p["lignes"]
+    assert e.p["ventes"]["proposer"]["reponse"] == "oui" and e.p["ventes"]["proposer"]["montant"] == 3 * ecart, e.p["ventes"]
