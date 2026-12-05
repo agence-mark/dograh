@@ -220,7 +220,6 @@ GLOSSAIRE: dict[str, tuple[frozenset[str], str]] = {
     'precision_gardee': (frozenset(['cle_retour']), 'La précision est gardée pour la réservation qui viendra.'),
     'precision_reservation': (frozenset(['case']), "Une précision sur la réservation, avec ses mots. (Rouge : « reservation » partagé avec les cases d'annulation et de recherche, visibles ensemble.)"),
     'prenom': (frozenset(['case', 'champ_greffier', 'cle_retour', 'sous_case']), "Le prénom qu'elle donne ; sous « retrouver une commande enregistrée » : le prénom de la commande cherchée, tel que dit."),
-    'presse': (frozenset(['case']), 'Production.'),
     'pret': (frozenset(['cle_retour']), 'Quand elle sera prête.'),
     'produit': (frozenset(['case', 'valeur']), "Production : l'article."),
     'proposition': (frozenset(['type_question']), 'Question : un article en plus proposé par le code.'),
