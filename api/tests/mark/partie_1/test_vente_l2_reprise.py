@@ -35,3 +35,23 @@ async def test_une_reponse_perimee_rejouee_est_ecartee_seule(essai_de):
     r = await e.tour("une margherita et une regina, oui", **fiche)
     assert "case_sans_objet" not in _raisons(r) and r.get("raison") == "fiche_identique_au_tour_d_avant", r
     assert "reponse" in (r.get("faits") or {}).get("cases_non_prises", []) or "question_inconnue" in _raisons(r), r  # la réponse périmée : écartée seule, et dite
+
+
+async def test_la_formule_ne_vise_jamais_une_boisson_un_dessert_ou_un_accompagnement(essai_de):
+    """R-G 2 (C12 précisé) : Client « Une margherita mega et un Orangina. » à midi : le Menu Entreprise (pizza et boisson) accepte l'Orangina sur sa ligne boisson, mais la
+    formule ne vise qu'un plat (une ligne qui n'est ni boisson, ni dessert, ni accompagnement) : jamais « je vous mets l'Orangina en menu ? »."""
+    from api.services.commande import moteur
+
+    e = await essai_de()
+    e.ctx.configurations = {"commande_vente_en_plus": False}
+    await AC.a_emporter(e)
+    await e.tour("une margherita mega et un orangina", ajouter=[{"article": "margherita", "quantite": 1, "variante": "Mega"}, {"article": "orangina", "quantite": 1}])
+    chiffre = await moteur.chiffrer_le_panier(e.source, e.p, moteur.Reglages())
+    trous = await e.source.trous_de_vente(e.p["mode"], chiffre.faits["lignes"], "article")
+    assert "formule" not in [t["geste"] for t in trous], trous
+    temoin = await essai_de()  # la margherita normale seule : le menu la vise
+    temoin.ctx.configurations = {"commande_vente_en_plus": False}
+    await AC.a_emporter(temoin)
+    await AC.premier_article(temoin)
+    chiffre = await moteur.chiffrer_le_panier(temoin.source, temoin.p, moteur.Reglages())
+    assert "formule" in [t["geste"] for t in await temoin.source.trous_de_vente(temoin.p["mode"], chiffre.faits["lignes"], "article")]
