@@ -16,6 +16,7 @@ Sa propre connexion : la mémoire de l'appel peut être fermée ou balayée. ⛔
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime
 from typing import Any
@@ -39,6 +40,8 @@ from api.services.restauration.caisse.qui_prevenir import (
     sort_d_une_retenue_qui_ne_part_pas,
 )
 from api.services.restauration.caisse.envoi_caisse import (
+    DELAI_DU_SECOURS,
+    LIGNE_DU_PORTAIL_EN_ECHEC,
     PARTI,
     PERDU,
     RAISON_ACCORD_RETIRE,
@@ -50,8 +53,11 @@ from api.services.restauration.caisse.envoi_caisse import (
     au_portail,
     une_autre_version_tient,
     envoyer_la_commande,
+    identite_de_la_commande,
+    ligne_d_allergie,
     marquer_puis_alerter,
     ou_en_est_chez_la_caisse,
+    portee_du_secours,
     sans_lever,
     secours_par_defaut,
 )
@@ -397,10 +403,27 @@ async def envoyer_la_commande_retenue(
         # m1 : une commande dont l'annulation est demandée par un autre appel n'est ni « créée » au portail ni confirmée par SMS
         await _dire_au_portail_la_commande_creee(organization_id, etablissement_id, commande)
         if heure_a_confirmer(commande):
-            # Q4-1 (V-6) : la commande prise sans heure : une alerte au portail seul, une par commande (``resto_alerte_une_par_cause``) ; ``au_portail`` ne lève jamais
-            await au_portail(c, etablissement_id, numero, RAISON_HEURE_A_CONFIRMER, allergie=allergie_de_l_alerte(commande) or None)  # DS-2 (INV-12) : avec l'allergie
+            await _alerter_l_heure_a_confirmer(c, organization_id, etablissement_id, numero, commande, secours or secours_par_defaut)
         await _dire_la_commande_creee(c, organization_id, etablissement_id, commande, remplace_une_annulee=remplace_une_annulee)
     await envoyer_la_commande(organization_id, nom_base, etablissement_id, numero, secours=secours, connexion=c)
+
+
+async def _alerter_l_heure_a_confirmer(c: Any, organization_id: int, etablissement_id: int, numero: str, commande: dict, secours: Secours) -> None:
+    """Q4-1 (V-6) : la commande prise sans heure : une alerte au portail seul, une par commande (``resto_alerte_une_par_cause``), avec l'allergie (DS-2, INV-12) ; ``au_portail``
+    ne lève jamais. Faible Q4-1 du lot 4 (décision du coordinateur du 04/12 08 h 49, A-3 ; R-G du 08 h 53 : « comme avant P14 » canal par canal) : l'écriture au portail
+    en échec est une panne de notre code : un courriel à .mark SEUL (cette alerte n'a ni SMS ni courriel au restaurant), une fois (ce geste ne passe qu'une fois par commande :
+    ``retenue → nouvelle``). Ne lève jamais."""
+    allergie = allergie_de_l_alerte(commande)
+    if await au_portail(c, etablissement_id, numero, RAISON_HEURE_A_CONFIRMER, allergie=allergie or None) is not None:
+        return
+    court, _ = identite_de_la_commande(commande)
+    sujet = f"Commande {court} : heure à confirmer, portail en échec / time to confirm, portal failed"
+    texte = (
+        f"La commande {court} est partie sans heure : l'heure est à confirmer au client.\n"
+        f"Order {court} was sent without a time: the time must be confirmed to the customer.\n" + ligne_d_allergie(allergie) + LIGNE_DU_PORTAIL_EN_ECHEC
+    )
+    with portee_du_secours(True, au_restaurant=False):
+        await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the portal failure email ({RAISON_HEURE_A_CONFIRMER})")
 
 
 async def _allergie_de_la_note(c: Any, etablissement_id: int, numero: str) -> str:
