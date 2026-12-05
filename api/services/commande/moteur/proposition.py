@@ -156,6 +156,7 @@ def _faits_de_la_vente(trou: dict[str, Any]) -> dict[str, Any]:
              "idees": [{"nom": i["nom"], "phrase": i.get("phrase"), "du_moment": bool(i.get("du_moment"))} for i in trou["idees"]]}
     if trou.get("offre"):
         vente["offre"] = trou["offre"].get("nom")  # l'offre qui rend l'idée offerte : le modèle le dit (offert), sans prix
+    vente.update(trou.get("faits") or {})  # L4-8 (C18) : le manque pour la livraison offerte, en lettres, le seul montant poussé sans demande
     return vente
 
 
