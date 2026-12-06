@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from rapidfuzz import fuzz
 
 from api.db.bases_clients.recherche_liste import Element, normaliser
+from api.db.bases_clients.recherche_liste_numero import cle_ecrite, cles_dites
 
 # Petits mots et formules de politesse : jamais un nom. (Après ``normaliser`` : sans accent, sans pluriel.)
 PETITS_MOTS = frozenset(
@@ -85,6 +86,8 @@ class Index:
     signature: tuple = ()
     # Mots qui ne se trouvent QUE dans des variantes (taille, format), jamais dans un nom : ils se lisent comme une option.
     mots_de_variantes: frozenset[str] = frozenset()
+    # Clé de numéro (``recherche_liste_numero``) -> les éléments qui la portent. Vide : la liste n'est pas numérotée, la couche n'existe pas.
+    par_numero: dict = field(default_factory=dict)
 
 
 def _son(jetons: Sequence[str]) -> str:
@@ -102,16 +105,51 @@ def _jetons(norme: str) -> tuple[str, ...]:
 
 MOTS_QUI_ANNONCENT_UNE_TAILLE = frozenset({"taille", "format"})
 
+# SA-52 (appel 2604) : « X deux couleurs » contre « X 2 couleurs ». Les nombres se lisent en chiffres DES DEUX CÔTÉS (le nom et ce
+# qui est dit), avant le nettoyage (qui couperait le « x » de « deux »). « un », « une » ne valent 1 qu'au milieu d'un nom (après un mot qui
+# n'est pas un petit mot de liaison : « X une couleur », « modèle h un ») ; en tête ou après « et », « avec »… ils restent des articles.
+_AVANT_UN_ARTICLE = PETITS_MOTS | frozenset({"sans", "ou", "dont", "plus", "puis", "mai"})
+_COLLE = re.compile(r"(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])")
+
+
+def nombres_en_chiffres(texte: str) -> str:
+    """Le texte avec ses nombres dits en lettres écrits en chiffres (« deux » -> 2, « cent quatre-vingt » -> 180). ⛔ Ne lève jamais."""
+    mots = (texte or "").split()
+    for i in range(1, len(mots)):
+        avant = normaliser(mots[i - 1])
+        if mots[i].casefold() in ("un", "une") and avant and avant not in _AVANT_UN_ARTICLE and not mots[i - 1].endswith((",", ";", ":")):
+            mots[i] = "1"
+    texte = " ".join(mots)
+    try:
+        from text_to_num import alpha2digit
+
+        return alpha2digit(texte, "fr", threshold=2)
+    except Exception:  # noqa: BLE001 -- sans la bibliothèque : le texte tel quel, la recherche reste sûre
+        return texte
+
+
+# Point de contrôle du lot 7 (pc7k-f307b) : l'agent DIT les unités en lettres (``moteur._UNITES_EN_MOTS`` : « 33 centilitres ») et le modèle recopie ce qu'il
+# entend ; la liste les écrit en abrégé (« 33 cl »). Après un nombre, l'unité en lettres prend sa forme courte, des deux côtés de la recherche.
+_UNITE_EN_LETTRES = re.compile(r"(?<=\d) (centilitres?|millilitres?|litres?|kilogrammes?|kilos?|grammes?)(?![a-z0-9])")
+_UNITE_COURTE = {"centilitre": "cl", "millilitre": "ml", "litre": "l", "kilogramme": "kg", "kilo": "kg", "gramme": "g"}
+
+
+def norme_de_recherche(texte: str) -> str:
+    """Le texte nettoyé (``normaliser``) avec ses nombres en chiffres, détachés des lettres (« R54 » = « r 54 », « 7Up » = « 7 up »), et l'unité dite en
+    lettres après un nombre sous sa forme courte (« 33 centilitres » = « 33 cl », « 1,5 litre » = « 1,5 l »)."""
+    norme = _COLLE.sub(" ", normaliser(nombres_en_chiffres(texte)))
+    return _UNITE_EN_LETTRES.sub(lambda m: " " + _UNITE_COURTE[m.group(1).rstrip("s")], norme)
+
 
 def preparer_forme(texte: str) -> Forme | None:
-    jetons = _jetons(normaliser(texte))
+    jetons = _jetons(norme_de_recherche(texte))
     if not jetons:
         return None
     return Forme(texte=texte, jetons=jetons, joint=" ".join(jetons), ensemble=frozenset(jetons), son=_son(jetons))
 
 
 def signature_des_elements(elements: Sequence[Element]) -> tuple:
-    return tuple((e.id, e.libelle, e.synonymes, e.categorie, e.variantes) for e in elements)
+    return tuple((e.id, e.libelle, e.synonymes, e.categorie, e.variantes, e.numero) for e in elements)
 
 
 def construire_index(elements: Sequence[Element], mots_de_categorie: Sequence[str] = ()) -> Index:
@@ -122,7 +160,15 @@ def construire_index(elements: Sequence[Element], mots_de_categorie: Sequence[st
     categories = frozenset(j for m in mots_de_categorie for j in _jetons(normaliser(m)))
     des_noms = {j for en in entrees for f in en.formes for j in f.jetons}
     des_variantes = {j for e in elements for v in e.variantes for j in _jetons(normaliser(v)) if j.isalpha() and len(j) >= 3}
-    return Index(tuple(entrees), categories, signature_des_elements(elements), frozenset(des_variantes - des_noms - CONTENANTS))
+    par_numero: dict[str, list[Element]] = {}
+    for e in elements:
+        cle = cle_ecrite(e.numero)
+        if cle:
+            par_numero.setdefault(cle, []).append(e)
+    return Index(
+        tuple(entrees), categories, signature_des_elements(elements), frozenset(des_variantes - des_noms - CONTENANTS),
+        {k: tuple(v) for k, v in par_numero.items()},
+    )
 
 
 # --------------------------------------------------------------------------- lecture de ce qui est dit
@@ -141,7 +187,7 @@ class Demande:
 
 
 def lire_la_demande(texte: str, mots_de_categorie: frozenset[str] = frozenset(), mots_de_variantes: frozenset[str] = frozenset()) -> Demande:
-    norme = normaliser(texte or "")
+    norme = norme_de_recherche(texte or "")
     options: dict[str, str] = {}
     trouve = _TAILLE.search(norme)
     if trouve:
@@ -255,6 +301,29 @@ def question_de(candidats: Sequence[dict]) -> str:
     return "Vous voulez dire : " + ", ".join(noms[:-1]) + f" ou {noms[-1]} ?"
 
 
+def _par_numero(index: Index, texte: str, options: dict, exclus: frozenset[str]) -> dict | None:
+    """La couche « numéro » (C2), AVANT les autres : une phrase qui n'est qu'un numéro (« le 46 », « j vingt-quatre ») se retrouve par
+    correspondance EXACTE de sa clé. Un seul élément : RETENU ; plusieurs (le même numéro écrit deux fois) : AMBIGU ;
+    aucun : INTROUVABLE, jamais l'élément le plus ressemblant. ``None`` : ce n'est pas un numéro, la recherche par le nom suit."""
+    cles = cles_dites(texte)
+    if not cles:
+        return None
+    # Les lectures sont rangées de la plus littérale (« n 12 » = N12) à la plus lâche (« n » dit pour « numéro ») : la première qui désigne
+    # un élément de la liste l'emporte ; une lecture ne se mélange jamais à une autre.
+    portes: list[Element] = []
+    for cle in cles:
+        portes = [e for e in index.par_numero.get(cle, ()) if e.id not in exclus]
+        if portes:
+            break
+    base = {"retenu": None, "candidats": [], "options": options, "question": None, "couche": "numero"}
+    if not portes:
+        return {**base, "statut": "INTROUVABLE", "raison": "numero_inconnu"}
+    candidats = [_candidat(e, 1.0, "numero") for e in portes[:NB_CANDIDATS]]
+    if len(portes) == 1:
+        return {**base, "statut": "RETENU", "retenu": portes[0].id, "candidats": candidats}
+    return {**base, "statut": "AMBIGU", "candidats": candidats, "question": question_de(candidats)}
+
+
 def chercher_dans_l_index(
     index: Index, texte: str, reglages: Reglages = Reglages(), *, exclus: frozenset[str] = frozenset(), sens: CoucheSens | None = None
 ) -> dict:
@@ -264,6 +333,10 @@ def chercher_dans_l_index(
         texte, index.mots_de_categorie | frozenset(j for m in reglages.mots_de_categorie for j in _jetons(normaliser(m))), index.mots_de_variantes
     )
     vide = {"statut": "INTROUVABLE", "retenu": None, "candidats": [], "options": demande.options, "question": None, "couche": None}
+    if index.par_numero:
+        dit_un_numero = _par_numero(index, texte, demande.options, exclus)
+        if dit_un_numero is not None:
+            return dit_un_numero
     if not demande.coeur:
         return vide
     notes: list[tuple[float, str, Element]] = []

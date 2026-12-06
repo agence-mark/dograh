@@ -144,6 +144,9 @@ CLES_THEME_MODULES: tuple[str, ...] = (
     "commande_vente_en_plus",
     "commande_notes_libres",
     "commande_mentions_de_remise",
+    "commande_fois_avant_la_sortie",
+    "reservation_fois_avant_la_sortie",
+    "reservation_boucle_fois_avant_la_sortie",
     "commande_moities_prix",
     "controle_donnees",
     "variables_telephone",
@@ -195,6 +198,7 @@ CLES_THEME_VOIX: tuple[str, ...] = (
     "tts_silence_time_s",
     "interdire_nom_appelant",
     "interdire_civilite_appelant",
+    "retirer_vocatif_appelant",
     "relecture_des_numeros",
     "tts_replacements",
     "tts_balises_permises",
@@ -238,6 +242,8 @@ CLES_THEME_INTERVENTIONS: tuple[str, ...] = (
     "garde_ecritures_en_file",
     "garde_chiffre_sans_source",
     "garde_fait_avant_outil",
+    # SA-33 : une confirmation n'est acceptée qu'après une réplique de la personne qui suit la relecture (éteint par défaut).
+    "garde_confirmation_apres_reponse",
     # SA-22 (C18) : prévenir si l'appel finit avec une action non aboutie (éteint par défaut).
     "garde_prevenir_action_non_aboutie",
 )

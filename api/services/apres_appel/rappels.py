@@ -35,6 +35,9 @@ ORIGINE_ECRITURE_PERDUE = "ecriture_perdue"
 # [.mark] Module Restauration, lot 5 (W24) : une panne a coupé l'appelant PENDANT sa commande ; le contenu de la commande en cours est joint au message laissé
 # à l'équipe, pour qu'elle la prenne au rappel sans rien redemander.
 ORIGINE_COMMANDE = "commande"
+# [.mark] Lot 7b-B (reprise 2 de l'audit, ligne 67) : une seule réservation par appel ; la nouvelle demande, faite après l'annulation de celle de l'appel, est transmise à l'équipe
+# par cette même liste (une entrée par appel, remplacée si la personne change sa demande).
+ORIGINE_RESERVATION = "reservation"
 
 
 def origine(entree: dict) -> str:
@@ -73,6 +76,10 @@ def resume_du_rappel(entree: dict) -> str:
         morceaux = ["Rappel à faire : demande de rappel de l'appelant"]
         if entree.get("urgence") == "urgente":  # lot 7 (W23) : l'urgence vient d'une liste fermée ; la normale ne se dit pas
             morceaux[0] = "Rappel URGENT à faire : demande de rappel de l'appelant"
+        # M102 : qui appelle (prénom, nom, organisme), quand le message les porte.
+        qui = " ".join(str(entree[c]) for c in ("prenom", "nom") if entree.get(c))
+        if qui or entree.get("organisme"):
+            morceaux.append("de : " + (qui or "l'appelant") + (f" ({entree['organisme']})" if entree.get("organisme") else ""))
         if entree.get("numero"):
             morceaux.append(f"numéro de l'appelant : {entree['numero']}")
         if entree.get("objet"):
@@ -87,6 +94,13 @@ def resume_du_rappel(entree: dict) -> str:
         if entree.get("objet"):
             morceaux.append(f"commande en cours : {entree['objet']}")
         morceaux.append("la reprendre avec lui, rien ne lui a été confirmé")
+        return " ; ".join(morceaux) + "."
+    if origine(entree) == ORIGINE_RESERVATION:
+        morceaux = ["Rappel à faire : l'appelant veut une réservation de plus ; la première est gardée (une seule réservation par appel)"]
+        if entree.get("numero"):
+            morceaux.append(f"numéro de l'appelant : {entree['numero']}")
+        if entree.get("objet"):
+            morceaux.append(f"demande : {entree['objet']}")
         return " ; ".join(morceaux) + "."
     if origine(entree) == ORIGINE_ECRITURE_PERDUE:
         return resume_de_l_ecriture_perdue(entree.get("actions") or [], entree.get("numero"))

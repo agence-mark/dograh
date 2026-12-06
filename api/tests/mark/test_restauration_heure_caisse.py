@@ -19,11 +19,11 @@ import pytest
 from api.db.bases_clients import connexion as schema
 from api.db.bases_clients import restauration
 from api.db.bases_clients import restauration_liaison as lia
-from api.services.restauration import envoi_caisse as ec
-from api.services.restauration import heure_caisse as hc
-from api.services.restauration.prises import hubrise_reception as hr
-from api.services.restauration.prises.prise import poser_prise_de_test
-from api.services.restauration.prises.prise_essai import MINUTES_DEBORDE, PriseTest
+from api.services.restauration.caisse import envoi_caisse as ec
+from api.services.restauration.caisse import heure_caisse as hc
+from api.services.restauration.caisse.prises import hubrise_reception as hr
+from api.services.restauration.caisse.prises.prise import poser_prise_de_test
+from api.services.restauration.caisse.prises.prise_essai import MINUTES_DEBORDE, PriseTest
 from api.tests.mark.equipe_commun import sans_preparation_des_organisations  # noqa: F401
 from api.tests.mark.test_base_client import base_essai  # noqa: F401
 from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
@@ -34,14 +34,14 @@ from api.tests.mark.test_restauration_caisse_routes import (  # noqa: F401
     _evenements,
     application_configuree,
 )
-from api.tests.mark.test_restauration_envoi_caisse import Secours, _commande
+from api.tests.mark.test_restauration_envoi_caisse import Secours, commande_en_base
 from api.tests.mark.test_restauration_hubrise_reception import _message, _ordre
 
 VINGT_HEURES = datetime(2026, 11, 20, 19, 0, tzinfo=UTC)
 
 
 async def _commande_a_vingt_heures(base: str, etab: int) -> str:
-    numero = await _commande(base, etab, statut="acceptee")
+    numero = await commande_en_base(base, etab, statut="acceptee")
     c = await schema.connecter(base)
     try:
         await c.execute("UPDATE mark.resto_commande SET heure_annoncee = $2, ref_fournisseur = '8qknnxn' WHERE numero = $1", uuid.UUID(numero), VINGT_HEURES)
@@ -89,7 +89,7 @@ def _faux_twilio(monkeypatch, envoyes: list, *, compte: bool = True):
     import httpx
 
     from api.services.apres_appel import sms
-    from api.services.restauration import sms_restauration as sms_resto
+    from api.services.restauration.envois_et_sms import sms_restauration as sms_resto
 
     def repondre(r: httpx.Request) -> httpx.Response:
         envoyes.append({k: v[0] for k, v in parse_qs(r.content.decode()).items()})
@@ -155,7 +155,7 @@ async def test_une_caisse_qui_repond_avec_sa_propre_heure_est_reprise_a_l_envoi(
         await c.execute("INSERT INTO mark.resto_liaison (site_id, prise) VALUES ($1, 'test')", etab)
     finally:
         await c.close()
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     c = await schema.connecter(cas.base_a)
     try:
         await c.execute("UPDATE mark.resto_commande SET heure_annoncee = $2 WHERE numero = $1", uuid.UUID(numero), VINGT_HEURES)

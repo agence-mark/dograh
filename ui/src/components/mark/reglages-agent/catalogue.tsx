@@ -553,6 +553,17 @@ export const CATALOGUE = {
             },
         ],
     }),
+    // M93: off by default.
+    retirer_vocatif_appelant: d({
+        type: "interrupteur",
+        libelle: { en: "Never address the caller by name", fr: "Ne jamais appeler la personne par son nom" },
+        aides: [
+            {
+                en: "Removes only the name used to address the caller (« Merci Thomas » becomes « Merci »), at the start or the end of a sentence, never in the middle. Safer than the switch above, which can break a sentence.",
+                fr: "Retire seulement le nom employé pour s'adresser à la personne (« Merci Thomas » devient « Merci »), en tête ou en fin de phrase, jamais au milieu. Plus sûr que l'interrupteur du nom, qui peut casser une phrase.",
+            },
+        ],
+    }),
     // Plan postscriptum-note-d-abord (C10, Q4): off by default.
     relecture_des_numeros: d({
         type: "interrupteur",
@@ -1010,6 +1021,16 @@ export const CATALOGUE = {
             {
                 en: "When the model speaks THEN calls a tool in the same answer, the text can only be a waiting sentence: an amount, a time or a done fact (« it is saved ») said before the result is held back. Needs the « truth of the actions » box of the step. Off by default.",
                 fr: "Quand le modèle parle PUIS appelle un outil dans la même réponse, le texte ne peut être qu'une phrase d'attente : un montant, une heure ou un fait accompli (« c'est enregistré ») dit avant le résultat est retenu. Demande la case « vérité des actions » de l'étape. Éteint par défaut.",
+            },
+        ],
+    }),
+    garde_confirmation_apres_reponse: d({
+        type: "interrupteur",
+        libelle: { en: "Confirm only after the caller's answer", fr: "Confirmer seulement après la réponse de la personne" },
+        aides: [
+            {
+                en: "A confirmation (« confirm ») of a tool that reads back before saving is only accepted after the caller has spoken following that read-back; called in the same turn, it is not run and the model is told to wait for the answer. Off by default.",
+                fr: "La confirmation (« confirmer ») d'un outil qui relit avant d'enregistrer n'est acceptée qu'après une réplique de la personne qui suit cette relecture ; appelée dans le même tour, elle n'est pas jouée et le modèle est prié d'attendre la réponse. Éteint par défaut.",
             },
         ],
     }),

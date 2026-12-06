@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 
 import httpx
 from loguru import logger
@@ -37,6 +38,22 @@ _GSM7 = set(
     "¿abcdefghijklmnopqrstuvwxyzäöñüà"
 )
 _GSM7_ETENDU = set("^{}\\[~]|€")
+# R7 (réaudit) : les lettres françaises hors GSM-7 (« œ », « ê »…) feraient passer le SMS en UCS-2 (70 signes) ; table fermée, puis lettre de base par NFKD, puis « ? »
+_TABLE_GSM7 = {"œ": "oe", "Œ": "OE", "æ": "ae", "Æ": "AE", "ê": "e", "Ê": "E", "â": "a", "Â": "A", "î": "i", "Î": "I", "ô": "o", "Ô": "O", "û": "u", "Û": "U", "ë": "e", "Ë": "E", "ï": "i", "Ï": "I", "ÿ": "y", "’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-", "…": "..."}
+
+
+def vers_gsm7(texte: str) -> str:
+    """Le texte écrit avec les seules lettres du GSM-7 (``parties`` le rend alors en SMS de 160 signes, 153 par partie au-delà)."""
+    sortie: list[str] = []
+    for c in texte:
+        if c in _TABLE_GSM7:  # la table d'abord : « æ » est en GSM-7 mais s'écrit « ae » (l'opérateur et le restaurant lisent du français)
+            sortie.append(_TABLE_GSM7[c])
+        elif c in _GSM7 or c in _GSM7_ETENDU:
+            sortie.append(c)
+        else:
+            base = "".join(x for x in unicodedata.normalize("NFKD", c) if not unicodedata.combining(x))
+            sortie.append(base if base and all(x in _GSM7 or x in _GSM7_ETENDU for x in base) else "?")
+    return "".join(sortie)
 
 
 def api_twilio() -> str:
@@ -125,11 +142,13 @@ async def envoyer(
             f"Twilio does not answer ({type(erreur).__name__}).", definitif=False
         ) from None
     if reponse.status_code >= 400:
+        # Le ``message`` de Twilio peut citer le numéro du client (« The 'To' number +33… is not a valid phone number ») : jamais au journal ni dans l'erreur.
+        # Forme documentée : ``{status, message, code, more_info}`` (https://www.twilio.com/docs/usage/twilios-response) ; on garde le code et le statut HTTP.
         try:
-            corps = reponse.json()
-            raison = f"{corps.get('code')}: {corps.get('message')}"
-        except ValueError:
-            raison = f"HTTP {reponse.status_code}"
+            code = reponse.json().get("code")
+        except (ValueError, AttributeError):
+            code = None
+        raison = f"code {code}, HTTP {reponse.status_code}" if isinstance(code, int) else f"HTTP {reponse.status_code}"
         logger.warning(f"[.mark] SMS refused by Twilio: {raison}")
         raise EchecTwilio(
             f"Twilio refused the SMS ({raison}).",

@@ -24,16 +24,29 @@ CATEGORIE_TRANSFERT_D_APPEL = "transfer_call"
 
 
 def codes_reserves(outils: Iterable[Any]) -> set[str]:
-    """Les issues de réussite réglées sur les outils de transfert d'appel de ``outils``, et sur l'outil « demander un
-    rappel » (lot B1 : même règle, l'issue ne sort que de son résultat réel). ⛔ Ne lève jamais."""
+    """Les issues de réussite réglées sur les outils de transfert d'appel de ``outils``, sur l'outil « demander un
+    rappel » (lot B1 : même règle, l'issue ne sort que de son résultat réel) et sur une action de connecteur qui la pose
+    (``reglages.call_disposition``, M102). ⛔ Ne lève jamais."""
     from api.services.apres_appel.demande_de_rappel import est_un_outil_de_rappel
 
     codes: set[str] = set()
     try:
         for outil in outils or []:
+            config = ((getattr(outil, "definition", None) or {}).get("config")) or {}
+            # M102 : une action de connecteur qui pose l'issue réglée sur l'outil (``reglages.call_disposition``, le message laissé) :
+            # même règle, l'issue ne sort que de son résultat réel.
+            reglee = (config.get("reglages") or {}).get("call_disposition") if isinstance(config.get("reglages"), dict) else None
+            if isinstance(reglee, str) and reglee.strip():
+                codes.add(reglee.strip().casefold())
+            # Chantier Partie 1, lot 6 (C10) : la fiche d'un connecteur pose ses issues elle-même (commande : enregistrée, annulée, message, abandonnée). Lot 8c-2 (112) :
+            # c'est le connecteur qui les déclare (``Connecteur.issues_reservees``), plus une liste de noms écrite ici.
+            from api.services.integrations.connectors.catalogue import connecteur
+
+            declare = connecteur(config.get("connecteur")) if isinstance(config.get("connecteur"), str) else None
+            if declare is not None and declare.issues_reservees is not None and config.get("action") == declare.porte_la_fiche:
+                codes |= {c.casefold() for c in declare.issues_reservees(config.get("reglages"))}
             if getattr(outil, "category", None) != CATEGORIE_TRANSFERT_D_APPEL and not est_un_outil_de_rappel(outil):
                 continue
-            config = ((getattr(outil, "definition", None) or {}).get("config")) or {}
             code = config.get("call_disposition")
             if isinstance(code, str) and code.strip():
                 codes.add(code.strip().casefold())

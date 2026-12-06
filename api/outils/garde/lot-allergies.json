@@ -1,0 +1,51 @@
+{
+ "lot": "allergies",
+ "mode": "rapide",
+ "commit_teste": "ee6c2738bec830ebb53a3afcf88fa58f9fab0a96",
+ "base_de_comparaison": "4cad629b58bac177a0fb2080c6ad1af33a7def3d",
+ "poste": "sa10",
+ "vert": true,
+ "controles": {
+  "ruff": {
+   "vert": true,
+   "ecarts": [],
+   "fichiers_de_la_zone": 1
+  },
+  "linter": {
+   "vert": true,
+   "ignore_imports": 4,
+   "ignore_imports_max": 4,
+   "sortie": [
+    "---------------------------------------",
+    "",
+    "Le moteur commun ne connait pas le metier restauration KEPT (4 ignored imports)",
+    "Le moteur d'appel et les connecteurs ne connaissent pas le metier restauration KEPT",
+    "",
+    "Contracts: 2 kept, 0 broken."
+   ]
+  },
+  "inventaire": {
+   "vert": true,
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 19.31s ========================"
+  },
+  "noqa": {
+   "vert": true,
+   "ajoutes": []
+  },
+  "donnes": {
+   "vert": true,
+   "tests": [
+    "tests/mark/partie_1/test_p1f_allergies_recherche_a_eviter.py",
+    "tests/mark/partie_1/test_p1f_lot9_a_eviter_sans_article.py",
+    "tests/mark/test_restauration_voir_produit_sans_m104.py",
+    "tests/mark/partie_1/test_p1f_lot7c3_voir_un_article_secours.py",
+    "tests/mark/partie_1/test_p1f_lot8_pe_rubrique.py",
+    "tests/mark/partie_1/test_p1f_lot8_pe_liste_d_un_seul_nom.py",
+    "tests/mark/partie_1/test_p1f_lot9_aucun_mot_lu.py",
+    "tests/mark/partie_1/test_p1f_lot9_cases_incompatibles.py",
+    "tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py"
+   ],
+   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_lire_de_la_commande_porte_les_quatre_cases_apres_a_eviter\nPASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_les_cases_ajoutees_sont_declarees_dans_les_ecarts_de_la_v7\nPASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_le_connecteur_declare_les_memes_cases_toutes_facultatives\nPASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_le_lire_de_la_reservation_est_inchange\nPASSED tests/mark/partie_1/test_p1f_lot9_contrat_lire_cases.py::test_le_contrat_6_ne_porte_aucune_des_cases\n======================= 73 passed, 1 warning in 14.97s ========================"
+  }
+ }
+}

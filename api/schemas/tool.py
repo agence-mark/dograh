@@ -217,9 +217,9 @@ class ComportementOutil(BaseModel):
     )
     # [.mark] Module Restauration, lot 5 (T-01) : « dit mot pour mot » ou « reformulé », sur tout retour d'outil qui porte un texte
     # proposé (``suggestion``). Vide : rien n'est ajouté (le comportement d'avant).
-    restitution: Literal["mot_pour_mot", "reformule"] | None = Field(
+    restitution: Literal["mot_pour_mot", "reformule", "dit_par_le_code"] | None = Field(
         default=None,
-        description="How the model says the sentence a tool proposes (suggestion): word for word, or reworded with the same facts. Empty: nothing added.",
+        description="How the model says the sentence a tool proposes (suggestion): word for word, reworded with the same facts, or said by the code itself (sent to the voice, never through the model). Empty: nothing added.",
     )
     un_seul_appel_a_la_fois: bool = Field(
         default=False,
@@ -656,6 +656,11 @@ class TransferCallConfig(BaseModel):
         description="Optional ordered context-to-destination routing rules.",
     )
 
+    pose_par: str | None = Field(
+        default=None,
+        description="Server-managed, read-only: set by an agent template when it installs the tool. A value sent by a client is ignored.",
+    )
+
     @field_validator("call_disposition", mode="before")
     @classmethod
     def normalize_call_disposition(cls, value: object) -> object:
@@ -824,6 +829,20 @@ class TransferAgentConfig(BaseModel):
             "introducing itself."
         ),
     )
+    # [.mark] Chantier Partie 1, lot 6 (L06-43) : la cible de ce passage dans l'outil unique ``passer_a`` (``workflow/passage_unique.py``). Une étape
+    # dont chaque passage porte sa cible les montre en un seul outil ; sans cible, rien ne change. Sans ce champ, l'enregistrement la perdait.
+    cible: str | None = Field(
+        default=None,
+        max_length=60,
+        pattern=r"^[a-z][a-z0-9_]*$",
+        description="[.mark] The target name of this handoff in the single passer_a tool (e.g. 'commande'). Empty: the tool is shown on its own.",
+    )
+    # [.mark] Lot 5 (R3) : le texte de la case ``demande`` de l'outil unique, posé par le gabarit (``workflow/passage_unique.py``). Sans ce champ, une mise à jour de l'outil l'effaçait.
+    description_demande: str | None = Field(
+        default=None,
+        max_length=500,
+        description="[.mark] The description of the 'demande' case of the single passer_a tool, set by the agent template. Empty: the common text.",
+    )
 
 
 class TransferAgentToolDefinition(BaseModel):
@@ -916,9 +935,9 @@ class IntegrationToolConfig(BaseModel):
     )
     # [.mark] Module Restauration, lot 5 (T-01) : « dit mot pour mot » ou « reformulé », sur tout retour d'outil qui porte un texte
     # proposé (``suggestion``). Vide : rien n'est ajouté (le comportement d'avant).
-    restitution: Literal["mot_pour_mot", "reformule"] | None = Field(
+    restitution: Literal["mot_pour_mot", "reformule", "dit_par_le_code"] | None = Field(
         default=None,
-        description="How the model says the sentence a tool proposes (suggestion): word for word, or reworded with the same facts. Empty: nothing added.",
+        description="How the model says the sentence a tool proposes (suggestion): word for word, reworded with the same facts, or said by the code itself (sent to the voice, never through the model). Empty: nothing added.",
     )
     champs_appliques: bool = Field(
         default=True, description="A successful write tells the model which fields were applied."

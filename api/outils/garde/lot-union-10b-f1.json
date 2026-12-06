@@ -1,0 +1,51 @@
+{
+ "lot": "union-10b-f1",
+ "mode": "rapide",
+ "commit_teste": "70c7a2a29d8ae409238e8bf4fdf44e45a1c7a6a8",
+ "base_de_comparaison": "86c0668d5629911f8b4b6b5ae020adcfe9ab5d92",
+ "poste": "sa13",
+ "vert": true,
+ "controles": {
+  "ruff": {
+   "vert": true,
+   "ecarts": [],
+   "fichiers_de_la_zone": 4
+  },
+  "linter": {
+   "vert": true,
+   "ignore_imports": 4,
+   "ignore_imports_max": 4,
+   "sortie": [
+    "---------------------------------------",
+    "",
+    "Le moteur commun ne connait pas le metier restauration KEPT (4 ignored imports)",
+    "Le moteur d'appel et les connecteurs ne connaissent pas le metier restauration KEPT",
+    "",
+    "Contracts: 2 kept, 0 broken."
+   ]
+  },
+  "inventaire": {
+   "vert": true,
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.28s ========================"
+  },
+  "noqa": {
+   "vert": true,
+   "ajoutes": []
+  },
+  "donnes": {
+   "vert": true,
+   "tests": [
+    "tests/mark/partie_1/test_p1f_lot10b_f1_cases_et_textes.py",
+    "tests/mark/partie_1/test_p1f_lot10b_f1_corrections.py",
+    "tests/mark/partie_1/test_l02_contrat.py",
+    "tests/mark/partie_1/test_l17_gabarit.py",
+    "tests/mark/partie_1/test_p1f_lot10b_d0_transfert.py",
+    "tests/mark/partie_1/test_p1f_lot10b_d0_transfert_garanti.py",
+    "tests/mark/partie_1/test_p1f_lot5_gabarit.py",
+    "tests/mark/partie_1/test_p1f_lot5_passation.py",
+    "tests/mark/partie_1/test_p1f_lot5_passation_fermee.py"
+   ],
+   "sortie": "PASSED tests/mark/partie_1/test_p1f_lot5_passation_fermee.py::test_il_n_existe_plus_d_exception_une_action_est_ouverte_dans_la_passation\nPASSED tests/mark/partie_1/test_p1f_lot5_passation_fermee.py::test_une_porte_fermee_par_la_fiche_est_fermee_pour_le_code_comme_pour_le_modele\nPASSED tests/mark/partie_1/test_p1f_lot5_passation_fermee.py::test_le_filet_de_fin_n_a_plus_de_garde_a_lui\nPASSED tests/mark/partie_1/test_p1f_lot5_passation_fermee.py::test_le_retour_impose_par_le_code_est_trace_dans_les_passations_avant_le_calcul_de_la_note\nPASSED tests/mark/partie_1/test_p1f_lot5_passation_fermee.py::test_la_note_n_a_plus_de_cas_a_part_pour_le_retour_du_code\n================ 168 passed, 28 warnings in 148.75s (0:02:28) ================="
+  }
+ }
+}

@@ -1,0 +1,51 @@
+{
+ "lot": "10b-d",
+ "mode": "rapide",
+ "commit_teste": "4194a9e7f920417a95bdfd9704ff69b77037fa26",
+ "base_de_comparaison": "694e95e83cacaf0799b555419710894b11cdba7e",
+ "poste": "sa10",
+ "vert": true,
+ "controles": {
+  "ruff": {
+   "vert": true,
+   "ecarts": [],
+   "fichiers_de_la_zone": 12
+  },
+  "linter": {
+   "vert": true,
+   "ignore_imports": 4,
+   "ignore_imports_max": 4,
+   "sortie": [
+    "---------------------------------------",
+    "",
+    "Le moteur commun ne connait pas le metier restauration KEPT (4 ignored imports)",
+    "Le moteur d'appel et les connecteurs ne connaissent pas le metier restauration KEPT",
+    "",
+    "Contracts: 2 kept, 0 broken."
+   ]
+  },
+  "inventaire": {
+   "vert": true,
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 11.85s ========================"
+  },
+  "noqa": {
+   "vert": true,
+   "ajoutes": []
+  },
+  "donnes": {
+   "vert": true,
+   "tests": [
+    "tests/mark/partie_1/test_p1f_lot10b_d_prete.py",
+    "tests/mark/partie_1/test_p1f_lot10b_d_alerte.py",
+    "tests/mark/partie_1/test_p1f_lot10a_alerte_caisse.py",
+    "tests/mark/partie_1/test_p1f_lot9_alerte_commande_restee_nouvelle.py",
+    "tests/mark/partie_1/test_p1f_lot8_crochets_fin.py",
+    "tests/mark/test_restauration_secours.py",
+    "tests/mark/partie_1/test_p1f_lot7c7_signal_du_secours.py",
+    "tests/mark/partie_1/test_p1f_lot8_secours_dans_la_transaction.py",
+    "tests/mark/partie_1/test_l19bis_caisse.py"
+   ],
+   "sortie": "PASSED tests/mark/partie_1/test_l19bis_caisse.py::test_reinstallation_garde_les_reglages_du_portail\nPASSED tests/mark/partie_1/test_l19bis_caisse.py::test_fin_du_service_apres_minuit\nPASSED tests/mark/partie_1/test_l19bis_caisse.py::test_fin_par_jour_apres_minuit_est_celle_du_jour_de_service\nPASSED tests/mark/partie_1/test_l19bis_caisse.py::test_migration_050_montee_descente\nPASSED tests/mark/partie_1/test_l19bis_caisse.py::test_gardes_de_la_caisse_deja_en_place\n================ 179 passed, 21 warnings in 141.73s (0:02:21) ================="
+  }
+ }
+}

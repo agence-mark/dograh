@@ -535,7 +535,7 @@ async def test_moteur_l_etape_cible_d_une_passation_choisit_l_etape_d_arrivee(ap
     await appel.monter(source_etapes=[_texte("rien")], fond_etapes=[_texte("rien")], outils_du_fond=False)
     moteur = appel.engine
     assert moteur._etape_cible_demandee() is None
-    moteur.transfer_coordinator._request = SimpleNamespace(etape_cible="etape-b")
+    moteur.transfer_coordinator._request = SimpleNamespace(etape_cible="etape-b", trace=None)
     assert moteur._etape_cible_demandee() == "etape-b"
 
 

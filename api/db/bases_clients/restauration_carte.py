@@ -9,24 +9,33 @@ Aucun mot de restaurant dans la logique de disponibilité et d'heure : elle lit 
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
+from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import asyncpg
 
+from api.db.bases_clients.horaires_caisse import horaires_du_classeur
+from api.db.bases_clients.instantane import instantane_de, stable, vivant
 from api.db.bases_clients.plages import dans_la_plage
 from api.db.bases_clients.plages import heure as _heure
+from api.services.commande.briques import disponibilite_jour_heure
 from api.db.bases_clients.restauration_commun import (
+    json_lu,
     SOURCES,
     TYPES,
+    couvre,
     EtablissementInconnu,
     Resultat,
+    fin_posee_en_vigueur,
     fuseau_de,
+    instant_de_la_fin,
+    jour_de_service,
     maintenant,
-    minutes_recurrentes,
     poser_session,
 )
+from api.db.bases_clients.recherche_liste_numero import cle_ecrite
 from api.db.bases_clients.restauration_reglage import reglages_du_module
 
 FORMAT_CARTE = "mark-carte-commune/1"
@@ -46,8 +55,10 @@ def disponible_a(disponibilite: dict | None, local: datetime) -> bool:
     return dans_la_plage(disponibilite, local)
 
 
-def _json(valeur: Any) -> Any:
-    return json.loads(valeur) if isinstance(valeur, str) else valeur
+def accord_du_produit(produit: dict) -> tuple[str, bool]:
+    """``(genre, nom_commun)`` d'un produit d'après sa surcouche (lot 8, E17) : ``("m", False)`` quand la personne ne l'a pas dit (« un », jamais
+    deviné d'après un mot écrit dans le code)."""
+    return produit.get("genre") or "m", bool(produit.get("nom_commun"))
 
 
 # --------------------------------------------------------------------------- #
@@ -64,7 +75,11 @@ def _fusion(lignes) -> dict[str, asyncpg.Record]:
 
 
 async def version_carte(connexion: asyncpg.Connection, etablissement_id: int) -> int:
-    """Le numéro de version de la carte, augmenté par déclencheur à tout changement, toute source (D10). 0 : aucune carte."""
+    """Le numéro de version de la carte, augmenté par déclencheur à tout changement, toute source (D10). 0 : aucune carte. Pendant un appel :
+    la version de la carte chargée au décroché (lot 5, D61 point 3 : la carte de l'appel ne change pas en route)."""
+    inst = instantane_de(connexion)
+    if inst is not None and ("tables_de_la_carte", etablissement_id) in inst.stables:
+        return inst.stables[("tables_de_la_carte", etablissement_id)]["version"]
     return await connexion.fetchval("SELECT version FROM mark.resto_version_carte WHERE site_id = $1", etablissement_id) or 0
 
 
@@ -74,8 +89,22 @@ async def carte_du_restaurant(connexion: asyncpg.Connection, etablissement_id: i
     if moment is None:
         moment = await maintenant(connexion)
     local = moment.astimezone(ZoneInfo(await fuseau_de(connexion, etablissement_id)))
+    tables = await stable(connexion, ("tables_de_la_carte", etablissement_id), lambda: _lire_les_tables_de_la_carte(connexion, etablissement_id))
+    inst = instantane_de(connexion)
+    if inst is None:
+        return _assembler_la_carte(tables, moment, local)
+    # Lot 5 : pendant un appel, la carte assemblée est gardée pour la minute (la disponibilité se lit à la minute) : aucun calcul refait par geste
+    cle = ("carte_assemblee", etablissement_id, local.replace(second=0, microsecond=0))
+    if cle not in inst.stables:
+        inst.stables = {k: v for k, v in inst.stables.items() if not (isinstance(k, tuple) and k[:2] == cle[:2])}
+        inst.stables[cle] = _assembler_la_carte(tables, moment, local)
+    return inst.stables[cle]
+
+
+async def _lire_les_tables_de_la_carte(connexion: asyncpg.Connection, etablissement_id: int) -> dict[str, Any]:
+    """Les lignes de la carte, d'un seul tenant (la version rendue n'est jamais plus récente que les lignes) : huit requêtes, une par table."""
     async with connexion.transaction(isolation="repeatable_read", readonly=True):
-        version = await version_carte(connexion, etablissement_id)
+        version = await connexion.fetchval("SELECT version FROM mark.resto_version_carte WHERE site_id = $1", etablissement_id) or 0
         pos = "WHERE site_id IS NULL OR site_id = $1"
         categories = _fusion(await connexion.fetch(f"SELECT * FROM mark.resto_categorie {pos}", etablissement_id))
         produits = _fusion(await connexion.fetch(f"SELECT * FROM mark.resto_produit {pos}", etablissement_id))
@@ -90,94 +119,159 @@ async def carte_du_restaurant(connexion: asyncpg.Connection, etablissement_id: i
                 key=lambda r: r["site_id"] is not None,
             )
         }
+    return {"version": version, "categories": categories, "produits": produits, "declinaisons": declinaisons, "groupes": groupes,
+            "options": options, "formules": formules, "surcouches": surcouches}
 
-    def surcouche(objet: str, ref: str) -> dict:
-        s = surcouches.get((objet, ref))
-        if s is None:
-            return {"synonymes": [], "synonymes_a_relire": [], "etoile": False, "lexique": [], "phrase": None, "alcool": False}
-        # Un synonyme proposé à l'import ne sert qu'après relecture (T-14).
-        a_relire = list(s["synonymes"]) if s["synonymes_a_relire"] else []
-        return {
-            "synonymes": [] if s["synonymes_a_relire"] else list(s["synonymes"]),
-            "synonymes_a_relire": a_relire,
-            "etoile": s["etoile"],
-            "lexique": list(s["lexique"]),
-            "phrase": s["phrase"],
-            "alcool": bool(dict(s).get("alcool")),
-        }
 
+def _allergenes_valides_de_l_option(o: Any, ecrit: Any) -> list[str] | None:
+    """Les allergènes d'une option que l'agent peut lire : ceux qu'une personne a écrits en surcouche, sinon ceux de la ligne SI validés ; jamais une suggestion."""
+    if ecrit is not None and ecrit["allergenes_ecrits"]:
+        return None if ecrit["allergenes"] is None else list(ecrit["allergenes"])
+    if o["allergenes"] is None or o["allergenes_etat"] != "valide":
+        return None
+    return list(o["allergenes"])
+
+
+def _surcouche(surcouches: dict, objet: str, ref: str) -> dict:
+    """Ce qu'une personne a écrit sur un objet de la carte (synonymes, étoile, lexique, accord) ; les valeurs par défaut quand elle n'a rien écrit."""
+    s = surcouches.get((objet, ref))
+    if s is None:
+        return {"synonymes": [], "synonymes_a_relire": [], "etoile": False, "lexique": [], "phrase": None, "alcool": False,
+                "genre": None, "nom_commun": None, "du_moment": False, "texte_du_jour": None}
+    # Un synonyme proposé à l'import ne sert qu'après relecture (T-14).
+    a_relire = list(s["synonymes"]) if s["synonymes_a_relire"] else []
+    return {
+        "synonymes": [] if s["synonymes_a_relire"] else list(s["synonymes"]),
+        "synonymes_a_relire": a_relire,
+        "etoile": s["etoile"],
+        "lexique": list(s["lexique"]),
+        "phrase": s["phrase"],
+        "alcool": bool(dict(s).get("alcool")),
+        # Lot 8 : ce qu'une personne écrit sur le produit (accord de ce que l'agent dit, plat du jour) ; ``None`` = non dit, jamais deviné
+        "genre": dict(s).get("genre"), "nom_commun": dict(s).get("nom_commun"),
+        "du_moment": bool(dict(s).get("du_moment")), "texte_du_jour": dict(s).get("texte_du_jour"),
+    }
+
+
+def _options_par_groupe(options: dict, surcouches: dict, local: datetime) -> dict[str, list]:
+    """Les options de chaque groupe (ordre, prix, plage, allergènes, synonymes)."""
     options_par_groupe: dict[str, list] = {}
     for o in sorted(options.values(), key=lambda r: (r["ordre"], r["id"])):
         options_par_groupe.setdefault(o["groupe_ref"], []).append(
             {
                 "id": o["ref"], "groupe_id": o["groupe_ref"], "nom": o["nom"], "code_caisse": o["code_caisse"],
                 "prix": o["prix"], "par_defaut": o["par_defaut"], "retirable": o["retirable"],
+                # Lot 10 (RET2, RET5) : le prix de l'option par déclinaison de la ligne, le prix de son retrait ; ``None`` = non dit
+                "prix_par_declinaison": json_lu(o["prix_par_declinaison"]), "prix_retrait": o["prix_retrait"],
+                # Lot 12 (PRX1, PRX3, PRX4) : la plage, les modes permis (``None`` : tous), le prix par mode ; ``None`` = non dit
+                "disponibilite": json_lu(o["disponibilite"]), "modes": None if o["modes"] is None else list(o["modes"]), "prix_par_mode": json_lu(o["prix_par_mode"]),
+                "indisponible": disponibilite_jour_heure.brique_prx1_servi_a_l_instant({"disponibilite": json_lu(o["disponibilite"])}, local),
                 "vendable": bool(o["code_caisse"]),
+                # Lot 15 (INF2) : les allergènes validés de l'option (la surcouche d'une personne passe devant, comme le produit) ; ``None`` = inconnu
+                "allergenes": _allergenes_valides_de_l_option(o, surcouches.get(("option", o["ref"]))),
+                "synonymes": _surcouche(surcouches, "option", o["ref"])["synonymes"],  # SA-52 : une option se cherche aussi par ses synonymes
             }
         )
+    return options_par_groupe
+
+
+def _declinaisons_par_produit(declinaisons: dict, local: datetime) -> dict[str, list]:
+    """Les déclinaisons de chaque produit (prix, plage, quotas)."""
     declinaisons_par_produit: dict[str, list] = {}
     for d in sorted(declinaisons.values(), key=lambda r: (r["ordre"], r["id"])):
-        dispo = _json(d["disponibilite"])
-        if not disponible_a(dispo, local):
-            continue
+        dispo = json_lu(d["disponibilite"])
         declinaisons_par_produit.setdefault(d["produit_ref"], []).append(
             {
                 "id": d["ref"], "produit_id": d["produit_ref"], "nom": d["nom"], "code_caisse": d["code_caisse"],
-                "prix": d["prix"], "prix_par_mode": _json(d["prix_par_mode"]), "disponibilite": dispo,
+                "prix": d["prix"], "prix_par_mode": json_lu(d["prix_par_mode"]), "disponibilite": dispo,
                 "vendable": bool(d["code_caisse"]),
+                # Lot 8 (DEC1 à DEC5) : ce que la déclinaison distingue, le mot de sa question, les quotas qu'elle fixe par groupe ; ``None`` = non dit
+                "type": d["type"], "libelle_question": d["libelle_question"], "quotas": json_lu(d["quotas"]),
+                # Lot 12 (PRX1) : hors de sa plage à ce moment, la déclinaison est marquée (la plage de la donnée), jamais supprimée : la cuisine la refuse avec la raison
+                "indisponible": disponibilite_jour_heure.brique_prx1_servi_a_l_instant({"disponibilite": dispo}, local),
             }
         )
-    total_declinaisons: dict[str, int] = {}
-    for d in declinaisons.values():
-        total_declinaisons[d["produit_ref"]] = total_declinaisons.get(d["produit_ref"], 0) + 1
+    return declinaisons_par_produit
 
-    carte_produits = []
-    for p in sorted(produits.values(), key=lambda r: (r["ordre"], r["id"])):
-        decl = declinaisons_par_produit.get(p["ref"], [])
-        if total_declinaisons.get(p["ref"]) and not decl:
-            continue  # toutes ses déclinaisons sont hors de leur plage à ce moment : le produit n'est pas à la carte
-        ingredients, allergenes, source, maj_le = _json(p["ingredients"]), p["allergenes"], p["source"], p["maj_le"]
-        ecrit = dict(surcouches.get(("produit", p["ref"])) or {})
-        # Ce qu'une personne a écrit sur la carte d'une caisse (surcouche) passe devant le fichier ; None = inconnu et [] = aucun restent distincts.
-        if ecrit.get("ingredients") is not None:
-            ingredients = _json(ecrit["ingredients"])
-        if ecrit.get("allergenes_ecrits"):
-            allergenes = ecrit["allergenes"]
-        if (ecrit.get("ingredients") is not None or ecrit.get("allergenes_ecrits")) and ecrit.get("produit_source"):
-            source, maj_le = ecrit["produit_source"], ecrit["produit_maj_le"] or maj_le
-        carte_produits.append(
-            {
-                "id": p["ref"], "nom": p["nom"], "description": p["description"], "categorie_id": p["categorie_ref"],
-                "ingredients": ingredients,
-                "allergenes": None if allergenes is None else list(allergenes),
-                "origine": p["origine"], "tva_par_mode": _json(p["tva_par_mode"]),
-                "declinaisons": decl, "groupes": list(p["groupes_refs"]),
-                "source": source, "maj_le": maj_le, **surcouche("produit", p["ref"]),
-            }
-        )
+
+def _produit_de_la_carte(p: Any, decl: list, categories: dict, surcouches: dict, local: datetime) -> dict:
+    """Un produit de la carte : ses déclinaisons, ce que la caisse dit, ce qu'une personne a écrit par-dessus (surcouche)."""
+    # Lot 12 (PRX1) : hors de sa plage (la sienne, celle de sa rubrique, ou celle de toutes ses déclinaisons) à ce moment, le produit est marqué, jamais supprimé
+    plage_du_produit = (
+        disponibilite_jour_heure.brique_prx1_servi_a_l_instant({"disponibilite": json_lu(p["disponibilite"])}, local)
+        or disponibilite_jour_heure.brique_prx1_servi_a_l_instant({"disponibilite": json_lu((categories.get(p["categorie_ref"]) or {}).get("disponibilite"))}, local)
+        or (decl[0]["indisponible"] if decl and all(d["indisponible"] is not None for d in decl) else None)
+    )
+    # Lot 15 (D22, INF1) : l'agent ne lit que les allergènes VALIDÉS ; une suggestion encore proposée est un inconnu (``None``), jamais un « aucun » ni un « contient »
+    ingredients, allergenes, source, maj_le = json_lu(p["ingredients"]), (p["allergenes"] if p["allergenes_etat"] == "valide" else None), p["source"], p["maj_le"]
+    ecrit = dict(surcouches.get(("produit", p["ref"])) or {})
+    # Ce qu'une personne a écrit sur la carte d'une caisse (surcouche) passe devant le fichier ; None = inconnu et [] = aucun restent distincts.
+    if ecrit.get("ingredients") is not None:
+        ingredients = json_lu(ecrit["ingredients"])
+    if ecrit.get("allergenes_ecrits"):
+        allergenes = ecrit["allergenes"]
+    if (ecrit.get("ingredients") is not None or ecrit.get("allergenes_ecrits")) and ecrit.get("produit_source"):
+        source, maj_le = ecrit["produit_source"], ecrit["produit_maj_le"] or maj_le
+    sur = _surcouche(surcouches, "produit", p["ref"])
+    return {
+        "id": p["ref"], "nom": p["nom"], "description": p["description"], "categorie_id": p["categorie_ref"], "numero": p["numero"],
+        "ingredients": ingredients,
+        "allergenes": None if allergenes is None else list(allergenes),
+        # Lot 15 (INF3, INF5, INF7) : régimes (étiquettes), épice (texte), nutrition ; ``None`` = non dit, jamais deviné
+        "regimes": None if p["regimes"] is None else list(p["regimes"]), "epice": p["epice"], "nutrition": json_lu(p["nutrition"]),
+        "origine": p["origine"], "tva_par_mode": json_lu(p["tva_par_mode"]),
+        "declinaisons": decl, "groupes": list(p["groupes_refs"]),
+        "source": source, "maj_le": maj_le, **sur,
+        # Lot 12 (PRX1 à PRX9) : l'alcool d'une surcouche (écrit à l'écran) s'ajoute à celui du fichier, jamais effacé par un import ; ``None`` = non dit
+        "alcool": bool(p["alcool"]) or sur["alcool"], "degre": None if p["degre"] is None else float(p["degre"]),
+        "disponibilite": json_lu(p["disponibilite"]), "modes": None if p["modes"] is None else list(p["modes"]), "frais": json_lu(p["frais"]),
+        "indisponible": plage_du_produit,
+        "max_par_commande": p["max_par_commande"], "delai_minimal_heures": p["delai_minimal_heures"], "personnes_min": p["personnes_min"],
+        "unite": p["unite"], "prix_par_unite": p["prix_par_unite"], "arrondi": p["arrondi"], "lot_de_vente": p["lot_de_vente"],
+    }
+
+
+def _assembler_la_carte(tables: dict[str, Any], moment: datetime, local: datetime) -> dict:
+    version, categories, produits, declinaisons = tables["version"], tables["categories"], tables["produits"], tables["declinaisons"]
+    groupes, options, formules, surcouches = tables["groupes"], tables["options"], tables["formules"], tables["surcouches"]
+    options_par_groupe = _options_par_groupe(options, surcouches, local)
+    declinaisons_par_produit = _declinaisons_par_produit(declinaisons, local)
+    carte_produits = [
+        _produit_de_la_carte(p, declinaisons_par_produit.get(p["ref"], []), categories, surcouches, local)
+        for p in sorted(produits.values(), key=lambda r: (r["ordre"], r["id"]))
+    ]
     return {
         "version": version,
         "moment": moment,
         "categories": [
-            {"id": c["ref"], "nom": c["nom"], "parent_id": c["parent_ref"], "ordre": c["ordre"], "portee": c["portee"],
-             **surcouche("categorie", c["ref"])}
+            {"id": c["ref"], "nom": c["nom"], "parent_id": c["parent_ref"], "ordre": c["ordre"], "portee": c["portee"], "role": c["role"],
+             "inclus": list(c.get("inclus") or []),  # lot 11 (FOR13) : ce qui est servi avec chaque produit de la rubrique
+             "disponibilite": json_lu(c["disponibilite"]),  # lot 12 (PRX1) : la plage de la rubrique
+             **_surcouche(surcouches, "categorie", c["ref"])}
             for c in sorted(categories.values(), key=lambda r: (r["ordre"], r["id"]))
         ],
         "produits": carte_produits,
         "groupes": [
             {"id": g["ref"], "nom": g["nom"], "min": g["min"], "max": g["max"], "max_par_option": g["max_par_option"],
              "defaut": list(g["defaut_refs"]), "parent_option_id": g["parent_option_ref"], "role": g["role"],
+             # Lot 9 (OPT3, OPT6) : le nombre d'éléments compris, le prix de chacun au-delà, l'option qui fait apparaître le groupe ; ``None`` = non dit
+             "inclus": g["inclus"], "prix_au_dela": g["prix_au_dela"], "si_option": g["si_option"],
              "options": options_par_groupe.get(g["ref"], [])}
             for g in sorted(groupes.values(), key=lambda r: (r["ordre"], r["id"]))
         ],
         "formules": [
             {"id": f["ref"], "nom": f["nom"], "code_caisse": f["code_caisse"], "prix": f["prix"],
-             "categorie_id": f["categorie_ref"], "lignes": _json(f["lignes"]), "supplement": f["supplement"], "disponibilite": _json(f["disponibilite"]),
-             "vendable": bool(f["code_caisse"])}
+             "categorie_id": f["categorie_ref"], "numero": f["numero"], "lignes": json_lu(f["lignes"]), "supplement": f["supplement"], "disponibilite": json_lu(f["disponibilite"]),
+             "vendable": bool(f["code_caisse"]),
+             # Lot 11 (FOR6, FOR7, FOR9, FOR10, FOR11) : ``None`` = non dit (jamais deviné)
+             "modes": list(f["modes"]) if f.get("modes") is not None else None, "age_max": f.get("age_max"), "public": f.get("public"),
+             "personnes": json_lu(f.get("personnes")), "tailles": json_lu(f.get("tailles")), "par_lot": bool(f.get("par_lot")),
+             "indisponible": disponibilite_jour_heure.brique_prx1_servi_a_l_instant({"disponibilite": json_lu(f["disponibilite"])}, local)}  # lot 12 (PRX1) : marquée hors de sa plage, jamais supprimée
             for f in sorted(formules.values(), key=lambda r: r["id"])
-            if disponible_a(_json(f["disponibilite"]), local)
         ],
     }
+
+
 
 
 def _rupture(r: asyncpg.Record) -> dict:
@@ -187,28 +281,31 @@ def _rupture(r: asyncpg.Record) -> dict:
     }
 
 
-async def ruptures_du_restaurant(connexion: asyncpg.Connection, etablissement_id: int, moment: datetime | None = None) -> list[dict]:
+async def ruptures_du_restaurant(
+    connexion: asyncpg.Connection, etablissement_id: int, moment: datetime | None = None, *, relire: bool = False
+) -> list[dict]:
     """Les ruptures ACTIVES au moment donné : commencées, pas finies, produit ou option indisponible (ou stock nul).
-    Une rupture qui ne couvre pas le jour d'une commande planifiée ne la bloque pas."""
+    Une rupture qui ne couvre pas le jour d'une commande planifiée ne la bloque pas. Pendant un appel (lot 5) : celles connues au chargement ;
+    ``relire`` : lues à la base maintenant (l'enregistrement, qui refuse une rupture posée pendant l'appel)."""
     if moment is None:
         moment = await maintenant(connexion)
-    lignes = await connexion.fetch(
-        "SELECT * FROM mark.resto_rupture WHERE site_id = $1 AND debut <= $2 AND (fin IS NULL OR fin > $2) "
-        "AND (NOT disponible OR stock = 0) ORDER BY code_caisse",
-        etablissement_id,
-        moment,
-    )
-    return [_rupture(r) for r in lignes]
+    async def lire() -> list:
+        return list(await connexion.fetch(
+            "SELECT * FROM mark.resto_rupture WHERE site_id = $1 AND (NOT disponible OR stock = 0) ORDER BY code_caisse", etablissement_id
+        ))
+
+    connues = await lire() if relire or instantane_de(connexion) is None else await stable(connexion, ("ruptures", etablissement_id), lire)
+    return [_rupture(r) for r in connues if couvre(r["debut"], r["fin"], moment)]
 
 
 async def etat_caisse(connexion: asyncpg.Connection, etablissement_id: int) -> dict | None:
     """L'état que la caisse porte, ou ``None`` : aucune caisse ne le porte (la fiche et le portail font foi)."""
-    r = await connexion.fetchrow("SELECT * FROM mark.resto_etat_caisse WHERE site_id = $1", etablissement_id)
+    r = (await vivant(connexion, etablissement_id, await maintenant(connexion))).caisse  # lot 5 : l'état vivant, une requête par geste
     if r is None:
         return None
     return {
-        "mode": r["mode"], "minutes_en_plus": r["minutes_en_plus"], "reprise": r["reprise"], "motif": r["motif"],
-        "temps_preparation": r["temps_preparation"], "horaires": _json(r["horaires"]), "fuseau": r["fuseau"],
+        "mode": r["mode"], "minutes_en_plus": r["minutes_en_plus"], "reprise": r["reprise"], "motif": r["motif"], "cutoff_time": r["cutoff_time"],
+        "temps_preparation": r["temps_preparation"], "horaires": json_lu(r["horaires"]), "fuseau": r["fuseau"],
         "source": r["source"], "maj_le": r["maj_le"],
     }
 
@@ -219,7 +316,7 @@ async def etat_caisse(connexion: asyncpg.Connection, etablissement_id: int) -> d
 
 # Du plus au moins parlant, quand plusieurs causes ferment en même temps.
 _PRIORITE_RAISONS = (
-    "etablissement_inactif", "ferme_force", "caisse_pause", "fermeture_exceptionnelle", "ferme_horaires",
+    "etablissement_inactif", "ferme_force", "caisse_pause", "fermeture_exceptionnelle", "ferme_horaires", "horaires_non_renseignes",
     "type_ferme", "pause_type", "pause_force", "fin_du_jour", "livraison_terminee", "sur_rendez_vous",
 )
 
@@ -240,29 +337,53 @@ def _prochaine_ouverture(horaires, apres: datetime, fuseau: ZoneInfo) -> datetim
     return None
 
 
+def fin_du_jour_du_type(reglage: Any, local: datetime, debut_du_jour: time | None = None) -> datetime | None:
+    """L'INSTANT où le type arrête de prendre des commandes dans le jour de service de ``local`` par la règle de fond du jour de la semaine (``fin_par_jour``), ou ``None``. Pierre 13 (K7) :
+    la règle est celle du jour de SERVICE (à 00 h 30 le samedi, celle du vendredi) et une fin après minuit (« 01:00 ») est celle de la nuit, jamais « une heure déjà passée » (avant : on
+    comparait l'heure seule, le soir même fermait tout de suite). La fin posée pour ce soir
+    seulement (``fin_aujourd_hui_a``, un instant, lot 19 bis K7) est jugée à part par ``fin_posee_en_vigueur`` : elle tient même après minuit ; les deux, la plus tôt gagne."""
+    de_fond = json_lu(reglage["fin_par_jour"] or {}).get(str(jour_de_service(local, debut_du_jour)))
+    heure = _heure(de_fond) if de_fond else None
+    return instant_de_la_fin(heure, local, local.tzinfo, debut_du_jour) if heure is not None else None
+
+
+def _delai_annonce(type_: str, moment: datetime, reglage, caisse) -> int | None:
+    """Le délai annoncé d'un type, ``None`` quand il n'est pas renseigné ; tiré de ``etat_combine``. V-5 (Evan, 02/12) et TA-3 : le chiffre du bouton seul
+    (``delai_annonce``), rien ne s'y ajoute (ni durée ajoutée, ni soir chargé : retirés par la 074). TA-4 (caisse maître, D3) : quand la caisse porte
+    ``temps_preparation``, c'est lui, plus ses minutes de débordement quand elle se dit débordée (le bouton de la caisse, pas un ajout de chez nous) ; sans temps de
+    préparation, le débordement ne compte pas. TA-8 (pièges 8 et 38) : un chiffre vide est ``None``, jamais 0 ; la livraison n'a pas de chiffre de type (sa zone le porte, E-42)."""
+    delai = None
+    if reglage is not None and reglage["delai_annonce"] is not None and type_ != "livraison":
+        delai = reglage["delai_annonce"]
+    if caisse is not None and caisse["temps_preparation"] is not None and type_ not in ("livraison", "reservation"):
+        delai = caisse["temps_preparation"]  # la caisse prime pour ce qu'elle porte
+        # Décision du coordinateur (04/12 14 h 5x, TA-4, V-5) : le débordement est le bouton de la caisse ; il ne s'ajoute QU'À son temps de préparation,
+        # jamais au chiffre de notre bouton (sinon l'écran part d'un total et l'agent annonce plus que ce que l'équipe voit)
+        if caisse["mode"] == "deborde" and (caisse["reprise"] is None or caisse["reprise"] > moment):
+            delai += caisse["minutes_en_plus"]
+    return delai
+
+
 async def etat_combine(connexion: asyncpg.Connection, etablissement_id: int, type_: str, moment: datetime) -> dict:
     """``{ouvert, raison, reprise, delai_minutes, prochaine_ouverture}`` pour un type (emporter, livraison, sur_place,
     reservation). Le plus prudent gagne ; la caisse prime pour ce qu'elle porte (E-49). ``delai_minutes`` : le délai
-    annoncé du type (la caisse si elle le porte) + les minutes ajoutées ; pour la livraison, le délai de la ZONE s'y
-    ajoute chez l'appelant (E-42)."""
+    annoncé du type (le chiffre du bouton, ou la caisse si elle le porte, V-5 et TA-4), ``None`` quand il est vide (TA-8, jamais 0) ; pour la livraison, ``None`` :
+    le délai de la ZONE est le chiffre, lu chez l'appelant (E-42, TA-14). ``delai_renseigne`` : faux quand le chiffre du type est vide (V-6)."""
     if type_ not in TYPES:
         raise ValueError(f"Type inconnu : {type_!r}")
     if moment.tzinfo is None:
         raise ValueError("Le moment doit être aware.")
-    site = await connexion.fetchrow(
-        "SELECT fuseau, actif, etat_force, etat_force_jusqu_a FROM mark.site WHERE id = $1", etablissement_id
-    )
+    # Lot 5 (E23) : ce qui peut changer pendant l'appel (forçage, fermeture exceptionnelle, réglage du type, caisse) en UNE requête par geste ;
+    # le reste (fuseau, horaires de la fiche, réglages du module) lu une fois par appel.
+    etat_vivant = await vivant(connexion, etablissement_id, moment)
+    site = etat_vivant.site
     if site is None:
         raise EtablissementInconnu(etablissement_id)
     fuseau = ZoneInfo(site["fuseau"])
     local = moment.astimezone(fuseau)
-    horaires = await connexion.fetch("SELECT jour, ouverture, fermeture FROM mark.horaire WHERE site_id = $1", etablissement_id)
-    fermetures = await connexion.fetch(
-        "SELECT du, au FROM mark.fermeture WHERE site_id = $1 AND du <= $2 AND au > $2", etablissement_id, moment
-    )
-    reglage = await connexion.fetchrow(
-        "SELECT * FROM mark.resto_reglage_type WHERE site_id = $1 AND type = $2", etablissement_id, type_
-    )
+    horaires = await horaires_du_classeur(connexion, etablissement_id)  # M57 : ceux de la caisse quand elle est branchée et fait foi (E-49), sinon ceux du classeur
+    fermetures = [f for f in etat_vivant.fermetures if f["du"] <= moment < f["au"]]
+    reglage = etat_vivant.types.get(type_)
     module = await reglages_du_module(connexion, etablissement_id)
     # F4 : un état tenu ici ne lit plus celui de la caisse (ni sa pause, ni son temps de préparation).
     caisse = None if module["sources"].get("etat") == "ici" else await etat_caisse(connexion, etablissement_id)
@@ -282,43 +403,33 @@ async def etat_combine(connexion: asyncpg.Connection, etablissement_id: int, typ
     ouvert_force = force_actif and force == "OUVERT"
     for f in fermetures:
         fermes["fermeture_exceptionnelle"] = f["au"]
-    # Des horaires connus ferment hors plage ; sans horaire écrit, l'établissement n'est pas fermé par les horaires.
-    if horaires and not ouvert_force and not any(
-        h["jour"] == local.isoweekday() and h["ouverture"] <= local.time() < h["fermeture"] for h in horaires
-    ):
-        fermes["ferme_horaires"] = None
+    # Hors plage : fermé. 10B-f2 (D2) : SANS horaire écrit, jamais « ouvert » : le fait « horaires non renseignés » (la porte de commande le refuse), sauf forçage « ouvert » de l'équipe.
+    if not ouvert_force and not any(h["jour"] == local.isoweekday() and h["ouverture"] <= local.time() < h["fermeture"] for h in horaires):
+        fermes["ferme_horaires" if horaires else "horaires_non_renseignes"] = None
     if reglage is not None:
         if not reglage["ouvert"]:
             fermes["type_ferme"] = None
         if reglage["pause_jusqu_a"] and reglage["pause_jusqu_a"] > moment:
             fermes["pause_type"] = reglage["pause_jusqu_a"]
-        fin_jour = _json(reglage["fin_par_jour"]).get(str(local.isoweekday()))
-        if fin_jour and local.time() >= _heure(fin_jour):
+        debut_du_jour = etat_vivant.caisse["cutoff_time"] if etat_vivant.caisse is not None else None  # K6 : le cutoff du point de vente, sinon 06 h
+        fin_jour = fin_du_jour_du_type(reglage, local, debut_du_jour)
+        if (fin_jour is not None and moment >= fin_jour) or fin_posee_en_vigueur(reglage, moment, fuseau, debut_du_jour):
             fermes["livraison_terminee" if type_ == "livraison" else "fin_du_jour"] = None
     # T-05 : la pause de la caisse met aussi le téléphone en pause, sauf si le restaurant a décoché « mettre le téléphone en pause avec la caisse ».
     if module["pause_caisse_pause_telephone"] and caisse is not None and caisse["mode"] == "pause" and (caisse["reprise"] is None or caisse["reprise"] > moment):
         fermes["caisse_pause"] = caisse["reprise"]
 
-    delai = 0
-    if reglage is not None and reglage["delai_annonce"] is not None and type_ != "livraison":
-        delai = reglage["delai_annonce"]
-    if caisse is not None and caisse["temps_preparation"] is not None and type_ not in ("livraison", "reservation"):
-        delai = caisse["temps_preparation"]  # la caisse prime pour ce qu'elle porte
-    if reglage is not None and reglage["minutes_ajoutees"] and (reglage["ajout_jusqu_a"] is None or reglage["ajout_jusqu_a"] > moment):
-        delai += reglage["minutes_ajoutees"]
-    if caisse is not None and caisse["mode"] == "deborde" and (caisse["reprise"] is None or caisse["reprise"] > moment):
-        delai += caisse["minutes_en_plus"]
-    if type_ not in ("reservation",):
-        delai += await minutes_recurrentes(connexion, etablissement_id, type_, moment)  # un soir toujours chargé (lot 12)
-
+    delai = _delai_annonce(type_, moment, reglage, caisse)
+    # TA-9, TA-14 (V-6 remplace DC-1 : plus de ``delai_inconnu``) : un seul nom vers le modèle ; la livraison est renseignée par sa zone (``annonce_pour``)
+    delai_renseigne = delai is not None or type_ == "livraison"
     if not fermes:
-        return {"ouvert": True, "raison": None, "reprise": None, "delai_minutes": delai, "prochaine_ouverture": None}
+        return {"ouvert": True, "raison": None, "reprise": None, "delai_minutes": delai, "delai_renseigne": delai_renseigne, "prochaine_ouverture": None}
     raison = next(r for r in _PRIORITE_RAISONS if r in fermes)
     reprises = list(fermes.values())
     reprise = None if any(r is None for r in reprises) else max(reprises)
     base = max(moment, reprise) if reprise else moment
     return {
-        "ouvert": False, "raison": raison, "reprise": reprise, "delai_minutes": delai,
+        "ouvert": False, "raison": raison, "reprise": reprise, "delai_minutes": delai, "delai_renseigne": delai_renseigne,
         "prochaine_ouverture": _prochaine_ouverture(horaires, base, fuseau) if horaires else None,
     }
 
@@ -361,16 +472,63 @@ async def poser_rupture(
 
 # Les colonnes écrites par l'import, table par table : (colonnes simples, colonnes jsonb, colonnes de listes).
 _TABLES = {
-    "resto_categorie": (("portee", "nom", "parent_ref", "ordre"), (), ()),
-    "resto_produit": (("portee", "nom", "description", "categorie_ref", "origine", "ordre"), ("ingredients", "tva_par_mode"), ("allergenes", "groupes_refs")),
-    "resto_declinaison": (("portee", "produit_ref", "nom", "code_caisse", "prix", "ordre"), ("prix_par_mode", "disponibilite"), ()),
-    "resto_groupe_choix": (("portee", "nom", "min", "max", "max_par_option", "parent_option_ref", "role", "ordre"), (), ("defaut_refs",)),
-    "resto_option": (("portee", "groupe_ref", "nom", "code_caisse", "prix", "par_defaut", "retirable", "ordre"), (), ()),
-    "resto_formule": (("portee", "nom", "code_caisse", "prix", "categorie_ref", "supplement"), ("lignes", "disponibilite"), ()),
+    "resto_categorie": (("portee", "nom", "parent_ref", "ordre", "role"), ("disponibilite",), ("inclus",)),
+    # Lot 12 (PRX1 à PRX9) : disponibilité, modes, alcool et degré, frais, maximum par commande, délai minimal, personnes minimales ; ``None`` = non dit.
+    "resto_produit": (("portee", "nom", "description", "categorie_ref", "origine", "ordre", "numero", "alcool", "degre", "max_par_commande", "delai_minimal_heures", "personnes_min",
+                       "unite", "prix_par_unite", "arrondi", "lot_de_vente", "allergenes_etat", "allergenes_source", "epice"),
+                      ("ingredients", "tva_par_mode", "disponibilite", "frais", "nutrition"), ("allergenes", "groupes_refs", "modes", "regimes")),
+    "resto_declinaison": (("portee", "produit_ref", "nom", "code_caisse", "prix", "ordre", "type", "libelle_question"), ("prix_par_mode", "disponibilite", "quotas"), ()),
+    "resto_groupe_choix": (("portee", "nom", "min", "max", "max_par_option", "parent_option_ref", "role", "ordre", "inclus", "prix_au_dela", "si_option"), (), ("defaut_refs",)),
+    "resto_option": (("portee", "groupe_ref", "nom", "code_caisse", "prix", "par_defaut", "retirable", "ordre", "prix_retrait", "allergenes_etat", "allergenes_source"), ("prix_par_declinaison", "prix_par_mode", "disponibilite"), ("modes", "allergenes")),
+    # Lot 11 (FOR6, FOR7, FOR9, FOR10, FOR11) : modes, âge, public, personnes, tailles, lot ; les clés des lignes vivent dans ``lignes``.
+    "resto_formule": (("portee", "nom", "code_caisse", "prix", "categorie_ref", "supplement", "numero", "age_max", "public", "par_lot"),
+                      ("lignes", "disponibilite", "personnes", "tailles"), ("modes",)),
 }
 
 
-def _lignes_de_la_carte(carte: dict) -> dict[str, dict[str, dict]]:
+def _numero(valeur: Any, ref: Any) -> str | None:
+    """Le numéro de carte facultatif d'un produit ou d'une formule (C2) : un texte lisible (« 46 », « J24 », « 16b »), sinon la carte est refusée."""
+    if valeur is None or (isinstance(valeur, str) and not valeur.strip()):
+        return None
+    if not isinstance(valeur, (str, int)) or isinstance(valeur, bool) or cle_ecrite(str(valeur)) is None:
+        raise CarteInvalide(f"Numéro illisible pour {ref} : {valeur!r} (attendu : des chiffres, avec au plus deux lettres devant et une lettre derrière).")
+    return str(valeur).strip()
+
+
+# Lot 11 : les clés d'une ligne de formule et leur type (une clé inconnue est gardée telle quelle, une clé connue de mauvais type refuse la carte).
+_CLES_DE_LIGNE = {
+    "quantite": int, "obligatoire": bool, "inclus": list, "exclus": list, "prix_max": int, "supplements": dict, "alternatives": list, "a_volonte": bool,
+}
+
+
+def _lignes_de_formule_lisibles(f: dict) -> None:
+    """Les lignes d'une formule (FOR2 à FOR15) : chaque clé connue a son type, sinon la carte est refusée (jamais deviné)."""
+    for ligne in f.get("lignes") or []:
+        for cle, type_ in _CLES_DE_LIGNE.items():
+            valeur = ligne.get(cle)
+            if valeur is not None and (not isinstance(valeur, type_) or (type_ is int and isinstance(valeur, bool))):
+                raise CarteInvalide(f"Formule {f.get('id')} : la ligne {ligne.get('nom')!r} a {cle} illisible ({valeur!r}).")
+
+
+def _conditions_de_vente(p: dict) -> dict:
+    """Lot 12 : les conditions de vente d'un produit du format commun (``None`` = non dit). Le degré est un nombre exact, jamais un flottant écrit en base."""
+    degre = p.get("degre")
+    return {
+        "disponibilite": p.get("disponibilite"), "modes": p.get("modes"), "alcool": bool(p.get("alcool", False)),
+        "degre": None if degre is None else Decimal(str(degre)), "frais": p.get("frais"), "max_par_commande": p.get("max_par_commande"),
+        "delai_minimal_heures": p.get("delai_minimal_heures"), "personnes_min": p.get("personnes_min"),
+        # Lot 13 (QTE1, QTE2) : comment on vend le produit (``piece`` par défaut), son prix au kilo, le pas de son poids, son lot de vente
+        "unite": p.get("unite") or "piece", "prix_par_unite": p.get("prix_par_unite"), "arrondi": p.get("arrondi"), "lot_de_vente": p.get("lot_de_vente"),
+    }
+
+
+def _etiquette_des_allergenes(objet: dict, source: str) -> dict:
+    """Lot 15 (D22) : les allergènes d'un fichier ou d'une caisse sont ``valide`` (ce n'est pas une suggestion de chez nous) ; la source dit d'où ils viennent."""
+    allergenes = objet.get("allergenes")
+    return {"allergenes": allergenes, "allergenes_etat": "valide", "allergenes_source": None if allergenes is None else ("caisse" if source == "caisse" else "restaurateur")}
+
+
+def _lignes_de_la_carte(carte: dict, source: str = "caisse") -> dict[str, dict[str, dict]]:
     """Le format commun, aplati par table : ``{table: {ref: colonnes}}``."""
     if not isinstance(carte, dict) or carte.get("format") != FORMAT_CARTE:
         raise CarteInvalide(f"Format attendu : {FORMAT_CARTE}")
@@ -389,48 +547,56 @@ def _lignes_de_la_carte(carte: dict) -> dict[str, dict[str, dict]]:
         return "exception" if valeur == "exception" else "etablissement"
 
     for i, c in enumerate(carte.get("categories", [])):
-        poser("resto_categorie", c.get("id"), {"nom": c["nom"], "parent_ref": c.get("parent_id"), "ordre": c.get("ordre", i), "portee": portee(c.get("portee"))})
+        poser("resto_categorie", c.get("id"), {"nom": c["nom"], "parent_ref": c.get("parent_id"), "ordre": c.get("ordre", i), "portee": portee(c.get("portee")), "role": c.get("role"),
+                                                "inclus": [str(x) for x in c.get("inclus") or []], "disponibilite": c.get("disponibilite")})
     for i, p in enumerate(carte.get("produits", [])):
         tva = p.get("tva_par_mode") or {}
         poser(
             "resto_produit", p.get("id"),
             {"nom": p["nom"], "description": p.get("description"), "categorie_ref": p.get("categorie_id"), "origine": p.get("origine"),
-             "ordre": i, "ingredients": p.get("ingredients") or [], "tva_par_mode": tva, "portee": portee(p.get("portee")),
-             "allergenes": p.get("allergenes"), "groupes_refs": list(p.get("groupes") or [])},
+             "ordre": i, "numero": _numero(p.get("numero"), p.get("id")), "ingredients": p.get("ingredients") or [], "tva_par_mode": tva, "portee": portee(p.get("portee")),
+             **_etiquette_des_allergenes(p, source), "groupes_refs": list(p.get("groupes") or []),
+             "regimes": p.get("regimes"), "epice": p.get("epice") or None, "nutrition": p.get("nutrition"),
+             **_conditions_de_vente(p)},
         )
         for j, d in enumerate(p.get("declinaisons") or []):
             poser(
                 "resto_declinaison", d.get("id"),
                 {"produit_ref": p["id"], "nom": d["nom"], "code_caisse": (d.get("code_caisse") or None), "prix": int(d["prix"]), "ordre": j, "portee": portee(d.get("portee") or p.get("portee")),
-                 "prix_par_mode": d.get("prix_par_mode"), "disponibilite": d.get("disponibilite")},
+                 "prix_par_mode": d.get("prix_par_mode"), "disponibilite": d.get("disponibilite"),
+                 "type": d.get("type"), "libelle_question": d.get("libelle_question") or None, "quotas": d.get("quotas")},
             )
     for i, g in enumerate(carte.get("groupes", [])):
         poser(
             "resto_groupe_choix", g.get("id"),
             {"nom": g["nom"], "min": g.get("min", 0), "max": g.get("max", 1), "max_par_option": g.get("max_par_option", 1),
              "parent_option_ref": g.get("parent_option_id"), "role": g.get("role", "choix"), "ordre": i, "portee": portee(g.get("portee")),
-             "defaut_refs": list(g.get("defaut") or [])},
+             "defaut_refs": list(g.get("defaut") or []), "inclus": g.get("inclus"), "prix_au_dela": g.get("prix_au_dela"), "si_option": g.get("si_option") or None},
         )
         for j, o in enumerate(g.get("options") or []):
             poser(
                 "resto_option", o.get("id"),
                 {"groupe_ref": g["id"], "nom": o["nom"], "code_caisse": (o.get("code_caisse") or None), "prix": int(o.get("prix", 0)),
                  "par_defaut": bool(o.get("par_defaut", False)), "retirable": bool(o.get("retirable", False)), "ordre": j,
+                 "prix_retrait": o.get("prix_retrait"), "prix_par_declinaison": o.get("prix_par_declinaison"),
+                 "prix_par_mode": o.get("prix_par_mode"), "disponibilite": o.get("disponibilite"), "modes": o.get("modes"), **_etiquette_des_allergenes(o, source),
                  "portee": portee(o.get("portee") or g.get("portee"))},
             )
     for f in carte.get("formules", []):
         poser(
             "resto_formule", f.get("id"),
             {"nom": f["nom"], "code_caisse": (f.get("code_caisse") or None), "prix": int(f["prix"]),
-             "categorie_ref": f.get("categorie_id"), "supplement": f.get("supplement"), "lignes": f.get("lignes") or [], "portee": portee(f.get("portee")),
-             "disponibilite": f.get("disponibilite")},
+             "categorie_ref": f.get("categorie_id"), "supplement": f.get("supplement"), "numero": _numero(f.get("numero"), f.get("id")), "lignes": f.get("lignes") or [], "portee": portee(f.get("portee")),
+             "disponibilite": f.get("disponibilite"), "modes": f.get("modes"), "age_max": f.get("age_max"), "public": f.get("public"),
+             "personnes": f.get("personnes"), "tailles": f.get("tailles"), "par_lot": bool(f.get("par_lot", False))},
         )
+        _lignes_de_formule_lisibles(f)
     return sortie
 
 
 async def refs_d_enseigne(connexion: asyncpg.Connection) -> dict[str, set[str]]:
     """[.mark] Lot 3 : les ``ref`` de la carte d'enseigne (déclarée à la main), par rubrique du format commun. Elle sert à la règle d'import des
-    cartes vers la portée (``services/restauration/prises/import_carte.py``). Vide quand aucune enseigne n'est déclarée."""
+    cartes vers la portée (``services/restauration/caisse/prises/import_carte.py``). Vide quand aucune enseigne n'est déclarée."""
     rubriques = {
         "resto_categorie": "categories", "resto_produit": "produits", "resto_declinaison": "declinaisons",
         "resto_groupe_choix": "groupes", "resto_option": "options", "resto_formule": "formules",
@@ -454,7 +620,7 @@ async def importer_carte(connexion: asyncpg.Connection, etablissement_id: int, c
     un fichier invalide n'écrit rien. Rend le bilan ``{ajoutes, changes, retires, conserves, sans_code_caisse}``."""
     if source not in SOURCES:
         raise ValueError(f"Source inconnue : {source!r}")
-    voulues = _lignes_de_la_carte(carte_commune)
+    voulues = _lignes_de_la_carte(carte_commune, source)
     maintenant_ = await maintenant(connexion)
     bilan = {"ajoutes": 0, "changes": 0, "retires": 0, "conserves": 0, "sans_code_caisse": []}
     ecrasables = {source, "import"}
@@ -487,7 +653,7 @@ async def importer_carte(connexion: asyncpg.Connection, etablissement_id: int, c
                     bilan["conserves"] += 1  # écrit par une personne : jamais écrasé
                     continue
                 actuel = {
-                    c: (_json(avant[c]) if c in jsonb else (list(avant[c]) if c in listes and avant[c] is not None else avant[c]))
+                    c: (json_lu(avant[c]) if c in jsonb else (list(avant[c]) if c in listes and avant[c] is not None else avant[c]))
                     for c in colonnes_toutes
                 }
                 if actuel == _comparable(table, colonnes):

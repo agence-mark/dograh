@@ -26,7 +26,7 @@
  * filled in its fields; then it lives its own life. The server prefills the same way (route and
  * client's database), so a fiche created elsewhere starts alike.
  */
-import { Copy, Plus, Trash2 } from "lucide-react";
+import { Copy, Lock, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -262,7 +262,8 @@ const VIDE_RIEN: Texte = {
 };
 
 export function ModaleEtablissements({ ouverte, onFermer, adresseOrganisation, annonceOrganisation, fiche }: ProprietesModale) {
-    const moduleRestaurationActif = useModuleRestauration().actif; // lot 12 : la section « Caisse de cet établissement » n'est montrée que module allumé
+    const moduleRestauration = useModuleRestauration();
+    const moduleRestaurationActif = moduleRestauration.actif; // lot 12 : la section « Caisse de cet établissement » n'est montrée que module allumé
     const { t } = useLangue();
     const modifications = useDernieresModifications(ouverte);
     const [liste, setListe] = useState<Etablissement[] | null>(null);
@@ -336,6 +337,7 @@ export function ModaleEtablissements({ ouverte, onFermer, adresseOrganisation, a
     }, [ouverte, charger, fiche]);
 
     const courant = liste && liste.length > 0 ? liste[Math.min(choisi, liste.length - 1)] : null;
+    const siteDuClasseur = courant ? moduleRestauration.etablissements.find((e) => e.cle === String(courant.id))?.id : undefined;
     const modifier = (champ: Partial<Etablissement>) =>
         setListe((avant) => (avant ? avant.map((e, i) => (i === Math.min(choisi, avant.length - 1) ? { ...e, ...champ } : e)) : avant));
 
@@ -727,14 +729,32 @@ export function ModaleEtablissements({ ouverte, onFermer, adresseOrganisation, a
                                         courant.horaires_ouverture,
                                     )}
                                 >
-                                    <Textarea
-                                        id="etablissement-horaires"
-                                        rows={8}
-                                        className="font-mono text-xs"
-                                        placeholder={EXEMPLE_HORAIRES}
-                                        value={courant.horaires_ouverture ?? ""}
-                                        onChange={(e) => modifier({ horaires_ouverture: e.target.value })}
-                                    />
+                                    {courant.horaires_de_la_caisse ? (
+                                        <>
+                                            {/* M57 (E-49) : une caisse branchée qui envoie ses horaires est maître : lecture seule, cadenas. */}
+                                            <Textarea
+                                                id="etablissement-horaires"
+                                                rows={8}
+                                                readOnly
+                                                className="font-mono text-xs"
+                                                value={courant.horaires_de_la_caisse}
+                                                aria-describedby="etablissement-horaires-caisse"
+                                            />
+                                            <p id="etablissement-horaires-caisse" className="flex items-center gap-1.5 pt-1 text-xs text-muted-foreground" data-testid="horaires-de-la-caisse">
+                                                <Lock className="size-3.5" aria-hidden />
+                                                {t({ en: "Managed in your till. Disconnect the till to set the hours here.", fr: "Géré dans votre caisse. Débranchez la caisse pour régler les horaires ici." })}
+                                            </p>
+                                        </>
+                                    ) : (
+                                        <Textarea
+                                            id="etablissement-horaires"
+                                            rows={8}
+                                            className="font-mono text-xs"
+                                            placeholder={EXEMPLE_HORAIRES}
+                                            value={courant.horaires_ouverture ?? ""}
+                                            onChange={(e) => modifier({ horaires_ouverture: e.target.value })}
+                                        />
+                                    )}
                                 </ChampPropre>
 
 
@@ -875,9 +895,11 @@ export function ModaleEtablissements({ ouverte, onFermer, adresseOrganisation, a
                                 )}
                                 </div>
                             )}
-                        {moduleRestaurationActif && courant && fiche !== "nouveau" && Number.isInteger(Number(courant.id)) && (
+                        {/* SA-29 (M59) : la fiche porte une clé (« casa-italia-senlis »), le classeur un numéro ; le module les relie par `cle`.
+                            Lire la clé comme un nombre ne montrait jamais la section avec de vraies fiches. */}
+                        {moduleRestaurationActif && courant && fiche !== "nouveau" && siteDuClasseur !== undefined && (
                             <div className="md:col-span-2">
-                                <CaisseEtablissement etablissementId={Number(courant.id)} />
+                                <CaisseEtablissement etablissementId={siteDuClasseur} />
                             </div>
                         )}
                         {fautes.length > 0 && (

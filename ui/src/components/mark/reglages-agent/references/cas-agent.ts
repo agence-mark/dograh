@@ -174,6 +174,7 @@ export const CAS_AGENT: CasAgent[] = [
     c("garde-ecritures-en-file", "ajout-mark", "interventions", ["garde_ecritures_en_file"], [inter("garde_ecritures_en_file")]),
     c("garde-chiffre-sans-source", "ajout-mark", "interventions", ["garde_chiffre_sans_source"], [inter("garde_chiffre_sans_source")]),
     c("garde-fait-avant-outil", "ajout-mark", "interventions", ["garde_fait_avant_outil"], [inter("garde_fait_avant_outil")]),
+    c("garde-confirmation-apres-reponse", "ajout-mark", "interventions", ["garde_confirmation_apres_reponse"], [inter("garde_confirmation_apres_reponse")]),
     c("garde-prevenir-action-non-aboutie", "ajout-mark", "interventions", ["garde_prevenir_action_non_aboutie"], [inter("garde_prevenir_action_non_aboutie")]),
     c("bruit-entree", "speech-tuning", "ecoute", ["audio_in_noise_filter"], [choisir("audio_in_noise_filter", "rnnoise")]),
     c("pause", "speech-tuning", "tour", ["user_speech_timeout"], [saisir("user_speech_timeout", "0.8")]),
@@ -222,6 +223,8 @@ export const CAS_AGENT: CasAgent[] = [
     c("civilite", "speech-tuning", "voix", ["interdire_civilite_appelant"], [inter("interdire_civilite_appelant")]),
     // Plan postscriptum-note-d-abord (C10): added after the reorganisation, frozen once.
     c("relecture-des-numeros", "ajout-mark", "voix", ["relecture_des_numeros"], [inter("relecture_des_numeros")]),
+    // M93: added after the reorganisation, frozen once.
+    c("vocatif-appelant", "ajout-mark", "voix", ["retirer_vocatif_appelant"], [inter("retirer_vocatif_appelant")]),
     c("prononciation", "speech-tuning", "voix", ["tts_replacements"], [{ type: "etiquette", id: "tts_replacements", valeur: "RGE:R. G. E." }]),
     // Chantier voix-soniox, lot 7 (D11, D21): a card that opens a centred modal ; the tag typed in the modal's list,
     // « Apply », then the theme's save. Added after the reorganisation, frozen once.

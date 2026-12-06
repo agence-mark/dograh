@@ -20,11 +20,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { useLangue } from "../langue/langue";
 import { notifier } from "../notifications";
 import { ECHECS } from "../notifications/phrases-echec";
-import { Champs, FenetreOnglets, LigneChamp as Ligne, Section } from "../studio/fenetre-onglets";
+import { BlocChamp, Champs, FenetreOnglets, LigneChamp as Ligne, Section } from "../studio/fenetre-onglets";
 import { Liste } from "../studio/liste";
 import { Info, PointEtat } from "../studio/marques";
 import { Cellule, Ligne as LigneT, Tableau } from "../studio/tableau";
-import { Confirmer, EcranDonnees, euros, LigneSource, Segment3, SelecteurEtab, useTexte } from "./commun";
+import { AUCUN_ETABLISSEMENT,Confirmer, EcranDonnees, euros, LigneSource, Segment3, SelecteurEtab, useTexte } from "./commun";
 import { useCharge, useModuleRestauration } from "./contexte";
 import { lireLaCarte } from "./donnees";
 import {
@@ -198,7 +198,7 @@ export function OngletRemises() {
         return lu ? resumeDe(lu.reglage, choix, langue) : t("Réglée dans la caisse", "Set in the till");
     };
     return (
-        <EcranDonnees etat={etab === null ? "pret" : etat} relire={() => void relire()} iconeVide={Percent} vide={etab === null} titreVide={t("Aucun établissement", "No site")}>
+        <EcranDonnees etat={etab === null ? "pret" : etat} relire={() => void relire()} iconeVide={Percent} vide={etab === null} titreVide={t(AUCUN_ETABLISSEMENT.fr, AUCUN_ETABLISSEMENT.en)}>
             <div className="flex flex-wrap items-center gap-3 pt-2">
                 <SelecteurEtab />
                 <span className="flex-1" />
@@ -311,7 +311,7 @@ function Frise({ liste, ouvrir }: { liste: RemiseLue[]; ouvrir: (id: number) => 
     );
 }
 
-function PanneauDetail({ r, etab, lectureSeule, resume, fermer, poser, modifier }: {
+export function PanneauDetail({ r, etab, lectureSeule, resume, fermer, poser, modifier }: {
     r: RemiseLue;
     etab: number;
     lectureSeule: boolean;
@@ -348,7 +348,6 @@ function PanneauDetail({ r, etab, lectureSeule, resume, fermer, poser, modifier 
                     {modifiable && r.etat === "active" && <Button variant="outline" className="cursor-pointer" disabled={enCours} onClick={() => void aller("suspendue", { fr: "Remise mise en pause : l'agent n'en parle plus.", en: "Discount paused: the agent stops mentioning it." })}><Pause className="size-3.5" /> {t("Mettre en pause", "Pause")}</Button>}
                     {modifiable && r.etat === "suspendue" && <Button variant="outline" className="cursor-pointer" disabled={enCours} onClick={() => void aller("active", { fr: "Remise reprise.", en: "Discount resumed." })}><Play className="size-3.5" /> {t("Reprendre", "Resume")}</Button>}
                     {modifiable && (r.etat === "active" || r.etat === "suspendue") && <Button variant="outline" className="cursor-pointer" disabled={enCours} onClick={() => void aller("terminee", { fr: "Remise terminée.", en: "Discount ended." })}>{t("Terminer", "End")}</Button>}
-                    <Button variant="outline" className="cursor-pointer" onClick={fermer}>{t("Fermer", "Close")}</Button>
                 </>
             }
         >
@@ -367,7 +366,15 @@ function PanneauDetail({ r, etab, lectureSeule, resume, fermer, poser, modifier 
                         <Ligne libelle={t("Quand", "When")}><span className="text-sm text-muted-foreground">{quand(r, t)}</span></Ligne>
                         <Ligne libelle={t("Cumul", "Stacking")}><span className="text-sm text-muted-foreground">{r.cumul === "cumulable" ? t("cumulable", "combinable") : t("exclusive", "exclusive")}</span></Ligne>
                         {r.source !== "portail" && <Ligne libelle={t("Source", "Source")}><span className="text-sm text-muted-foreground">{r.source === "caisse" ? t("la caisse", "the till") : r.source}</span></Ligne>}
-                        {r.phrase && <Ligne libelle={t("Ce que dit l'agent", "What the agent says")}><span className="rounded-lg bg-muted px-3 py-2 text-sm">« {r.phrase} »</span></Ligne>}
+                        <BlocChamp libelle={t("Ce que dit l'agent", "What the agent says")}>
+                            {r.phrase ? (
+                                <p className="rounded-lg bg-muted px-3 py-2 text-sm">« {r.phrase} »</p>
+                            ) : (
+                                <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+                                    {t(`Aucune phrase écrite : l'agent dit le nom de la remise, « ${r.nom} ».`, `No sentence written: the agent says the discount's name, “${r.nom}”.`)}
+                                </p>
+                            )}
+                        </BlocChamp>
                     </Champs>
                 </Section>
             </div>

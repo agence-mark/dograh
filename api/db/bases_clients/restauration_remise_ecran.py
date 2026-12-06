@@ -16,7 +16,7 @@ from typing import Any
 
 import asyncpg
 
-from api.db.bases_clients.restauration_commun import maintenant, poser_session
+from api.db.bases_clients.restauration_commun import maintenant, poser_session, json_lu
 from api.db.bases_clients.restauration_remise import MECANISMES
 from api.db.bases_clients.restauration_remise_offre import compter_les_offres
 
@@ -34,6 +34,25 @@ ENVOIS: dict[str, dict[str, Any]] = {
     "heure_changee": {"trous": ["prenom", "numero_court", "heure"], "defaut": "Bonjour {{prenom}}, l'heure de votre commande {{numero_court}} change : {{heure}}."},
 }
 
+# Tranche 10B-e (C1) : les deux SMS d'une commande changée ou annulée suivent l'interrupteur de la confirmation ; ils ne sont PAS dans ``ENVOIS`` (l'écran en montre 7, le schéma
+# en borne 7) : leur écran de réglage vient en Partie 2. Le texte écrit en base pour ce déclencheur, sinon celui-ci ; le code ne remplit que les trous.
+ENVOIS_QUI_SUIVENT: dict[str, dict[str, Any]] = {
+    "commande_modifiee": {
+        "trous": ["prenom", "numero_court", "total", "heure"],
+        "defaut": "Bonjour {{prenom}}, votre commande {{numero_court}} est modifiée : {{total}}, prête à {{heure}}.",
+    },
+    "commande_annulee": {"trous": ["prenom", "numero_court"], "defaut": "Bonjour {{prenom}}, votre commande {{numero_court}} est annulée."},
+}
+
+
+async def texte_de_l_envoi(connexion: asyncpg.Connection, etablissement_id: int, declencheur: str) -> str:
+    """Le texte du SMS d'un déclencheur qui suit celui de la confirmation (``ENVOIS_QUI_SUIVENT``) : la ligne de CET établissement (allumée ou non : l'interrupteur est
+    celui de la confirmation), sinon le texte du catalogue."""
+    texte = await connexion.fetchval(
+        "SELECT texte FROM mark.resto_envoi WHERE site_id = $1 AND type = 'sms' AND declencheur = $2 ORDER BY id LIMIT 1", etablissement_id, declencheur
+    )
+    return texte or ENVOIS_QUI_SUIVENT[declencheur]["defaut"]
+
 
 class RemiseRefusee(ValueError):
     """``code`` fermé : ``introuvable``, ``lecture_seule`` (remise de la caisse ou de .mark), ``transition``, ``trop_nombreuses``."""
@@ -41,10 +60,6 @@ class RemiseRefusee(ValueError):
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
-
-
-def _json(valeur: Any) -> Any:
-    return json.loads(valeur) if isinstance(valeur, str) else valeur
 
 
 def _rendue(r: asyncpg.Record, resultats: dict[tuple[str, str], tuple[int, int, int]], offres: dict[int, tuple[int, int]] | None = None) -> dict[str, Any]:
@@ -55,8 +70,8 @@ def _rendue(r: asyncpg.Record, resultats: dict[tuple[str, str], tuple[int, int, 
             if (r["ref_caisse"] and ref == r["ref_caisse"]) or (nom == cle_nom[1] and (not r["ref_caisse"] or ref == "")):
                 n, ca, remise = n + nb, ca + chiffre, remise + moins
     return {
-        "id": r["id"], "nom": r["nom"], "mecanisme": r["mecanisme"], "declencheur": _json(r["declencheur"]) or {}, "effet": _json(r["effet"]) or {},
-        "perimetre": _json(r["perimetre"]) or {}, "cumul": r["cumul"], "limite": _json(r["limite"]), "phrase": r["phrase"], "moment": _json(r["moment"]),
+        "id": r["id"], "nom": r["nom"], "mecanisme": r["mecanisme"], "declencheur": json_lu(r["declencheur"]) or {}, "effet": json_lu(r["effet"]) or {},
+        "perimetre": json_lu(r["perimetre"]) or {}, "cumul": r["cumul"], "limite": json_lu(r["limite"]), "phrase": r["phrase"], "moment": json_lu(r["moment"]),
         "debut": r["debut"], "fin": r["fin"], "etat": r["etat"], "ref_caisse": r["ref_caisse"], "source": r["source"], "maj_le": r["maj_le"],
         "utilisations": n, "ca_centimes": ca, "remise_centimes": remise,
         # M38 : les offres dites par l'agent et celles qui se sont retrouvées sur une commande (migration 034).
@@ -65,12 +80,13 @@ def _rendue(r: asyncpg.Record, resultats: dict[tuple[str, str], tuple[int, int, 
 
 
 async def remises_pour_l_ecran(connexion: asyncpg.Connection, etablissement_id: int) -> list[dict[str, Any]]:
-    """Les remises de l'établissement, celles qui servent d'abord, avec ce qu'elles ont fait sur les commandes gardées (ni annulées, ni refusées, ni en échec)."""
+    """Les remises de l'établissement, celles qui servent d'abord, avec ce qu'elles ont fait sur les commandes gardées (ni annulées, ni refusées, ni en échec, ni ``retenue`` :
+    jamais partie en caisse, T29)."""
     groupes = await connexion.fetch(
         "SELECT coalesce(r.value ->> 'ref_caisse', '') AS ref, coalesce(r.value ->> 'nom', '') AS nom, count(*)::int AS n, coalesce(sum(c.total), 0)::bigint AS ca, "
         "coalesce(sum(CASE WHEN r.value ->> 'montant' ~ '^-?[0-9]+$' THEN abs((r.value ->> 'montant')::bigint) ELSE 0 END), 0)::bigint AS remise "
         "FROM mark.resto_commande c, LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c.remises) = 'array' THEN c.remises ELSE '[]'::jsonb END) AS r(value) "
-        "WHERE c.site_id = $1 AND c.statut NOT IN ('annulee', 'refusee', 'echec') GROUP BY 1, 2",
+        "WHERE c.site_id = $1 AND c.statut NOT IN ('annulee', 'refusee', 'echec', 'retenue') GROUP BY 1, 2",
         etablissement_id,
     )
     resultats = {(g["ref"], g["nom"].strip().lower()): (g["n"], g["ca"], g["remise"]) for g in groupes}

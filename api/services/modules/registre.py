@@ -77,7 +77,18 @@ class Module:
     # Où est la fonction qui lit leurs valeurs (``module.chemin:fonction``, ``async def f(organization_id, workflow_id, appel) -> dict``) et le module
     # dont l'interrupteur les allume (un module d'ensemble n'a pas le sien : il suit celui d'un module de base). ``None`` : lui-même.
     fournisseur_d_etiquettes: str | None = None
-    interrupteur_des_etiquettes: str | None = None
+    interrupteur_des_etiquettes: str | None = None  # aussi l'interrupteur de son crochet ``au_decroche`` (``crochets.py`` ; les fins sont jouées pour tous les modules)
+    # Lot 8a : les crochets que le moteur d'appel joue pour les modules ALLUMÉS, sans connaître aucun module (``modules/crochets.py``). Chemins ``module.chemin:fonction``,
+    # résolus à l'appel (même forme que ``fournisseur_d_etiquettes``). ``au_demarrage`` : ``() -> None``, une fois par processus qui joue des appels (l'API, l'ouvrier) ;
+    # les autres : ``async (Decroche | TourDeParole | FinDeTour | FinDeLAppel) -> None``. ``None`` : le module n'a pas ce crochet.
+    au_demarrage: str | None = None
+    au_decroche: str | None = None
+    a_chaque_tour: str | None = None  # T38 : à chaque parole nouvelle, voix et clavier ; il rend tout de suite (la requête au cerveau ne l'attend jamais)
+    fin_du_tour: str | None = None
+    fin_de_l_appel: str | None = None
+    # Lot 8c-2 (128) : les phrases d'attente des outils de ce module (et de ceux qu'il allume, ``signal``) : ``module.chemin:fonction`` qui rend ``(familles, famille_de_la_case)``
+    # (``outils_mark/attente_par_case.py`` les lit). ``None`` : l'outil garde sa phrase d'attente.
+    attentes: str | None = None
     besoins: tuple[Besoin, ...] = ()
     construction: tuple[Reglage, ...] = ()
     terrain: tuple[Reglage, ...] = field(default=())
@@ -188,6 +199,7 @@ MODULES: tuple[Module, ...] = (
             Reglage("commande_vente_en_plus"),
             Reglage("commande_notes_libres"),
             Reglage("commande_mentions_de_remise"),
+            Reglage("commande_fois_avant_la_sortie"),
             Reglage("commande_moities_prix"),
         ),
     ),
@@ -280,17 +292,24 @@ RESTAURATION = Module(
     None,
     connecteurs=("reservation", "service"),
     signal=("commande",),
-    fournisseur_d_etiquettes="api.services.restauration.etiquettes:valeurs",
+    construction=(Reglage("reservation_fois_avant_la_sortie"), Reglage("reservation_boucle_fois_avant_la_sortie")),  # lot 7b (M6) : la clé de la réservation ; celle de la commande est au module commande
+    fournisseur_d_etiquettes="api.services.restauration.appel_et_memoire.etiquettes:valeurs",
     interrupteur_des_etiquettes="commande",
+    au_demarrage="api.services.restauration.crochets:inscrire",
+    au_decroche="api.services.restauration.crochets:au_decroche",
+    a_chaque_tour="api.services.restauration.crochets:a_chaque_tour",
+    fin_du_tour="api.services.restauration.crochets:fin_du_tour",
+    fin_de_l_appel="api.services.restauration.crochets:fin_de_l_appel",
+    attentes="api.services.restauration.attentes:attentes",
     # § 3.3 : ce qui est court, stable et utile à presque chaque appel. Le nom, l'adresse, l'état d'ouverture et la prochaine ouverture sont déjà
     # posés par l'établissement (``etablissement``, ``adresse_etablissement``, ``etat_ouverture``, ``reouverture``) : ils ne sont pas répétés ici.
     etiquettes=(
         Etiquette("commande_types_ouverts", Texte("Order › Open types", "Commande › Types ouverts"), "à emporter et en livraison"),
-        Etiquette("livraison_phrase_des_zones", Texte("Delivery › Zones sentence", "Livraison › Phrase des zones"), "Nous livrons Beauvais et Auneuil."),
-        Etiquette("commande_minimum", Texte("Order › Minimum", "Commande › Minimum"), "15 euros en livraison"),
+        Etiquette("livraison_phrase_des_zones", Texte("Delivery › Zones sentence", "Livraison › Phrase des zones"), "Nous livrons Zone 1 et Zone 2."),
+        Etiquette("commande_minimum", Texte("Order › Minimum", "Commande › Minimum"), "un montant en euros, en livraison"),
         Etiquette("commande_paiements_acceptes", Texte("Order › Accepted payments", "Commande › Paiements acceptés"), "par carte et en espèces"),
-        Etiquette("appel_client_reconnu", Texte("Call › Known customer", "Appel › Client reconnu"), "Karim"),
-        Etiquette("commande_derniere", Texte("Order › Last order", "Commande › Dernière commande"), "une Regina Normale et un Coca-Cola, à emporter"),
+        Etiquette("appel_client_reconnu", Texte("Call › Known customer", "Appel › Client reconnu"), "le prénom du client"),
+        Etiquette("commande_derniere", Texte("Order › Last order", "Commande › Dernière commande"), "un plat et une boisson de la carte, à emporter"),
         Etiquette("equipe_motifs", Texte("Team › Reasons", "Équipe › Motifs"), "une réclamation, ou un appel au sujet d'une commande déjà passée"),
     ),
     besoins=(

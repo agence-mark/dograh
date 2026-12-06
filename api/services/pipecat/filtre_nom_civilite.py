@@ -44,6 +44,7 @@ Ce que le module NE fait pas
 
 from __future__ import annotations
 
+import copy
 import re
 from collections.abc import Callable
 
@@ -72,6 +73,9 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 # à l'agent.
 CIVILITES = ("monsieur", "madame", "mademoiselle")
 
+# [.mark] M93 : le réglage d'agent qui retire le seul vocatif (« Merci Thomas » → « Merci »), éteint par défaut.
+CLE_VOCATIF = "retirer_vocatif_appelant"
+
 # Les mêmes, telles qu'elles peuvent être écrites par le modèle. Les formes
 # abrégées sont rares (zéro cas sur les 3 889 phrases du corpus), mais sans
 # elles « M. Untel, bonjour. » ressortait « M., bonjour. » -- relevé par la
@@ -85,6 +89,10 @@ MOTIFS_DE_CIVILITE = (
     r"mlle\b",
     r"m\.",
 )
+
+# SA-35 (M77) : les prépositions qui ne tiennent plus sans le nom qui les suit (« pour Julien », « à Julien »). Mots de la
+# langue, aucun mot de métier. ⛔ Pas « de » : « au nom de » a sa règle, et « de » nu précède trop de noms communs.
+PREPOSITIONS = r"pour|à|avec|chez|par"
 
 # Une frontière de phrase : ce qui déclenche la synthèse côté voix.
 FIN_DE_PHRASE = re.compile(r"[.!?…](?:[\"'»\)]|\s|$)")
@@ -242,8 +250,11 @@ def retirer_nom_et_civilite(
         # appels pour en corriger 16 %.
         noyau = "|".join(f"(?:{m})" for m in morceaux)
         # [.mark] C9 : « au nom de Paul » : le lien qui précède le nom part AVEC lui, sinon il reste « au nom de. » dans la relecture.
+        # SA-35 (M77, appel 2568) : de même la préposition qui le précède (« C'est noté pour Julien. » rendait « C'est noté pour. ») :
+        # le groupe « pour Julien » part entier. Une adresse (« rue Julien ») n'est jamais touchée, préposition comprise.
         motif = re.compile(
-            rf"(?P<avant>\s*,)?\s*(?P<lien>\b(?:au nom|sous le nom)\s+d(?:e\s+|u\s+|['’]\s*))?(?P<noyau>{noyau})(?P<apres>\s*,)?",
+            rf"(?P<avant>\s*,)?\s*(?P<lien>\b(?:(?:au nom|sous le nom)\s+d(?:e\s+|u\s+|['’]\s*)|(?:{PREPOSITIONS})\s+))?"
+            rf"(?P<noyau>{noyau})(?P<apres>\s*,)?",
             re.IGNORECASE,
         )
 
@@ -296,6 +307,53 @@ def retirer_nom_et_civilite(
         return texte
 
 
+# [.mark] M93 (Casa, l'Étoile d'Or) : « Merci Thomas » malgré le prompt. Le filtre du nom coupait des phrases (M77) et il est éteint ; ce
+# retrait-ci ne touche QUE l'apostrophe à la personne (le vocatif), là où le retirer laisse toujours une phrase entière :
+# - en tête, après une formule de politesse : « Merci Thomas, c'est noté. » → « Merci, c'est noté. » ;
+# - en tête, suivi d'une virgule : « Thomas, c'est noté. » → « C'est noté. » ;
+# - en fin, après une virgule : « C'est noté, Thomas. » → « C'est noté. ».
+# ⛔ Jamais au milieu, jamais après une préposition (« C'est noté pour Thomas. » reste tel quel), jamais une phrase qui n'est que le nom.
+# Mots de la langue (formules de politesse), aucun mot de métier.
+FORMULES_DU_VOCATIF = (
+    r"merci(?:\s+beaucoup|\s+bien)?", r"bonjour", r"bonsoir", r"au\s+revoir", r"parfait", r"tr[èe]s\s+bien", r"entendu", r"d['’]accord",
+    r"super", r"excellent", r"bien\s+s[ûu]r", r"oui", r"ok", r"avec\s+plaisir", r"pas\s+de\s+souci", r"c['’]est\s+not[ée]", r"bien\s+not[ée]",
+    r"bienvenue", r"d[ée]sol[ée]e?", r"je\s+vous\s+en\s+prie",
+)
+_DEBUT_DE_PHRASE = r"(?:^|(?<=[.!?…])\s+)"
+
+
+def retirer_vocatif(texte: str, noms: list[str]) -> str:
+    """Retire l'appel de la personne par son nom (le vocatif), seulement en tête ou en fin de phrase. Le nom doit porter sa majuscule.
+    Ne lève jamais : le texte d'origine est rendu en cas de pépin."""
+    if not texte or not noms:
+        return texte
+    try:
+        sortie = texte
+        formules = "|".join(FORMULES_DU_VOCATIF)
+        for nom in noms:
+            nom = (nom or "").strip()
+            if len(nom) < 2:
+                continue
+            motif_nom = rf"(?P<nom>{_motif_du_nom(nom)})(?![-\w])"
+
+            def _majuscule(m: re.Match) -> bool:
+                return m.group("nom")[:1].isupper()
+
+            # Après une formule : « Merci Thomas. », « Merci, Thomas, c'est noté. »
+            apres_formule = re.compile(rf"(?P<debut>{_DEBUT_DE_PHRASE})(?P<formule>(?:{formules}))\s*,?\s+{motif_nom}(?P<fin>\s*[,.!?…])", re.IGNORECASE)
+            sortie = apres_formule.sub(lambda m: m.group("debut") + m.group("formule") + m.group("fin") if _majuscule(m) else m.group(0), sortie)
+            # En tête, suivi d'une virgule : « Thomas, c'est noté. »
+            en_tete = re.compile(rf"(?P<debut>{_DEBUT_DE_PHRASE}){motif_nom}\s*,\s*(?P<suite>\w)", re.IGNORECASE)
+            sortie = en_tete.sub(lambda m: m.group("debut") + m.group("suite").upper() if _majuscule(m) else m.group(0), sortie)
+            # En fin, après une virgule : « C'est noté, Thomas. »
+            en_fin = re.compile(rf"\s*,\s*{motif_nom}(?P<fin>\s*[.!?…](?:[\"'»\)]|\s|$))", re.IGNORECASE)
+            sortie = en_fin.sub(lambda m: m.group("fin") if _majuscule(m) else m.group(0), sortie)
+        return sortie
+    except Exception as erreur:  # noqa: BLE001 -- l'appel doit continuer
+        logger.warning(f"[.mark] Vocative filter failed, sentence kept as is: {erreur!r}")
+        return texte
+
+
 def _recoudre(texte: str) -> str:
     """Refait une phrase lisible après un retrait, et seulement après.
 
@@ -331,6 +389,19 @@ def _recoudre(texte: str) -> str:
     return sortie
 
 
+def _copie_de(frame: LLMTextFrame) -> LLMTextFrame:
+    """[.mark] SA-35 : une frame NEUVE qui garde tous les champs de ``frame`` (``skip_tts``, ``append_to_context``…),
+    avec son propre identifiant et ses propres métadonnées. Pipecat suit une frame par son identifiant : deux poussées
+    ne doivent jamais partager le même."""
+    from pipecat.utils.utils import obj_count, obj_id
+
+    copie = copy.copy(frame)
+    copie.id = obj_id()
+    copie.name = f"{type(frame).__name__}#{obj_count(copie)}"
+    copie.metadata = dict(getattr(frame, "metadata", None) or {})
+    return copie
+
+
 class FiltreNomCiviliteProcessor(FrameProcessor):
     """Recompose la phrase, la filtre, puis la transmet à la voix.
 
@@ -350,6 +421,7 @@ class FiltreNomCiviliteProcessor(FrameProcessor):
         retirer_nom: bool,
         retirer_civilite: bool,
         variables: Callable[[], dict],
+        retirer_vocatif: bool = False,
         mode_envoi: str = "sentence",
         champ_du_nom: str = "nom",
         champ_du_prenom: str = "prenom",
@@ -369,6 +441,7 @@ class FiltreNomCiviliteProcessor(FrameProcessor):
         self._contexte = contexte or (lambda: {})
         self._retirer_nom = retirer_nom
         self._retirer_civilite = retirer_civilite
+        self._retirer_vocatif = retirer_vocatif  # M93 : le vocatif seul (inutile quand le nom entier est retiré)
         self._variables = variables
         self._champ_du_nom = champ_du_nom
         self._champ_du_prenom = champ_du_prenom
@@ -418,6 +491,31 @@ class FiltreNomCiviliteProcessor(FrameProcessor):
             logger.warning(f"[.mark] Caller first name unreadable: {erreur!r}")
             return None
 
+    def _noms_donnes_aux_outils(self) -> list[str]:
+        """[.mark] SA-33 (appel 2559) : le prénom et le nom passés en argument d'un outil dans le tour EN COURS de la personne (les
+        résultats d'outils que le moteur garde, notés de leur tour). Le greffier les écrit dans la fiche après le tour : sans ça, « Merci
+        Paul » passait avant. ⛔ Ne lève jamais."""
+        try:
+            from api.services.workflow.fiche_au_fil_de_leau import CLE_TOUR
+
+            contexte = self._contexte() or {}
+            tour = contexte.get(CLE_TOUR)
+            if tour is None:
+                return []
+            noms: list[str] = []
+            for resultat in contexte.get("tool_results") or []:
+                if not isinstance(resultat, dict) or resultat.get("tour") != tour:
+                    continue
+                arguments = resultat.get("arguments") if isinstance(resultat.get("arguments"), dict) else {}
+                for champ in (self._champ_du_prenom, self._champ_du_nom):
+                    valeur = str(arguments.get(champ) or "").strip()
+                    if len(valeur) >= 2 and valeur not in noms:
+                        noms.append(valeur)
+            return noms
+        except Exception as erreur:  # noqa: BLE001 -- l'appel doit continuer
+            logger.warning(f"[.mark] Names given to tools unreadable: {erreur!r}")
+            return []
+
     def _garde_de_securite(self, texte: str) -> str:
         """[.mark] U3 quinquies, couche 2 : noms d'outils, syntaxe, consigne récitée. Seulement sur le texte du MODÈLE. Ne lève jamais."""
         reglages = self._securite_reglages
@@ -445,6 +543,9 @@ class FiltreNomCiviliteProcessor(FrameProcessor):
         if self._corriger_numeros:
             contexte = self._contexte()
             texte = corriger_relecture(texte, numero_de_reference(contexte), contexte)
+        if self._retirer_vocatif and not self._retirer_nom:
+            noms = [n for n in (self._prenom_de_lappelant(), self._nom_de_lappelant(), *self._noms_donnes_aux_outils()) if n]
+            texte = retirer_vocatif(texte, list(dict.fromkeys(noms)))
         if not (self._retirer_nom or self._retirer_civilite):
             return texte
         filtre = retirer_nom_et_civilite(
@@ -459,6 +560,9 @@ class FiltreNomCiviliteProcessor(FrameProcessor):
             prenom = self._prenom_de_lappelant()
             if prenom:
                 filtre = retirer_nom_et_civilite(filtre, prenom, retirer_nom=True, retirer_civilite=False)
+            # SA-33 : ceux qu'un outil vient de recevoir dans ce tour, avant que la fiche ne les porte (mêmes règles).
+            for nom in self._noms_donnes_aux_outils():
+                filtre = retirer_nom_et_civilite(filtre, nom, retirer_nom=True, retirer_civilite=False)
         return filtre
 
     async def _emettre(self, texte: str, direction: FrameDirection):
@@ -541,8 +645,12 @@ class FiltreNomCiviliteProcessor(FrameProcessor):
             phrase, self._tampon = self._tampon[:coupe], self._tampon[coupe:]
             await self._emettre(self._filtrer(phrase), direction)
             # La phrase suivante s'ouvrira sur la prochaine frame reçue.
+            # 🔴 SA-35 (M81, appels 2568 et 2569) : sur une COPIE de la frame, jamais sur la frame elle-même. Elle vient
+            # d'être poussée et l'aval ne l'a pas encore lue : réécrire son texte remplaçait la phrase déjà partie par la
+            # suivante, poussée deux fois (« C'est bien cela ?C'est bien cela ? », la relecture du numéro perdue). Un
+            # morceau à plusieurs phrases, c'est la réponse rendue d'un bloc (relance sans flux, ``en_morceaux``).
             if self._tampon:
-                self._porteuse = frame
+                self._porteuse = _copie_de(frame)
 
 
 def creer_filtre_nom_civilite(
@@ -562,13 +670,14 @@ def creer_filtre_nom_civilite(
     run_configs = run_configs or {}
     retirer_nom = bool(run_configs.get("interdire_nom_appelant"))
     retirer_civilite = bool(run_configs.get("interdire_civilite_appelant"))
+    retirer_vocatif = bool(run_configs.get(CLE_VOCATIF))
     # C10 : la relecture des numéros, option par agent, éteinte par défaut.
     corriger_numeros = run_configs.get(CLE_RELECTURE_DES_NUMEROS) is True
     from api.services.securite.reglages import de_l_agent, garde_de_sortie_allumee
 
     reglages_securite = de_l_agent(run_configs)
     garde = garde_de_sortie_allumee(reglages_securite)
-    if not retirer_nom and not retirer_civilite and not corriger_numeros and not garde:
+    if not retirer_nom and not retirer_civilite and not retirer_vocatif and not corriger_numeros and not garde:
         return None
     # Import tardif : ``service_factory`` importe ce module (pas de cycle au chargement).
     from api.services.pipecat.service_factory import mode_d_envoi_du_texte
@@ -579,6 +688,7 @@ def creer_filtre_nom_civilite(
     return FiltreNomCiviliteProcessor(
         retirer_nom=retirer_nom,
         retirer_civilite=retirer_civilite,
+        retirer_vocatif=retirer_vocatif,
         variables=variables,
         corriger_numeros=corriger_numeros,
         contexte=contexte,

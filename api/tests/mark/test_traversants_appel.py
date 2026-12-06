@@ -1129,9 +1129,9 @@ SONDES = {
     # [.mark] Module Restauration, lot 5 : la commande sur catalogue. Allumé = ses outils sur une étape ; coupé = aucun.
     "commande": (
         {}, {"commande_sur_catalogue": True}, {"commande_sur_catalogue": False},
-        {"outils": [("Choisir le mode", "commande", "choisir_mode")]},
+        {"outils": [("Fiche de la commande", "commande", "fiche")]},
         ["bonjour"],
-        _outil_vu("Choisir"),
+        _outil_vu("Fiche"),
     ),
     # Sans interrupteur : allumé = un outil sur une étape ; coupé = aucun.
     "planificateur": (
@@ -1142,9 +1142,9 @@ SONDES = {
     # [.mark] Module Restauration, lot 11 : le module d'ensemble, sans interrupteur ; son signal est un outil d'un de ses connecteurs sur
     # une étape. Allumé = l'outil des disponibilités de la réservation sur une étape ; coupé = aucun outil du module.
     "restauration": (
-        {}, {}, {}, {"outils": [("Disponibilites de table", "reservation", "disponibilites")]},
+        {}, {}, {}, {"outils": [("Lire la reservation", "reservation", "lire")]},
         ["bonjour"],
-        _outil_vu("Disponibilites"),
+        _outil_vu("Lire"),
     ),
 }
 

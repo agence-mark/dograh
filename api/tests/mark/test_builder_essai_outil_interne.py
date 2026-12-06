@@ -42,11 +42,11 @@ def jeu(monkeypatch, monde):
     j = Jeu()
     j.appels = []
     outils = [
-        un_outil_interne("etat_ouverture", "commande", "etat_ouverture"),
-        un_outil_interne("finaliser", "commande", "finaliser"),
-        un_outil_interne("reserver", "reservation", "reserver"),
+        un_outil_interne("etat_ouverture", "commande", "lire"),  # lot 2 (D49) : les gestes de la commande sont la fiche et la lecture
+        un_outil_interne("finaliser", "commande", "fiche"),
+        un_outil_interne("reserver", "reservation", "fiche"),
         un_outil_interne("infos_pratiques", "service", "infos_pratiques"),
-        un_outil_interne("lien_externe", "commande", "etat_ouverture", categorie="mcp"),
+        un_outil_interne("lien_externe", "commande", "lire", categorie="mcp"),
     ]
 
     async def liste(organization_id, *a, **k):

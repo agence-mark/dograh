@@ -20,7 +20,10 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 
-from api.db.bases_clients.restauration_commun import fuseau_de, maintenant, poser_session
+from api.services.actions_communes.moyens_de_paiement import ABREGES
+from api.services.actions_communes.euros import en_euros
+from api.services.restauration.caisse import qui_prevenir
+from api.db.bases_clients.restauration_commun import fuseau_de, maintenant, poser_session, json_lu
 
 GRILLE_COLONNES = 20
 GRILLE_LIGNES = 12
@@ -38,10 +41,6 @@ class PlanRefuse(ValueError):
         self.code, self.detail = code, detail
 
 
-def _json(valeur: Any) -> Any:
-    return json.loads(valeur) if isinstance(valeur, str) else valeur
-
-
 def _hm(t) -> str:
     return t.strftime("%H:%M")
 
@@ -56,7 +55,7 @@ async def salle_pour_l_ecran(connexion: asyncpg.Connection, etablissement_id: in
     tables = await connexion.fetch("SELECT * FROM mark.resto_table WHERE site_id = $1 ORDER BY id", etablissement_id)
     noms = {t["id"]: t["nom"] for t in tables}
     for s in await connexion.fetch("SELECT * FROM mark.resto_salle WHERE site_id = $1 ORDER BY ordre, id", etablissement_id):
-        plan = _json(s["plan"]) or {}
+        plan = json_lu(s["plan"]) or {}
         formes = plan.get("tables") or {}
         salles.append({
             "id": s["id"], "nom": s["nom"], "elements": list(plan.get("elements") or []),
@@ -82,6 +81,7 @@ async def salle_pour_l_ecran(connexion: asyncpg.Connection, etablissement_id: in
     regles = {
         "delai_minimal": r["delai_minimal"] if r else 60, "jours_a_l_avance": r["jours_a_l_avance"] if r else 30,
         "couverts_max_groupe": r["couverts_max_groupe"] if r else None, "couverts_max_creneau": r["couverts_max_creneau"] if r else None,
+        "passer_d_abord_par_une_personne": bool(r["passer_d_abord_par_une_personne"]) if r else False,
     }
     reservations = []
     for x in await connexion.fetch(
@@ -162,6 +162,26 @@ async def ecrire_le_plan(connexion: asyncpg.Connection, etablissement_id: int, s
             await connexion.execute("DELETE FROM mark.resto_salle WHERE site_id = $1 AND id = ANY($2::bigint[])", etablissement_id, sans)
 
 
+async def ecrire_des_tables(connexion: asyncpg.Connection, etablissement_id: int, tables: list[dict[str, Any]], auteur: str) -> list[int]:
+    """Ajoute une liste de tables SANS position ni salle (le niveau 2 de la salle, lot 7). Une table exige une salle : la salle par défaut
+    (la première, sinon « Salle » créée ici) les reçoit. Une seule salle par défaut, même rejouée ; rien d'existant n'est touché. Rend les identifiants."""
+    async with connexion.transaction():
+        await poser_session(connexion, "mark", auteur)
+        await connexion.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"resto_plan:{etablissement_id}")
+        salle_id = await connexion.fetchval("SELECT id FROM mark.resto_salle WHERE site_id = $1 ORDER BY ordre, id LIMIT 1", etablissement_id)
+        if salle_id is None:
+            salle_id = await connexion.fetchval(
+                "INSERT INTO mark.resto_salle (site_id, nom, ordre, plan) VALUES ($1, 'Salle', 0, '{}'::jsonb) RETURNING id", etablissement_id
+            )
+        return [
+            await connexion.fetchval(
+                "INSERT INTO mark.resto_table (site_id, salle_id, nom, couverts_min, couverts_max) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+                etablissement_id, salle_id, t["nom"], t["couverts_min"], t["couverts_max"],
+            )
+            for t in tables
+        ]
+
+
 async def ecrire_les_creneaux(connexion: asyncpg.Connection, etablissement_id: int, changements: dict[str, Any], auteur: str) -> None:
     """Remplace les créneaux et les durées (quand ils sont donnés) et met à jour les règles (champs donnés seulement), en une transaction."""
     async with connexion.transaction():
@@ -190,16 +210,74 @@ async def ecrire_les_creneaux(connexion: asyncpg.Connection, etablissement_id: i
 
 
 async def poser_le_statut(connexion: asyncpg.Connection, etablissement_id: int, numero: str, statut: str, auteur: str) -> bool:
-    """Marque une réservation arrivée (``honoree``), absente, ou la remet à confirmée. Une réservation annulée ne change plus. Faux : introuvable ou annulée."""
+    """Marque une réservation arrivée (``honoree``), absente, ou la remet à confirmée. Une réservation annulée ne change plus. Faux : introuvable ou annulée,
+    ou (arrivée / absente) pas encore le jour de la réservation : ``02-reservation`` case 23 (INV-34, ``déduit P8``), le jour compté dans le fuseau de l'établissement."""
     if statut not in STATUTS_CHOISIS:
         raise ValueError(f"Statut hors liste : {statut!r}")
+    fuseau = await fuseau_de(connexion, etablissement_id)
     async with connexion.transaction():
         await poser_session(connexion, "mark", auteur)
         r = await connexion.execute(
-            "UPDATE mark.resto_reservation SET statut = $3, maj_le = $4 WHERE numero = $1::uuid AND site_id = $2 AND statut <> 'annulee'",
-            numero, etablissement_id, statut, await maintenant(connexion),
+            "UPDATE mark.resto_reservation SET statut = $3, maj_le = $4 WHERE numero = $1::uuid AND site_id = $2 AND statut <> 'annulee' "
+            "AND (NOT $6::boolean OR (debut AT TIME ZONE $5)::date <= ($4::timestamptz AT TIME ZONE $5)::date)",
+            numero, etablissement_id, statut, await maintenant(connexion), fuseau, statut in ("honoree", "absente"),
         )
     return r.endswith("1")
+
+
+async def pas_encore_le_jour(connexion: asyncpg.Connection, etablissement_id: int, numero: str) -> bool:
+    """Vrai si la réservation existe, n'est pas annulée et que son jour n'est pas encore venu au restaurant (fuseau de l'établissement) : la raison d'un pointage refusé
+    par ``poser_le_statut`` (02-reservation case 23), dite à l'écran au lieu d'« introuvable ». Lecture seule."""
+    fuseau = await fuseau_de(connexion, etablissement_id)
+    return bool(await connexion.fetchval(
+        "SELECT 1 FROM mark.resto_reservation WHERE numero = $1::uuid AND site_id = $2 AND statut <> 'annulee' "
+        "AND (debut AT TIME ZONE $3)::date > ($4::timestamptz AT TIME ZONE $3)::date",
+        numero, etablissement_id, fuseau, await maintenant(connexion),
+    ))
+
+
+async def commandes_de_l_appel(connexion: asyncpg.Connection, etablissement_id: int, appel_id: str) -> list[dict[str, Any]]:
+    """Les commandes de CET établissement prises dans cet appel (la plus ancienne d'abord ; plusieurs si l'une a été annulée puis refaite), avec leurs lignes :
+    ce que le banc C compare à l'attendu. Lecture seule ; ``resto_commande`` et ``resto_commande_ligne``, jamais le panier en mémoire."""
+    fuseau = ZoneInfo(await fuseau_de(connexion, etablissement_id))
+    lues = await connexion.fetch(
+        "SELECT numero, numero_court, statut, mode, heure_voulue, heure_annoncee, adresse, consigne_livreur, paiement, note, sous_total, frais, frais_inconnus, total, telephone, prenom "
+        "FROM mark.resto_commande WHERE site_id = $1 AND appel_id = $2 ORDER BY cree_le, numero", etablissement_id, appel_id,
+    )
+    lignes_par_commande: dict[Any, list[Any]] = {r["numero"]: [] for r in lues}
+    if lues:  # toutes les lignes en UNE requête, jamais une par commande
+        for l in await connexion.fetch(
+            "SELECT numero, rang, code_caisse, nom, quantite, prix_unitaire, note, choix, retires, formule_ref FROM mark.resto_commande_ligne "
+            "WHERE site_id = $1 AND numero = ANY($2::uuid[]) ORDER BY rang", etablissement_id, list(lignes_par_commande),
+        ):
+            lignes_par_commande[l["numero"]].append(l)
+    commandes = []
+    for r in lues:
+        lignes = lignes_par_commande[r["numero"]]
+        commandes.append({
+            "numero": str(r["numero"]), "numero_court": r["numero_court"], "statut": r["statut"], "mode": r["mode"],
+            "heure_voulue": r["heure_voulue"].astimezone(fuseau).isoformat() if r["heure_voulue"] else None,
+            "heure_annoncee": r["heure_annoncee"].astimezone(fuseau).isoformat() if r["heure_annoncee"] else None,
+            "heure_a_confirmer": qui_prevenir.heure_a_confirmer({"heure_annoncee": r["heure_annoncee"], "heure_voulue": r["heure_voulue"]}),  # règle commune, jamais recopiée ici ; V-6 (geste 7 bis) : une commande prise sans heure, marquée (P13)
+            "adresse": json_lu(r["adresse"]), "consigne_livreur": r["consigne_livreur"], "paiement": json_lu(r["paiement"]) or {}, "note": r["note"],
+            "sous_total": r["sous_total"], "frais": r["frais"], "frais_inconnus": r["frais_inconnus"], "total": r["total"], "telephone": r["telephone"], "prenom": r["prenom"],
+            "lignes": [
+                {"rang": l["rang"], "code_caisse": l["code_caisse"], "nom": l["nom"], "quantite": l["quantite"], "prix_unitaire": l["prix_unitaire"], "note": l["note"],
+                 "choix": json_lu(l["choix"]) or [], "retires": list(l["retires"] or []), "formule_ref": l["formule_ref"]}
+                for l in lignes
+            ],
+        })
+    return commandes
+
+
+def texte_du_paiement(paiement: dict[str, Any] | None) -> str | None:
+    """Le règlement noté sur la commande, comme le ticket le dit : « CB 27,50 € », « TR 20,00 € + ESP 4,50 € (rendre sur 50,00 €) » ; ``None`` tant que rien n'est noté."""
+    moyens = (paiement or {}).get("moyens") or []
+    if not moyens:
+        return None
+    ligne = " + ".join(f"{ABREGES.get(m['moyen'], str(m['moyen']).upper())} {en_euros(m['montant'])}" for m in moyens)
+    rendu = (paiement or {}).get("rendu_sur")
+    return ligne + (f" (rendre sur {en_euros(rendu)})" if isinstance(rendu, int) and rendu > 0 else "")
 
 
 async def dernieres_commandes(connexion: asyncpg.Connection, etablissement_id: int, limite: int) -> list[dict[str, Any]]:
@@ -208,7 +286,7 @@ async def dernieres_commandes(connexion: asyncpg.Connection, etablissement_id: i
     return [
         {
             "numero": str(r["numero"]), "numero_court": r["numero_court"], "mode": r["mode"], "statut": r["statut"], "total": r["total"],
-            "ref_caisse": r["ref_fournisseur"], "le": r["cree_le"].astimezone(fuseau).strftime("%d/%m %H:%M"), "moyen": (_json(r["paiement"]) or {}).get("moyen"),
+            "ref_caisse": r["ref_fournisseur"], "le": r["cree_le"].astimezone(fuseau).strftime("%d/%m %H:%M"), "paiement": texte_du_paiement(json_lu(r["paiement"])),
         }
         for r in await connexion.fetch(
             "SELECT numero, numero_court, mode, statut, total, ref_fournisseur, cree_le, paiement FROM mark.resto_commande WHERE site_id = $1 ORDER BY cree_le DESC, numero LIMIT $2",

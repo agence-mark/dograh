@@ -23,8 +23,9 @@ from api.db.bases_clients import restauration_salle_ecran as salle_db
 from api.db.bases_clients import restauration_liaison as liaison_db
 from api.db.bases_clients.restauration_reglage import reglages_du_module
 from api.db.models import UserModel
-from api.routes.restauration import _connexion_de_l_etablissement, _refus
+from api.routes.restauration_base import base_de_l_etablissement, refus
 from api.schemas.restauration_salle import (
+    CommandesDeLAppel,
     CommandesRecentes,
     CreneauxDemandes,
     EnvoisChanges,
@@ -39,8 +40,8 @@ from api.schemas.restauration_salle import (
 )
 from api.services.auth.depends import get_user_with_selected_organization
 from api.services.base_client import rattachement
-from api.services.restauration import flux
-from api.services.restauration.prises.prise import capacites_de
+from api.services.restauration.appel_et_memoire import flux
+from api.services.restauration.caisse.prises.prise import capacites_de
 
 router = APIRouter(prefix="/restauration", tags=["restauration"])
 
@@ -51,14 +52,8 @@ _REFUS_DE_REMISE = {"introuvable": (404, "Row not found."), "lecture_seule": (40
 
 async def _avec_la_base(user: UserModel, etablissement_id: int, geste):
     """Ouvre la base de CETTE organisation (schéma à jour), relit l'établissement, joue ``geste(connexion, auteur)`` et ferme."""
-    from api.routes.base_client import _schema_a_jour
-
-    connexion = await _connexion_de_l_etablissement(user.selected_organization_id, etablissement_id)
-    try:
-        async with _schema_a_jour(connexion):
-            return await geste(connexion, rattachement.auteur_de(user))
-    finally:
-        await connexion.close()
+    async with base_de_l_etablissement(user.selected_organization_id, etablissement_id) as connexion:
+        return await geste(connexion, rattachement.auteur_de(user))
 
 
 # --------------------------------------------------------------------------- la salle
@@ -83,10 +78,10 @@ async def put_plan(corps: PlanDemande, etablissement_id: int = Path(ge=1, le=10*
     async def geste(connexion, auteur):
         try:
             await salle_db.ecrire_le_plan(connexion, etablissement_id, [s.model_dump() for s in corps.salles], auteur)
-        except salle_db.PlanRefuse as refus:
-            if refus.code == "table_reservee":
-                raise _refus(409, "A table of the plan is held by a booking to come: move the booking first.") from None
-            raise _refus(404, "Row not found.") from None
+        except salle_db.PlanRefuse as erreur:
+            if erreur.code == "table_reservee":
+                raise refus(409, "A table of the plan is held by a booking to come: move the booking first.") from None
+            raise refus(404, "Row not found.") from None
         return SalleRendue.model_validate(await salle_db.salle_pour_l_ecran(connexion, etablissement_id, 30))
 
     return await _avec_la_base(user, etablissement_id, geste)
@@ -97,7 +92,7 @@ async def put_creneaux(corps: CreneauxDemandes, etablissement_id: int = Path(ge=
     """Replace the bookable slots and the meal lengths (when given) and change the booking rules (only the fields given)."""
     changements = corps.model_dump(exclude_unset=True)
     if not changements:
-        raise _refus(422, "Invalid value: nothing to change.")
+        raise refus(422, "Invalid value: nothing to change.")
     if corps.regles is not None:
         changements["regles"] = corps.regles.model_dump(exclude_unset=True)
 
@@ -112,13 +107,19 @@ async def put_creneaux(corps: CreneauxDemandes, etablissement_id: int = Path(ge=
 async def post_statut(
     corps: StatutDemande, etablissement_id: int = Path(ge=1, le=10**12), reservation_id: uuid.UUID = Path(), user: UserModel = Depends(get_user_with_selected_organization)
 ) -> OkSalle:
-    """Mark a booking arrived (``honoree``), absent, or confirmed again. A cancelled booking no longer changes (404)."""
+    """Mark a booking arrived (``honoree``), absent, or confirmed again. A cancelled booking no longer changes (404); arrived or absent before the day of the booking: 409."""
 
     async def geste(connexion, auteur):
-        return await salle_db.poser_le_statut(connexion, etablissement_id, str(reservation_id), corps.statut, auteur)
+        if await salle_db.poser_le_statut(connexion, etablissement_id, str(reservation_id), corps.statut, auteur):
+            return "ok"
+        # 02-reservation case 23 (choix du coordinateur du 02/12) : un pointage trop tôt dit sa raison, jamais « introuvable »
+        return "trop_tot" if await salle_db.pas_encore_le_jour(connexion, etablissement_id, str(reservation_id)) else None
 
-    if not await _avec_la_base(user, etablissement_id, geste):
-        raise _refus(404, "Row not found.")
+    issue = await _avec_la_base(user, etablissement_id, geste)
+    if issue == "trop_tot":
+        raise refus(409, "Not yet the day of the booking: it is marked arrived or absent from its day on.")
+    if issue is None:
+        raise refus(404, "Row not found.")
     await flux.emettre(user.selected_organization_id, etablissement_id, "reservation.changee", {"reservation_id": str(reservation_id)})
     return OkSalle(ok=True)
 
@@ -131,6 +132,19 @@ async def get_commandes_recentes(
 
     async def geste(connexion, _auteur):
         return CommandesRecentes.model_validate({"commandes": await salle_db.dernieres_commandes(connexion, etablissement_id, limite)})
+
+    return await _avec_la_base(user, etablissement_id, geste)
+
+
+@router.get(_CHEMIN + "/appels/{appel_id}/commande", response_model=CommandesDeLAppel)
+async def get_commande_de_l_appel(
+    etablissement_id: int = Path(ge=1, le=10**12), appel_id: str = Path(min_length=1, max_length=64), user: UserModel = Depends(get_user_with_selected_organization)
+) -> CommandesDeLAppel:
+    """The order(s) kept for one call, read-only, as the database holds them (lines, options, removals, mode, time, address, instruction, payment, note, total,
+    status). Empty list when the call placed none. Used by the bench that judges the final order."""
+
+    async def geste(connexion, _auteur):
+        return CommandesDeLAppel.model_validate({"appel_id": appel_id, "commandes": await salle_db.commandes_de_l_appel(connexion, etablissement_id, appel_id)})
 
     return await _avec_la_base(user, etablissement_id, geste)
 
@@ -167,11 +181,11 @@ async def _ecrire_remise(user: UserModel, etablissement_id: int, corps: RemiseDe
     async def geste(connexion, auteur):
         seule, _ = await _lecture_seule(connexion, etablissement_id)
         if seule:
-            raise _refus(409, _REFUS_DE_REMISE["lecture_seule"][1])
+            raise refus(409, _REFUS_DE_REMISE["lecture_seule"][1])
         try:
             await remises_db.ecrire_une_remise(connexion, etablissement_id, champs, auteur, remise_id)
-        except remises_db.RemiseRefusee as refus:
-            raise _refus(*_REFUS_DE_REMISE[refus.code]) from None
+        except remises_db.RemiseRefusee as erreur:
+            raise refus(*_REFUS_DE_REMISE[erreur.code]) from None
         return await _remises_rendues(connexion, etablissement_id)
 
     return await _avec_la_base(user, etablissement_id, geste)
@@ -200,8 +214,8 @@ async def post_etat_remise(
     async def geste(connexion, auteur):
         try:
             await remises_db.changer_l_etat(connexion, etablissement_id, remise_id, corps.etat, auteur)
-        except remises_db.RemiseRefusee as refus:
-            raise _refus(*_REFUS_DE_REMISE[refus.code]) from None
+        except remises_db.RemiseRefusee as erreur:
+            raise refus(*_REFUS_DE_REMISE[erreur.code]) from None
         return await _remises_rendues(connexion, etablissement_id)
 
     return await _avec_la_base(user, etablissement_id, geste)
@@ -216,8 +230,8 @@ async def delete_remise(
     async def geste(connexion, auteur):
         try:
             await remises_db.supprimer_une_remise(connexion, etablissement_id, remise_id, auteur)
-        except remises_db.RemiseRefusee as refus:
-            raise _refus(*_REFUS_DE_REMISE[refus.code]) from None
+        except remises_db.RemiseRefusee as erreur:
+            raise refus(*_REFUS_DE_REMISE[erreur.code]) from None
         return await _remises_rendues(connexion, etablissement_id)
 
     return await _avec_la_base(user, etablissement_id, geste)
@@ -231,9 +245,16 @@ async def get_envois(etablissement_id: int = Path(ge=1, le=10**12), user: UserMo
     """The text messages sent after an action (order, booking, menu, review): switched off by default, one place to set them."""
 
     async def geste(connexion, _auteur):
-        return EnvoisRendus.model_validate({"envois": await remises_db.envois_pour_l_ecran(connexion, etablissement_id)})
+        return await _envois_rendus(connexion, etablissement_id)
 
     return await _avec_la_base(user, etablissement_id, geste)
+
+
+async def _envois_rendus(connexion, etablissement_id: int) -> EnvoisRendus:
+    """Les envois réglés et, avec eux, ceux qui ne sont pas partis (D2-I5) : un seul rendu pour la lecture et l'écriture."""
+    from api.db.bases_clients.restauration_ecran import envois_en_echec
+
+    return EnvoisRendus.model_validate({"envois": await remises_db.envois_pour_l_ecran(connexion, etablissement_id), "echecs": await envois_en_echec(connexion, etablissement_id, 20)})
 
 
 @router.put(_CHEMIN + "/envois", response_model=EnvoisRendus)
@@ -242,7 +263,7 @@ async def put_envois(corps: EnvoisChanges, etablissement_id: int = Path(ge=1, le
 
     async def geste(connexion, auteur):
         await remises_db.ecrire_les_envois(connexion, etablissement_id, [e.model_dump(exclude_unset=True) for e in corps.envois], auteur)
-        return EnvoisRendus.model_validate({"envois": await remises_db.envois_pour_l_ecran(connexion, etablissement_id)})
+        return await _envois_rendus(connexion, etablissement_id)
 
     return await _avec_la_base(user, etablissement_id, geste)
 
@@ -266,6 +287,7 @@ REGLAGES_RESTAURATION: dict[str, object] = {
     "garde_ecritures_en_file": True,
     "garde_chiffre_sans_source": True,
     "garde_fait_avant_outil": True,
+    "garde_confirmation_apres_reponse": True,
 }
 # Les kits d'outils que le modèle reçoit avec lui (lot 11), par leur nom ; un kit absent de l'organisation est simplement ignoré par l'écran.
 KITS_RESTAURATION: tuple[str, ...] = ("Commande", "Réservation", "Envois")

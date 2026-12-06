@@ -17,16 +17,22 @@ import pytest
 
 from api.db.bases_clients import connexion as schema
 from api.db.bases_clients import restauration_liaison as lia
-from api.services.restauration import envoi_caisse as ec
-from api.services.restauration import secours as sc
-from api.services.restauration.prises import hubrise_client as hc
-from api.services.restauration.prises.adresses import AdresseRefusee
+from api.services.restauration.caisse import envoi_caisse as ec
+from api.services.restauration.envois_et_sms import secours as sc
+from api.services.restauration.caisse.prises import hubrise_client as hc
+from api.services.restauration.caisse.prises.adresses import AdresseRefusee
 from api.tests.mark.equipe_commun import client_http, sans_preparation_des_organisations  # noqa: F401
 from api.tests.mark.test_base_client import base_essai  # noqa: F401
 from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
 from api.tests.mark.test_restauration_caisse_routes import application_configuree  # noqa: F401
-from api.tests.mark.test_restauration_envoi_caisse import CaisseQuiRegistre, Secours, _commande, _etablissement_branche
+from api.tests.mark.test_restauration_envoi_caisse import CaisseQuiRegistre, Secours, commande_en_base, _etablissement_branche
 from api.tests.mark.test_restauration_heure_caisse import _faux_twilio
+from api.tests.mark.partie_1.aides_canaux_du_restaurant import sms_et_courriel_allumes  # noqa: F401  -- P14 : décor, voir pytestmark
+
+# P14 (00-principes, décision du coordinateur du 04/12 04 h 04, migration 072) : SMS et courriel au restaurant sont éteints par défaut. Ces tests visent autre chose
+# que ce réglage et lisent le courriel ou le SMS au restaurant : le site les a allumés (décor, règle 2). Le réglage est prouvé par
+# ``test_cloture_l3_p14_sms_et_courriel_au_restaurant.py``.
+pytestmark = pytest.mark.usefixtures("sms_et_courriel_allumes")
 
 
 async def _equipe(base: str, etab: int, autre_etab: int) -> None:
@@ -52,7 +58,7 @@ async def test_l_echelle_pose_le_ticket_envoie_le_sms_au_gerant_une_seule_fois_e
     await _equipe(cas.base_a, etab, cas.sites_a[1])
     async with client_http() as c:  # une imprimante à côté de la caisse : le premier échelon
         assert (await c.post(f"/api/v1/restauration/etablissements/{etab}/imprimante", json={}, headers={"X-API-Key": cas.cle_a})).status_code == 200
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     mail = Secours()
     issue = await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=CaisseQuiRegistre(mode="refus").transport, secours=mail)
     assert issue.issue == "refusee" and len(mail.messages) == 1  # le mail part en plus
@@ -75,7 +81,7 @@ async def test_sans_imprimante_ni_compte_de_telephonie_rien_ne_part_et_rien_ne_c
     envoyes: list = []
     _faux_twilio(monkeypatch, envoyes, compte=False)
     await _equipe(cas.base_a, etab, cas.sites_a[1])
-    numero = await _commande(cas.base_a, etab)
+    numero = await commande_en_base(cas.base_a, etab)
     mail = Secours()
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=CaisseQuiRegistre(mode="refus").transport, secours=mail)
     assert envoyes == [] and len(mail.messages) == 1  # seul le mail part

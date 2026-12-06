@@ -335,16 +335,16 @@ class ApresAppelAgent(BaseModel):
         default=False,
         description=(
             "Write each call in the client's database, then summarise it and mail the "
-            "request, in the background after the call. Off: nothing is written, nothing "
-            "is sent, the agent behaves exactly as before."
+            "request, in the background after the call. Off: only a minimal line per call "
+            "(time, duration, outcome, linked order), without transcript nor record; nothing is sent."
         ),
     )
     essais: bool = Field(
         default=False,
         description=(
             "Decision of Evan, 07/10: a test call (browser, keyboard, simulated series) writes "
-            "nothing at the client's and sends nothing, unless this is on. Real calls are not "
-            "concerned."
+            "nothing at the client's and sends nothing, unless this is on AND the after-call is on. "
+            "Real calls are not concerned."
         ),
     )
     synthese: bool = Field(default=True, description="Summarise the call (A3).")

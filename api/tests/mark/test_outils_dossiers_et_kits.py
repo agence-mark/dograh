@@ -155,6 +155,9 @@ async def test_ranger_un_outil_ne_cree_pas_de_version_et_n_ecrit_rien_dans_sa_de
 # --- kits livrés ----------------------------------------------------------------------------------------------------------------
 
 
+# V5 (lot 19 bis) : le kit Envois et la purge des outils morts sont prouvés par ``partie_1/test_l19bis_parole.py`` (``test_kit_envois_vise_le_sms_du_service``).
+
+
 async def test_les_kits_livres_sont_poses_d_apres_le_catalogue_sans_doublon(db_session):
     # La base de test n'a pas de kit : on les pose, puis on rejoue (aucun doublon).
     premier = await kits_livres.poser_les_kits_livres()
@@ -163,9 +166,8 @@ async def test_les_kits_livres_sont_poses_d_apres_le_catalogue_sans_doublon(db_s
     assert all(v["kit_cree"] == 0 and v["outils_ajoutes"] == 0 for v in second.values())
     kits = {k["name"]: k for k in await db_session.lister_les_kits()}
     noms_commande = {i["name"] for i in kits["Commande"]["items"]}
-    assert "envoyer_un_message" not in noms_commande and "finaliser" in noms_commande and len(noms_commande) == 15
-    assert [i["name"] for i in kits["Envois"]["items"]] == ["envoyer_un_message"]
-    assert {i["name"] for i in kits["Réservation"]["items"]} >= {"disponibilites", "reserver", "annuler_reservation"}
+    assert "envoyer_un_message" not in noms_commande and noms_commande == {"fiche", "lire"}  # lot 2 (D49) : la fiche et la lecture remplacent les quinze gestes
+    assert {i["name"] for i in kits["Réservation"]["items"]} >= {"fiche", "lire"}
     for kit in kits.values():
         for item in kit["items"]:
             IntegrationToolDefinition.model_validate(item["definition"])
@@ -206,6 +208,16 @@ async def test_un_kit_refuse_un_outil_a_adresse_et_retire_le_compte(org, db_sess
         assert (await client.patch(f"/api/v1/tools/kits/{kit['id']}", json={"name": "Renommé"})).json()["name"] == "Renommé"
         assert (await client.delete(f"/api/v1/tools/kits/{kit['id']}/outils/{item['id']}")).json()["items"] == []
         assert (await client.delete(f"/api/v1/tools/kits/{kit['id']}")).status_code == 200
+
+
+async def test_creer_un_kit_rend_son_numero_quand_la_session_expire_au_commit(async_session, db_session, monkeypatch):
+    """SA-29 (M62) : en production la session expire ses objets au commit (``expire_on_commit`` par défaut) ; la fixture de test ne le fait pas,
+    ce qui cachait qu'« Ajouter un kit » rendait un 500 (``MissingGreenlet`` en relisant ``kit.id`` après le commit)."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    monkeypatch.setattr(db_session, "async_session", async_sessionmaker(bind=async_session.bind, expire_on_commit=True))
+    kit = await db_session.creer_un_kit("Kit expirant")
+    assert kit["name"] == "Kit expirant" and kit["items"] == [] and isinstance(kit["id"], int)
 
 
 # --- kits : application et propositions -------------------------------------------------------------------------------------------
@@ -306,6 +318,34 @@ async def test_accepter_une_proposition_cree_une_version_garde_le_compte_et_lais
     epingles = await db_session.outils_epingles_de_l_agent(AID, agent.id)
     ligne = next(o for o in (epingles["outils"] if isinstance(epingles, dict) else epingles.outils) if _uuid(o) == uuid)
     assert _version_epinglee(ligne) == 1
+
+
+async def test_les_agents_d_un_kit_sont_ceux_de_l_organisation_qui_en_utilisent_un_outil(
+    org, autre_org, db_session, test_client_factory, equipe_au_labo
+):
+    """Écran Outils, « Régler le kit » › Agents (M45) : qui utilise le kit, et sur quelle version ; jamais l'agent d'une autre organisation."""
+    async with test_client_factory(org.utilisateur) as client:
+        kit, item = await _kit_a_un_outil(client, db_session, org)
+    async with test_client_factory(autre_org.utilisateur) as client:
+        uuid = (await client.post(f"/api/v1/tools/kits/{kit['id']}/appliquer", json={})).json()["crees"][0]
+        assert (await client.get(f"/api/v1/tools/kits/{kit['id']}/agents")).json() == [], "aucun agent ne l'utilise encore"
+    utilisateur = await _agent(db_session, autre_org, uuid, nom="Accueil")
+    await _agent(db_session, autre_org, nom="Sans le kit")
+    await _agent(db_session, org, nom="Agent d'une autre organisation")
+    async with test_client_factory(autre_org.utilisateur) as client:
+        lignes = (await client.get(f"/api/v1/tools/kits/{kit['id']}/agents")).json()
+        assert [(a["agent_id"], a["agent"], a["outils"], a["version_recue"], a["version_du_kit"], a["a_jour"]) for a in lignes] == [
+            (utilisateur.id, "Accueil", 1, 1, 1, True)
+        ]
+    # Le kit monte d'une version : l'agent est sur la précédente, rien ne bouge chez lui.
+    nouvelle = {"schema_version": 1, "type": "integration", "config": {"connecteur": "commande", "action": "ajouter", "delai_ms": 7000}}
+    async with test_client_factory(org.utilisateur) as client:
+        await client.patch(f"/api/v1/tools/kits/{kit['id']}/outils/{item['id']}", json={"definition": nouvelle})
+        assert (await client.get(f"/api/v1/tools/kits/{kit['id']}/agents")).json() == [], "l'organisation du kit n'a copié aucun outil"
+    async with test_client_factory(autre_org.utilisateur) as client:
+        ligne = (await client.get(f"/api/v1/tools/kits/{kit['id']}/agents")).json()[0]
+        assert (ligne["version_recue"], ligne["version_du_kit"], ligne["a_jour"]) == (1, 2, False)
+        assert (await client.get("/api/v1/tools/kits/999999/agents")).status_code == 404
 
 
 def _uuid(ligne):

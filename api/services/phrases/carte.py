@@ -35,8 +35,10 @@ INVENTAIRE_DU_CODE: dict[str, list[tuple[str, str]]] = {
         (NATURE_ACTION, "Phrase de patience d'un connecteur qui collecte ses champs")
     ],
     "integrations/connectors/outil.py": [
-        (NATURE_ACTION, "Phrase rendue par une action interne (planificateur, vérification)")
+        (NATURE_ACTION, "Phrase rendue par une action interne (planificateur, vérification)"),
     ],
+    # Lot 6 (partie 1) : le texte d'une action dit tel quel par le code (restitution « dit par le code »).
+    "outils_mark/pour_la_voix.py": [(NATURE_ACTION, "Texte d'une action dit par le code, mis au contexte et au journal")],
     # Builder partie 2 (U3 sexies) : le comportement commun des outils qui appellent l'extérieur.
     "outils_mark/comportement.py": [
         (NATURE_ACTION, "Phrase avant un outil (son enregistré)"),
@@ -46,6 +48,8 @@ INVENTAIRE_DU_CODE: dict[str, list[tuple[str, str]]] = {
         (NATURE_ACTION, "Phrase de repli d'un outil en échec"),
     ],
     "pipecat/post_scriptum.py": [(NATURE_GRAPHE, "Phrase d'une porte, mode Post-scriptum")],
+    # Lot 19 bis (P8) : les cases de la fiche illisibles (``arguments_illisibles``) : le code le dit, le modèle ne repasse pas (``avant_la_requete``).
+    "pipecat/avant_la_requete.py": [(NATURE_ACTION, "Phrase dite par le code quand les cases de la fiche sont illisibles")],
     "pipecat/realtime/openai_live.py": [
         (NATURE_HORS, "Voix temps réel : accueil"),
         (NATURE_HORS, "Voix temps réel : message de fin"),
@@ -58,7 +62,13 @@ INVENTAIRE_DU_CODE: dict[str, list[tuple[str, str]]] = {
         (NATURE_MOTIF, "Phrase de fin d'une conversation du widget à sa durée maximale (motif fin_duree_max)")
     ],
     "travail/outils.py": [(NATURE_SOCLE, "Cerveau de fond au clavier : rien n'est dit")],
-    "workflow/agent_runtime.py": [(NATURE_SOCLE, "Parole d'un agent (``speak``)")],
+    "workflow/agent_runtime.py": [
+        (NATURE_SOCLE, "Parole d'un agent (``speak``)"),
+        # b2c82d685 : jamais une ouverture muette, les cases de la fiche illisibles à l'ouverture : la phrase de repli est dite (une phrase réglée).
+        (NATURE_ACTION, "Phrase de repli dite à l'ouverture, cases de la fiche illisibles"),
+    ],
+    # Lot 6 (partie 1) : la phrase de la fiche (a_dire) dite seule, y compris celle de la règle chiffrée qui bloque (``Retenue.a_dire``) ; déplacée de ``outil.py`` par 989ef3933.
+    "workflow/parole_de_la_fiche.py": [(NATURE_ACTION, "Phrase de la fiche dite seule (règle chiffrée qui bloque comprise)")],
     "workflow/agent_transfer.py": [(NATURE_ACTION, "Annonce d'une passation, réglée sur l'outil")],
     "workflow/answer_handling.py": [
         (NATURE_GRAPHE, "Messagerie : message déposé"),

@@ -14,17 +14,27 @@ from typing import Any
 import asyncpg
 
 from api.db.bases_clients import zones_de_service as zs
+from api.db.bases_clients.instantane import stable
 from api.db.bases_clients.restauration_commun import Resultat
+from api.db.bases_clients.restauration_reglage import reglages_du_module
 from api.services.communes.analyse import SURE, analyser
 from api.services.communes.base import BaseCommunes, normaliser, obtenir_base
-from api.services.mots_dits import liste_dite_et
 
 MOT_LONG_MIN = 3  # une adresse de moins de trois lettres n'est jamais analysée
 
 
 async def zones_de_l_etablissement(connexion: asyncpg.Connection, etablissement_id: int) -> list[dict]:
-    lignes = await connexion.fetch("SELECT * FROM mark.resto_zone WHERE site_id = $1 ORDER BY ordre, id", etablissement_id)
-    return [dict(r) for r in lignes]
+    async def lire() -> list[dict]:
+        return [dict(r) for r in await connexion.fetch("SELECT * FROM mark.resto_zone WHERE site_id = $1 ORDER BY ordre, id", etablissement_id)]
+
+    return [dict(z) for z in await stable(connexion, ("zones", etablissement_id), lire)]  # lot 5 : lues une fois par appel
+
+
+async def zone_de_l_etablissement(connexion: asyncpg.Connection, etablissement_id: int, zone_id: int | None) -> dict | None:
+    """La zone ``zone_id`` de CET établissement, ou ``None`` (jamais celle d'un autre : prise parmi les siennes)."""
+    if not zone_id:
+        return None
+    return next((z for z in await zones_de_l_etablissement(connexion, etablissement_id) if z["id"] == zone_id), None)
 
 
 def _zone_pure(r: dict) -> zs.Zone:
@@ -36,7 +46,10 @@ def _zone_pure(r: dict) -> zs.Zone:
 
 async def centre_de_l_etablissement(connexion: asyncpg.Connection, etablissement_id: int, base: BaseCommunes) -> tuple[float, float] | None:
     """Le (longitude, latitude) du centre de la commune de l'établissement ; ``None`` quand elle est inconnue."""
-    insee = await connexion.fetchval("SELECT adresse_insee FROM mark.site WHERE id = $1", etablissement_id)
+    async def lire() -> str | None:
+        return await connexion.fetchval("SELECT adresse_insee FROM mark.site WHERE id = $1", etablissement_id)
+
+    insee = await stable(connexion, ("commune_du_site", etablissement_id), lire)
     return base.coordonnees(insee.strip()) if insee else None
 
 
@@ -87,8 +100,9 @@ def _commune_nommee(base: BaseCommunes, texte: str):
     return None
 
 
-def _livrees(base: BaseCommunes, lignes: list[dict], centre: tuple[float, float] | None) -> list[str]:
-    """Les noms des communes que l'établissement livre (listes de communes et rayons), les plus proches d'abord, au plus huit."""
+def _livrees(base: BaseCommunes, lignes: list[dict], centre: tuple[float, float] | None, au_plus: int) -> list[str]:
+    """Les noms des communes que l'établissement livre (listes de communes et rayons), les plus proches d'abord, au plus ``au_plus`` (DC-2, deuxième tranche : le réglage
+    du site ``communes_livrees_max``, 8 par défaut)."""
     noms: list[str] = []
     for r in lignes:
         zone = _zone_pure(r)
@@ -100,17 +114,33 @@ def _livrees(base: BaseCommunes, lignes: list[dict], centre: tuple[float, float]
     for n in noms:
         if n not in vus:
             vus.append(n)
-    return vus[:8]
+    return vus[:au_plus]
 
 
-def _hors_zone(base: BaseCommunes, commune: zs.Commune, lignes: list[dict], centre: tuple[float, float] | None) -> Resultat:
-    livrees = _livrees(base, lignes, centre)
-    phrase = f"Nous ne livrons pas à {commune.nom}." + (f" Nous livrons {liste_dite_et(livrees)}." if livrees else "")
-    return Resultat("HORS_ZONE", {"commune": _commune_dite(base, commune), "communes_livrees": livrees}, phrase)
+def _hors_zone(base: BaseCommunes, commune: zs.Commune, lignes: list[dict], centre: tuple[float, float] | None, au_plus: int) -> Resultat:
+    livrees = _livrees(base, lignes, centre, au_plus)
+    faits = {"commune": _commune_dite(base, commune), "communes_livrees": livrees}
+    return Resultat("HORS_ZONE", faits, "")
 
 
-def _libelle(base: BaseCommunes, commune: zs.Commune) -> str:
-    return f"{commune.nom} ({base.nom_departement(commune.dep)})"
+def commune_et_departement_dits(base: BaseCommunes, texte: str) -> zs.Commune | None:
+    """Chantier Partie 1, lot 4 (cas de Pierre, « oui, le Val-d'Oise ») : une commune nommée AVEC son département (« Nointel, Val-d'Oise »,
+    « Nointel dans l'Oise ») : le nom du département dit départage les homonymes, jamais lu comme une autre commune. Rend la commune quand le nom
+    restant en désigne une seule dans ce département ; ``None`` sinon (l'analyse habituelle décide)."""
+    dit = normaliser(texte)
+    for code, nom in sorted(base.departements.items(), key=lambda d: -len(d[1])):
+        motif = rf"(?:^|\s)(?:(?:dans|en)\s+)?(?:(?:le|la|les|l)\s+)?{re.escape(normaliser(nom))}$"
+        m = re.search(motif, dit)
+        if m is None or not dit[: m.start()].strip():
+            continue
+        reste = dit[: m.start()].strip().split()
+        for taille in range(min(NGRAMME_MAX, len(reste)), 0, -1):
+            nom_commune = " ".join(reste[-taille:])
+            dans = [base.communes[i] for i in base.par_nom.get(nom_commune, []) if base.communes[i].dep == code]
+            if len(dans) == 1:
+                return dans[0]
+        return None
+    return None
 
 
 async def verifier_adresse(connexion: asyncpg.Connection, etablissement_id: int, texte: str, *, base: BaseCommunes | None = None) -> Resultat:
@@ -118,29 +148,36 @@ async def verifier_adresse(connexion: asyncpg.Connection, etablissement_id: int,
     ``HORS_ZONE`` quand elle est sûre mais hors de toutes les zones ; ``AMBIGU`` pour tout ce qui est à confirmer (jamais une zone) ; ``INTROUVABLE`` sans
     commune entendue. Rend ``ARGUMENT_INVALIDE`` pour un texte vide."""
     if len((texte or "").strip()) < MOT_LONG_MIN:
-        return Resultat("ARGUMENT_INVALIDE", {}, "Je n'ai pas compris l'adresse, pouvez-vous la répéter ?", "adresse")
+        return Resultat("ARGUMENT_INVALIDE", {}, "", "adresse")
     base = base or await obtenir_base()
     lignes = await zones_de_l_etablissement(connexion, etablissement_id)
     if not lignes:
-        return Resultat("HORS_ZONE", {"raison": "aucune_zone"}, "Nous ne livrons pas à cette adresse.")
+        return Resultat("HORS_ZONE", {"raison": "aucune_zone"}, "")
     par_id = {r["id"]: r for r in lignes}
     centre = await centre_de_l_etablissement(connexion, etablissement_id, base)
+    au_plus = (await reglages_du_module(connexion, etablissement_id))["communes_livrees_max"]  # DC-2 : réglage du site, lu à chaque vérification (la ligne de l'appel)
+    nommee = commune_et_departement_dits(base, texte)
+    if nommee is not None:
+        zone = zs.zone_de_la_commune([_zone_pure(r) for r in lignes], nommee, centre)
+        if zone is None:
+            return _hors_zone(base, nommee, lignes, centre, au_plus)
+        return Resultat("RETENU", {"zone": _zone_dite(par_id[zone.id]), "commune": _commune_dite(base, nommee), "adresse": texte.strip()}, "")
     detections = await asyncio.to_thread(analyser, texte, base, centre)
     verdict = zs.verdict_de_l_adresse([_zone_pure(r) for r in lignes], detections, centre, SURE)
     if verdict.statut == zs.INTROUVABLE:
         # M28 : une commune réelle, nommée seule, que l'analyse n'a pas relevée (hors des communes proches) : cherchée dans la liste nationale.
         voisine = _commune_nommee(base, texte)
         if isinstance(voisine, list):
-            noms = " ou ".join(_libelle(base, c) for c in voisine)
-            return Resultat("AMBIGU", {"candidats": [{**_commune_dite(base, c), "dans_une_zone": zs.zone_de_la_commune([_zone_pure(r) for r in lignes], c, centre) is not None} for c in voisine]}, f"Est-ce {noms} ?", "commune")
+            faits = {"candidats": [{**_commune_dite(base, c), "dans_une_zone": zs.zone_de_la_commune([_zone_pure(r) for r in lignes], c, centre) is not None} for c in voisine]}
+            return Resultat("AMBIGU", faits, "", "commune")
         if voisine is not None and zs.zone_de_la_commune([_zone_pure(r) for r in lignes], voisine, centre) is None:
-            return _hors_zone(base, voisine, lignes, centre)
-        return Resultat("INTROUVABLE", {}, "Dans quelle commune se trouve l'adresse ?", "commune")
+            return _hors_zone(base, voisine, lignes, centre, au_plus)
+        return Resultat("INTROUVABLE", {}, "", "commune")
     if verdict.statut == zs.AMBIGU:
         candidats = [{**_commune_dite(base, c.commune), "dans_une_zone": c.zone is not None} for c in verdict.candidats]
-        noms = " ou ".join(_libelle(base, c.commune) for c in verdict.candidats)
-        return Resultat("AMBIGU", {"candidats": candidats}, f"Est-ce {noms} ?", "commune")
+        faits = {"candidats": candidats}
+        return Resultat("AMBIGU", faits, "", "commune")
     commune = _commune_dite(base, verdict.commune)
     if verdict.statut == zs.HORS_ZONE:
-        return _hors_zone(base, verdict.commune, lignes, centre)
+        return _hors_zone(base, verdict.commune, lignes, centre, au_plus)
     return Resultat("RETENU", {"zone": _zone_dite(par_id[verdict.zone.id]), "commune": commune, "adresse": texte.strip()}, "")

@@ -20,11 +20,13 @@ import uuid
 
 from api.db.bases_clients.restauration_commande import chiffrer_panier
 from api.db.bases_clients.restauration_remise import FAMILLE_DU_MECANISME, MECANISMES, remises_applicables
+from api.tests.mark.commande_sur_la_fiche import article as A
 from api.tests.mark.test_restauration_classeur_carte import JEUDI_MIDI
 from api.tests.mark.test_base_client import base_essai, base_prete  # noqa: F401
 from api.db.bases_clients import connexion as schema
 from api.tests.mark.test_base_client import base_prete  # noqa: F401
 from api.tests.mark.test_restauration_classeur_commande import TEL, brouillon, commerce, enregistrer  # noqa: F401
+from api.services.restauration.carte_et_allergenes import voir_un_article as VOIR
 
 LIGNES = [
     {"code_caisse": "PIZ-MARGHERITA-NORMALE", "prix_unitaire": 1090, "quantite": 2, "produit_id": "P-PIZZAS-TOMATE-MARGHE", "categorie_id": "pizzas-tomate"},
@@ -120,7 +122,7 @@ async def test_la_remise_nommee_est_recalculee_le_total_paye_est_le_net_et_la_ca
     r = await enregistrer(commerce, b)
     assert (r.statut, r.faits["total"]) == ("ENREGISTREE", 2180), r        # 23,80 - la boisson offerte 2,00 = 21,80
     ligne = await c.fetchrow("SELECT remises, sous_total, total FROM mark.resto_commande WHERE numero = $1", uuid.UUID(r.faits["numero"]))
-    assert json.loads(ligne["remises"]) == [{"nom": "Remise BOIS", "montant": 200, "taux_tva": 10000, "ref_caisse": None}]  # M14 : le taux figé sur la remise and (ligne["sous_total"], ligne["total"]) == (2380, 2180)
+    assert json.loads(ligne["remises"]) == [{"ref": "BOIS", "nom": "Remise BOIS", "montant": 200, "taux_tva": 10000, "ref_caisse": None}]  # M14 : le taux figé sur la remise ; sa référence (10B-c, point 6) and (ligne["sous_total"], ligne["total"]) == (2380, 2180)
     # un règlement au prix plein ne couvre plus le total net
     refus = await enregistrer(commerce, brouillon(remises=[{"ref": "BOIS"}], appel_id="plein"))
     assert refus.statut == "INCOMPLETE" and refus.manque == "paiement"
@@ -170,15 +172,20 @@ async def test_ce_que_l_agent_dit_est_ce_qui_part_a_la_caisse(commerce):
 
     c, a = commerce.c, commerce.a
     await _poser(c, a, "DIX", "pourcentage", {}, {"pourcentage": 10}, {})
-    appel = await Appel(commerce, vente_en_plus=False).pret("une regina normale et un coca")          # 12,90 + 2,00 = 14,90
+    appel = await Appel(commerce, vente_en_plus=False).pret(A("regina", 1, "Normale"), "coca")          # 12,90 + 2,00 = 14,90
     vu = await moteur.voir_commande(appel.source, appel.p, appel.regles)
     assert vu.faits["total"] == 1341 and vu.faits["total_remises"] == 149                         # 14,90 - 1,49
     assert [(r["nom"], r["montant"]) for r in vu.faits["remises"]] == [("Remise DIX", 149)]
-    assert "économisez" in vu.suggestion
+    assert vu.suggestion == ""  # C7a : la remise est dans les faits (``remises``, ``total_remises``)
     relecture = await appel.jusqu_a_la_relecture()
-    assert relecture.faits["total"] == 1341 and "Remise DIX" in relecture.suggestion
-    fait = await appel.finaliser(prenom="Alice", moyen="carte", confirmer=True)
+    # B12 (lot 6, journal L06-41) : la relecture ne nomme plus la remise ; elle dit le total net, qui est juste
+    # C6 n° 3b (décision d'Evan 25/11 9 h 30) : la relecture est dite par le modèle d'après ses faits ; le code n'en dit que le total net (motif réglé ``total_relecture``)
+    from api.services.mots_dits import montant_en_lettres
+
+    assert relecture.faits["total"] == 1341 and "Remise DIX" not in relecture.suggestion and montant_en_lettres(relecture.faits["total"]) == "treize euros quarante et un"
+    fait = await appel.confirmer()
     assert fait.statut in ("ENREGISTREE", "TRANSMISE"), fait
+    await appel.finir_l_appel()  # § 17 : la commande part à la fin de l'appel
     envoyee = appel.prise.recues[0]
     assert envoyee["total"] == 1341 and [(r["nom"], r["montant"]) for r in envoyee["remises"]] == [("Remise DIX", 149)]
     ligne = await c.fetchrow("SELECT total, remises FROM mark.resto_commande WHERE numero = $1", uuid.UUID(fait.faits["numero"]))
@@ -192,7 +199,7 @@ async def test_la_fidelite_reconnait_le_numero_qui_s_affiche(commerce):
     c, a = commerce.c, commerce.a
     await _poser(c, a, "FIDE", "fidelite", {"tous_les": 5}, {"pourcentage": 50}, {})
     await c.execute("INSERT INTO mark.resto_client (site_id, telephone, nb_commandes) VALUES ($1, $2, 4)", a, TEL)
-    appel = await Appel(commerce, vente_en_plus=False).pret("une regina normale")                  # 12,90
+    appel = await Appel(commerce, vente_en_plus=False).pret(A("regina", 1, "Normale"))                  # 12,90
     appel.p["client"]["telephone_affiche"] = TEL                                                    # posé par l'action à chaque geste
     vu = await moteur.voir_commande(appel.source, appel.p, appel.regles)
     assert (vu.faits["total_remises"], vu.faits["total"]) == (645, 645)
@@ -215,12 +222,13 @@ async def test_l_agent_ne_parle_d_une_remise_de_lui_meme_qu_une_fois_jamais_pres
     await c.execute("UPDATE mark.resto_remise SET phrase = 'Dix pour cent de moins sur la commande.' WHERE ref = 'DIX'")
     await _poser(c, a, "SEUIL", "seuil_panier", {"minimum": 2000}, {"montant": 300}, {}, cumul="cumulable")
     # un client pressé : rien, et ça ne compte pas
-    appel = await Appel(commerce, vente_en_plus=False).pret("une regina normale")
+    appel = await Appel(commerce, vente_en_plus=False).pret(A("regina", 1, "Normale"))
     r = await moteur.remises_disponibles(appel.source, appel.p, appel.regles, presse=True)
     assert (r.statut, r.faits["a_dire"], r.faits["raison"]) == ("OK", False, "presse")
     # une première fois : la remise qui s'applique, dans la phrase du restaurant
     r = await moteur.remises_disponibles(appel.source, appel.p, appel.regles)
-    assert r.faits["a_dire"] is True and r.faits["moment"] == "appliquee" and r.suggestion == "Dix pour cent de moins sur la commande."
+    # C7 B5 (Evan 25/11 8 h 45) : plus de texte au retour ; la phrase du restaurant est un fait de la remise, que le modèle dit
+    assert r.faits["a_dire"] is True and r.faits["moment"] == "appliquee" and r.suggestion == "" and r.faits["remise"]["texte_de_l_offre"] == "Dix pour cent de moins sur la commande."
     # la limite par appel (1 par défaut) : plus rien de lui-même
     r = await moteur.remises_disponibles(appel.source, appel.p, appel.regles)
     assert (r.faits["a_dire"], r.faits["raison"]) == (False, "deja_dite")
@@ -228,11 +236,11 @@ async def test_l_agent_ne_parle_d_une_remise_de_lui_meme_qu_une_fois_jamais_pres
     r = await moteur.remises_disponibles(appel.source, appel.p, appel.regles, demande=True)
     assert r.faits["a_dire"] is True and {x["nom"] for x in r.faits["remises"]} == {"Remise DIX", "Remise SEUIL"}
     # un non : plus jamais de lui-même, même si la limite le permet
-    neuf = await Appel(commerce, vente_en_plus=False, mentions_de_remise=3).pret("une regina normale")
+    neuf = await Appel(commerce, vente_en_plus=False, mentions_de_remise=3).pret(A("regina", 1, "Normale"))
     assert (await moteur.remises_disponibles(neuf.source, neuf.p, neuf.regles, refus=True)).faits["raison"] == "refusee"
     assert (await moteur.remises_disponibles(neuf.source, neuf.p, neuf.regles)).faits["raison"] == "refusee"
     # zéro : seulement sur demande
-    zero = await Appel(commerce, vente_en_plus=False, mentions_de_remise=0).pret("une regina normale")
+    zero = await Appel(commerce, vente_en_plus=False, mentions_de_remise=0).pret(A("regina", 1, "Normale"))
     assert (await moteur.remises_disponibles(zero.source, zero.p, zero.regles)).faits["raison"] == "deja_dite"
 
 
@@ -242,12 +250,12 @@ async def test_un_seuil_presque_atteint_est_dit_une_fois_avec_ce_qui_manque(comm
 
     c, a = commerce.c, commerce.a
     await _poser(c, a, "SEUIL", "seuil_panier", {"minimum": 1500}, {"montant": 300}, {})
-    appel = await Appel(commerce, vente_en_plus=False).pret("une margherita normale et un coca")      # 10,90 + 2,00 = 12,90 : 86 % du seuil
+    appel = await Appel(commerce, vente_en_plus=False).pret(A("margherita", 1, "Normale"), "coca")      # 10,90 + 2,00 = 12,90 : 86 % du seuil
     r = await moteur.remises_disponibles(appel.source, appel.p, appel.regles)
-    assert (r.faits["moment"], r.faits["remise"]["manque"]) == ("seuil_presque_atteint", 210) and "deux euros dix" in r.suggestion.lower().replace("-", " ")
+    assert (r.faits["moment"], r.faits["remise"]["manque"]) == ("seuil_presque_atteint", 210) and r.suggestion == ""
     assert (await moteur.remises_disponibles(appel.source, appel.p, appel.regles)).faits["a_dire"] is False
     # loin du seuil : rien à dire
-    loin = await Appel(commerce, vente_en_plus=False).pret("un coca")
+    loin = await Appel(commerce, vente_en_plus=False).pret("coca")
     assert (await moteur.remises_disponibles(loin.source, loin.p, loin.regles)).faits["raison"] == "rien_a_dire"
 
 
@@ -257,67 +265,33 @@ async def test_un_seuil_presque_atteint_est_dit_une_fois_avec_ce_qui_manque(comm
 
 
 async def test_voir_produit_composition_seulement_signalement_seulement_sur_demande_inconnu_jamais_dit_sans(commerce):
-    from api.services.commande import moteur
     from api.tests.mark.test_restauration_commande_finaliser import Appel
 
     c, a = commerce.c, commerce.a
     appel = Appel(commerce)
-    vu = lambda produit, allergie=None: moteur.voir_produit(appel.source, appel.p, appel.regles, produit, allergie)  # noqa: E731
+    vu = lambda produit, allergie=None: VOIR.voir_produit(appel.source, appel.p, appel.regles, produit, allergie)  # noqa: E731
     # la composition : « il y a quoi dans la regina » ; jamais un allergène de soi-même
     r = await vu("la regina")
     assert r.statut == "OK" and "mozzarella" in r.faits["ingredients"] and "signalement" not in r.faits
-    assert "gluten" not in r.suggestion.lower() and "allerg" not in r.suggestion.lower()
+    assert "gluten" not in r.suggestion.lower() and "allerg" not in r.suggestion.lower()  # la composition reste dite (C6)
     # une fiche sans allergènes renseignés : INCONNU, jamais « sans »
     r = await vu("la regina", "les cacahuètes")
-    assert r.faits["signalement"] == "inconnu" and r.suggestion == "Je ne peux pas vous le confirmer."
+    assert r.faits["signalement"] == "inconnu" and r.suggestion == ""
     # la fiche renseignée : présent / absent d'après la fiche
     await c.execute("UPDATE mark.resto_produit SET allergenes = '{gluten,lait}' WHERE ref = 'P-PIZZAS-TOMATE-REGINA'")
     r = await vu("la regina", "le gluten")
-    assert (r.faits["signalement"], r.faits["code"]) == ("present", "gluten") and r.suggestion == "Oui, Regina contient le gluten."
+    assert (r.faits["signalement"], r.faits["code"]) == ("present", "gluten") and r.suggestion == ""
     r = await vu("la regina", "cacahuètes")
-    assert r.faits["signalement"] == "absent_de_la_fiche" and r.suggestion.startswith("D'après la fiche")
+    assert r.faits["signalement"] == "absent_de_la_fiche" and r.suggestion == ""
     # aucun allergène connu (liste vide) n'est pas inconnu
     await c.execute("UPDATE mark.resto_produit SET allergenes = '{}' WHERE ref = 'P-PIZZAS-TOMATE-REGINA'")
     assert (await vu("la regina", "le lait")).faits["signalement"] == "absent_de_la_fiche"
     # un produit sans composition renseignée : « je ne peux pas vous le confirmer », sans passer la main
     await c.execute("UPDATE mark.resto_produit SET ingredients = '[]'::jsonb WHERE ref = 'P-PIZZAS-TOMATE-REGINA'")
     r = await vu("la regina")
-    assert (r.faits["renseigne"], r.suggestion) == (False, "Je ne peux pas vous le confirmer.")
+    assert (r.faits["renseigne"], r.suggestion) == (False, "")  # C7 B5 (72573e7d) : le texte vidé, « pas renseigné » est le fait ; le modèle le dit
     # un produit ambigu ou inconnu : le statut fermé de la recherche
     assert (await vu("zzzzzz")).statut == "INTROUVABLE"
     assert (await vu(None)).statut == "ARGUMENT_INVALIDE"
 
 
-# --------------------------------------------------------------------------- #
-# reconnaitre_le_client : habitudes écrites par finaliser, relues à l'appel suivant
-# --------------------------------------------------------------------------- #
-
-
-async def test_les_habitudes_ecrites_a_la_commande_sont_relues_a_l_appel_suivant_et_jointes_si_confirmees(commerce):
-    from api.services.commande import moteur
-    from api.tests.mark.test_restauration_commande_finaliser import Appel
-
-    c = commerce.c
-    premier = await Appel(commerce, vente_en_plus=False).pret("une regina normale")
-    await premier.jusqu_a_la_relecture(consigne="sonner au deuxième")
-    fait = await premier.finaliser(prenom="Alice", moyen="carte", confirmer=True)
-    assert fait.statut in ("ENREGISTREE", "TRANSMISE"), fait
-    # l'appel suivant : le numéro qui s'affiche reconnaît Alice et relit son habitude
-    suivant = await Appel(commerce, vente_en_plus=False).pret("un coca")
-    suivant.p["client"]["telephone_affiche"] = TEL
-    r = await moteur.reconnaitre_le_client(suivant.source, suivant.p, suivant.regles)
-    assert r.faits["connu"] is True and r.faits["prenom"] == "Alice" and r.faits["consignes"] == ["sonner au deuxième"]
-    assert "toujours d'actualité" in r.suggestion and suivant.p.get("note") is None
-    # confirmée : jointe à la note de la commande, qui part avec elle
-    r = await moteur.reconnaitre_le_client(suivant.source, suivant.p, suivant.regles, confirmer_consignes=True)
-    assert r.faits["jointes_a_la_commande"] is True
-    await suivant.jusqu_a_la_relecture(prenom=None)
-    fait = await suivant.finaliser(moyen="carte", confirmer=True)
-    note = await c.fetchval("SELECT note FROM mark.resto_commande WHERE numero = $1", uuid.UUID(fait.faits["numero"]))
-    assert note == "sonner au deuxième"
-    # un numéro masqué ou inconnu : rien à dire
-    masque = await Appel(commerce, affiche=None).pret("un coca")
-    assert (await moteur.reconnaitre_le_client(masque.source, masque.p, masque.regles)).faits["raison"] == "numero_masque"
-    autre = await Appel(commerce).pret("un coca")
-    autre.p["client"]["telephone_affiche"] = "+33699999999"
-    assert (await moteur.reconnaitre_le_client(autre.source, autre.p, autre.regles)).faits["raison"] == "inconnu"

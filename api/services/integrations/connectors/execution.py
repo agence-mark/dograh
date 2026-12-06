@@ -21,11 +21,15 @@ from typing import Any
 
 from loguru import logger
 
+from api.services.actions_communes.barrieres import MARQUE_ARGUMENTS_ILLISIBLES
 from api.services.integrations.connectors import garde, mesures, nango, typage
 from api.services.integrations.connectors.catalogue import (
     Action,
     Connecteur,
     ContexteAction,
+    parametres_de_l_action,
+    version_de_l_appel,
+    Parametre,
     trouver,
 )
 from api.services.integrations.connectors.modele_commun import depuis_la_fiche
@@ -48,14 +52,38 @@ class Resultat:
     type_echec: str | None = None  # lot 7 (W21) : ``slot_taken`` | ``bad_request`` | ``not_found`` | ``outage`` | ``uncertain_outcome`` ; ``None`` : pas un échec
 
 
+def _reparer(parametre: Parametre, valeur: Any) -> Any:
+    """Le code répare les erreurs fréquentes du modèle au lieu de les refuser : un paramètre texte reçu en liste de textes (ou de nombres) est
+    joint par « , » ; un nombre reçu en texte est converti ; un booléen reçu en texte aussi. Ce qui ne se répare pas sûrement est rendu tel quel."""
+    if parametre.type == "string":
+        if isinstance(valeur, (list, tuple)):
+            morceaux = [str(v).strip() for v in valeur if isinstance(v, (str, int, float)) and not isinstance(v, bool) and str(v).strip()]
+            return ", ".join(morceaux) if len(morceaux) == len(valeur) else valeur
+        if isinstance(valeur, (int, float)) and not isinstance(valeur, bool):
+            return str(valeur)
+    elif parametre.type == "number" and isinstance(valeur, str):
+        try:
+            nombre = float(valeur.strip().replace(",", "."))
+        except ValueError:
+            return valeur
+        return int(nombre) if nombre.is_integer() else nombre
+    elif parametre.type == "boolean" and isinstance(valeur, str):
+        dit = valeur.strip().casefold()
+        return True if dit in ("true", "vrai", "oui") else False if dit in ("false", "faux", "non") else valeur
+    return valeur
+
+
 def arguments_permis(
-    action: Action, arguments: dict[str, Any] | None
+    action: Action, arguments: dict[str, Any] | None, gabarit_version: int | None = None
 ) -> dict[str, Any]:
-    """Only the declared parameters, never anything else the model sends (D6)."""
-    noms = {p.nom for p in action.parametres}
-    return {
-        k: v for k, v in (arguments or {}).items() if k in noms and v not in (None, "")
-    }
+    """Only the declared parameters, never anything else the model sends (D6), with the frequent shape mistakes repaired (``_reparer``).
+    [.mark] T49 : les cases déclarées sont celles de la version ``gabarit_version`` du gabarit de l'agent (``None`` : la courante)."""
+    declares = {p.nom: p for p in parametres_de_l_action(action, gabarit_version)}
+    reparees = {k: _reparer(declares[k], v) for k, v in (arguments or {}).items() if k in declares}
+    permis = {k: v for k, v in reparees.items() if v not in (None, "", [])}
+    if isinstance(arguments, dict) and arguments.get(MARQUE_ARGUMENTS_ILLISIBLES) is True:
+        permis[MARQUE_ARGUMENTS_ILLISIBLES] = True  # Pierre 12 (P5) : la marque du filet du cerveau n'est pas un paramètre, mais la porte doit la recevoir pour refuser la fiche illisible
+    return permis
 
 
 def manquants(action: Action, arguments: dict[str, Any]) -> list[str]:
@@ -76,6 +104,8 @@ def contexte_de(
     complements: dict | None = None,
     compte: str | None = None,
     configurations: dict | None = None,
+    phrase_du_code: Any = None,
+    rattraper: Any = None,
 ) -> ContexteAction:
     extraites = (
         (fiche or {}).get("extracted_variables")
@@ -95,6 +125,8 @@ def contexte_de(
         fiche=fiche if isinstance(fiche, dict) else None,
         compte=compte or None,
         configurations=dict(configurations) if isinstance(configurations, dict) else None,
+        phrase_du_code=phrase_du_code if callable(phrase_du_code) else None,
+        rattraper=rattraper if callable(rattraper) else None,
     )
 
 
@@ -115,7 +147,19 @@ async def appeler(
             raise RuntimeError("An internal action never goes through the relay.")
         if ctx.organization_id is None:
             ctx = dataclasses.replace(ctx, organization_id=organization_id)
-        return await connecteur.executer_interne(action, arguments, ctx, delai_s)
+        # [.mark] SA-33 (appel 2559) : une confirmation dans le tour même où la relecture a été rendue n'est pas jouée
+        # (``garde_confirmation_apres_reponse``, « Interventions du moteur », éteint par défaut).
+        if not garde.allumee(ctx.configurations, garde.CLE_CONFIRMATION_APRES_REPONSE):
+            return await connecteur.executer_interne(action, arguments, ctx, delai_s)
+        from api.services.integrations.connectors import confirmation
+
+        cle = f"{connecteur.nom}.{action.nom}"
+        refus = confirmation.confirmation_avant_la_reponse(ctx.fiche, cle, arguments)
+        if refus is not None:
+            return refus
+        donnees = await connecteur.executer_interne(action, arguments, ctx, delai_s)
+        confirmation.noter_la_relecture(ctx.fiche, cle, donnees)
+        return donnees
     requetes = action.preparer(arguments, ctx)
     requetes = requetes if isinstance(requetes, list) else [requetes]
     reponse: Any = None
@@ -144,6 +188,8 @@ async def executer(
     run_id: int | None = None,
     complements: dict | None = None,
     configurations: dict | None = None,
+    phrase_du_code: Any = None,
+    rattraper: Any = None,
 ) -> Resultat:
     """Run the tool's action within its deadline. Never raises: an error is a fallback."""
     trouve = trouver(config.get("connecteur", ""), config.get("action", ""))
@@ -152,10 +198,10 @@ async def executer(
             f"Unknown action « {config.get('connecteur')}.{config.get('action')} »."
         )
     connecteur, action = trouve
-    args = arguments_permis(action, arguments)
+    args = arguments_permis(action, arguments, version_de_l_appel(appel))
     # Lot 24 : les arguments validés par schéma (éteint par défaut) : jamais une erreur brute, l'outil demande à reformuler.
     if garde.allumee(configurations, garde.CLE_ARGUMENTS):
-        invalides = garde.arguments_invalides(action, arguments)
+        invalides = garde.arguments_invalides(action, args)
         if invalides:
             garde.tracer("argument invalide", f"{connecteur.nom}.{action.nom}", ", ".join(invalides))
             return Resultat("erreur", {"manque": invalides}, message=f"Ask the caller to say again: {', '.join(invalides)}.")
@@ -185,6 +231,8 @@ async def executer(
         complements=complements,
         compte=config.get("compte"),
         configurations=configurations,
+        phrase_du_code=phrase_du_code,
+        rattraper=rattraper,
     )
     async def _jouer() -> Resultat:
         debut = time.monotonic()

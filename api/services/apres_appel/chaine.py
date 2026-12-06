@@ -1,7 +1,8 @@
 """[.mark] The after-call chain of a run (A1, A9, A10).
 
 ``demarrer(run_id)`` is called at the end of every call (``process_workflow_completion``):
-an agent that did not switch the after-call on is left alone (X2, one read). Otherwise
+an agent that did not switch the after-call on gets only a minimal line per call (time, duration, outcome, linked
+order; no transcript, no record; Q-N3, INV-54). Otherwise
 every step is recorded « waiting » on the run and the chain is queued on arq.
 
 ``executer(run_id, etapes, tentative)`` runs the steps in order. Each step:
@@ -101,13 +102,6 @@ async def _charger(run_id: int):
     )
 
 
-async def _panne_a_ecrire(run, organization_id: int) -> bool:
-    panne = (run.gathered_context or {}).get("panne")
-    if not (isinstance(panne, dict) and panne.get("a_rappeler")):
-        return False
-    return bool(await nom_de_la_base(organization_id))
-
-
 async def _etapes_a_jouer(
     run, organization_id: int, agent: ApresAppelAgent
 ) -> list[str]:
@@ -117,9 +111,10 @@ async def _etapes_a_jouer(
         return []
     if agent.actif:
         etapes = etapes_de(agent)
-    elif await _panne_a_ecrire(run, organization_id):
-        # L7 (PN1): the outage fallback writes its request « to call back » even for an
-        # agent whose after-call is off, as soon as a client database is attached.
+    elif await nom_de_la_base(organization_id):
+        # [.mark] INV-54 / RE-10 (``98-invariants.md``): one call = one row at the portal. With a client database attached,
+        # the « ecriture » step is ALWAYS played, whether the after-call is on or off (L7/PN1's outage fallback is a case of
+        # it); when it is off the row is MINIMAL (Q-N3: time, duration, outcome, linked order), never « synthese » nor « mail ». A Dograh-screen test is excluded above; no database: nothing.
         etapes = ["ecriture"]
     else:
         etapes = []
@@ -146,7 +141,9 @@ def est_un_essai_exclu(run, agent: ApresAppelAgent) -> bool:
     # essai ; seuls les essais de l'écran de Dograh restent des essais.
     if est_du_widget(run):
         return False
-    return getattr(run, "mode", None) in MODES_ESSAI and not agent.essais
+    # [.mark] RE-10 (suite de l'audit, 03/12) : l'option « essais » ne vaut que si l'après-appel est ALLUMÉ ; éteint, un essai de
+    # l'écran n'écrit aucune ligne.
+    return getattr(run, "mode", None) in MODES_ESSAI and not (agent.actif and agent.essais)
 
 
 def _ok(bloc: dict, etape: str) -> bool:
@@ -262,7 +259,65 @@ async def _avis_ecrit_chez_le_client(ctx: ContexteModule) -> None:
         logger.warning(f"[.mark] Review of run {ctx.envoi.get('dograh_run_id')} not reduced: {type(erreur).__name__}")
 
 
+# [.mark] Q-N3 (Pierre, 03/12) : la ligne de l'appel quand l'après-appel est ÉTEINT : l'heure, la durée, l'issue, et de quoi
+# lier la commande (``dograh_run_id`` = ``resto_commande.appel_id``), plus l'agent, le lieu et le canal que la ligne exige.
+# Ni transcription, ni fiche, ni numéro de l'appelant (la commande porte son propre téléphone).
+CLES_DE_LA_LIGNE_MINIMALE = (
+    "dograh_run_id", "dograh_workflow_id", "agent_nom", "dograh_definition_id", "numero_version",
+    "etablissement", "numero_appele", "canal", "sens", "debut", "duree_s", "issue",
+)
+
+
+def ligne_minimale(envoi: dict) -> dict:
+    ligne = {cle: envoi[cle] for cle in CLES_DE_LA_LIGNE_MINIMALE if cle in envoi}
+    # L7 / PN1 (appel perdu par une panne) : la demande « à rappeler » ne se rappelle que par le numéro de l'appelant : il est
+    # alors indispensable (le choix du code à confirmer par le coordinateur, voir le rapport du lot).
+    demande = envoi.get("demande")
+    if isinstance(demande, dict) and demande.get("nee_d_une_panne"):
+        # Second audit : le numéro, « à rappeler » (priorité 1) et l'heure ; ni résumé, ni sujet, ni urgence, ni assigné.
+        ligne["demande"] = {"type": "autre", "priorite": 1, "nee_d_une_panne": True}
+        ligne["numero_appelant"] = envoi.get("numero_appelant")
+    return ligne
+
+
+async def _ecriture_minimale(ctx: ContexteModule) -> dict:
+    connexion = await _base(ctx.organization_id)
+    try:
+        resultat = await sql.recevoir_appel(connexion, ligne_minimale(ctx.envoi))
+        appel_id = resultat.get("appel_id")
+        # Q-N3 (décision du 03/12 07 h 4x) : restent aussi les liens vers ce que l'agent a fait (rendez-vous posés)
+        # et les incidents techniques ; partent la transcription, les tours, la fiche, le contact, le numéro de
+        # l'appelant, l'avis du widget et les gestes de l'équipe. Idempotents (rejouables).
+        if appel_id and (ctx.envoi.get("hub") or {}).get("rendez_vous"):
+            from api.db.bases_clients.hub import ecrire_rendez_vous
+
+            # Sans adresse, sans motif ni titre (donnée personnelle) : le créneau, l'intervenant, le lien externe.
+            poses = [
+                {k: e[k] for k in ("systeme", "agenda", "personne", "id_externe", "debut", "fin", "type") if k in e}
+                for e in ctx.envoi["hub"]["rendez_vous"]
+                if isinstance(e, dict)
+            ]
+            demande_id = resultat.get("demande_id") or await sql.demande_vide_de_l_appel(connexion, appel_id)
+            await ecrire_rendez_vous(connexion, appel_id, demande_id, None, poses)
+        if appel_id and ctx.envoi.get("incidents"):
+            from api.db.bases_clients import traces
+
+            await traces.ecrire_incidents(connexion, appel_id, ctx.envoi["incidents"])
+    except Exception as erreur:  # noqa: BLE001
+        raise EtapeEnEchec(
+            f"The client's database refused the call ({type(erreur).__name__}: {erreur})."
+        ) from None
+    finally:
+        await connexion.close()
+    return {
+        "racine": {"appel_id": resultat.get("appel_id"), "demande_id": resultat.get("demande_id")},
+        "detail": "already written (replay)" if resultat.get("doublon") else f"call {resultat.get('appel_id')}, minimal line",
+    }
+
+
 async def _ecriture(ctx: ContexteModule, bloc: dict) -> dict:
+    if not ctx.agent.actif:
+        return await _ecriture_minimale(ctx)
     connexion = await _base(ctx.organization_id)
     try:
         # [.mark] Lot 8 (D83) : les agents appelés arrivent avec le nom que Dograh leur connaît.
@@ -344,18 +399,8 @@ async def _ecriture(ctx: ContexteModule, bloc: dict) -> dict:
         racine["synthese_ecrite"] = True
     if ctx.envoi.get("qualite_fiche"):
         racine["qualite_fiche"] = ctx.envoi["qualite_fiche"]
-    detail = (
-        "already written (replay)"
-        if resultat.get("doublon")
-        else (
-            f"call {resultat.get('appel_id')}"
-            + (
-                f", request {resultat['demande_id']}"
-                if resultat.get("demande_id")
-                else ", no request"
-            )
-        )
-    )
+    demande = f", request {resultat['demande_id']}" if resultat.get("demande_id") else ", no request"
+    detail = "already written (replay)" if resultat.get("doublon") else f"call {resultat.get('appel_id')}{demande}"
     return {"racine": racine, "detail": detail}
 
 

@@ -64,6 +64,7 @@ from api.services.etablissements.phrases import (
 )
 from api.services.objets_agent.appel import injecter_objets
 from api.services.modules.etiquettes import injecter_etiquettes_du_module
+from api.services.modules import crochets  # [.mark] lot 8a : le moteur joue les crochets des modules allumés, il ne nomme aucun module
 from api.services.pipecat.etat_ouverture import (
     injecter_date_heure_appel,
     injecter_etat_ouverture,
@@ -123,7 +124,7 @@ from api.services.groupe.prechauffage_du_cache import (
     prechauffer_les_collegues_actif,
 )
 from api.services.workflow.arbitre import preparer_l_arbitre, resoudre_le_bloc_de_l_arbitre
-from api.services.pipecat.avant_la_requete import autour_du_cerveau
+from api.services.pipecat.avant_la_requete import autour_du_cerveau_avec_ses_outils
 from api.services.workflow.decideur_de_fin_de_tour import brancher_le_decideur_de_fin_de_tour
 from api.services.analyse_run.requetes_modele import brancher_le_journal_des_requetes
 from api.services.pipecat.filtre_nom_civilite import creer_filtre_nom_civilite
@@ -352,6 +353,7 @@ class TextChatTurnExecutionResult:
     initial_context: dict[str, Any]
     state: str
     is_completed: bool
+    organization_id: int | None = None  # [.mark] lot 8b-1a : l'organisation que le tour a lue, donnée à la fin de l'appel quand le tour finit la partie
 
 
 @dataclass
@@ -672,6 +674,33 @@ async def execute_text_chat_pending_turn(
     session_data: dict[str, Any],
     checkpoint: dict[str, Any] | None,
 ) -> TextChatTurnExecutionResult:
+    """[.mark] Un tour au clavier. Lot 20 : la connexion de l'appel à la base du client ne doit pas fuir (97 sur 100 parties). Clôture A5 (IC1) :
+    elle est GARDÉE entre deux tours comme à la voix, fermée à la fin de la partie (appel terminé, ou tour en échec) et après une limite
+    d'inactivité (crochet ``fin_du_tour`` des modules) : un tour ne relit plus la carte entière. Lot 8a : un tour qui TERMINE l'appel (l'agent le finit) joue aussi le crochet ``fin_de_l_appel``, comme
+    ``complete_text_chat_session`` pour une fin demandée ou par inactivité ; un tour en échec ne finit pas la partie (seule sa connexion est fermée, comme avant). Lot 8b-1a : la fin reçoit
+    l'organisation lue par le tour (la commande retenue part de la base de cette organisation)."""
+    try:
+        resultat = await _executer_le_tour(
+            workflow_run_id=workflow_run_id, workflow_id=workflow_id, session_data=session_data, checkpoint=checkpoint
+        )
+    except BaseException:
+        await crochets.fin_du_tour(crochets.FinDeTour(workflow_run_id, termine=True))
+        raise
+    termine = bool(getattr(resultat, "is_completed", True))
+    if termine:
+        fin = crochets.FinDeLAppel(workflow_run_id, getattr(resultat, "gathered_context", None), getattr(resultat, "organization_id", None), au_clavier=True)
+        await crochets.fin_de_l_appel(fin)  # avant que l'appelant écrive le résultat du tour : la fin lit la fiche du résultat, jamais le point de reprise en base
+    await crochets.fin_du_tour(crochets.FinDeTour(workflow_run_id, termine=termine))
+    return resultat
+
+
+async def _executer_le_tour(
+    *,
+    workflow_run_id: int,
+    workflow_id: int,
+    session_data: dict[str, Any],
+    checkpoint: dict[str, Any] | None,
+) -> TextChatTurnExecutionResult:
     turns = list(session_data.get("turns") or [])
     if not turns or turns[-1].get("status") != "pending":
         raise ValueError("Text chat session has no pending turn to execute")
@@ -854,6 +883,9 @@ async def execute_text_chat_pending_turn(
     initial_context = await injecter_etiquettes_du_module(
         initial_context, run_configs, workflow.organization_id, workflow.id
     )
+    # [.mark] Chantier Partie 1, lot 4 (Q10) : l'ouverture lue par le module (horaires ET état de la caisse), comme au téléphone.
+    decroche = crochets.Decroche(crochets.CONTEXTE, initial_context, run_configs, workflow.organization_id, workflow.id, workflow_run_id, reglages_annonce=reglages_annonce, au_clavier=True)
+    initial_context = (await crochets.au_decroche(decroche)).contexte
     # [.mark] The organization's trade vocabulary (plan lexique-metier, L10):
     # the keyboard bench reads a typed message like a call's. Empty when the
     # agent's switch is off, and never raises.
@@ -918,6 +950,11 @@ async def execute_text_chat_pending_turn(
             # [.mark] Same reason as the telephony path: the fetch can overwrite
             # the opening state after the announcement was derived from it.
             initial_context = rafraichir_annonce(initial_context, reglages_annonce)
+
+    # [.mark] Chantier Partie 1, lot 6 : le chargement de l'appel du lot 5 (listes fermées de la fiche, objets de la carte), comme au décroché
+    # d'un appel ; les listes entrent dans le contexte enregistré juste après, les objets dans la fiche du point de reprise.
+    montage = crochets.Decroche(crochets.MONTAGE, initial_context, run_configs, workflow.organization_id, workflow.id, workflow_run_id, fiche=base_checkpoint.setdefault("gathered_context", {}), au_clavier=True)
+    await crochets.au_decroche(montage)
 
     await db_client.update_workflow_run(
         workflow_run_id,
@@ -1170,6 +1207,18 @@ async def execute_text_chat_pending_turn(
         brancher_la_relance(engine, agent.llm, agent.reglages)
         # Lot 8 de builder-agent-vocal : les interrupteurs des interventions du moteur, comme au téléphone.
         brancher_les_interventions(agent.llm, agent.reglages)
+        # [.mark] SA-33 (appel 2557) : la garde du modèle (délai de garde, cerveau de repli, phrase de la réponse perdue) sur
+        # l'agent qui parle, comme au téléphone (``run_pipeline``) et à la passation (``pipecat_engine``). Sans elle, le passage
+        # du clavier, qui reconstruit cet agent à chaque tour, attendait sans fin un flux muet, jusqu'au chien de garde de 35 s
+        # qui coupe l'appel.
+        from api.services.panne.garde_modele import garder_l_agent
+
+        await garder_l_agent(
+            engine,
+            actif,
+            reglages=agent.reglages or dict(run_configs),
+            user_config=agent.config or user_config,
+        )
         capture_processor = _TextChatCaptureProcessor(response_window, context, engine)
         # [.mark] actions-sures-et-parite-clavier (A2) : les refus et reprises du modèle de conversation, comme au
         # téléphone ; au clavier ils vont aux événements du tour (pas de journal d'appel).
@@ -1237,7 +1286,7 @@ async def execute_text_chat_pending_turn(
         )
         # [.mark] passages-fiables : l'option 2 et la notice d'un tour, par les trames autour du cerveau, comme au
         # téléphone (``AgentRuntimeFactory.attach``). ``(None, None)`` pour un agent tout éteint.
-        avant_le_cerveau, apres_le_cerveau = autour_du_cerveau(engine, engine.active_agent)
+        avant_le_cerveau, apres_le_cerveau = await autour_du_cerveau_avec_ses_outils(engine, engine.active_agent)
         pipeline = Pipeline(
             [
                 p
@@ -1505,6 +1554,7 @@ async def execute_text_chat_pending_turn(
             else WorkflowRunState.RUNNING.value
         ),
         is_completed=engine.is_call_disposed(),
+        organization_id=workflow.organization_id,
     )
 
 

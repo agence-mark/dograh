@@ -108,7 +108,7 @@ async def apercu_de_la_fusion(organization_id: int, agent: Any, branch_id: int) 
 
 
 async def fusionner(
-    organization_id: int, agent: Any, branch_id: int, *, choix: dict[str, str], relue: bool, version_branche: int, version_cible: int, user: Any = None
+    organization_id: int, agent: Any, branch_id: int, *, choix: dict[str, str], relue: bool, version_branche: int, version_cible: int, user: Any = None, forcer: bool = False, raison: str | None = None
 ) -> dict[str, Any]:
     lu = await db_client.lire_pour_la_fusion(organization_id, agent.id, branch_id, None)
     if lu["tete_branche"] is None or lu["tete_principale"] is None:
@@ -129,6 +129,13 @@ async def fusionner(
     problemes = await _valider(organization_id, agent.id, fusionne, controler_les_declencheurs=True)
     if problemes:
         raise ErreurDeBranche(f"The merged agent would be invalid ({problemes[0]['code']}): change a choice", "invalide")
+    # [.mark] Lot 19 bis (S1) : la porte d'acceptation juge ce qui entrerait en ligne (le résultat de la fusion), avec la version de la branche pour les tests joués.
+    from api.services.branches import porte
+
+    await porte.exiger_la_porte(
+        organization_id, agent, graphe=fusionne.graphe, reglages=fusionne.reglages, version=_numero(lu["tete_branche"]),
+        user=user, geste="merge", forcer=forcer, raison=raison,
+    )
 
     ecrit = await db_client.appliquer_la_fusion(
         organization_id,
@@ -143,6 +150,12 @@ async def fusionner(
     )
     await stock.ecrire(organization_id, _cle_defaire(agent.id, branch_id), {**ecrit["defaire"], "version": ecrit["version_number"], "defaite": False})
     await _apres_la_fusion(organization_id, agent, ecrit, fusionne, user)
+    try:  # lot 19 bis (S3) : si c'était la branche d'une diffusion du gabarit, la version et la base des retouches de l'agent suivent
+        from api.services.gabarits import diffusion
+
+        await diffusion.noter_la_fusion(organization_id, agent.id, branch_id)
+    except Exception as erreur:  # noqa: BLE001 -- la fusion est faite
+        logger.warning(f"[fusion] version du gabarit non notée : {type(erreur).__name__}")
     return {"version": ecrit["version_number"], "part_reprise": ecrit["part_reprise"], "branche_archivee": branch_id}
 
 
@@ -173,6 +186,12 @@ async def defaire_la_fusion(organization_id: int, agent: Any, branch_id: int) ->
         raise ErreurDeBranche("No merge to undo for this branch", "introuvable")
     numero = await db_client.defaire_la_fusion(organization_id, agent.id, branch_id, trace)
     await stock.ecrire(organization_id, _cle_defaire(agent.id, branch_id), {**trace, "defaite": True})
+    try:  # Pierre E : si c'était la branche d'une diffusion du gabarit, la fiche de l'agent (version, base des retouches) revient aussi en arrière
+        from api.services.gabarits import diffusion
+
+        await diffusion.noter_le_defaire(organization_id, agent.id, branch_id)
+    except Exception as erreur:  # noqa: BLE001 -- la fusion est défaite
+        logger.warning(f"[fusion] fiche du gabarit non remise : {type(erreur).__name__}")
     return {"version_retiree": numero}
 
 

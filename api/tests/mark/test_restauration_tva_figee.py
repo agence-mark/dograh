@@ -31,6 +31,10 @@ TEL = "+33612345678"
 LIGNES = [{"code_caisse": "PIZ-MARGHERITA-NORMALE", "quantite": 2}, {"code_caisse": "ALC-HEINEKEN-33-CL"}]
 
 
+async def _sans_envoi(numero) -> None:
+    """L'appelant qui déclenche l'envoi (le portail) écrit la commande ``nouvelle`` : une vente. Celle de l'agent est ``retenue`` jusqu'à la fin de l'appel, hors de la ventilation (057, T51)."""
+
+
 async def _livraison(commerce, appel="a1", quand=JEUDI_MIDI):
     await commerce.c.execute(
         "INSERT INTO mark.resto_remise (site_id, ref, nom, mecanisme, effet, etat) VALUES ($1, 'DIX', 'Dix', 'pourcentage', '{\"pourcentage\": 10}', 'active') "
@@ -42,7 +46,7 @@ async def _livraison(commerce, appel="a1", quand=JEUDI_MIDI):
             {"mode": "livraison", "client": {"telephone": TEL, "prenom": "Alice"}, "lignes": copy.deepcopy(LIGNES), "appel_id": appel,
              "adresse": {"voie": "1 rue X", "commune": "Senlis"}, "zone_id": commerce.zones["Senlis"], "remises": [{"ref": "DIX"}],
              "paiement": {"moyens": [{"moyen": "carte", "montant": 2622}]}},
-            "relu",
+            "relu", declencher_envoi=_sans_envoi,
         )
 
 

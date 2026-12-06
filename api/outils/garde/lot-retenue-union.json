@@ -1,0 +1,50 @@
+{
+ "lot": "retenue-union",
+ "mode": "rapide",
+ "commit_teste": "6c36c54fd491d01125d9725183ce60f941d34cac",
+ "base_de_comparaison": "18e5b70d57bb473a081f0bffff3da3efd66a89af",
+ "poste": "coord",
+ "vert": true,
+ "controles": {
+  "ruff": {
+   "vert": true,
+   "ecarts": [],
+   "fichiers_de_la_zone": 3
+  },
+  "linter": {
+   "vert": true,
+   "ignore_imports": 4,
+   "ignore_imports_max": 4,
+   "sortie": [
+    "---------------------------------------",
+    "",
+    "Le moteur commun ne connait pas le metier restauration KEPT (4 ignored imports)",
+    "Le moteur d'appel et les connecteurs ne connaissent pas le metier restauration KEPT",
+    "",
+    "Contracts: 2 kept, 0 broken."
+   ]
+  },
+  "inventaire": {
+   "vert": true,
+   "sortie": "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_aucun_compte_de_rustine_ne_monte\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_le_perimetre_est_coherent\nPASSED tests/mark/partie_1/test_inventaire_rustines.py::test_les_deux_grandes_fonctions_ne_grossissent_pas_et_visent_leur_longueur_d_avant\n======================== 3 passed, 1 warning in 12.75s ========================"
+  },
+  "noqa": {
+   "vert": true,
+   "ajoutes": []
+  },
+  "donnes": {
+   "vert": true,
+   "tests": [
+    "tests/mark/partie_1/test_decisions_evan_retenue_portail.py",
+    "tests/mark/partie_1/test_p1f_lot8_envoi_fin_d_appel.py",
+    "tests/mark/partie_1/test_p1f_lot8_t29_retenue_hors_ventes.py",
+    "tests/mark/partie_1/test_p1f_lot8_filet_retenue.py",
+    "tests/mark/partie_1/test_p1f_lot8_t35_filet_relit_l_accord.py",
+    "tests/mark/partie_1/test_p1f_t37_annulation_base_en_panne.py",
+    "tests/mark/partie_1/test_p1f_t37b_fiches_des_appels_base_reelle.py",
+    "tests/mark/partie_1/test_p1f_t37b_filet_lit_la_fiche_finale.py"
+   ],
+   "sortie": "PASSED tests/mark/partie_1/test_p1f_t37_annulation_base_en_panne.py::test_e5_annulation_impossible_rangee_metier\nPASSED tests/mark/partie_1/test_p1f_t37b_fiches_des_appels_base_reelle.py::test_f5_la_fiche_d_une_autre_organisation_n_est_pas_lue\nPASSED tests/mark/partie_1/test_p1f_t37b_filet_lit_la_fiche_finale.py::test_f1_panne_encore_la_a_la_fin_puis_filet_rien_ne_part\nPASSED tests/mark/partie_1/test_p1f_t37b_filet_lit_la_fiche_finale.py::test_f2_panne_sur_le_statut_quand_le_client_annule\nPASSED tests/mark/partie_1/test_p1f_t37b_filet_lit_la_fiche_finale.py::test_f3_fiche_accordee_le_filet_l_envoie\n================== 46 passed, 6 warnings in 68.05s (0:01:08) =================="
+  }
+ }
+}

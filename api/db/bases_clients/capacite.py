@@ -50,8 +50,9 @@ class Service:
 class Regles:
     delai_minimal: int = 0
     jours_a_l_avance: int | None = None
-    effectif_max: int | None = None
     effectif_max_par_creneau: int | None = None
+    # Lot 7 (E1) : les personnes présentes EN MÊME TEMPS dans le lieu, sur la durée d'un séjour. Sans unité, c'est la capacité du créneau.
+    effectif_simultane: int | None = None
     pause_jusqu_a: datetime | None = None
     fermetures: Sequence[tuple[datetime, datetime]] = field(default_factory=tuple)
     # Plan du soir : des fenêtres ``(du, au, groupes)`` ; dans la fenêtre (``du`` inclus, ``au`` exclu), chaque groupe d'unités est UNE unité.
@@ -88,6 +89,19 @@ def unites_du_creneau(unites: Iterable[Unite], debut: datetime, regles: Regles) 
     return unites
 
 
+def capacite_manquante(unites: Iterable[Unite], regles: Regles) -> bool:
+    """Ni unité ni capacité du formulaire : on ne sait pas ce que le lieu accueille (lot 7, E2). Le défaut se dit (``INCOMPLETE``), il ne se lit
+    jamais « complet »."""
+    return not list(unites) and regles.effectif_simultane is None
+
+
+def _pic_de_presence(debut: datetime, fin: datetime, occupations: Sequence[Occupation]) -> int:
+    """Le plus grand nombre de personnes présentes en même temps sur ``[debut, fin[`` (les occupations qui chevauchent, avec ou sans unité)."""
+    chevauche = [o for o in occupations if o.debut < fin and debut < o.fin]
+    instants = {debut, *(o.debut for o in chevauche if o.debut > debut)}
+    return max((sum(o.effectif for o in chevauche if o.debut <= t < o.fin) for t in instants), default=0)
+
+
 def peut_accueillir(effectif: int, libres: Sequence[Unite], reste_sans_affectation: int) -> bool:
     """Une unité seule, ou deux unités assemblables, accueille l'effectif ; et la capacité totale restante suffit."""
     if reste_sans_affectation < effectif:
@@ -119,8 +133,6 @@ def creneaux_libres(
 ) -> list[dict]:
     """Les créneaux libres du jour, du plus tôt au plus tard : ``{debut, fin, service}``."""
     unites, occupations = list(unites), list(occupations)
-    if regles.effectif_max is not None and effectif > regles.effectif_max:
-        return []
     if regles.jours_a_l_avance is not None and jour > (maintenant.astimezone(fuseau) + timedelta(days=regles.jours_a_l_avance)).date():
         return []
     sortie = []
@@ -153,12 +165,16 @@ def _la_place_tient(debut, fin, effectif, unites, occupations, regles) -> bool:
     chevauche = [o for o in occupations if o.debut < fin and debut < o.fin]
     prises = set().union(*(o.unites for o in chevauche)) if chevauche else set()
     libres = [u for u in unites if not (u.ids & prises)]
+    if regles.effectif_simultane is not None and _pic_de_presence(debut, fin, chevauche) + effectif > regles.effectif_simultane:
+        return False
     sans_affectation = sum(o.effectif for o in chevauche if not o.unites)
     reste = sum(u.capacite_max for u in libres) - sans_affectation
     if regles.effectif_max_par_creneau is not None:
         deja = sum(o.effectif for o in occupations if o.debut == debut)
         if deja + effectif > regles.effectif_max_par_creneau:
             return False
+    if not unites:   # niveau 1 du lieu : sans unité, la capacité du formulaire (testée plus haut) est la seule
+        return regles.effectif_simultane is not None
     return peut_accueillir(effectif, libres, reste)
 
 
@@ -170,7 +186,6 @@ PASSE = "passe"
 TROP_TOT = "trop_tot"
 TROP_LOIN = "trop_loin"
 HORS_SERVICE = "hors_service"
-GROUPE_TROP_GRAND = "groupe_trop_grand"
 FERME = "ferme"
 COMPLET = "complet"
 
@@ -213,16 +228,14 @@ def verifier_les_regles(
     debut: datetime, effectif: int, services: Iterable[Service], fuseau: ZoneInfo, maintenant: datetime, regles: Regles
 ) -> str | None:
     """Les règles AVANT la capacité : rend la raison fermée du premier défaut, ``None`` si le créneau est permis.
-    Un début passé (ou plus proche que le délai minimal), un début hors de la grille d'un service (jour, heure, pas), un effectif trop
-    grand, une pause ou une fermeture, un jour trop lointain."""
+    Un début passé (ou plus proche que le délai minimal), un début hors de la grille d'un service (jour, heure, pas), une pause ou une fermeture,
+    un jour trop lointain. V-7 : plus de refus pour un groupe trop grand ; le grand groupe est une affaire de l'agent (``moteur``), jamais de la capacité."""
     if debut <= maintenant:
         return PASSE
     if debut < maintenant + timedelta(minutes=regles.delai_minimal):
         return TROP_TOT
     if regles.jours_a_l_avance is not None and debut.astimezone(fuseau).date() > (maintenant.astimezone(fuseau) + timedelta(days=regles.jours_a_l_avance)).date():
         return TROP_LOIN
-    if regles.effectif_max is not None and effectif > regles.effectif_max:
-        return GROUPE_TROP_GRAND
     local = debut.astimezone(fuseau)
     sur_la_grille = False
     for s in services:
@@ -254,7 +267,7 @@ def placer(
 ) -> tuple[str, tuple[int, ...]]:
     """Règles d'abord, puis capacité calculée depuis les occupations. Rend ``(raison, unites)`` : ``("ok", (ids…))`` — ``ids`` vide quand
     la place tient sans unité nommée (aucune unité déclarée) — ou ``(raison, ())`` avec ``raison`` dans ``PASSE``, ``TROP_TOT``, ``TROP_LOIN``,
-    ``HORS_SERVICE``, ``GROUPE_TROP_GRAND``, ``FERME``, ``COMPLET``. Pour MODIFIER, l'appelant retire sa propre occupation de ``occupations`` :
+    ``HORS_SERVICE``, ``FERME``, ``COMPLET``. Pour MODIFIER, l'appelant retire sa propre occupation de ``occupations`` :
     ses unités comptent alors comme libres."""
     unites, occupations = list(unites), list(occupations)
     raison = verifier_les_regles(debut, effectif, services, fuseau, maintenant, regles)

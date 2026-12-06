@@ -99,13 +99,13 @@ async def test_eteint_par_defaut_rien_ne_change():
 
 
 async def test_arguments_controles_mauvais_type_trop_long_hors_liste_et_nombre_absurde():
-    for mauvais in ({"n": "beaucoup"}, {"n": True}, {"n": float("inf")}, {"n": 10**12}, {"oui": "peut-être"}, {"oui": 3}, {"mode": "z"}, {"texte": "x" * 501}, {"texte": 42}):
+    for mauvais in ({"n": "beaucoup"}, {"n": True}, {"n": float("inf")}, {"n": 10**12}, {"oui": "peut-être"}, {"oui": 3}, {"mode": "z"}, {"texte": "x" * 501}):
         JOURNAL.clear()
         r = await jouer("lit", mauvais, configurations=TOUTES)
         assert r.statut == "erreur" and r.donnees["manque"] == list(mauvais), mauvais
         assert JOURNAL == [], mauvais                                         # l'outil n'a pas tourné
     # une valeur saine passe : zéro déclenchement sur un appel sain
-    for sain in ({"n": 3}, {"n": "2,5"}, {"oui": True}, {"oui": "false"}, {"mode": "A"}, {"texte": "x" * 500}, {}, {"texte": ""}, {"n": None}):
+    for sain in ({"n": 3}, {"n": "2,5"}, {"oui": True}, {"oui": "false"}, {"mode": "A"}, {"texte": "x" * 500}, {}, {"texte": ""}, {"n": None}, {"texte": 42}):  # « 42 » pour un texte : réparé en « 42 » par le code (SA-30, `b98db2b5`), plus refusé
         JOURNAL.clear()
         assert (await jouer("lit", sain, configurations=TOUTES)).statut == "ok", sain
         assert len(JOURNAL) == 1
@@ -119,7 +119,7 @@ async def test_echec_repete_le_troisieme_appel_identique_n_est_pas_lance_et_rend
     for _ in range(2):
         assert (await jouer("echoue", {"q": "x"}, fiche, TOUTES)).donnees["statut"] == "INTROUVABLE"
     r = await jouer("echoue", {"q": "x"}, fiche, TOUTES)
-    assert r.statut == "ok" and r.donnees["statut"] == "ECHEC_REPETE" and "demande de rappel" in r.donnees["suggestion"]
+    assert r.statut == "ok" and r.donnees["statut"] == "ECHEC_REPETE" and "demande de rappel" in r.donnees["consigne"] and "suggestion" not in r.donnees  # lot 8d : une consigne, jamais un texte à dire
     assert JOURNAL.count("echoue:['q']") == 2                                  # le troisième n'a pas tourné
     # un autre argument repart ; un autre appel de la même fiche aussi
     assert (await jouer("echoue", {"q": "y"}, fiche, TOUTES)).donnees["statut"] == "INTROUVABLE"
@@ -166,7 +166,7 @@ async def test_deux_ecritures_du_meme_objet_ne_se_recouvrent_jamais_les_lectures
 
 async def test_reine_et_coca_en_meme_temps_sur_le_meme_panier_aucun_article_perdu(commerce, monkeypatch):  # noqa: F811
     from api.services.commande import source as registre_des_sources
-    from api.services.restauration.appel import Lieu
+    from api.services.restauration.appel_et_memoire.appel import Lieu
     from api.services.restauration.source_commande import SourceClasseur
     from contextlib import asynccontextmanager
 
@@ -182,15 +182,19 @@ async def test_reine_et_coca_en_meme_temps_sur_le_meme_panier_aucun_article_perd
             await c.close()
 
     monkeypatch.setitem(registre_des_sources._SOURCES, "essai", ouvrir)
-    config = {"connecteur": "commande", "action": "ajouter", "reglages": {"source": "essai"}}
+    config = {"connecteur": "commande", "action": "fiche", "reglages": {"source": "essai"}}
 
     async def un_tour(configurations):
-        fiche: dict = {}
+        from api.services.workflow import cases_selon_l_etat as CS
+
+        # Lot 4 (D49) : la fiche de l'appel porte déjà ce que la requête aurait montré au modèle (cases, paroles de la personne), comme le fait le montage de la porte
+        fiche: dict = {CS.CLE_DES_CASES_MONTREES: {"fiche": ["a_dire", "ajouter", "ajouter[].article", "ajouter[].quantite", "ajouter[].variante"]},
+                       CS.CLE_DES_PAROLES: ["une regina normale", "un coca"], CS.CLE_DU_TOUR: 1}
         p = panier.du_dossier(fiche)
         p["mode"] = "emporter"
         await asyncio.gather(
-            execution.executer(1, config, {"articles": "une regina normale"}, fiche, None, configurations=configurations),
-            execution.executer(1, config, {"articles": "un coca"}, fiche, None, configurations=configurations),
+            execution.executer(1, config, {"a_dire": "x", "ajouter": [{"article": "regina", "quantite": 1, "variante": "Normale"}]}, fiche, None, configurations=configurations),
+            execution.executer(1, config, {"a_dire": "x", "ajouter": [{"article": "coca", "quantite": 1}]}, fiche, None, configurations=configurations),
         )
         return sorted(l["nom"] for l in fiche["commande_panier"]["lignes"])
 

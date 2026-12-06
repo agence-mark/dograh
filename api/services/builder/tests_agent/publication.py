@@ -27,6 +27,7 @@ from api.services.builder import stock
 from api.services.builder.constantes import PREFIXE_BUILDER
 from api.services.builder.controle.service import controler_l_agent
 from api.services.builder.tests_agent import stockage
+from api.services.gabarits.mise_en_ligne import donnees_manquantes_pour_la_mise_en_ligne
 
 INTERRUPTEUR = "MARK_PUBLICATION_SANS_GARDE"
 
@@ -46,6 +47,14 @@ async def problemes_des_tests_obligatoires(
     """``empreinte`` : celle du brouillon actuel (graphe + réglages). Revue R1 : une exécution rangée sans empreinte, ou avec une autre,
     n'a pas été rejouée sur CE brouillon, même si le numéro de version n'a pas bougé."""
     from api.services.builder import recettes
+
+    # [.mark] Lot 19 bis (S8) : les tests générés d'un agent installé sont ceux de la carte d'AUJOURD'HUI (régénérés si sa version a bougé) ; une carte illisible ne bloque pas ce contrôle.
+    try:
+        from api.services.gabarits import tests_generes
+
+        await tests_generes.a_jour_de_la_carte(organization_id, workflow_id)
+    except Exception as erreur:  # noqa: BLE001
+        logger.warning(f"[.mark] Generated tests not refreshed for agent {workflow_id} ({type(erreur).__name__}).")
 
     # SE-6 : la recette a changé après une publication ; TOUS les tests déjà joués sont à rejouer depuis ce changement.
     depuis = await recettes.tests_a_rejouer_depuis(organization_id, workflow_id)
@@ -82,6 +91,10 @@ async def problemes_des_tests_obligatoires(
     return problemes
 
 
+async def a_des_tests_generes(organization_id: int, workflow_id: int) -> bool:
+    return any(stockage.est_genere(t) and t.get("obligatoire") for t in await stockage.lister(organization_id, workflow_id))
+
+
 def empreinte_du_brouillon_publie(brouillon: Any) -> str:
     from api.services.builder.tests_agent import boucle
 
@@ -102,17 +115,18 @@ async def verifier_avant_publication(
     # position « bloque » refuse ici ; « prévient » et « éteint » se lisent dans la fenêtre « Publier » (``publication/controles``).
     from api.services.publication import controles as fenetre
     from api.services.publication import reglages as reglages_publication
-
     from api.services.publication import defauts_org
 
     positions = reglages_publication.lire(
         await defauts_org.effectives(organization_id, getattr(brouillon, "workflow_configurations", None))
     ).controles
     tests = []
-    if positions.tests_obligatoires == "bloque":
+    # [.mark] Lot 19 bis (S2) : la porte d'acceptation d'un agent installé depuis un gabarit (ses tests générés) ne se règle pas : « prévient » ou « éteint » ne la vide pas.
+    if positions.tests_obligatoires == "bloque" or await a_des_tests_generes(organization_id, workflow.id):
         tests = await problemes_des_tests_obligatoires(
             organization_id, workflow.id, getattr(brouillon, "version_number", None), empreinte_du_brouillon_publie(brouillon)
         )
+    tests = [*tests, *await donnees_manquantes_pour_la_mise_en_ligne(organization_id, workflow.id, brouillon)]  # [.mark] 10B-f2 : commune ou service manquant refuse la mise en ligne
     if positions.bilan_du_prompt == "bloque" and await agent_suivi(organization_id, workflow.id):
         controle = await controler_l_agent(
             workflow,

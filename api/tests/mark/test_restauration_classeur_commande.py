@@ -78,6 +78,14 @@ async def commerce(base_prete):
         zone_b = await c.fetchval("INSERT INTO mark.resto_zone (site_id, nom, forme, communes) VALUES ($1, 'Autre', 'communes', '{y}') RETURNING id", ids["b"])
         with horloge.remplacer(base_prete, JEUDI_MIDI):
             await importer_carte(c, a, CARTE, "caisse")
+            # Lot 8 (E17, D49) : le genre et le nom commun d'un produit sont une donnée de la surcouche (écrite par une personne), plus un mot deviné dans le code :
+            # la carte de référence les porte ici, comme le ferait le restaurateur (sinon « un Regina », jamais « une Regina »)
+            for ref, genre, commun in (("P-PIZZAS-TOMATE-REGINA", "f", False), ("P-PIZZAS-TOMATE-MARGHE", "f", False), ("P-DESSERTS-TIRAMISU", "m", True),
+                                       ("P-DESSERTS-MOUSSE-AU-C", "f", True), ("P-BOISSONS-EAU", "f", True)):
+                await c.execute(
+                    "INSERT INTO mark.resto_surcouche (site_id, objet, ref, genre, nom_commun) VALUES ($1, 'produit', $2, $3, $4) "
+                    "ON CONFLICT (site_id, objet, ref) DO UPDATE SET genre = EXCLUDED.genre, nom_commun = EXCLUDED.nom_commun", a, ref, genre, commun,
+                )
             yield SimpleNamespace(c=c, a=a, b=ids["b"], base=base_prete, zones=zones, zone_b=zone_b)
     finally:
         await c.close()
@@ -117,7 +125,7 @@ async def test_une_commande_valide_est_recalculee_enregistree_et_son_envoi_decle
     assert r.statut == "ENREGISTREE", r
     assert r.faits["total"] == 2380 and r.faits["numero_court"] == "C1"
     assert r.faits["heure_annoncee"] == JEUDI_MIDI + timedelta(minutes=20)
-    assert r.suggestion == "Votre commande est enregistrée, elle sera prête dans vingt minutes."  # lot 6 : l'annonce suit le format réglé (durée par défaut)
+    assert (r.suggestion, r.faits["mode"], r.faits["quand_dit"]) == ("", "emporter", "douze heures vingt")  # règle 2, TA-9 et TA-12 (D5 d'Evan, INV-50) : ``quand_dit`` est l'heure arrondie (``heure_dite``), plus la phrase « dans … minutes » ; vérification de remplacement : ``moteur_trois/test_ta2_faits_du_delai.py::test_enregistree``
     assert envoyees == [uuid.UUID(r.faits["numero"])]
     ligne = await c.fetchrow("SELECT * FROM mark.resto_commande WHERE numero = $1", uuid.UUID(r.faits["numero"]))
     assert (ligne["statut"], ligne["mode"], ligne["sous_total"], ligne["frais"], ligne["total"], ligne["telephone"], ligne["cree_par"]) == ("nouvelle", "emporter", 2380, 0, 2380, TEL, "agent")
@@ -271,7 +279,7 @@ async def test_remises_chiffrees_chez_nous_refusees_si_inconnues_ou_non_chiffree
     r = await enregistrer(commerce, brouillon(remises=[{"ref": "DIX"}], paiement={"moyens": [{"moyen": "carte", "montant": 2142}]}))
     assert (r.statut, r.faits["total"]) == ("ENREGISTREE", 2142), r
     ligne = await c.fetchrow("SELECT remises, sous_total FROM mark.resto_commande WHERE numero = $1", uuid.UUID(r.faits["numero"]))
-    assert json.loads(ligne["remises"]) == [{"nom": "Dix pour cent", "montant": 238, "ref_caisse": "HR-1", "taux_tva": 10000}] and ligne["sous_total"] == 2380
+    assert json.loads(ligne["remises"]) == [{"ref": "DIX", "nom": "Dix pour cent", "montant": 238, "ref_caisse": "HR-1", "taux_tva": 10000}] and ligne["sous_total"] == 2380
     # le montant donné par le modèle est ignoré
     r = await enregistrer(commerce, brouillon(remises=[{"ref": "DIX", "montant": 2000}], appel_id="m", paiement={"moyens": [{"moyen": "carte", "montant": 2142}]}))
     assert r.faits["total"] == 2142
@@ -315,11 +323,12 @@ async def test_meme_appel_meme_panier_meme_numero_meme_a_deux_connexions(commerc
 
 async def test_commande_planifiee_refusee_par_defaut_puis_permise_et_relevee(commerce):
     demain = JEUDI_MIDI + timedelta(days=1)
-    r = await enregistrer(commerce, brouillon(heure_voulue=demain))
+    # écrite par le portail : elle naît « nouvelle » (§ 17 l.403, E2 : celle de l'agent, sans envoi, naît « retenue » et part à la fin de l'appel)
+    r = await enregistrer(commerce, brouillon(heure_voulue=demain, cree_par="portail"))
     assert (r.statut, r.manque) == ("ARGUMENT_INVALIDE", "heure_voulue")  # éteint par défaut
     c, a = commerce.c, commerce.a
     await c.execute("UPDATE mark.resto_reglage_type SET planifiee_permise = true, jours_a_l_avance = 2, delai_minimal = 60 WHERE site_id = $1 AND type = 'emporter'", a)
-    r = await enregistrer(commerce, brouillon(heure_voulue=demain))
+    r = await enregistrer(commerce, brouillon(heure_voulue=demain, cree_par="portail"))
     assert r.statut == "ENREGISTREE" and r.faits["heure_annoncee"] == demain
     assert (await enregistrer(commerce, brouillon(heure_voulue=JEUDI_MIDI + timedelta(days=5), appel_id="loin"))).manque == "heure_voulue"
     assert (await enregistrer(commerce, brouillon(heure_voulue=JEUDI_MIDI + timedelta(minutes=30), appel_id="tot"))).manque == "heure_voulue"
@@ -337,13 +346,25 @@ async def test_commande_planifiee_refusee_par_defaut_puis_permise_et_relevee(com
         await commandes_planifiees(c, a, demain.replace(tzinfo=None), demain)
 
 
+async def test_les_jours_a_l_avance_comptent_en_jours_du_lieu_et_le_refus_dit_jusqu_a_quand(commerce):
+    """M91 (appel 2577) : « J+1 » = jusqu'à la fin de demain, jamais 24 heures glissantes ; le refus porte la limite (fait ``jusqu_a``, que le modèle dit : lot 7b-C7, A3)."""
+    c, a = commerce.c, commerce.a
+    await c.execute("UPDATE mark.resto_reglage_type SET planifiee_permise = true, jours_a_l_avance = 1, delai_minimal = 30 WHERE site_id = $1 AND type = 'emporter'", a)
+    demain_soir = (JEUDI_MIDI + timedelta(days=1)).replace(hour=19, minute=30)          # plus de 24 heures après midi, mais demain
+    r = await enregistrer(commerce, brouillon(heure_voulue=demain_soir, appel_id="demain-soir"))
+    assert r.statut == "ENREGISTREE", r
+    loin = await enregistrer(commerce, brouillon(heure_voulue=demain_soir + timedelta(days=1), appel_id="apres-demain"))
+    assert (loin.manque, loin.suggestion, loin.faits) == ("heure_voulue", "", {"jusqu_a": "vendredi treize novembre"}), loin
+
+
 # --------------------------------------------------------------------------- #
 # Statuts et retrouver
 # --------------------------------------------------------------------------- #
 
 
 async def _une_commande(commerce, b=None, **plus):
-    r = await enregistrer(commerce, b, **plus)
+    """Une commande écrite par le portail : elle naît « nouvelle » (§ 17 l.403, E2 : celle de l'agent, sans envoi, naît « retenue »)."""
+    r = await enregistrer(commerce, {**(b if b is not None else brouillon()), "cree_par": "portail"}, **plus)
     assert r.statut == "ENREGISTREE", r
     return r.faits["numero"]
 
@@ -385,7 +406,7 @@ async def test_le_chemin_des_statuts_est_ferme_et_le_second_geste_ne_change_rien
     assert (await changer_statut(c, a, n2, "nouvelle", "envoyee", "inconnue")).statut == "ARGUMENT_INVALIDE"
     assert (await changer_statut(c, a, "pas-un-uuid", "nouvelle", "envoyee", "agent")).statut == "ARGUMENT_INVALIDE"
     # la table des transitions ne contient aucun retour en arrière
-    ordre = ["nouvelle", "envoyee", "recue", "acceptee", "en_preparation", "prete", "terminee"]
+    ordre = ["retenue", "nouvelle", "envoyee", "recue", "acceptee", "en_preparation", "prete", "terminee"]  # § 17 : « retenue » (écrite au oui) précède l'envoi
     for de, permis in TRANSITIONS.items():
         for vers in permis & set(ordre):
             assert de == "echec" or ordre.index(vers) > ordre.index(de), (de, vers)
@@ -429,3 +450,9 @@ async def test_retrouver_une_commande_par_numero_numero_court_telephone_et_jour(
         n2 = await _une_commande(commerce, brouillon(appel_id="plus-tard"))
     r = await statut_commande(c, a, telephone=TEL)
     assert [x["numero"] for x in r.faits["commandes"]] == [n2, numero]
+    # une commande de l'agent, écrite au « oui » sans envoi (§ 17, E2), se retrouve avec son statut « retenue » : elle part à la fin de l'appel
+    agent = await enregistrer(commerce, brouillon(appel_id="appel-agent"))
+    assert agent.statut == "ENREGISTREE", agent
+    r = await statut_commande(c, a, numero=agent.faits["numero"])
+    assert r.statut == "OK" and r.faits["commandes"][0]["statut"] == "retenue"
+    assert r.faits["commandes"][0]["cree_par"] == "agent"

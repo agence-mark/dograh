@@ -40,7 +40,7 @@ class Resolution:
     candidats: tuple[date, ...] = field(default_factory=tuple)
 
 
-def _normaliser(texte: str) -> str:
+def normaliser(texte: str) -> str:
     sans_accent = "".join(c for c in unicodedata.normalize("NFKD", texte.lower()) if not unicodedata.combining(c))
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9/: ]", " ", sans_accent)).strip()
 
@@ -94,14 +94,32 @@ def _jour_du_mois(aujourd_hui: date, quantieme: int, mois: int | None) -> list[d
     return trouvees[:2] if trouvees and trouvees[0] == aujourd_hui else trouvees[:1]
 
 
-def resoudre_une_date(texte: str, maintenant: datetime) -> Resolution:
-    """La date dite dans ``texte``, vue d'``maintenant`` (aware, déjà à l'heure du lieu). Voir l'en-tête du module."""
-    if maintenant.tzinfo is None:
-        raise ValueError("L'instant doit être aware.")
-    aujourd_hui = maintenant.date()
-    t = _normaliser(_en_chiffres(texte))
-    if not t:
-        return Resolution(INTROUVABLE)
+def _fin_de_semaine(aujourd_hui: date, t: str) -> tuple[date, ...] | None:
+    """« ce week-end », « le week-end » : le samedi et le dimanche qui viennent (le dimanche seul quand on est dimanche) ; ``None`` sans week-end dit."""
+    if not re.search(r"\bweek ?end\b", t):
+        return None
+    if aujourd_hui.weekday() == 6:
+        return (aujourd_hui,)
+    samedi = _prochain_jour_de_la_semaine(aujourd_hui, 5, strict=False)
+    return (samedi, samedi + timedelta(days=1))
+
+
+def _jour_et_quantieme(t: str) -> list[tuple[int, int]]:
+    """Les « <jour de la semaine> <quantième> » dits sans mois (« jeudi 26 », « vendredi le 13 ») : (numéro du jour, quantième). Une heure
+    (« jeudi 20 h ») n'est jamais un quantième ; un mois dit après le nombre est lu par la lecture des mois."""
+    mois = "|".join(MOIS)
+    motif_heure = r"(?! ?(?:h\b|heures?\b|:|\d))"
+    trouves = []
+    for numero, nom in enumerate(JOURS):
+        for m in re.finditer(rf"\b{nom} (?:le )?(\d{{1,2}}|1er)\b{motif_heure}(?! (?:de )?(?:{mois})\b)", t):
+            q = 1 if m.group(1) == "1er" else int(m.group(1))
+            if 1 <= q <= 31:
+                trouves.append((numero, q))
+    return trouves
+
+
+def _mentions_relatives(t: str, aujourd_hui: date) -> tuple[list[tuple[date, ...]], str]:
+    """Les dates dites par rapport à aujourd'hui (« demain », « dans trois jours », « ce week-end ») ; le texte rendu a perdu « après demain »."""
     trouvees: list[tuple[date, ...]] = []  # chaque mention = ses dates possibles
 
     def mention(*jours: date) -> None:
@@ -120,9 +138,24 @@ def resoudre_une_date(texte: str, maintenant: datetime) -> Resolution:
             mention(aujourd_hui + timedelta(days=n * (7 if m.group(2).startswith("semaine") else 1)))
     for m in re.finditer(r"(?<!dans )\b(huit|8|quinze|15) jours\b", t):  # « dans huit jours » est lu plus haut ; seul, « huit jours » dit la même chose
         mention(aujourd_hui + timedelta(days=_nombre(m.group(1)) or 0))
+    if (fin := _fin_de_semaine(aujourd_hui, t)) is not None:
+        mention(*fin)  # « ce week-end » : samedi et dimanche, une question (jamais aujourd'hui en silence, complément de Pierre, point 3)
+    return trouvees, t
+
+
+def _mentions_de_la_semaine(t: str, aujourd_hui: date) -> tuple[list[tuple[date, ...]], set[int]]:
+    """Les jours de la semaine dits (M100), qui VÉRIFIENT une date dite par ailleurs : leurs dates possibles et les numéros de jour."""
+    trouvees: list[tuple[date, ...]] = []
+
+    def mention(*jours: date) -> None:
+        trouvees.append(tuple(jours))
+
+    semaine: set[int] = set()  # M100 : les jours de la semaine dits, qui VÉRIFIENT une date dite par ailleurs (« mercredi vingt-cinq »)
+    debut_semaine = len(trouvees)
     for numero, nom in enumerate(JOURS):
         for m in re.finditer(rf"\b{nom}( prochain| en (?:huit|8))?\b", t):
             suffixe = (m.group(1) or "").strip()
+            semaine.add(numero)
             premier = _prochain_jour_de_la_semaine(aujourd_hui, numero, strict=False)
             if suffixe.startswith("en "):
                 mention(_prochain_jour_de_la_semaine(aujourd_hui, numero, strict=True) + timedelta(days=7) if premier == aujourd_hui else premier + timedelta(days=7))
@@ -132,10 +165,32 @@ def resoudre_une_date(texte: str, maintenant: datetime) -> Resolution:
                 mention(premier, premier + timedelta(days=7))  # « prochain » se dit des deux façons : on confirme
             else:
                 mention(premier)
+    return trouvees, semaine
+
+
+def _mentions_de_dates(t: str, aujourd_hui: date) -> tuple[list[tuple[date, ...]], tuple[date, ...]]:
+    """Les dates dites par leur quantième (« jeudi vingt-six », « le 17 novembre », « 17/11 », « le 17 »). Rend aussi la contradiction d'un jour de la semaine et d'un quantième."""
+    trouvees: list[tuple[date, ...]] = []
+
+    def mention(*jours: date) -> None:
+        trouvees.append(tuple(jours))
+
+    contradiction: tuple[date, ...] = ()
     mois_alternance = "|".join(MOIS)
     pris = False
+    for jour_de_la_semaine, quantieme in _jour_et_quantieme(t):
+        # « jeudi vingt-six », « vendredi 13 » (complément de Pierre, point 3) : le quantième suit le jour, sans « le ». Il se lit comme « le 26 »
+        # (le prochain, ou le mois suivant) ; le jour de la semaine le VÉRIFIE (M100). Aucune date proche ne porte les deux : une question sur
+        # le quantième dit, jamais « le prochain vendredi » choisi à sa place.
+        pris = True
+        proches = _jour_du_mois(aujourd_hui, quantieme, None)
+        justes = tuple(d for d in proches if d.weekday() == jour_de_la_semaine)
+        if justes:
+            trouvees.append(justes)
+        elif proches:
+            contradiction = tuple(proches)
     for m in re.finditer(rf"\b(?:le )?(\w+|1er) (?:de )?({mois_alternance})\b", t):
-        q = 1 if m.group(1) == "1er" else _nombre(m.group(1))
+        q = 1 if m.group(1) in ("1er", "premier") else _nombre(m.group(1))
         if q is not None:
             pris = True  # un mois est dit : le quantième ne se lit jamais seul (« le 30 février » n'est pas « le 30 »)
             if valides := _jour_du_mois(aujourd_hui, q, MOIS.index(m.group(2)) + 1):
@@ -146,16 +201,47 @@ def resoudre_une_date(texte: str, maintenant: datetime) -> Resolution:
             pris = True
     if not pris:
         for m in re.finditer(r"\ble (\w+|1er)\b", t):
-            q = 1 if m.group(1) == "1er" else _nombre(m.group(1))
+            q = 1 if m.group(1) in ("1er", "premier") else _nombre(m.group(1))
             if q is not None and 1 <= q <= 31 and (valides := _jour_du_mois(aujourd_hui, q, None)):
                 mention(*valides)
+    return trouvees, contradiction
+
+
+def resoudre_une_date(texte: str, maintenant: datetime) -> Resolution:
+    """La date dite dans ``texte``, vue d'``maintenant`` (aware, déjà à l'heure du lieu). Voir l'en-tête du module."""
+    if maintenant.tzinfo is None:
+        raise ValueError("L'instant doit être aware.")
+    aujourd_hui = maintenant.date()
+    t = normaliser(_en_chiffres(texte))
+    if not t:
+        return Resolution(INTROUVABLE)
+    trouvees, t = _mentions_relatives(t, aujourd_hui)
+    de_la_semaine, semaine = _mentions_de_la_semaine(t, aujourd_hui)
+    debut_semaine = len(trouvees)
+    trouvees += de_la_semaine
+    fin_semaine = len(trouvees)
+    des_dates, contradiction = _mentions_de_dates(t, aujourd_hui)
+    trouvees += des_dates
+    if contradiction:
+        return Resolution(AMBIGU, None, contradiction)
     if not trouvees:
         return Resolution(INTROUVABLE)
     ensembles = {tuple(sorted(j)) for j in trouvees}
     if len(ensembles) == 1:
         (jours,) = ensembles
         return Resolution(RETENU, jours[0], jours) if len(jours) == 1 else Resolution(AMBIGU, None, jours)
-    tous = tuple(sorted({d for j in ensembles for d in j}))
+    # M100 : plusieurs mentions d'une même date (« mardi dix-sept novembre », « aujourd'hui mardi ») se RECOUPENT : une seule date commune = retenue.
+    # Aucune date commune (« mercredi le 17 » un mardi 17) : une contradiction, on demande, jamais un choix.
+    autres = trouvees[:debut_semaine] + trouvees[fin_semaine:]
+    if semaine and autres:
+        # Une date est dite (quantième, « demain », « aujourd'hui ») : le jour de la semaine la vérifie, il ne propose pas « le prochain ».
+        communes = {d for d in set(autres[0]).intersection(*autres[1:]) if d.weekday() in semaine}
+    else:
+        communes = set(trouvees[0]).intersection(*trouvees[1:])
+    if len(communes) == 1:
+        (jour,) = communes
+        return Resolution(RETENU, jour, (jour,))
+    tous = tuple(sorted(communes or {d for j in ensembles for d in j}))
     return Resolution(AMBIGU, None, tous)
 
 
@@ -171,16 +257,37 @@ def heure_dite(heure: time) -> str:
     return heure_en_lettres(heure.hour, heure.minute)
 
 
+# Une durée se reconnaît à sa forme : « dans » + un nombre, collé ou non à l'unité (ou « une », « demi », « quart d ») + minutes ou heures ; « dans trois jours à 20 h » ou « demain dans la soirée » n'en sont pas.
+_DUREE = re.compile(r"\bdans (?:une? )?(?:\d+ ?|demie? |quart d )?(?:minutes?|mn|min|heures?|h\d*)\b")
+
+
+_HORODATAGE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
 def resoudre_l_heure(texte: str) -> HeureResolue:
     """L'heure dite : « 19 h 30 », « sept heures et demie du soir », « midi », « 20 heures moins le quart ». ⛔ Zéro faux sûr : « sept heures » sans
     « du matin » ni « du soir » vaut sept ou dix-neuf heures, donc ``AMBIGU`` ; au-delà de douze, ou avec le moment dit, elle est sûre."""
-    t = _normaliser(_en_chiffres(texte))
-    if not t:
-        return HeureResolue(INTROUVABLE)
-    if re.search(r"\bmidi\b", t):
-        return HeureResolue(RETENU, time(12, 0), (time(12, 0),))
-    if re.search(r"\bminuit\b", t):
-        return HeureResolue(RETENU, time(0, 0), (time(0, 0),))
+    t = normaliser(_en_chiffres(texte))
+    if not t or _DUREE.search(t) or _HORODATAGE.search(texte):
+        return HeureResolue(INTROUVABLE)  # une durée (« dans deux heures ») n'est jamais une heure du jour, ni un horodatage écrit (« 2026-11-17T19:00:00 » : ses « 00:00 » lus comme minuit)
+    # M99 : « midi et demi », « midi trente », « minuit et quart », « midi moins le quart » gardent leurs minutes.
+    # « l'après-midi » n'est jamais « midi » : c'est le moment d'une heure (« trois heures de l'après-midi », complément de Pierre, point 3).
+    m = re.search(r"(?<!apres )\b(midi|minuit)\b(?: ?(et demie?|et quart|moins le quart|moins (\d{1,2})|(\d{1,2})\b))?", t)
+    if m:
+        suite, minutes = m.group(2) or "", 0
+        if suite.startswith("et dem"):
+            minutes = 30
+        elif suite == "et quart":
+            minutes = 15
+        elif suite == "moins le quart":
+            minutes = -15
+        elif suite.startswith("moins") and m.group(3):
+            minutes = -int(m.group(3))
+        elif m.group(4) and int(m.group(4)) < 60:
+            minutes = int(m.group(4))
+        total = ((12 if m.group(1) == "midi" else 24) * 60 + minutes) % (24 * 60)
+        heure = time(total // 60, total % 60)
+        return HeureResolue(RETENU, heure, (heure,))
     m = re.search(r"\b(\d{1,2}) ?(?:h|heures?|:) ?(\d{2})?\b(?: ?(et demie?|et quart|moins le quart|moins (\d{1,2})))?", t)
     if not m:
         return HeureResolue(INTROUVABLE)
@@ -206,3 +313,53 @@ def resoudre_l_heure(texte: str) -> HeureResolue:
         deux = (time(heures, minutes), time(heures + 12, minutes))
         return HeureResolue(AMBIGU, None, deux)
     return HeureResolue(RETENU, time(heures, minutes), (time(heures, minutes),))
+
+
+# --------------------------------------------------------------------------- #
+# Le moment de la journée dit avec le jour (« demain soir ») est GARDÉ, puis lu avec l'heure dite ensuite (M85, appels 2570 et 2572).
+# --------------------------------------------------------------------------- #
+
+CLE_DU_MOMENT = "moment_du_jour"
+_MOMENTS = (
+    ("apres-midi", r"\bapres ?-?midi\b"), ("midi", r"\bmidi\b"), ("matin", r"\bmatin(?:ee)?\b"), ("soir", r"\bsoir(?:ee)?\b"),
+)
+_SUFFIXES = {"soir": "du soir", "matin": "du matin", "apres-midi": "de l apres midi"}
+
+
+def moment_du_jour(texte: str | None) -> str | None:
+    """Le moment de la journée dit dans ce texte : ``matin``, ``midi``, ``apres-midi``, ``soir`` (« ce soir », « demain matin »), ou ``None``."""
+    t = normaliser(texte or "")
+    return next((nom for nom, motif in _MOMENTS if re.search(motif, t)), None)
+
+
+def _jour_sans_le_moment(texte: str) -> str:
+    t = normaliser(texte)
+    for _, motif in _MOMENTS:
+        t = re.sub(motif, " ", t)
+    return re.sub(r"\b(ce|cette|en)\b", " ", re.sub(r"\s+", " ", t)).strip()
+
+
+def retenir_le_moment(etat: dict, jour: str | None) -> None:
+    """Garde dans ``etat`` (panier, brouillon) le moment dit avec ce texte de jour. Un autre jour dit sans moment l'efface ; une heure seule (jour vide)
+    ne touche à rien. Pur : ne résout rien."""
+    if not jour or not jour.strip():
+        return
+    sans = _jour_sans_le_moment(jour)
+    if (moment := moment_du_jour(jour)) is not None:
+        etat[CLE_DU_MOMENT] = {"moment": moment, "jour": sans, "texte": jour.strip()}
+    elif (garde := etat.get(CLE_DU_MOMENT)) and garde.get("jour") != sans:
+        etat.pop(CLE_DU_MOMENT, None)
+
+
+def heure_avec_le_moment(etat: dict, heure: str | None) -> str | None:
+    """L'heure dite, complétée par le moment gardé : « huit heures et demie » + soir = « huit heures et demie du soir ». Un moment dit dans l'heure
+    l'emporte ; sans moment gardé, ou sans nombre dans l'heure, rien n'est changé (le doute reste une question, jamais deviné)."""
+    garde = etat.get(CLE_DU_MOMENT) or {}
+    moment = garde.get("moment")
+    if not heure or not moment or moment_du_jour(heure) is not None:
+        return heure
+    nombre = re.search(r"\d{1,2}", normaliser(_en_chiffres(heure)))
+    if nombre is None:
+        return heure
+    suffixe = _SUFFIXES.get(moment) or ("de l apres midi" if moment == "midi" and 1 <= int(nombre.group()) <= 4 else None)
+    return f"{heure} {suffixe}" if suffixe else heure

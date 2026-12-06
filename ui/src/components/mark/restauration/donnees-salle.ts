@@ -63,6 +63,7 @@ export interface ReglesDeSalle {
     jours_a_l_avance: number;
     couverts_max_groupe: number | null;
     couverts_max_creneau: number | null;
+    passer_d_abord_par_une_personne: boolean;
 }
 export type StatutReservation = "confirmee" | "honoree" | "absente";
 export interface ReservationLue {
@@ -196,7 +197,8 @@ export interface CommandeRecente {
     total: number;
     ref_caisse: string | null;
     le: string;
-    moyen: string | null;
+    /** Le règlement noté, comme le ticket le dit (« CB 27,50 € », « TR 20,00 € + ESP 4,50 € (rendre sur 50,00 €) ») ; null tant que rien n'est noté. */
+    paiement: string | null;
 }
 export const lireLesCommandesRecentes = (etab: number) => lire<{ commandes: CommandeRecente[] }>(client.get({ url: `${E(etab)}/commandes-recentes`, query: { limite: 10 } }));
 export const poserLImprimante = (etab: number) =>

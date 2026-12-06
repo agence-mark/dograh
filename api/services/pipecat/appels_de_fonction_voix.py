@@ -26,6 +26,9 @@ espace, et Pipecat attendrait un son qui ne vient pas ; vidée par un filtre, el
 est sautée proprement. Contrepartie : cette phrase-là ne reste pas dans
 l'historique ni dans la transcription -- le journal garde le nom retiré.
 
+Lot 19 (D29) : une DIDASCALIE écrite par le modèle (« (En attente de la réponse de l'appelant) ») est retirée de même : une parenthèse en
+tête de phrase, qui commence par une majuscule et compte au moins trois mots.
+
 ⚠️ Une parenthèse ordinaire reste dite : « (10 h) », « le poêle (à bois) ». Seul
 un nom collé à des parenthèses est pris : un nom de fonction (avec un « _ »), ou
 n'importe quel nom suivi de parenthèses VIDES.
@@ -52,6 +55,18 @@ _APPEL = re.compile(
 )
 
 
+# Lot 19, D29 (run 207 du chantier, Gemma 4) : « (En attente de la réponse de l'appelant) Le Coca-Cola est à deux euros. ». B5 (N2 de l'audit des
+# rustines) : une réplique de mise en scène qui OUVRE une phrase (début du texte, ou après « . », « ! », « ? », « : ») ne part jamais à la voix, quelles que
+# soient sa casse et sa longueur. Pierre A4 : la règle revient à ce qu'elle visait, une réplique de mise en scène : une LISTE FERMÉE de formes (l'attente,
+# la pause, le silence, « je vérifie / regarde / consulte / cherche »). Une parenthèse qui porte un fait n'est jamais retirée : « (Attention : ce plat
+# contient des arachides.) », « (sans arachide) » sont dites. Une parenthèse au milieu d'une phrase reste dite (« le poêle (à bois) »), comme une parenthèse
+# qui porte un chiffre (« (10 h) »).
+_MISE_EN_SCENE = r"(?:en attente|attente|pause|silence|un instant|je (?:vérifie|regarde|consulte|cherche))(?![^\W\d_])"
+_DIDASCALIE = re.compile(
+    rf"(?:^|(?<=[.!?:]\s))\s*\((?P<texte>{_MISE_EN_SCENE}[^()\d]*?)\)\s*", re.IGNORECASE
+)
+
+
 def _est_un_appel(correspondance: re.Match[str]) -> bool:
     return "_" in correspondance["nom"] or not correspondance["arguments"].strip()
 
@@ -66,7 +81,11 @@ def retirer_les_appels(texte: str, *, journaliser: bool = True) -> str:
         retires.append(correspondance["nom"])
         return ""
 
-    propre = _APPEL.sub(_remplacer, texte)
+    def _didascalie(correspondance: re.Match[str]) -> str:
+        retires.append(f"({correspondance['texte']})")
+        return ""
+
+    propre = _DIDASCALIE.sub(_didascalie, _APPEL.sub(_remplacer, texte))
     if not retires:
         return texte
     if journaliser:
@@ -105,6 +124,7 @@ class PhraseQuiNEstQuUnAppel(BaseTextFilter):
             if reste != text and not re.search(r"[^\W_]", reste):
                 _journaliser(
                     [m["nom"] for m in _APPEL.finditer(text) if _est_un_appel(m)]
+                    + [f"({m['texte']})" for m in _DIDASCALIE.finditer(text)]
                 )
                 return ""
         except Exception as erreur:  # noqa: BLE001 -- la voix doit continuer

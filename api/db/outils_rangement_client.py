@@ -257,6 +257,7 @@ class OutilsRangementClient(BaseDBClient):
             except IntegrityError:
                 await session.rollback()
                 raise ErreurRangement(f"A kit named '{name}' already exists", "conflit") from None
+            await session.refresh(kit)  # la session expire ses objets au commit : sans cela, relire ``kit.id`` ici lève MissingGreenlet (500)
             return {"id": kit.id, "name": kit.name, "description": kit.description, "items": []}
 
     async def modifier_un_kit(self, kit_id: int, name: str | None = None, description: str | None = None) -> dict[str, Any]:
@@ -376,8 +377,9 @@ class OutilsRangementClient(BaseDBClient):
             await session.commit()
         return await self.lire_un_kit(kit_id)
 
-    async def poser_un_kit_livre(self, name: str, description: str | None, items: list[dict[str, Any]]) -> dict[str, int]:
-        """Pose un kit livré s'il manque, et ses outils qui manquent. Idempotent ; ne réécrit JAMAIS ce qu'une personne a changé."""
+    async def poser_un_kit_livre(self, name: str, description: str | None, items: list[dict[str, Any]], est_mort: Any = None) -> dict[str, int]:
+        """Pose un kit livré s'il manque, et ses outils qui manquent. Idempotent ; ne réécrit JAMAIS ce qu'une personne a changé. ``est_mort(definition)`` : les outils déjà
+        posés dont l'action n'existe plus sont retirés du kit (V5, lot 19 bis) ; un outil vivant n'est jamais touché."""
         async with self.async_session() as session:
             kit = await session.scalar(select(ToolKitModel).options(selectinload(ToolKitModel.items)).where(ToolKitModel.name == name))
             nouveau = kit is None
@@ -388,6 +390,12 @@ class OutilsRangementClient(BaseDBClient):
                 presents: set[str] = set()
             else:
                 presents = {i.name for i in kit.items}
+            retires = 0
+            for vieux in list(kit.items) if est_mort is not None and not nouveau else []:
+                if est_mort(vieux.definition or {}):
+                    await session.delete(vieux)
+                    presents.discard(vieux.name)
+                    retires += 1
             ajoutes = 0
             for rang, item in enumerate(items):
                 if item["name"] in presents:
@@ -406,7 +414,7 @@ class OutilsRangementClient(BaseDBClient):
                 )
                 ajoutes += 1
             await session.commit()
-            return {"kit_cree": int(nouveau), "outils_ajoutes": ajoutes}
+            return {"kit_cree": int(nouveau), "outils_ajoutes": ajoutes, "outils_retires": retires}
 
     # ------------------------------------------------------------------ l'organisation reçoit un kit
 
@@ -465,6 +473,24 @@ class OutilsRangementClient(BaseDBClient):
             await session.commit()
             logger.info(f"Kit {kit_id} applied to organization {organization_id}: {len(crees)} tools created")
             return {"kit_id": kit_id, "crees": crees, "deja_presents": len(deja)}
+
+    async def outils_recus_d_un_kit(self, organization_id: int, kit_id: int) -> list[dict[str, Any]]:
+        """Les outils de l'organisation créés depuis ce kit (non archivés), avec la version reçue et celle que le kit porte maintenant."""
+        async with self.async_session() as session:
+            if await session.scalar(select(ToolKitModel.id).where(ToolKitModel.id == kit_id)) is None:
+                raise ErreurRangement("Kit not found")
+            lignes = (
+                await session.execute(
+                    select(ToolModel.tool_uuid, ToolModel.kit_version, ToolKitItemModel.version)
+                    .join(ToolKitItemModel, ToolKitItemModel.id == ToolModel.kit_item_id)
+                    .where(
+                        ToolModel.organization_id == organization_id,
+                        ToolKitItemModel.kit_id == kit_id,
+                        ToolModel.status != ToolStatus.ARCHIVED.value,
+                    )
+                )
+            ).all()
+            return [{"tool_uuid": u, "version_recue": v or 1, "version_du_kit": k} for u, v, k in lignes]
 
     async def propositions_de_kit(self, organization_id: int) -> list[dict[str, Any]]:
         """Les outils de l'organisation dont le kit a une version plus récente que celle reçue."""

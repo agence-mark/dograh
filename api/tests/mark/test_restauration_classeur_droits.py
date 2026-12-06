@@ -30,10 +30,17 @@ MOT_DE_PASSE = "essai-resto-" + uuid.uuid4().hex[:8]
 ENSEIGNE = ["resto_categorie", "resto_produit", "resto_declinaison", "resto_groupe_choix", "resto_option", "resto_formule", "resto_surcouche"]
 # Ce que le portail peut faire de chaque table (contrat portail § 1, § 4).
 PORTAIL_ECRIT = ENSEIGNE + ["resto_reglage_type", "resto_zone", "resto_client", "resto_remise", "resto_envoi", "resto_reglage",
-                            "resto_salle", "resto_table", "resto_service", "resto_duree_groupe", "resto_regle_reservation", "resto_temps_recurrent", "resto_plan_soir"]
+                            "resto_salle", "resto_table", "resto_service", "resto_duree_groupe", "resto_regle_reservation", "resto_plan_soir"]
+# V-5 (Evan, 02/12) : ``resto_temps_recurrent`` retirée par la 074 (règle 2) ; ses droits recréés par la descente sont vérifiés par
+# ``moteur_trois/test_ta3_bouton.py::test_migration_reversible`` (politiques, sécurité par ligne, droits, identiques à la 030)
 PORTAIL_LIT = ["resto_rupture", "resto_etat_caisse", "resto_commande", "resto_commande_ligne", "resto_liaison", "resto_reservation",
-               "resto_journal", "resto_recap_jour", "resto_recap_jour_taux", "resto_remise_offre", "resto_version_carte", "resto_ticket"]
-PORTAIL_RIEN = ["resto_message_recu", "resto_compteur_jour", "resto_liaison_acces", "resto_imprimante"]
+               "resto_journal", "resto_recap_jour", "resto_recap_jour_taux", "resto_remise_offre", "resto_version_carte", "resto_ticket",
+               "resto_signalement_carte", "resto_envoi_echec",  # 037 (E29) : lecture seule pour le portail ; 062 : les envois non partis
+               "resto_vente_proposee",  # 076 (L4-6, INV-55) : la trace de la vente, lue par le portail pour la carte de mesure ; écrite par le fork seul
+               "resto_ticket_alerte",  # 071 (A-2, 03 § A et § B) : comme resto_ticket, le portail lit l'état d'impression des tickets d'alerte de ses sites, n'y écrit pas
+               "resto_alerte"]  # 068 (A-1, INV-23, 03 § F) : le portail lit les alertes de ses établissements (décision du 03/12) ; il y pose « vu » seulement :
+                                # test_cloture_l3_a1_alerte_au_portail.py::test_le_portail_du_site_a_ne_lit_pas_les_alertes_du_site_b_et_ne_marque_vu_que_les_siennes
+PORTAIL_RIEN = ["resto_message_recu", "resto_compteur_jour", "resto_liaison_acces", "resto_imprimante", "resto_module"]  # resto_alerte : « aucun » (063) devenu « lecture » (068, A-1)
 assert sorted(PORTAIL_ECRIT + PORTAIL_LIT + PORTAIL_RIEN) == sorted(TOUTES)
 
 # $1 site, $2 salle, $3 numéro de commande, $4 marque (unique par ligne)
@@ -49,17 +56,21 @@ SEMER = {
     "resto_etat_caisse": "INSERT INTO mark.resto_etat_caisse (site_id) VALUES ($1)",
     "resto_reglage_type": "INSERT INTO mark.resto_reglage_type (site_id, type) VALUES ($1, 'emporter')",
     "resto_zone": "INSERT INTO mark.resto_zone (site_id, nom, forme) VALUES ($1, 'Z' || $4, 'communes')",
-    "resto_commande": "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total) VALUES ($3, '1', $1, 'emporter', 1000)",
+    "resto_commande": "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, dernier_essai_le) VALUES ($3, '1', $1, 'emporter', 1000, now())",
     "resto_commande_ligne": "INSERT INTO mark.resto_commande_ligne (numero, site_id, rang, code_caisse, nom, prix_unitaire, quantite) VALUES ($3, $1, 1, 'K', 'x', 1000, 1)",
     "resto_message_recu": "INSERT INTO mark.resto_message_recu (fournisseur, identifiant, site_id) VALUES ('hubrise', 'm' || $4, $1)",
     "resto_liaison": "INSERT INTO mark.resto_liaison (site_id, prise) VALUES ($1, 'hubrise')",
     "resto_liaison_acces": "INSERT INTO mark.resto_liaison_acces (site_id, credential_uuid) VALUES ($1, 'u' || $4)",
     "resto_imprimante": "INSERT INTO mark.resto_imprimante (site_id, jeton_empreinte) VALUES ($1, md5($4) || md5($4))",
+    "resto_alerte": "INSERT INTO mark.resto_alerte (site_id, numero, raison) VALUES ($1, $3, 'essai')",  # 063
     "resto_ticket": "INSERT INTO mark.resto_ticket (numero, site_id) VALUES ($3, $1)",
+    # 071 (A-2) : un ticket par alerte ; resto_alerte (063) est semée avant (ordre de TOUTES)
+    "resto_ticket_alerte": "INSERT INTO mark.resto_ticket_alerte (alerte_id, site_id) SELECT id, $1 FROM mark.resto_alerte WHERE site_id = $1 ORDER BY id LIMIT 1",
     "resto_compteur_jour": "INSERT INTO mark.resto_compteur_jour (site_id, jour) VALUES ($1, current_date + $4::text::int)",
     "resto_client": "INSERT INTO mark.resto_client (site_id, telephone) VALUES ($1, '+3360000' || lpad($4, 4, '0'))",
     "resto_remise": "INSERT INTO mark.resto_remise (site_id, nom, mecanisme) VALUES ($1, 'R', 'pourcentage')",
     "resto_remise_offre": "INSERT INTO mark.resto_remise_offre (site_id, remise_id, dite_le) VALUES ($1, (SELECT id FROM mark.resto_remise WHERE site_id = $1 LIMIT 1), now())",
+    "resto_vente_proposee": "INSERT INTO mark.resto_vente_proposee (site_id, appel_id, famille, geste, proposee, sous_total_avant, proposee_le) VALUES ($1, 'a' || $4, 'completer', 'boisson', '[]', 0, now())",  # 076
     "resto_envoi": "INSERT INTO mark.resto_envoi (site_id, type, declencheur, texte) VALUES ($1, 'sms', 'commande', 'txt')",
     "resto_reglage": "INSERT INTO mark.resto_reglage (site_id) VALUES ($1)",
     "resto_salle": "INSERT INTO mark.resto_salle (site_id, nom) VALUES ($1, 'S')",
@@ -68,14 +79,15 @@ SEMER = {
     "resto_duree_groupe": "INSERT INTO mark.resto_duree_groupe (site_id, couverts_min, couverts_max, duree_minutes) VALUES ($1, 1, 4, 60)",
     "resto_regle_reservation": "INSERT INTO mark.resto_regle_reservation (site_id) VALUES ($1)",
     "resto_reservation": "INSERT INTO mark.resto_reservation (numero, site_id, debut, duree_minutes, couverts) VALUES (gen_random_uuid(), $1, now(), 60, 2)",
-    "resto_temps_recurrent": "INSERT INTO mark.resto_temps_recurrent (site_id, type, jours, debut, fin, minutes_ajoutees) VALUES ($1, 'emporter', '{1}', '19:00', '21:00', 10)",
     "resto_plan_soir": "INSERT INTO mark.resto_plan_soir (site_id, jour) VALUES ($1, current_date + $4::text::int)",
     "resto_recap_jour_taux": "INSERT INTO mark.resto_recap_jour_taux (site_id, jour, mode, taux) VALUES ($1, current_date + $4::text::int, 'emporter', 10000)",
     "resto_recap_jour": "INSERT INTO mark.resto_recap_jour (site_id, jour, mode) VALUES ($1, current_date, 'emporter')",
+    "resto_envoi_echec": "INSERT INTO mark.resto_envoi_echec (site_id, declencheur, cause, cle) VALUES ($1, 'reservation_enregistree', 'delai', 'k' || $4)",
+    "resto_signalement_carte": "INSERT INTO mark.resto_signalement_carte (site_id, produit_ref, texte, cree_le) VALUES ($1, 'p' || $4, 't' || $4, now())",
 }
 UNE_PAR_ETABLISSEMENT = {"resto_reglage_type", "resto_reglage", "resto_regle_reservation"}
 # Écrites par déclencheur, jamais semées à la main.
-PAR_DECLENCHEUR = {"resto_journal", "resto_version_carte"}
+PAR_DECLENCHEUR = {"resto_journal", "resto_version_carte", "resto_module"}  # resto_module : une seule ligne, posée par la migration 035
 # La commande avant ses lignes.
 ORDRE = sorted((t for t in TOUTES if t not in PAR_DECLENCHEUR), key=lambda t: 0 if t == "resto_commande" else 1)
 
@@ -206,7 +218,8 @@ async def test_ni_public_ni_l_interface_ni_les_salaries_n_ont_de_droit_sur_le_mo
                     await p.fetchval(f"SELECT count(*) FROM mark.{t}")
     # le fork (rôle d'écriture) lit tout
     for t in TOUTES:
-        assert await classeur.fork.fetchval(f"SELECT count(*) FROM mark.{t}") >= 1, t
+        # resto_module : sa ligne n'existe que sur une base qui avait déjà un restaurant à la migration 035 ; la lecture est prouvée par le compte, pas par la ligne
+        assert await classeur.fork.fetchval(f"SELECT count(*) FROM mark.{t}") >= (0 if t == "resto_module" else 1), t
 
 
 async def test_le_journal_garde_qui_quoi_et_la_source_et_la_version_de_la_carte_monte(classeur):

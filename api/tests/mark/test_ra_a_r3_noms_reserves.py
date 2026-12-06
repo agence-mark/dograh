@@ -90,6 +90,15 @@ def test_la_source_unique_couvre_ce_que_le_code_pose():
     assert not absents, f"posées par le code mais pas dans la liste unique : {absents}"
 
 
+def test_les_listes_fermees_de_la_commande_posees_au_decroche_sont_reservees():
+    """Le chargement de l'appel les pose par ``setdefault`` : un objet du même nom garderait sa valeur et fausserait la liste fermée de la fiche."""
+    from api.schemas import noms_reserves
+    from api.services.commande.contrat import listes_du_contexte
+
+    noms = set(listes_du_contexte([], [], []))
+    assert noms and noms <= noms_reserves.NOMS_RESERVES, sorted(noms - noms_reserves.NOMS_RESERVES)
+
+
 def test_les_trois_anciens_noms_sont_la_meme_liste():
     from api.schemas import noms_reserves
 

@@ -658,17 +658,36 @@ async def test_fin_dappel_ecrit_resume_et_envoie_le_mail(
 async def test_agent_eteint_rien_ne_change(
     base_v4, smtp, modele, db_session, async_session
 ):
-    """X2: an agent that did not switch the after-call on is left alone."""
+    """X2: an agent that did not switch the after-call on gets no summary and no mail.
+
+    [.mark] Attendu changé par décision : INV-54 / RE-10 (``98-invariants.md``, décision du coordinateur du 03/12) : un appel = une ligne
+    au portail ; avec une base rattachée, l'étape « ecriture » est jouée même après-appel éteint (avant : rien du tout)."""
     org = await _organisation(async_session, db_session, actif=False)
     await _regler(db_session, org, base_v4, smtp)
     run = await _run(db_session, org)
     file: list[dict] = []
     assert (
         await chaine.demarrer(run.id, enqueue=await _executer_tout_de_suite(file))
-        is False
+        is True
     )
-    assert file == [] and smtp.messages == [] and modele.requetes == []
-    assert await db_session.lire_apres_appel(run.id) == {}
+    assert [f["etapes"] for f in file] == [["ecriture"]]
+    assert smtp.messages == [] and modele.requetes == []
+    bloc = await db_session.lire_apres_appel(run.id)
+    assert {n: e["statut"] for n, e in bloc["etapes"].items()} == {"ecriture": "ok"}
+    connexion = await schema.connecter(base_v4)
+    try:
+        ligne = await connexion.fetchrow(
+            "SELECT id, duree_s, issue, numero_appelant, contact_id, demande_id, motif FROM mark.appel WHERE dograh_run_id = $1", run.id
+        )
+        fiche = await connexion.fetchval("SELECT count(*) FROM mark.champ_appel WHERE appel_id = $1", ligne["id"])
+        verbatim = await connexion.fetchval("SELECT count(*) FROM mark.verbatim WHERE appel_id = $1", ligne["id"])
+        tours = await connexion.fetchval("SELECT count(*) FROM mark.tour WHERE appel_id = $1", ligne["id"])
+    finally:
+        await connexion.close()
+    # [.mark] Q-N3 (Pierre, 03/12) : la ligne est MINIMALE (heure, durée, issue) : ni numéro, ni contact, ni demande, ni fiche, ni transcription.
+    assert (ligne["duree_s"], ligne["issue"]) == (42, "rappel_demande")
+    assert (ligne["numero_appelant"], ligne["contact_id"], ligne["demande_id"], ligne["motif"]) == (None, None, None, None)
+    assert (fiche, verbatim, tours) == (0, 0, 0)
 
 
 async def test_panne_agent_eteint_la_demande_a_rappeler_est_ecrite(
@@ -705,7 +724,9 @@ async def test_panne_agent_eteint_la_demande_a_rappeler_est_ecrite(
         )
     finally:
         await connexion.close()
-    assert demande["priorite"] == 1 and "panne" in demande["resume"]
+    # [.mark] Attendu changé par décision (second audit RE-10, 03/12 08 h 18) : après-appel éteint, la demande de la panne est
+    # « à rappeler » (priorité 1) sans résumé : ni texte, ni sujet, ni urgence.
+    assert demande["priorite"] == 1 and demande["resume"] is None
 
 
 async def test_mail_dune_demande_nee_dune_panne_a_son_objet(

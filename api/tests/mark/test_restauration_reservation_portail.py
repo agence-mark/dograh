@@ -27,7 +27,7 @@ import pytest
 from api.db.bases_clients import connexion as schema
 from api.db.bases_clients import horloge
 from api.services.equipe_mark import registre_routes as registre
-from api.services.restauration import flux
+from api.services.restauration.appel_et_memoire import flux
 from api.tests.mark.equipe_commun import client_http, sans_preparation_des_organisations  # noqa: F401
 from api.tests.mark.test_base_client import base_essai  # noqa: F401
 from api.tests.mark.test_contacts_portail import _cle, seconde_base  # noqa: F401
@@ -135,7 +135,7 @@ async def test_une_regle_refusee_rend_422_avec_sa_raison_fermee(db_session, seco
                 r = await c.post(f"{RACINE}/{etab}/reservations", json=_corps(debut=debut.isoformat()), headers=_cle(cas.cle_a))
                 assert (r.status_code, r.json()["detail"]) == (422, {"code": raison}), (raison, r.text)
             groupe = await c.post(f"{RACINE}/{etab}/reservations", json=_corps(couverts=7), headers=_cle(cas.cle_a))
-    assert (groupe.status_code, groupe.json()["detail"]) == (422, {"code": "groupe_trop_grand"})
+    assert (groupe.status_code, groupe.json()["detail"]["code"]) == (409, "COMPLET")   # V-7 (remplace RE-5, décision d'Evan 02/12) : plus de refus « groupe trop grand » (avant : 422) ; aucune table de sept : la place manque (409, comme tout « complet »)
     assert await _lignes(cas.base_a, "SELECT 1 FROM mark.resto_reservation") == [] and await _evenements_de(cas.a, etab) == []
 
 

@@ -36,6 +36,8 @@ from api.constants import REDIS_URL
 from api.errors.mps import MPS_UNAVAILABLE_PUBLIC_MESSAGE, MPSUnavailableError
 from api.db.protection_principale import PrincipaleProtegee
 from api.services.builder.stock import ConflitDEcriture
+from api.services.gabarits.forme import FormeAMonter
+from api.services.restauration.envois_et_sms.envois import attendre_les_envois_a_l_arret
 from api.mcp_server import mcp
 from api.routes.main import router as main_router
 from api.services.pipecat.tracing_config import (
@@ -98,14 +100,23 @@ async def lifespan(app: FastAPI):
 
         # [.mark] Module Restauration, lot 26 (M21): the demo till scenarios already delivered on the Lab are brought up to date (never a hand-made one).
         try:
-            from api.services.restauration.caisse_demo.scenarios import au_demarrage as scenarios_de_demo
+            from api.services.restauration.caisse.caisse_demo.scenarios import au_demarrage as scenarios_de_demo
 
             await scenarios_de_demo()
         except Exception as erreur:  # noqa: BLE001 -- fail-open
             logger.warning(f"[.mark] Demo till scenarios not updated at startup: {erreur!r}")
 
-        # Event-loop lag gauge — per-pod saturation signal read off
-        # /health/active-calls during autoscaling load tests.
+        # [.mark] Module Restauration: the idle calls of this process (connection kept for a call that never came back) are swept every 30 s.
+        from api.services.restauration.appel_et_memoire.memoire_de_l_appel import demarrer_le_balayage
+
+        balayage_des_appels = demarrer_le_balayage()
+
+        # [.mark] Lot 8a (75): the modules register at start-up (the restaurant's allergy rule among them), never by an import side effect. Not fail-open: an unregistered trade must stop the start.
+        from api.services.modules import crochets as crochets_des_modules
+
+        crochets_des_modules.au_demarrage()
+
+        # Event-loop lag gauge — per-pod saturation signal read off /health/active-calls during autoscaling load tests.
         metrics.start()
         loop_lag.start()
         # Routes exceptions that escape tasks and timer callbacks; demotes one
@@ -116,7 +127,9 @@ async def lifespan(app: FastAPI):
             yield  # Run app
         finally:
             logger.info("Starting graceful shutdown...")
+            balayage_des_appels.cancel()
             await call_event_delivery.shutdown()
+            await attendre_les_envois_a_l_arret()  # D2-I5/P5 : les SMS de réservation en cours finissent (ou sont coupés à leur délai)
             try:
                 await sync_manager.stop()
             finally:
@@ -165,6 +178,13 @@ async def handle_principale_protegee(_request: Request, exc: PrincipaleProtegee)
     """[.mark] Partie 3, SA-L3c : la branche principale protégée refuse toute écriture de son brouillon (409, sur toute route)."""
 
     return JSONResponse(status_code=409, content={"detail": str(exc), "code": exc.code})
+
+
+@app.exception_handler(FormeAMonter)
+async def handle_forme_a_monter(_request: Request, _exc: FormeAMonter) -> JSONResponse:
+    """[.mark] Partie 1, lot 4 : un agent installé d'une forme ancienne attend sa montée (409, un seul code, aucun texte interne, sur toute route)."""
+
+    return JSONResponse(status_code=409, content={"detail": {"code": "forme_a_monter"}})
 
 
 # Configure CORS.

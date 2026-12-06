@@ -31,6 +31,7 @@ CHAMPS_CACHES_ETAPE = {
     "demande_type": "Cherche un creneau pour {{nom}}",
     "conditions_de_champs": [{"champ": "adresse", "si": "type", "vaut": "domicile"}],
     "mcp_tool_filters": {"serveur": ["outil_a"]},
+    "gabarit_version": 6,  # T49 : la version du gabarit qui a écrit l'étape (marque cachée, jamais perdue par l'aller-retour du builder)
 }
 FINS = [{"champ": "refus", "vaut": "oui", "phrase": "Tres bien, bonne journee."}]
 CONDITION_LIAISON = {"etape_complete": False, "champ": "refus", "vaut": "oui"}

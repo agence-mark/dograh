@@ -17,18 +17,25 @@ from datetime import timedelta
 from api.db.bases_clients import connexion as schema
 from api.db.bases_clients import restauration_liaison as lia
 from api.db.bases_clients.horloge import horloge
-from api.services.restauration import envoi_caisse as ec
-from api.services.restauration import tickets as tk
+from api.services.restauration.caisse import envoi_caisse as ec
+from api.services.restauration.caisse import tickets as tk
 from api.tests.mark.equipe_commun import client_http, sans_preparation_des_organisations  # noqa: F401
 from api.tests.mark.test_base_client import base_essai  # noqa: F401
 from api.tests.mark.test_contacts_portail import seconde_base  # noqa: F401
 from api.tests.mark.test_restauration_caisse_routes import _evenements
-from api.tests.mark.test_restauration_envoi_caisse import Secours, _commande
+from api.tests.mark.test_restauration_envoi_caisse import Secours, commande_en_base
 from api.tests.mark.test_restauration_imprimante import _avec_imprimante
+import pytest
+from api.tests.mark.partie_1.aides_canaux_du_restaurant import sms_et_courriel_allumes  # noqa: F401  -- P14 : décor, voir pytestmark
+
+# P14 (00-principes, décision du coordinateur du 04/12 04 h 04, migration 072) : SMS et courriel au restaurant sont éteints par défaut. Ces tests visent autre chose
+# que ce réglage et lisent le courriel ou le SMS au restaurant : le site les a allumés (décor, règle 2). Le réglage est prouvé par
+# ``test_cloture_l3_p14_sms_et_courriel_au_restaurant.py``.
+pytestmark = pytest.mark.usefixtures("sms_et_courriel_allumes")
 
 
 async def _ticket(base: str, org: int, etab: int) -> str:
-    numero = await _commande(base, etab)
+    numero = await commande_en_base(base, etab)
     await ec.envoyer_la_commande(org, base, etab, numero, secours=Secours())
     return numero
 
@@ -92,7 +99,7 @@ async def test_un_ticket_non_imprime_alerte_une_seule_fois_avec_la_commande(db_s
     bilan = await tk.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=secours)
     assert bilan[str(cas.a)]["alertes"] == 1 and len(secours.messages) == 1  # ni l'imprimé, ni le planifié pas encore libéré
     organisation, sujet, texte = secours.messages[0]
-    assert organisation == cas.a and "C7" in sujet and "non imprimée" in sujet and "1 x Reine" in texte and "imprimante" in texte
+    assert organisation == cas.a and "C7" in sujet and "ticket pas encore sorti" in sujet and "1 x Reine" in texte and "imprimante" in texte
     assert ("ticket.erreur", {"numero": numero, "code": "non_imprime"}) in await _evenements(cas.a, etab)
     await tk.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=secours)
     assert len(secours.messages) == 1  # une seule fois
@@ -137,7 +144,7 @@ async def test_la_surveillance_ne_touche_que_les_bases_donnees_et_chaque_etablis
     bilan = await tk.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=secours)
     assert bilan[str(cas.a)]["alertes"] == 1 and (await _ticket_en_base(cas.base_a, voisin, numero_voisin))["statut"] == "en_file"
     # une autre base, jamais donnée : rien n'y est touché
-    chez_b = await _commande(cas.base_b, cas.sites_b[0])
+    chez_b = await commande_en_base(cas.base_b, cas.sites_b[0])
     base = await schema.connecter(cas.base_b)
     try:
         await base.execute("INSERT INTO mark.resto_imprimante (site_id, jeton_empreinte) VALUES ($1, $2)", cas.sites_b[0], lia.empreinte("x"))

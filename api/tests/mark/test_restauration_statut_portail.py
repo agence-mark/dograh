@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
@@ -24,9 +25,10 @@ import pytest
 
 from api.db.bases_clients import connexion as schema
 from api.services.equipe_mark import registre_routes as registre
-from api.services.restauration import flux, statut
-from api.services.restauration.prises.fiches import TEST
-from api.services.restauration.prises.prise_essai import PriseTest
+from api.services.restauration.appel_et_memoire import flux
+from api.services.restauration.caisse import statut
+from api.services.restauration.caisse.prises.fiches import TEST
+from api.services.restauration.caisse.prises.prise_essai import PriseTest
 from api.tests.mark.equipe_commun import client_http, sans_preparation_des_organisations  # noqa: F401
 from api.tests.mark.test_base_client import base_essai  # noqa: F401
 from api.tests.mark.test_contacts_portail import _cle, seconde_base  # noqa: F401
@@ -44,19 +46,13 @@ def flux_court(monkeypatch):
     monkeypatch.setattr(flux, "NB_BATTEMENTS_MAX", 1)
 
 
-@pytest.fixture(autouse=True)
-def sans_resolveur():
-    statut.poser_resolveur_de_prise(None)
-    yield
-    statut.poser_resolveur_de_prise(None)
-
-
 async def _commande(base: str, etablissement: int, statut_depart: str = "nouvelle") -> str:
     numero = uuid.uuid4()
     c = await schema.connecter(base)
     try:
         await c.execute(
-            "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut) VALUES ($1, $2, $3, 'emporter', 1500, $4)",
+            "INSERT INTO mark.resto_commande (numero, numero_court, site_id, mode, total, statut, accord_donne_le, dernier_essai_le) "  # décor (clôture lot 1) : les horloges que le statut exige (063)
+            "VALUES ($1, $2, $3, 'emporter', 1500, $4, CASE WHEN $4 = 'retenue' THEN now() END, CASE WHEN $4 IN ('nouvelle', 'envoyee') THEN now() END)",
             numero, f"C{numero.hex[:3]}", etablissement, statut_depart,
         )
     finally:
@@ -161,30 +157,47 @@ async def test_les_entrees_sont_validees(db_session, seconde_base, sans_preparat
     assert await _statut_de(cas.base_a, numero) == "nouvelle"
 
 
+async def _lier_a_la_prise_de_test(base: str, etablissement: int) -> None:
+    """Lot 8a (157) : l'essai pose une LIAISON de test (la fiche de liaison de l'établissement nomme la prise ``test``), plus un résolveur global."""
+    c = await schema.connecter(base)
+    try:
+        await c.execute("INSERT INTO mark.resto_liaison (site_id, prise) VALUES ($1, 'test')", etablissement)
+    finally:
+        await c.close()
+
+
+@contextmanager
+def _prise_liee(prise):
+    from api.services.restauration.caisse.prises.prise import poser_prise_de_test
+
+    poser_prise_de_test(prise)
+    try:
+        yield
+    finally:
+        poser_prise_de_test(None)
+
+
 async def test_la_caisse_est_informee_d_une_annulation_seulement_quand_sa_fiche_sait_annuler(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
     cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
     etab = cas.sites_a[0]
     prise = PriseTest()
 
-    async def resolveur(organisation: int, etablissement: int):
-        assert (organisation, etablissement) == (cas.a, etab)
-        return prise
-
-    statut.poser_resolveur_de_prise(resolveur)
+    await _lier_a_la_prise_de_test(cas.base_a, etab)
     avance = await _commande(cas.base_a, etab, "acceptee")
     a_annuler = await _commande(cas.base_a, etab, "acceptee")
-    async with client_http() as c:
-        r1 = await c.post(_url(etab, avance), json={"de": "acceptee", "vers": "prete"}, headers=_cle(cas.cle_a))
-        r2 = await c.post(_url(etab, a_annuler), json={"de": "acceptee", "vers": "annulee"}, headers=_cle(cas.cle_a))
+    with _prise_liee(prise):
+        async with client_http() as c:
+            r1 = await c.post(_url(etab, avance), json={"de": "acceptee", "vers": "prete"}, headers=_cle(cas.cle_a))
+            r2 = await c.post(_url(etab, a_annuler), json={"de": "acceptee", "vers": "annulee"}, headers=_cle(cas.cle_a))
     assert r1.json()["caisse_informee"] is False and r2.json() == {"statut": "annulee", "caisse_informee": True}
     assert prise.annulees == [a_annuler]
 
     # Une fiche qui ne sait pas annuler : rien, sans erreur.
     prise_muette = PriseTest(capacites=replace(TEST, annulation=False))
-    statut.poser_resolveur_de_prise(lambda o, e: _rendre(prise_muette))
     sans_geste = await _commande(cas.base_a, etab, "acceptee")
-    async with client_http() as c:
-        r3 = await c.post(_url(etab, sans_geste), json={"de": "acceptee", "vers": "annulee"}, headers=_cle(cas.cle_a))
+    with _prise_liee(prise_muette):
+        async with client_http() as c:
+            r3 = await c.post(_url(etab, sans_geste), json={"de": "acceptee", "vers": "annulee"}, headers=_cle(cas.cle_a))
     assert r3.status_code == 200 and r3.json()["caisse_informee"] is False and prise_muette.annulees == []
 
 
@@ -194,7 +207,7 @@ async def _rendre(valeur):
 
 async def test_sans_resolveur_la_fiche_de_liaison_de_l_etablissement_donne_la_prise(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
     """Lot 9 branché : la prise vient de ``resto_liaison`` ; sans liaison (portail), la caisse n'est pas informée."""
-    from api.services.restauration.prises.prise import poser_prise_de_test
+    from api.services.restauration.caisse.prises.prise import poser_prise_de_test
 
     cas = await _deux_organisations_avec_des_etablissements(db_session, seconde_base)
     liee, libre = cas.sites_a
@@ -225,10 +238,11 @@ async def test_une_caisse_en_panne_ou_un_resolveur_qui_leve_ne_defait_pas_le_ges
         async def faire_annuler(self, numero):
             raise ConnectionError("caisse injoignable")
 
-    statut.poser_resolveur_de_prise(lambda o, e: _rendre(PrisePanne()))
+    await _lier_a_la_prise_de_test(cas.base_a, etab)
     numero = await _commande(cas.base_a, etab, "acceptee")
-    async with client_http() as c:
-        r = await c.post(_url(etab, numero), json={"de": "acceptee", "vers": "annulee"}, headers=_cle(cas.cle_a))
+    with _prise_liee(PrisePanne()):
+        async with client_http() as c:
+            r = await c.post(_url(etab, numero), json={"de": "acceptee", "vers": "annulee"}, headers=_cle(cas.cle_a))
     assert r.status_code == 200 and r.json() == {"statut": "annulee", "caisse_informee": False}
     assert await _statut_de(cas.base_a, numero) == "annulee"
     assert len(await _evenements_de(cas.a, etab)) == 1  # le portail relit : l'événement est parti malgré la caisse

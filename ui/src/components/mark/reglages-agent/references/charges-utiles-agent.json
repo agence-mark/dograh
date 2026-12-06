@@ -63,6 +63,7 @@
     "tts_markdown_filter_enabled": false,
     "interdire_nom_appelant": false,
     "interdire_civilite_appelant": false,
+    "retirer_vocatif_appelant": false,
     "relecture_des_numeros": false,
     "laisser_la_parole": false,
     "moteur_sorties_de_l_etape": true,
@@ -118,6 +119,7 @@
     "garde_ecritures_en_file": false,
     "garde_chiffre_sans_source": false,
     "garde_fait_avant_outil": false,
+    "garde_confirmation_apres_reponse": false,
     "garde_prevenir_action_non_aboutie": false,
     "voicemail_detection": {
       "enabled": true,
@@ -1263,6 +1265,20 @@
           "nom": "Accueil de référence",
           "modifiees": {
             "relecture_des_numeros": true
+          },
+          "retirees": []
+        }
+      ]
+    },
+    "vocatif-appelant": {
+      "carte": "ajout-mark",
+      "theme": "voix",
+      "appels": [
+        {
+          "fonction": "saveWorkflowConfigurations",
+          "nom": "Accueil de référence",
+          "modifiees": {
+            "retirer_vocatif_appelant": true
           },
           "retirees": []
         }
@@ -2615,6 +2631,20 @@
           "nom": "Accueil de référence",
           "modifiees": {
             "garde_fait_avant_outil": true
+          },
+          "retirees": []
+        }
+      ]
+    },
+    "garde-confirmation-apres-reponse": {
+      "carte": "ajout-mark",
+      "theme": "interventions",
+      "appels": [
+        {
+          "fonction": "saveWorkflowConfigurations",
+          "nom": "Accueil de référence",
+          "modifiees": {
+            "garde_confirmation_apres_reponse": true
           },
           "retirees": []
         }

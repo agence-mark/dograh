@@ -32,6 +32,7 @@ from zoneinfo import ZoneInfo
 
 from loguru import logger
 
+from api.services.groupe.reglages_effectifs import reglages_de_l_agent
 from api.services.workflow import chiffres_sans_source as chiffres
 
 CLE_JOURNAL = "mark_journal_des_actions"
@@ -646,7 +647,7 @@ PARTICIPES_D_ACTION = (
 _ETAT_ET_NON_ACTION = r"(?!\s+(?:en\s+(?:charge|compte)|à\s+\d|depuis\b|pour\s+\d|par\s+(?:an|mois|semaine)\b))"
 
 
-def _regle_de_l_action_faite(participes: tuple[str, ...]) -> re.Pattern:
+def _regle_de_l_action_faite(participes: tuple[str, ...], ecart: tuple[tuple[str, ...], tuple[str, ...]] | None = None, formes_en_plus: tuple[str, ...] = ()) -> re.Pattern:
     tous = "|".join(re.escape(p) for p in participes if p)
     sans_pris = "|".join(re.escape(p) for p in participes if p and p.casefold() != "pris")
     morceaux = [
@@ -661,23 +662,37 @@ def _regle_de_l_action_faite(participes: tuple[str, ...]) -> re.Pattern:
     morceaux.append(
         rf"^\W*(?:(?:votre|la|ta|le|l['’]|une?|des)\s+)?(?:[\wà-ÿ'’-]+\s+){{0,2}}(?:{sans_pris})(?:e|es|s)?\b{_ETAT_ET_NON_ACTION}"
     )
-    return re.compile("(?:" + "|".join(morceaux) + ")", re.IGNORECASE)
+    morceaux.extend(formes_en_plus)
+    cherchee = "(?:" + "|".join(morceaux) + ")"
+    if ecart:
+        # Une phrase dont le verbe d'action a pour objet autre chose que ce que la règle contrôle n'est jamais jugée (« j'ai bien enregistré votre <autre chose> ») :
+        # les verbes et les objets sont fournis par l'appelant, jamais par la règle commune.
+        verbes, objets = (tuple(" ".join(str(x).split()).casefold() for x in groupe if str(x).strip()) for groupe in ecart)
+        if verbes and objets:
+            autre = (r"\b(?:j['’]ai|nous\s+avons|on\s+a)\s+(?:bien\s+|déjà\s+)?(?:" + "|".join(re.escape(x) for x in verbes)
+                     + r")\s+(?:votre|vos|ton|ta|tes)\s+(?!" + "|".join(re.escape(x) for x in objets) + ")")
+            cherchee = rf"(?s)\A(?!.*?{autre}).*?{cherchee}"
+    return re.compile(cherchee, re.IGNORECASE)
 
 
-_REGLES: dict[tuple[str, ...], re.Pattern] = {}
+_REGLES: dict[tuple, re.Pattern] = {}
 
 
-def regle_de_l_action_faite(participes: Any = None) -> re.Pattern | None:
+def regle_de_l_action_faite(participes: Any = None, *, sauf_si_autre_objet: tuple[tuple[str, ...], tuple[str, ...]] | None = None, formes_en_plus: tuple[str, ...] = ()) -> re.Pattern | None:
     """La règle de « c'est fait » pour cette liste de participes (défaut : ``PARTICIPES_D_ACTION``). ``None`` : liste
-    illisible (rien n'est contrôlé)."""
+    illisible (rien n'est contrôlé).
+
+    ``sauf_si_autre_objet`` ``(verbes, objets)`` et ``formes_en_plus`` (expressions régulières) sont fournis par l'appelant qui connaît son métier : la règle commune n'en a aucun,
+    et sans eux elle est celle de tous les agents."""
     try:
         liste = tuple(
             " ".join(str(p).split()).casefold() for p in (participes or PARTICIPES_D_ACTION) if str(p).strip()
         ) or PARTICIPES_D_ACTION
-        regle = _REGLES.get(liste)
+        cle = (liste, sauf_si_autre_objet, tuple(formes_en_plus)) if (sauf_si_autre_objet or formes_en_plus) else liste
+        regle = _REGLES.get(cle)
         if regle is None:
-            regle = _regle_de_l_action_faite(liste)
-            _REGLES[liste] = regle
+            regle = _regle_de_l_action_faite(liste, sauf_si_autre_objet, tuple(formes_en_plus))
+            _REGLES[cle] = regle
         return regle
     except Exception as erreur:  # noqa: BLE001
         logger.warning(f"[verite] formulations illisibles : {erreur!r}")
@@ -700,9 +715,14 @@ CONSIGNE_ACTION_NON_ABOUTIE = (
     "Ne dis pas que c'est fait : dis ce qu'il en est ou ce qui reste à faire."
 )
 CONSIGNE_JOUR = "Ta réponse a été retenue : le jour ne correspond pas à la date. Le bon jour est : {justes}."
+CONSIGNE_ACTION_NON_FAITE = (
+    "Ta réponse a été retenue : elle disait que c'est fait alors qu'aucun outil de ce tour ne l'a fait (le dernier demande encore "
+    "quelque chose). Ne dis pas que c'est fait : demande à la personne ce qui manque."
+)
 RAISON_DATE = "date_non_trouvee"
 RAISON_ACTION = "action_sans_resultat"
 RAISON_JOUR = "jour_faux"
+RAISON_ACTION_NON_FAITE = "action_non_faite"
 
 
 @dataclass(frozen=True)
@@ -712,6 +732,197 @@ class Retenue:
     consigne: str
     # Lot 6 (K8) : l'outil à appeler obligatoirement à la relance (position « relance » du déclenchement de l'action).
     outil: str | None = None
+    # Le texte dit À LA PLACE de la réplique, sans relance (une phrase réglée du module). ``None`` : relance. Lot 8d : plus jamais le texte d'un outil.
+    a_dire: str | None = None
+    # SA-49 (M115, appel 2599) : la relance n'a pas appelé ``outil`` malgré l'appel obligatoire (Gemma 4 sur Scaleway répond du texte) : le CODE
+    # fait l'appel lui-même, sans arguments (l'outil garde ce qui est dit et demande ce qui manque). Jamais le texte de l'annonce.
+    appel_par_le_code: bool = False
+
+
+# ---------------------------------------------------------------------------------------------------------
+# SA-36 (M87, appels 2571 et 2572) : « c'est noté » quand aucun outil de ce tour n'a rien fait
+# ---------------------------------------------------------------------------------------------------------
+
+# Les tournures de prise (de la langue) qui disent « c'est fait » quand un outil était chargé de le faire. Hors de ce cas (aucun
+# outil dans le tour), « noté » reste libre : la fiche note sans outil (voir ``PARTICIPES_D_ACTION``).
+PARTICIPES_DE_PRISE = ("noté", "ajouté", "retenu")
+# Les statuts d'un résultat qui disent « rien n'est fait, il faut encore quelque chose » (en plus des échecs et des refus).
+STATUTS_PAS_FAIT = frozenset(
+    {"incomplet", "incomplete", "ambigu", "ambiguous", "argument_invalide", "invalid_argument", "plafond",
+     # SA-52 (appel 2604) : ce qu'un outil n'a pas trouvé, ou qu'il a refusé de refaire, n'est pas fait non plus.
+     "introuvable", "not_found", "hors_carte", "echec_repete", "maximum_atteint"}
+)
+
+# SA-52 (appel 2602) : « C'est noté pour votre X…, mais est-ce que … ? » : l'affirmation est en TÊTE d'une phrase qui finit en question.
+# Seule la tête (jusqu'à la première virgule, ou « mais », « alors », « est-ce ») est lue ; une tête qui interroge déjà reste une question.
+_COUPE_DE_LA_TETE = re.compile(r"[,;:]|\s(?:mais|alors|est-ce)\b", re.IGNORECASE)
+_TETE_QUI_INTERROGE = re.compile(r"\best-ce\b|^\W*(?:qu|quel|quand|comment|pourquoi|combien|o[uù]\b)", re.IGNORECASE)
+# « est bien pris en compte » : la prise d'une chose dite (un état ailleurs : « pris en charge »), retenue seulement quand rien n'est fait.
+_PRIS_EN_COMPTE = re.compile(r"\b(?:est|sont|c['’]est|a\s+été|ont\s+été)\s+(?:bien\s+|déjà\s+)?pris(?:e|es)?\s+en\s+compte\b", re.IGNORECASE)
+
+
+def _tete_affirmee(phrase: str) -> str | None:
+    """La partie affirmée d'une phrase qui finit par « ? » ; ``None`` : toute la phrase est une question."""
+    coupe = _COUPE_DE_LA_TETE.search(phrase)
+    if coupe is None:
+        return None
+    tete = phrase[: coupe.start()]
+    return None if _TETE_QUI_INTERROGE.search(tete) else tete
+
+
+# M112 (appel 2594) : « Je lui laisse un message », « je transmets », « je vais lui transmettre » : la prise dite AU PRÉSENT (ou au futur
+# proche) affirme autant que « c'est noté ». Tournures de la langue, aucun nom de chose.
+_PRISE_AU_PRESENT = re.compile(
+    r"\bje\s+(?:(?:lui|leur|le|la|les)\s+|l['’]\s*)?(?:laisse|transmets)\b"
+    r"|\bje\s+vais\s+(?:(?:lui|leur|le|la|les)\s+|l['’]\s*)?(?:laisser|transmettre)\b",
+    re.IGNORECASE,
+)
+
+
+def _resultat_sans_portee(resultat: Any) -> bool:
+    """M112 (appel 2594) : le résultat d'un outil qui ne fait rien pour la personne (le signalement d'un problème au journal, « Noté. Ne dis
+    rien… ») ne compte ni comme fait ni comme pas fait : il ne cache jamais le « pas fait » de l'outil d'avant."""
+    try:
+        from api.services.workflow.signaler_un_probleme import RESULTAT as RESULTAT_DU_SIGNALEMENT
+
+        return isinstance(resultat, str) and resultat.strip() == RESULTAT_DU_SIGNALEMENT
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def resultats_du_tour(messages: Any) -> list[Any]:
+    """Les résultats d'outil (lus) rendus depuis la dernière parole de la personne, dans l'ordre ; ceux qui n'ont pas de portée (M112) en
+    sont exclus. ⛔ Ne lève jamais."""
+    try:
+        resultats: list[Any] = []
+        for message in messages or []:
+            if not isinstance(message, Mapping):
+                continue
+            if message.get("role") == "user":
+                resultats = []
+            elif message.get("role") == "tool":
+                lu = _lire(_contenu(message) or message.get("content"))
+                if not _resultat_sans_portee(lu):
+                    resultats.append(lu)
+        return resultats
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def resultat_pas_fait(resultat: Any) -> bool:
+    """Le résultat dit « pas fait » : il nomme ce qui manque (``manque``), ou son statut dit incomplet, ambigu, invalide, plafond,
+    échec ou refus. ⛔ Ne lève jamais (``False`` dans le doute : la réplique passe)."""
+    try:
+        from api.services.workflow.enveloppe_des_actions import _reponse, est_un_echec
+
+        if est_un_echec(resultat):
+            return True
+        lu = _lire(resultat)
+        for niveau in (lu, _reponse(lu)):
+            if not isinstance(niveau, Mapping):
+                continue
+            if niveau.get("manque") not in (None, "", [], {}):
+                return True
+            for cle in ("statut", "status"):
+                valeur = niveau.get(cle)
+                if isinstance(valeur, str) and valeur.strip().casefold() in (STATUTS_PAS_FAIT | _REFUS):
+                    return True
+        return False
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def affirmation_sans_outil_fait(texte: str, messages: Any, formulations: Any = None) -> Retenue | None:
+    """Une réplique qui affirme que c'est fait (``formulations`` de l'agent, ou ``PARTICIPES_D_ACTION``, plus ``PARTICIPES_DE_PRISE``)
+    alors que des outils ont été appelés dans ce tour et que TOUS disent « pas fait » : retenue sans texte à dire à la place
+    (lot 8d : le modèle est relancé avec la consigne, jamais remplacé par le texte d'un outil). Une question n'est pas une affirmation. Aucun mot
+    de métier. ⛔ Ne lève jamais."""
+    try:
+        resultats = resultats_du_tour(messages)
+        if not resultats or not all(resultat_pas_fait(r) for r in resultats):
+            return None
+        base = tuple(str(p) for p in (formulations or PARTICIPES_D_ACTION) if str(p).strip()) or PARTICIPES_D_ACTION
+        regle = regle_de_l_action_faite(base + tuple(p for p in PARTICIPES_DE_PRISE if p not in base))
+        if regle is None:
+            return None
+        for phrase in _phrases(texte or ""):
+            if phrase.rstrip().endswith("?"):
+                phrase = _tete_affirmee(phrase)
+                if not phrase:
+                    continue
+            m = regle.search(phrase) or _PRISE_AU_PRESENT.search(phrase) or _PRIS_EN_COMPTE.search(phrase)
+            if m:
+                return Retenue(RAISON_ACTION_NON_FAITE, m.group(0), CONSIGNE_ACTION_NON_FAITE, a_dire=None)
+        return None
+    except Exception as erreur:  # noqa: BLE001
+        logger.warning(f"[verite] affirmation non contrôlée : {erreur!r}")
+        return None
+
+
+# ---------------------------------------------------------------------------------------------------------
+# SA-49 (M115, appel 2597) : l'action de l'étape annoncée alors que son outil n'a jamais été appelé
+# ---------------------------------------------------------------------------------------------------------
+
+# En plus des tournures de prise : ce qu'on dit d'une chose remise à quelqu'un (« c'est transmis », « votre message est laissé »).
+PARTICIPES_DE_TRANSMISSION = ("transmis", "laissé")
+CONSIGNE_PRISE_SANS_ACTION = (
+    "Ta réponse a été retenue : elle annonçait l'action de cette étape alors que son outil n'a pas été appelé, et rien n'est fait. "
+    "Appelle l'outil maintenant, avec ce que la personne a déjà dit : il demande lui-même ce qui manque."
+)
+RAISON_PRISE_SANS_ACTION = "action_annoncee_sans_outil"
+
+
+def outils_appeles_du_tour(messages: Any) -> frozenset:
+    """Les noms (normalisés) des outils appelés depuis la dernière parole de la personne. ⛔ Ne lève jamais."""
+    try:
+        from api.services.workflow.enveloppe_des_actions import _normaliser
+
+        noms: set[str] = set()
+        for message in messages or []:
+            if not isinstance(message, Mapping):
+                continue
+            if message.get("role") == "user":
+                noms = set()
+            elif message.get("role") == "assistant":
+                for appel in message.get("tool_calls") or []:
+                    fonction = appel.get("function") if isinstance(appel, Mapping) else getattr(appel, "function", None)
+                    nom = fonction.get("name") if isinstance(fonction, Mapping) else getattr(fonction, "name", None)
+                    if nom:
+                        noms.add(_normaliser(nom))
+        return frozenset(noms)
+    except Exception:  # noqa: BLE001
+        return frozenset()
+
+
+def prise_sans_l_action(moteur: Any, texte: str, messages: Any, formulations: Any = None) -> Retenue | None:
+    """L'étape a une action déclarée (``action_non_aboutie.action_attendue``) qui n'a pas abouti dans l'appel et n'est pas appelée dans ce tour ;
+    la réplique l'annonce (au présent, au futur proche, ou comme faite : « je laisse un message », « c'est transmis ») : retenue, et le modèle est
+    relancé UNE fois avec l'appel obligatoire de l'outil. Une question n'est pas une annonce. Aucun mot de métier. ⛔ Ne lève jamais."""
+    try:
+        from api.services.workflow.action_non_aboutie import a_abouti, action_attendue
+        from api.services.workflow.enveloppe_des_actions import _normaliser
+
+        outil = action_attendue(moteur)
+        if not outil:
+            return None
+        nom = _normaliser(outil)
+        if nom in outils_appeles_du_tour(messages):
+            return None  # appelé dans ce tour : son résultat décide (M87, M112)
+        if any(_normaliser(v.nom) == nom and a_abouti(v.resultat) for v in journal_de(moteur)):
+            return None
+        base = tuple(str(p) for p in (formulations or PARTICIPES_D_ACTION) if str(p).strip()) or PARTICIPES_D_ACTION
+        en_plus = tuple(p for p in (*PARTICIPES_DE_PRISE, *PARTICIPES_DE_TRANSMISSION) if p not in base)
+        regle = regle_de_l_action_faite(base + en_plus)
+        for phrase in _phrases(texte or ""):
+            if phrase.rstrip().endswith("?"):
+                continue
+            m = _PRISE_AU_PRESENT.search(phrase) or (regle.search(phrase) if regle is not None else None)
+            if m:
+                return Retenue(RAISON_PRISE_SANS_ACTION, m.group(0), CONSIGNE_PRISE_SANS_ACTION, outil=outil, appel_par_le_code=True)
+        return None
+    except Exception as erreur:  # noqa: BLE001
+        logger.warning(f"[verite] annonce sans outil non contrôlée : {erreur!r}")
+        return None
 
 
 def _contenu(message: Any) -> str:
@@ -908,13 +1119,28 @@ def _phrases(texte: str) -> list[str]:
     return [p for p in re.split(r"(?<=[.!?…])\s+|\n+", texte) if p.strip()]
 
 
+def reglages_de_la_garde(moteur: Any, agent: Any) -> Mapping[str, Any]:
+    """Les réglages que lisent les gardes de chiffres : ceux de l'APPEL (le principal) complétés, puis surchargés, par ceux de l'agent. Avant, un agent
+    qui avait des réglages à lui (un spécialiste d'un groupe) cachait ceux du principal : ses gardes, posées sur le principal, restaient éteintes.
+    ⛔ Ne lève jamais."""
+    return reglages_de_l_agent(moteur, agent)
+
+
+def gardes_de_chiffres_allumees(moteur: Any, agent: Any) -> bool:
+    reglages = reglages_de_la_garde(moteur, agent)
+    return chiffres.allumee(reglages, chiffres.CLE_CHIFFRE_SANS_SOURCE) or chiffres.allumee(reglages, chiffres.CLE_FAIT_AVANT_OUTIL)
+
+
 class VerificateurDeReplique:
     """Contrôle une réplique complète (texte seul) avant qu'elle parte à la voix. Branché sur le cerveau de
-    l'agent (``brancher_la_verite_des_actions``), lu par ``reponse_avalee.RepliqueVerifiee``."""
+    l'agent (``brancher_la_verite_des_actions``), lu par ``reponse_avalee.RepliqueVerifiee``.
+    ``par_les_chiffres`` : branché sur une étape qui n'écrit pas, seulement parce que les gardes de chiffres sont allumées : ni dates ni jours
+    (ce sont ceux d'une réservation), mais les chiffres sans source et l'action annoncée faite sans qu'aucun outil l'ait faite."""
 
-    def __init__(self, moteur: Any, agent: Any):
+    def __init__(self, moteur: Any, agent: Any, par_les_chiffres: bool = False):
         self.moteur = moteur
         self.agent = agent
+        self.par_les_chiffres = par_les_chiffres
 
     def controler(self, texte: str, messages: Any = None) -> Retenue | None:
         retenue = self._controler(texte, messages)
@@ -926,7 +1152,17 @@ class VerificateurDeReplique:
         try:
             if not case_allumee(self.agent):
                 return None
-            dites = dates_dans(texte)
+            # SA-36 (M87) : d'abord, « c'est noté » quand tous les outils de ce tour disent « pas fait » ; remplacée par leur question.
+            retenue = self._affirmation_sans_outil_fait(texte, messages)
+            if retenue is not None:
+                return retenue
+            # SA-49 (M115) : l'action déclarée de l'étape annoncée sans que son outil ait été appelé : relance avec l'appel obligatoire.
+            retenue = prise_sans_l_action(
+                self.moteur, texte, messages, getattr(getattr(self.moteur, "_fiche", None), "formulations_d_action", None)
+            )
+            if retenue is not None:
+                return retenue
+            dites = set() if self.par_les_chiffres else dates_dans(texte)
             if dites:
                 inconnues = sorted(dites - dates_connues(self.moteur, messages))
                 if inconnues:
@@ -934,7 +1170,7 @@ class VerificateurDeReplique:
                         RAISON_DATE, ", ".join(libelle_de_la_date(d) for d in inconnues), CONSIGNE_DATE
                     )
             # Lot 11 (F-8) : « lundi 27 octobre » quand le 27 octobre est un mardi.
-            faux = jours_faux(texte)
+            faux = [] if self.par_les_chiffres else jours_faux(texte)
             if faux:
                 return Retenue(
                     RAISON_JOUR,
@@ -974,6 +1210,32 @@ class VerificateurDeReplique:
             logger.warning(f"[verite] réplique non contrôlée : {erreur!r}")
             return None
 
+    def _affirmation_sans_outil_fait(self, texte: str, messages: Any) -> Retenue | None:
+        formulations = getattr(getattr(self.moteur, "_fiche", None), "formulations_d_action", None)
+        return affirmation_sans_outil_fait(texte, messages, formulations)
+
+    def controler_la_relance(self, texte: str, messages: Any = None) -> Retenue | None:
+        """SA-36 (M87, appel 2571) : la relance d'une réplique retenue était rendue telle quelle ; elle a dit « c'est noté » après trois
+        résultats incomplets et un plafond. Elle est contrôlée sur ce seul point : une relance qui affirme encore le faux n'est jamais dite
+        (ni le texte d'un outil) ; la retenue rendue porte la phrase réglée « pas compris » de l'agent (lot 8d, reprise R1 ; décision d'Evan
+        25/11 8 h 45 : une relance qui échoue, c'est la phrase réglée). Jamais de seconde relance. ⛔ Ne lève jamais."""
+        try:
+            if not case_allumee(self.agent):
+                return None
+            retenue = self._affirmation_sans_outil_fait(texte, messages)
+            if retenue is None:
+                return None
+            from dataclasses import replace
+
+            from api.services.pipecat.reponse_avalee import phrase_de_repli_reglee
+
+            retenue = replace(retenue, a_dire=phrase_de_repli_reglee(getattr(getattr(self.moteur, "active_agent", None), "llm", None)))
+            tracer_une_retenue(self.moteur, retenue.raison, detail=retenue.detail)
+            return retenue
+        except Exception as erreur:  # noqa: BLE001
+            logger.warning(f"[verite] relance non contrôlée : {erreur!r}")
+            return None
+
     def moteur_a_agi(self) -> bool:
         return une_action_a_reussi(self.moteur)
 
@@ -990,7 +1252,7 @@ class VerificateurDeReplique:
             return False
 
     def _reglages(self) -> Any:
-        return getattr(self.agent, "reglages", None) or getattr(self.moteur, "reglages_appel", None) or {}
+        return reglages_de_la_garde(self.moteur, self.agent)
 
     def _chiffre_sans_source(self, texte: str, messages: Any, cle: str, raison: str, consigne: str) -> Retenue | None:
         if not chiffres.allumee(self._reglages(), cle):
@@ -1060,6 +1322,9 @@ class VerificateurDeFin(VerificateurDeReplique):
     def controler_avant_outil(self, texte: str, messages: Any = None) -> Retenue | None:
         return None
 
+    def controler_la_relance(self, texte: str, messages: Any = None) -> Retenue | None:
+        return None
+
 
 def etape_qui_ecrit(moteur: Any, actions: Any, etape_du_fond: bool) -> bool:
     """Lot 11 (F-2, revue 1) : l'étape écrit-elle quelque chose ? Elle confie le travail au fond, ou elle porte une
@@ -1105,8 +1370,23 @@ def brancher_la_verite_des_actions(moteur: Any, agent: Any, noeud: Any, offre_un
             setattr(llm, ATTRIBUT_VERITE, VerificateurDeFin(moteur, agent) if fin else None)
             return False
         actif = case_de_l_etape(noeud, bool(offre_une_action))
-        setattr(llm, ATTRIBUT_VERITE, VerificateurDeReplique(moteur, agent) if actif else None)
-        return actif
+        # Une étape qui n'écrit pas (la finalisation d'un spécialiste : l'outil qui enregistre n'y remplit aucun champ de la fiche) n'était pas
+        # contrôlée du tout : « c'est enregistré, douze euros » passait. Les gardes de chiffres allumées sur l'appel la branchent, sauf case décochée.
+        # SA-49 (M115) : une étape qui n'écrit pas mais DÉCLARE son action (le message laissé à l'équipe) est contrôlée de même, sans dates ni jours.
+        from api.services.workflow.action_non_aboutie import action_attendue
+
+        par_les_chiffres = (
+            not actif
+            and getattr(noeud, "verite_des_actions", None) is not False
+            and (gardes_de_chiffres_allumees(moteur, agent) or action_attendue(moteur) is not None)
+        )
+        base = VerificateurDeReplique(moteur, agent, par_les_chiffres) if actif or par_les_chiffres else None
+        # Chantier Partie 1, lot 6 : une étape qui montre la fiche a son propre contrôle de la phrase libre (B12, critères structurels) ;
+        # toute autre étape garde le contrôle d'avant, tel quel.
+        from api.services.workflow.parole_de_la_fiche import VerificateurDeLaFiche
+
+        setattr(llm, ATTRIBUT_VERITE, VerificateurDeLaFiche(moteur, base) if base is not None else None)
+        return actif or par_les_chiffres
     except Exception as erreur:  # noqa: BLE001
         logger.warning(f"[verite] contrôle des répliques non branché : {erreur!r}")
         return False

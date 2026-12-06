@@ -30,13 +30,24 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import inspect
+from functools import partial
+import json
+import re
 import time
+from types import SimpleNamespace
 from typing import Any
 
 from loguru import logger
 
 # L'attribut du service où le moteur pose la phrase de repli de son agent (``brancher_les_phrases``).
 ATTRIBUT_PHRASE_DE_REPLI = "mark_phrase_de_repli"
+
+
+def phrase_de_repli_par_defaut() -> str:
+    """La phrase « la réponse du modèle est perdue » du catalogue : la seule valeur écrite pour cette phrase, lue quand le réglage de l'agent manque. ⛔ Ne lève jamais à la place du service."""
+    from api.services.phrases.catalogue import MOTIFS, REPONSE_PERDUE
+
+    return MOTIFS[REPONSE_PERDUE].variantes_defaut[0]
 
 
 def phrase_de_repli(service: Any) -> str | None:
@@ -53,6 +64,29 @@ def phrase_de_repli(service: Any) -> str | None:
     except Exception as erreur:  # noqa: BLE001
         logger.warning(f"[cerveau] phrase de repli illisible : {erreur!r}")
         return None
+
+
+def dernier_message_est_un_resultat_a_reprendre(messages: Any) -> bool:
+    """SA-33 (appel 2557) : le DERNIER message est un résultat d'outil qui propose un texte (``texte_a_dire``, ``suggestion``, au premier niveau ou dans ``data``) ou qui porte une ``consigne`` au modèle :
+    la personne attend alors la réponse de l'agent, comme après sa propre réplique, et un flux muet du modèle est relancé. Lot 8d (décision d'Evan 25/11 8 h 45, « le
+    modèle parle, jamais le code ») : ce texte n'est plus JAMAIS dit par le code ; il ne sert qu'à savoir que le modèle doit parler (relance, puis phrase réglée). Faux
+    pour un texte déjà dit par le code (W17 : le silence du modèle y est la bonne réponse). ⛔ Ne lève jamais."""
+    try:
+        from api.services.outils_mark.pour_la_voix import CLE_DEJA_DIT, CLE_SUGGESTION, CLE_TEXTE_A_DIRE
+
+        dicts = [m for m in (messages or []) if isinstance(m, dict)]
+        if not dicts or dicts[-1].get("role") != "tool":
+            return False
+        contenu = dicts[-1].get("content")
+        resultat = json.loads(contenu) if isinstance(contenu, str) else contenu
+        if not isinstance(resultat, dict) or resultat.get(CLE_DEJA_DIT):
+            return False
+        donnees = resultat.get("data") if isinstance(resultat.get("data"), dict) else {}
+        propose = any(isinstance(t, str) and t.strip() for t in (resultat.get(CLE_TEXTE_A_DIRE), resultat.get(CLE_SUGGESTION), donnees.get(CLE_SUGGESTION)))
+        # Reprise R2 (8d) : un résultat qui porte une consigne au modèle (échec répété, confirmation trop tôt, plafond) attend aussi sa réponse, sans texte à dire.
+        return propose or (isinstance(resultat.get("consigne"), str) and bool(resultat["consigne"].strip()))
+    except Exception:  # noqa: BLE001 -- un résultat illisible ne propose rien
+        return False
 
 
 def _delta(morceau: Any) -> Any:
@@ -329,6 +363,26 @@ def noter_un_outil_de_passation(service: Any, nom: str) -> None:
         pass
 
 
+# P5 (lot 19 bis) : la fiche d'un connecteur aux arguments illisibles n'est pas exécutée comme ``{}`` (une fiche vide ne dit rien) : elle arrive marquée, la porte la refuse
+# (``arguments_illisibles``, un refus de LA FICHE) et le modèle repasse ; au bout des passes, le code relance le modèle avec le fait (C5), puis dit la suite réglée déjà posée ou la phrase réglée (P3). Jamais un tour muet.
+ATTRIBUT_NOMS_DES_FICHES = "mark_noms_des_fiches"
+ARGUMENTS_D_UNE_FICHE_ILLISIBLE = '{"arguments_illisibles": true}'
+
+
+def noter_un_outil_de_fiche(service: Any, nom: str) -> None:
+    """Le moteur dit au cerveau que ``nom`` est l'outil de fiche d'un connecteur. ⛔ Ne lève jamais."""
+    try:
+        if service is None or not nom:
+            return
+        noms = getattr(service, ATTRIBUT_NOMS_DES_FICHES, None)
+        if not isinstance(noms, set):
+            noms = set()
+            setattr(service, ATTRIBUT_NOMS_DES_FICHES, noms)
+        noms.add(nom)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _appel_du_morceau(morceau: Any) -> Any:
     delta = _delta(morceau)
     appels = getattr(delta, "tool_calls", None) if delta is not None else None
@@ -344,6 +398,119 @@ def _est_lisible(arguments: str) -> bool:
         return False
 
 
+# --- Chantier Partie 1, lot 6 : aucune balise dite (appel 4 du chantier : « <thought > » sorti dans la phrase dite) ------------------------------
+
+LONGUEUR_MAX_D_UNE_BALISE = 40  # la borne de ``barriere_des_chiffres.sans_balisage`` (B10 point 4) : au-delà, « < » n'ouvrait pas une balise
+
+
+class SansBalise:
+    """Le texte du modèle sans balise (« <thought> », « </b> ») : rien de ce qui n'est pas une phrase ne sort (B10 point 4, la règle que
+    ``sans_balisage`` applique déjà aux textes du code et à ``a_dire``). Filtre de flux : un « < » retient le texte qui suit jusqu'à « > » (la
+    balise est retirée) ou jusqu'à ``LONGUEUR_MAX_D_UNE_BALISE`` caractères (rendu tel quel : ce n'était pas une balise) ; les morceaux qui
+    portent une balise ouverte sont tenus jusqu'à ce qu'elle se ferme, l'ordre est gardé, les appels d'outil passent intacts. Seule la balise est
+    retirée, jamais le texte qui l'entoure. ⛔ Ne lève jamais à la place du service : une erreur rend le flux tel quel."""
+
+    def __init__(self, flux: Any):
+        self._flux = flux
+
+    def __aiter__(self):
+        return self._parcourir()
+
+    async def _parcourir(self):
+        ouverte = ""  # la balise en cours de lecture (« <thou… »), vide hors d'une balise
+        tenus: list[Any] = []  # les morceaux qui portent la balise ouverte
+        async for morceau in self._flux:
+            delta = _delta(morceau)
+            texte = getattr(delta, "content", None) if delta is not None else None
+            if not isinstance(texte, str) or not texte:
+                if ouverte:
+                    tenus.append(morceau)
+                else:
+                    yield morceau
+                continue
+            rendu = []
+            for c in texte:
+                if ouverte:
+                    ouverte += c
+                    if c == ">":
+                        ouverte = ""  # une balise entière : retirée
+                    elif len(ouverte) > LONGUEUR_MAX_D_UNE_BALISE + 1:
+                        rendu.append(ouverte)
+                        ouverte = ""
+                elif c == "<":
+                    ouverte = "<"
+                else:
+                    rendu.append(c)
+            try:
+                delta.content = "".join(rendu)
+            except Exception:  # noqa: BLE001 -- un morceau en lecture seule : rendu tel quel
+                pass
+            tenus.append(morceau)
+            if not ouverte:
+                for tenu in tenus:
+                    yield tenu
+                tenus = []
+        if tenus:
+            if ouverte:
+                # le flux finit sur un « < » jamais refermé : ce n'était pas une balise, il est rendu
+                dernier = next((m for m in reversed(tenus) if isinstance(getattr(_delta(m), "content", None), str)), None)
+                if dernier is not None:
+                    try:
+                        _delta(dernier).content += ouverte
+                    except Exception:  # noqa: BLE001
+                        pass
+            for tenu in tenus:
+                yield tenu
+
+    async def close(self):
+        fermer = getattr(self._flux, "close", None) or getattr(self._flux, "aclose", None)
+        if fermer is not None:
+            await fermer()
+
+
+class SansPhraseAvecLaPassation:
+    """[.mark] Lot 20 (relecture, D-C : n7, H1, H4) : une réponse qui appelle un outil de passation ne dit rien d'elle-même : l'agent qui reçoit parle
+    (« sans un mot de plus »). Avant, l'agent principal disait « Une reine à emporter, c'est noté. Puis-je faire autre chose ? » en passant la main, puis
+    l'agent commande répondait : deux réponses de suite. Sur un agent qui a un outil de passation seulement, la réponse est tenue jusqu'à sa fin (même coût
+    que sur les agents qui portent une action) ; sans passation appelée, les morceaux repartent tels quels, dans leur ordre. Critère sur la forme de la
+    réponse (le nom de l'outil appelé), jamais sur les mots. ⛔ Ne lève jamais à la place du service."""
+
+    def __init__(self, flux: Any, noms):
+        self._flux = flux
+        self._noms = noms
+
+    def __aiter__(self):
+        return self._parcourir()
+
+    async def _parcourir(self):
+        try:
+            noms = set(self._noms() if callable(self._noms) else (self._noms or ()))
+        except Exception:  # noqa: BLE001
+            noms = set()
+        if not noms:
+            async for morceau in self._flux:
+                yield morceau
+            return
+        tenus: list[Any] = []
+        appeles: set[str] = set()
+        async for morceau in self._flux:
+            tenus.append(morceau)
+            delta = _delta(morceau)
+            for appel in (getattr(delta, "tool_calls", None) or []) if delta is not None else []:
+                nom = getattr(getattr(appel, "function", None), "name", None)
+                if nom:
+                    appeles.add(nom)
+        if not (appeles & noms):
+            for morceau in tenus:
+                yield morceau
+            return
+        for morceau in tenus:
+            delta = _delta(morceau)
+            if delta is not None and getattr(delta, "content", None) and not getattr(delta, "tool_calls", None):
+                continue  # le texte dit avec la passation : jamais dit
+            yield morceau
+
+
 class ArgumentsLisibles:
     """Pipecat jette un appel d'outil dont les arguments ne se lisent pas (``services/openai/base_llm.py``,
     « Failed to parse function call arguments »). Pour un OUTIL DE PASSATION, l'appelant a bien demandé la
@@ -355,16 +522,18 @@ class ArgumentsLisibles:
     ne lit pas) désactive la correction : le flux passe sans changement. Sans outil de passation connu,
     le flux passe tel quel."""
 
-    def __init__(self, flux: Any, noms):
+    def __init__(self, flux: Any, noms, fiches=None):
         self._flux = flux
         self._noms = noms
+        self._fiches = fiches  # P5 : les noms des outils de fiche d'un connecteur (arguments illisibles = fiche marquée, refusée par la porte)
 
     def __aiter__(self):
         return self._parcourir()
 
     async def _parcourir(self):
         noms = set(self._noms() if callable(self._noms) else (self._noms or ()))
-        if not noms:
+        fiches = set(self._fiches() if callable(self._fiches) else (self._fiches or ()))
+        if not noms and not fiches:
             async for morceau in self._flux:
                 yield morceau
             return
@@ -390,14 +559,14 @@ class ArgumentsLisibles:
         if not tenus:
             return
         try:
-            tenus = self._corriger(tenus, noms)
+            tenus = self._corriger(tenus, noms, fiches)
         except Exception as erreur:  # noqa: BLE001 -- jamais à la place du flux
             logger.warning(f"[cerveau] arguments d'appel non corrigés : {erreur!r}")
         for tenu in tenus:
             yield tenu
 
     @staticmethod
-    def _corriger(tenus: list[Any], noms: set) -> list[Any]:
+    def _corriger(tenus: list[Any], noms: set, fiches: set = frozenset()) -> list[Any]:
         par_index: dict[int, dict] = {}
         for morceau in tenus:
             appel = _appel_du_morceau(morceau)
@@ -412,8 +581,9 @@ class ArgumentsLisibles:
         a_vider = {
             i
             for i, e in par_index.items()
-            if e["nom"] in noms and e["arguments"].strip() and not _est_lisible(e["arguments"])
+            if (e["nom"] in noms or e["nom"] in fiches) and e["arguments"].strip() and not _est_lisible(e["arguments"])
         }
+        marques = {i for i in a_vider if par_index[i]["nom"] in fiches and par_index[i]["nom"] not in noms}
         if not a_vider:
             return tenus
         logger.warning(
@@ -430,7 +600,7 @@ class ArgumentsLisibles:
             copie = morceau.model_copy(deep=True)
             fonction = _appel_du_morceau(copie).function
             if fonction is not None:
-                fonction.arguments = "{}" if index not in vus else ""
+                fonction.arguments = (ARGUMENTS_D_UNE_FICHE_ILLISIBLE if index in marques else "{}") if index not in vus else ""
             vus.add(index)
             corriges.append(copie)
         return corriges
@@ -449,24 +619,68 @@ ATTRIBUT_VERITE = "mark_verite_des_actions"
 ATTRIBUT_DECLENCHEUR = "mark_declencheur"
 
 
+def phrase_de_repli_reglee(service: Any) -> str:
+    """Lot 7b, ligne 29 : la phrase réglée de l'agent (le diseur de phrases, posée sur ``service`` par ``garde_modele.poser_la_reponse_perdue``) ; la valeur du catalogue seulement quand
+    le réglage manque, avec une ligne au journal. ⛔ Ne lève jamais."""
+    phrase = phrase_de_repli(service)
+    if phrase:
+        return phrase
+    logger.warning("[cerveau] phrase de repli réglée absente : la phrase du catalogue est dite")
+    return phrase_de_repli_par_defaut()
+
+
 class RepliqueVerifiee:
     """Le flux du cerveau, tenu jusqu'à sa fin quand l'étape offre un outil d'action (case « vérité des actions »).
 
     - un flux qui porte un appel d'outil passe tel quel, dans son ordre ;
     - une réplique de texte seul est contrôlée (``controler(texte)`` rend ``None`` ou une retenue) ; sans retenue,
       elle passe telle quelle ;
-    - retenue : le modèle est relancé UNE fois, sans flux, avec la consigne de la retenue (``relancer(retenue)``) ;
-      la relance est rendue telle quelle, quoi qu'elle dise. Relance vide ou en erreur : la réplique d'origine passe.
+    - retenue : le modèle est relancé UNE fois, sans flux, avec la consigne de la retenue (``relancer(retenue)``) ; une relance retenue à son tour avec le fait à redonner
+      est relancée au plus UNE fois encore (la relance du fait). Sinon, ou sans réponse : le texte que porte la retenue, la suite réglée déjà posée ou la phrase réglée de l'agent (P3) ;
+      jamais la réplique retenue, jamais un tour muet (une retenue sans consigne ni appel exigé n'a pas de requête de plus : elle va droit à la phrase du code).
+    - SA-36 (M87) : une retenue qui porte un texte à dire à la place (``a_dire``) est remplacée par lui, sans relance ; une relance
+      qui affirme comme fait ce qu'aucun outil du tour n'a fait (``controler_la_relance``) est remplacée de même.
 
     Coût : la réplique part à la fin de la génération, non au premier morceau (étapes qui offrent une action
     seulement). ⛔ Ne lève jamais à la place du service."""
 
-    def __init__(self, flux: Any, controler, relancer, controler_avant_outil=None):
+    def __init__(self, flux: Any, controler, relancer, controler_avant_outil=None, controler_la_relance=None, controler_le_silence=None, phrase_reglee=None):
         self._flux = flux
+        # Lot 7b (ligne 29) : la phrase réglée de l'agent, dite quand rien d'autre ne remplace la réplique retenue (``None`` : la phrase du catalogue, avec une ligne au journal).
+        self._phrase_reglee = phrase_reglee
+        # Point de contrôle du lot 7 : un flux fini sans texte ni appel (relance comprise) ; ``None`` : rendu tel quel, comme avant.
+        self._silence = controler_le_silence
         self._controler = controler
         self._relancer = relancer
         # Lot 24 : le texte dit avant un appel d'outil (``None`` : jamais contrôlé, comme avant).
         self._avant_outil = controler_avant_outil
+        # SA-36 (M87) : la relance, contrôlée sur un seul point (une retenue qui a un texte à dire à la place). ``None`` : rendue telle quelle.
+        self._controler_la_relance = controler_la_relance
+
+    @staticmethod
+    def _a_dire(texte: str, usage: Any) -> list[Any]:
+        """SA-36 (M87) : le texte dit à la place de la réplique retenue, en morceaux de flux (compte de jetons gardé)."""
+        message = SimpleNamespace(content=texte, tool_calls=None)
+        return en_morceaux(SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")]), usage)
+
+    @staticmethod
+    def _relance_appelle(reprise: Any, outil: str) -> bool:
+        """SA-49 : la réponse de la relance appelle-t-elle ``outil`` ? ⛔ Ne lève jamais (``False`` dans le doute)."""
+        try:
+            choix = (getattr(reprise, "choices", None) or [None])[0]
+            appels = getattr(getattr(choix, "message", None), "tool_calls", None) or []
+            return any(getattr(getattr(a, "function", None), "name", None) == outil for a in appels)
+        except Exception:  # noqa: BLE001
+            return False
+
+    @staticmethod
+    def _appel_du_code(outil: str, usage: Any) -> list[Any]:
+        """SA-49 : l'appel de ``outil`` sans arguments, en morceaux de flux, comme si le modèle l'avait fait (Pipecat l'exécute)."""
+        import uuid
+
+        appel = SimpleNamespace(id=f"mark-{uuid.uuid4().hex[:16]}", function=SimpleNamespace(name=outil, arguments="{}"))
+        message = SimpleNamespace(content=None, tool_calls=[appel])
+        return en_morceaux(SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="tool_calls")]), usage)
 
     def __aiter__(self):
         return self._parcourir()
@@ -487,7 +701,12 @@ class RepliqueVerifiee:
                 if getattr(delta, "content", None):
                     texte.append(delta.content)
         retenue = None
-        if not appel and texte:
+        if not appel and not texte and self._silence is not None:
+            try:
+                retenue = self._silence()
+            except Exception as erreur:  # noqa: BLE001
+                logger.warning(f"[cerveau] silence non contrôlé : {erreur!r}")
+        elif not appel and texte:
             try:
                 retenue = self._controler("".join(texte))
                 if inspect.isawaitable(retenue):
@@ -501,23 +720,265 @@ class RepliqueVerifiee:
                     retenue = await retenue
             except Exception as erreur:  # noqa: BLE001
                 logger.warning(f"[cerveau] texte avant l'outil non contrôlé : {erreur!r}")
+        async for morceau in self._relancer_sans_lever(retenue, appel, tenus, usage):
+            yield morceau
+
+    async def _relancer_sans_lever(self, retenue, appel, tenus, usage, du_fait=False):
+        """Ce que rend la réplique quand elle est retenue : relancée UNE fois, et si cette relance est retenue à son tour avec une consigne (le fait, C5), relancée UNE fois encore (``du_fait``, la
+        même méthode, appelée par elle-même : une seule façon de relancer, un seul ``except`` qui ne laisse jamais une erreur sortir à la place du service). Chemin direct, sans requête : une retenue
+        qui porte son texte, ou n'a ni consigne ni outil (``_rien_a_relancer``, dont la retenue vide du silence en erreur sur la fiche, T1) va à ``_dire_sans_relancer``. ⛔ Ne lève jamais."""
         if retenue is not None:
+            if self._rien_a_relancer(retenue):
+                async for morceau in self._dire_sans_relancer(retenue, appel, tenus, usage):
+                    yield morceau
+                return
             reprise = None
             try:
                 reprise = await self._relancer(retenue)
             except Exception as erreur:  # noqa: BLE001 -- jamais à la place du service
                 logger.warning(f"[cerveau] relance de la réplique retenue en échec : {erreur!r}")
-            if reprise is not None:
-                morceaux = en_morceaux(reprise, usage)
-                if any(porte_quelque_chose(m) for m in morceaux):
-                    logger.warning(
-                        f"[cerveau] réplique retenue ({getattr(retenue, 'raison', '?')}) : réponse rendue par la relance"
-                    )
-                    for morceau in morceaux:
-                        yield morceau
-                    return
+            outil_du_code = getattr(retenue, "outil", None) if getattr(retenue, "appel_par_le_code", False) else None
+            if outil_du_code and not self._relance_appelle(reprise, outil_du_code):
+                # SA-49 (M115, appel 2599) : la relance avec l'appel obligatoire a encore rendu du texte (le fournisseur ne tient pas
+                # ``tool_choice``) : le code fait l'appel annoncé, jamais l'annonce fausse.
+                logger.warning(f"[cerveau] réplique retenue ({getattr(retenue, 'raison', '?')}) : l'appel de {outil_du_code} est fait par le code")
+                for morceau in self._appel_du_code(outil_du_code, additionner(usage, getattr(reprise, "usage", None))):
+                    yield morceau
+                return
+            async for morceau in self._rendre_la_relance(retenue, reprise, appel, tenus, usage, du_fait):
+                yield morceau
+            return
         for tenu in tenus:
             yield tenu
+
+    @staticmethod
+    def _rien_a_relancer(retenue) -> bool:
+        """La retenue porte son texte à dire (SA-36), ou n'a ni consigne ni appel exigé (un second silence du tour, C5) : aucune requête de plus."""
+        a_dire = getattr(retenue, "a_dire", None)
+        return bool(isinstance(a_dire, str) and a_dire.strip()) or not (getattr(retenue, "consigne", None) or getattr(retenue, "outil", None))
+
+    async def _dire_sans_relancer(self, retenue, appel, tenus, usage):
+        """Le texte de la retenue, dit sans relance (SA-36 : la question du dernier outil) ; sans texte, la phrase du code : la suite réglée ou la phrase réglée (P3), jamais un tour muet."""
+        a_dire = getattr(retenue, "a_dire", None)
+        if isinstance(a_dire, str) and a_dire.strip():
+            logger.warning(f"[cerveau] réplique retenue ({getattr(retenue, 'raison', '?')}) : remplacée par le texte de l'outil")
+            for morceau in self._a_dire(a_dire.strip(), usage):
+                yield morceau
+            return
+        async for morceau in self._sans_reponse_de_la_relance(retenue, appel, tenus, usage):
+            yield morceau
+
+    async def _rendre_la_relance(self, retenue, reprise, appel, tenus, usage, du_fait):
+        """La réponse de la relance, dite telle quelle ; retenue à son tour avec le fait à redonner, la méthode de relance est rappelée UNE fois (``du_fait``) ; sans réponse : la suite réglée ou la phrase réglée (P3)."""
+        if reprise is not None:
+            morceaux, encore = await self._morceaux_de_la_relance(reprise, usage, du_fait)
+            if encore is not None:
+                async for morceau in self._relancer_sans_lever(encore, appel, tenus, usage, du_fait=True):
+                    yield morceau
+                return
+            if any(porte_quelque_chose(m) for m in morceaux):
+                logger.warning(
+                    f"[cerveau] réplique retenue ({getattr(retenue, 'raison', '?')}) : réponse rendue par la relance"
+                )
+                for morceau in morceaux:
+                    yield morceau
+                return
+        async for morceau in self._sans_reponse_de_la_relance(retenue, appel, tenus, usage):
+            yield morceau
+
+    async def _sans_reponse_de_la_relance(self, retenue, appel, tenus, usage):
+        """La relance a échoué ou n'a rien rendu : la réplique retenue n'est jamais dite telle quelle (la suite réglée ou la phrase réglée la remplace)."""
+        # D26 (note de Pierre du 20/11, point 4) : la relance a échoué (429, délai) ou n'a rien rendu : la réplique retenue n'est JAMAIS dite
+        # telle quelle ; la suite réglée déjà posée, sinon la phrase réglée de l'agent la remplace (jamais un refus, une question ni un fait accompli composés par le code ; R1 de C6)
+        logger.warning(f"[cerveau] réplique retenue ({getattr(retenue, 'raison', '?')}) : relance sans réponse, phrase du code")
+        if appel:
+            # le texte retenu précédait un appel d'outil : l'appel part, le texte jamais (l'outil rend ce qui se dit)
+            for tenu in tenus:
+                if getattr(_delta(tenu), "tool_calls", None) or getattr(tenu, "usage", None) is not None:
+                    yield tenu
+            return
+        for morceau in self._a_dire(self._phrase_du_code(), usage):
+            yield morceau
+
+    def _retenue_de_la_relance(self, morceaux: list[Any]) -> Any:
+        """SA-36 (M87) : la réponse de la relance, contrôlée sur un seul point (une retenue qui a un texte à dire à la place, ou une consigne). ``None`` : rendue telle quelle."""
+        if self._controler_la_relance is None or not any(porte_quelque_chose(m) for m in morceaux):
+            return None
+        texte_repris = "".join(getattr(_delta(m), "content", None) or "" for m in morceaux if _delta(m) is not None)
+        appel_repris = any(getattr(_delta(m), "tool_calls", None) for m in morceaux if _delta(m) is not None)
+        if not texte_repris or appel_repris:
+            return None
+        return self._controler_la_relance(texte_repris)  # ``controler_la_relance`` ne lève jamais (contrat du contrôle de la fiche)
+
+    async def _morceaux_de_la_relance(self, reprise: Any, usage: Any, du_fait: bool = False) -> tuple[list[Any], Any]:
+        """La réponse de la relance, rendue telle quelle ; retenue à son tour (D26), elle n'est jamais dite : le texte que la retenue porte, sinon (C5, décision d'Evan 25/11 8 h 45) la retenue
+        elle-même, à relancer UNE fois avec le fait (``du_fait`` : déjà fait, plus de relance), sinon la phrase du code (la suite réglée, ou la phrase réglée de l'agent). Rend ``(morceaux, retenue à relancer)``."""
+        morceaux = en_morceaux(reprise, usage)
+        seconde = self._retenue_de_la_relance(morceaux)
+        if seconde is None:
+            return morceaux, None
+        usage_d_ici = additionner(usage, getattr(reprise, "usage", None))
+        a_dire = getattr(seconde, "a_dire", None)
+        if isinstance(a_dire, str) and a_dire.strip():
+            logger.warning(f"[cerveau] relance retenue ({getattr(seconde, 'raison', '?')}) : remplacée par le texte du code")
+            return self._a_dire(a_dire.strip(), usage_d_ici), None
+        if not du_fait and getattr(seconde, "consigne", None):
+            return morceaux, seconde
+        logger.warning(f"[cerveau] relance retenue ({getattr(seconde, 'raison', '?')}) : remplacée par la phrase du code")
+        return self._a_dire(self._phrase_du_code(), usage_d_ici), None
+
+    def _phrase_du_code(self) -> str:
+        """Ce que dit le code quand une réplique retenue n'a pas de remplaçant et que la relance a échoué (C5, décision d'Evan 25/11 8 h 45) : la suite réglée déjà posée
+        (motifs de ``PHRASES_DU_CODE``, reprise R1 de C6), sinon la phrase réglée « pas compris » de l'agent (P3). Jamais le refus, la question ni le fait accompli composés par le code."""
+        if self._silence is not None:
+            try:
+                repli = getattr(self._silence(sans_relance=True), "a_dire", None)
+                if isinstance(repli, str) and repli.strip():
+                    return repli.strip()
+            except Exception as erreur:  # noqa: BLE001
+                logger.warning(f"[cerveau] repli non lu : {erreur!r}")
+        if self._phrase_reglee is not None:
+            return self._phrase_reglee()
+        logger.warning("[cerveau] phrase de repli réglée absente : la phrase du catalogue est dite")
+        return phrase_de_repli_par_defaut()
+
+    async def close(self):
+        fermer = getattr(self._flux, "close", None) or getattr(self._flux, "aclose", None)
+        if fermer is not None:
+            await fermer()
+
+
+# --- SA-38 (M89, appel 2574) : la réplique du modèle ne redit pas ce que le code vient de dire ------------------------------
+
+
+def phrases_dites_par_le_code(service: Any, messages: Any) -> set[str]:
+    """Les empreintes des phrases que le code a dites dans le tour en cours de la personne : le registre du moteur (posé sur le service,
+    ``pour_la_voix.noter_dit_par_le_code``), et, dans les messages depuis la dernière réplique de la personne, chaque réplique de l'agent
+    (au clavier, le texte du code y entre aussitôt ; M111 : celle que le modèle a dite avant un appel d'outil compte aussi). ⛔ Ne lève jamais."""
+    try:
+        from api.services.outils_mark.pour_la_voix import (
+            ATTRIBUT_LECTEUR_DU_SERVICE,
+            empreinte_de_phrase,
+            phrases_de,
+        )
+
+        textes: list[str] = []
+        lire = getattr(service, ATTRIBUT_LECTEUR_DU_SERVICE, None)
+        if callable(lire):
+            textes += [t for t in (lire() or []) if isinstance(t, str)]
+        dicts = [m for m in (messages or []) if isinstance(m, dict)]
+        debut = max((i for i, m in enumerate(dicts) if m.get("role") == "user"), default=-1) + 1
+        for message in dicts[debut:]:
+            role, contenu = message.get("role"), message.get("content")
+            if role == "assistant" and isinstance(contenu, str) and contenu.strip():
+                # M111 (appel 2594) : une réplique de l'agent déjà dite dans ce tour (avant un appel d'outil) ne se redit pas non plus
+                # après le résultat ; avant, seule la réplique qui suivait un texte « déjà dit par le code » comptait.
+                textes.append(contenu)
+        empreintes = {empreinte_de_phrase(p) for t in textes for p in phrases_de(t)}
+        empreintes.discard("")
+        return empreintes
+    except Exception as erreur:  # noqa: BLE001
+        logger.warning(f"[cerveau] phrases du code non lues : {erreur!r}")
+        return set()
+
+
+# Une fin de phrase sûre au fil du flux : la ponctuation suivie d'un blanc (en fin de morceau, la phrase peut encore continuer).
+_FIN_SURE = re.compile(r"[.!?…][\"'»\)]?\s+")
+
+
+class SansRediteDuCode:
+    """Le flux du cerveau, dont la réplique qui RECOMMENCE par une ou plusieurs phrases déjà dites par le code dans ce tour en est
+    retirée (le reste passe : « Votre commande est enregistrée … Puis-je faire autre chose ? » rend « Puis-je faire autre chose ? »).
+
+    Seul le début de la réplique est tenu, le temps de savoir : dès qu'une phrase ne fait pas partie de ce que le code a dit, tout repart
+    tel quel. Sans phrase du code dans ce tour, le flux passe octet pour octet. Un appel d'outil arrivé avant tout texte passe aussitôt.
+    Réplique entièrement redite : l'agent se tait (le code vient de parler). ⛔ Ne lève jamais à la place du service."""
+
+    def __init__(self, flux: Any, phrases: set[str]):
+        self._flux = flux
+        self._phrases = phrases
+
+    def __aiter__(self):
+        return self._parcourir()
+
+    def _retirer(self, texte: str, fin: bool) -> tuple[str, bool, int]:
+        """(texte restant, décidé, phrases retirées)."""
+        from api.services.outils_mark.pour_la_voix import empreinte_de_phrase
+
+        retirees = 0
+        while True:
+            debut = len(texte) - len(texte.lstrip())
+            coupe = _FIN_SURE.search(texte, debut)
+            if coupe is None:
+                reste = texte.strip()
+                empreinte = empreinte_de_phrase(reste)
+                if fin:
+                    if empreinte and empreinte in self._phrases:
+                        return "", True, retirees + 1
+                    return texte, True, retirees
+                if not empreinte or any(p.startswith(empreinte) for p in self._phrases):
+                    return texte, False, retirees  # encore possible : on attend la suite
+                return texte, True, retirees
+            phrase = texte[debut : coupe.end()]
+            if empreinte_de_phrase(phrase) not in self._phrases:
+                return texte, True, retirees
+            texte = texte[coupe.end() :]
+            retirees += 1
+
+    async def _parcourir(self):
+        if not self._phrases:
+            async for morceau in self._flux:
+                yield morceau
+            return
+        modele = None  # le premier morceau de texte, pour rendre le reste sous sa forme
+        texte = ""
+        tenus: list[Any] = []  # les morceaux sans texte arrivés après le premier texte
+        originaux: list[Any] = []  # tout ce qui est tenu, dans l'ordre : rendu tel quel si rien n'est retiré
+        retirees = 0
+        decide = False
+
+        def rendre(reste: str) -> list[Any]:
+            if not retirees:
+                return originaux
+            sortie = []
+            if reste and modele is not None:
+                copie = modele.model_copy(deep=True)
+                copie.choices[0].delta.content = reste
+                sortie.append(copie)
+            return sortie + tenus
+
+        async for morceau in self._flux:
+            if decide:
+                yield morceau
+                continue
+            delta = _delta(morceau)
+            contenu = getattr(delta, "content", None) if delta is not None else None
+            if not contenu:
+                if modele is None:
+                    yield morceau
+                else:
+                    tenus.append(morceau)
+                    originaux.append(morceau)
+                continue
+            if modele is None:
+                modele = morceau
+            originaux.append(morceau)
+            texte += contenu
+            texte, decide, n = self._retirer(texte, fin=False)
+            retirees += n
+            if decide:
+                if retirees:
+                    logger.info(f"[cerveau] {retirees} phrase(s) déjà dite(s) par le code retirée(s) de la réplique")
+                for sortie in rendre(texte):
+                    yield sortie
+        if decide:
+            return
+        texte, _, n = self._retirer(texte, fin=True)
+        retirees += n
+        if retirees:
+            logger.info(f"[cerveau] {retirees} phrase(s) déjà dite(s) par le code retirée(s) de la réplique")
+        for sortie in rendre(texte.strip() if retirees else texte):
+            yield sortie
 
     async def close(self):
         fermer = getattr(self._flux, "close", None) or getattr(self._flux, "aclose", None)
@@ -611,9 +1072,16 @@ class RepriseSansFluxMixin:
             messages = [
                 m for m in (getattr(context, "messages", None) or []) if isinstance(m, dict)
             ]
-            return bool(messages) and messages[-1].get("role") == "user"
+            # SA-33 (appel 2557) : après un résultat d'outil, la personne attend aussi (le texte de l'outil n'est plus dit, lot 8d).
+            return bool(messages) and (
+                messages[-1].get("role") == "user" or dernier_message_est_un_resultat_a_reprendre(messages)
+            )
 
-        repris = FluxRepris(flux, relancer, l_appelant_attend, lambda: phrase_de_repli(self))
+        def texte_de_repli() -> str | None:
+            # Lot 8d : à défaut de relance, la phrase réglée « réponse perdue », jamais le texte d'un outil.
+            return phrase_de_repli(self)
+
+        repris = FluxRepris(flux, relancer, l_appelant_attend, texte_de_repli)
         # Lot 5 (K7) : seulement sur une étape qui offre un outil d'action (case allumée) ; sinon le flux est
         # celui d'avant, octet pour octet.
         verificateur = getattr(self, ATTRIBUT_VERITE, None)
@@ -642,8 +1110,19 @@ class RepriseSansFluxMixin:
             avant_outil = None
             if verificateur is not None and hasattr(verificateur, "controler_avant_outil"):
                 avant_outil = lambda texte: verificateur.controler_avant_outil(texte, messages)  # noqa: E731
-            repris = RepliqueVerifiee(repris, controle, relancer_la_replique, avant_outil)
+            la_relance = None
+            if verificateur is not None and hasattr(verificateur, "controler_la_relance"):
+                la_relance = lambda texte: verificateur.controler_la_relance(texte, messages)  # noqa: E731
+            le_silence = None
+            if verificateur is not None and hasattr(verificateur, "controler_le_silence"):
+                le_silence = partial(verificateur.controler_le_silence, messages)  # ``sans_relance`` s'y ajoute à l'appel
+            repris = RepliqueVerifiee(repris, controle, relancer_la_replique, avant_outil, la_relance, le_silence, lambda: phrase_de_repli_reglee(self))
+        # SA-38 (M89) : en dernier, sur ce que l'agent dirait vraiment (relances comprises) ; sans phrase du code dans ce tour, rien.
+        dites = phrases_dites_par_le_code(self, getattr(context, "messages", None))
+        if dites:
+            repris = SansRediteDuCode(repris, dites)
         return ArgumentsLisibles(
-            repris,
+            SansPhraseAvecLaPassation(SansBalise(repris), lambda: getattr(self, ATTRIBUT_NOMS_DE_PASSATION, None) or ()),
             lambda: getattr(self, ATTRIBUT_NOMS_DE_PASSATION, None) or (),
+            lambda: getattr(self, ATTRIBUT_NOMS_DES_FICHES, None) or (),
         )

@@ -165,6 +165,9 @@ REGLES: tuple[Regle, ...] = (
     # (l'Employé la pose aussi : le portail décide de qui, la clé de l'organisation fait le geste). L'établissement est relu contre la base de l'organisation.
     _r({"GET"}, r"^/restauration/etablissements/\{etablissement_id\}/temps$", P("conversations.voir")),
     _r({"PUT"}, r"^/restauration/etablissements/\{etablissement_id\}/temps$", PORTAIL),
+    # Chantier Partie 1, lot 8 (E29) : les règles de la carte que l'agent ne sait pas appliquer, à préciser au portail. Lire = voir les conversations ; l'établissement est
+    # relu contre la base de l'organisation (404 sinon).
+    _r({"GET"}, r"^/restauration/etablissements/\{etablissement_id\}/signalements-de-carte$", P("conversations.voir")),
     # Module Restauration, lot 9 : la liaison à la caisse. « Brancher ma caisse » et poser une rupture = l'écriture du portail ; lire la fiche = voir les conversations.
     # L'établissement est relu contre la base de l'organisation (404 sinon).
     _r({"POST"}, r"^/restauration/etablissements/\{etablissement_id\}/caisse/brancher$", PORTAIL),
@@ -189,9 +192,9 @@ REGLES: tuple[Regle, ...] = (
     _r({"GET"}, r"^/restauration/module$", P("conversations.voir")),
     _r({"PUT"}, r"^/restauration/module$", P("agents.modifier")),
     _r({"GET"}, r"^/restauration/etablissements/\{etablissement_id\}/(carte|livraison|reglages|historique)$", P("conversations.voir")),
-    _r({"PUT", "POST"}, r"^/restauration/etablissements/\{etablissement_id\}/(carte/(etoile|produit|synonymes|synonymes/relus|import)|livraison/zones|reglages)$", P("agents.modifier")),
+    _r({"PUT", "POST"}, r"^/restauration/etablissements/\{etablissement_id\}/(carte/(etoile|produit|synonymes|synonymes/relus|import)|livraison/zones|reglages|allergenes/(suggestion|verifier-depuis-la-caisse)|allergenes/[^/]+/valider)$", P("agents.modifier")),
     # Module Restauration, lot 13 : les écrans Salle, Remises et Envois du fork (session d'un compte de l'équipe, jamais une clé) : lire = voir les conversations, écrire = modifier un agent.
-    _r({"GET"}, r"^/restauration/etablissements/\{etablissement_id\}/(salle|remises|envois|commandes-recentes)$", P("conversations.voir")),
+    _r({"GET"}, r"^/restauration/etablissements/\{etablissement_id\}/(salle|remises|envois|commandes-recentes|appels/\{appel_id\}/commande)$", P("conversations.voir")),
     # Lot 13 (F14) : le modèle de réglages Restauration d'un agent neuf (la même liste pour tous).
     _r({"GET"}, r"^/restauration/modele-reglages$", P("conversations.voir")),
     _r({"PUT", "POST", "DELETE"}, r"^/restauration/etablissements/\{etablissement_id\}/(salle/(plan|creneaux)|remises(/\{remise_id\}(/etat)?)?|envois|reservations/\{reservation_id\}/statut)$", P("agents.modifier")),
@@ -261,6 +264,20 @@ REGLES: tuple[Regle, ...] = (
     _r({"POST"}, r"^/organizations$", P("clients.creer")),
     # Partie 3, sous-lot 9 (SE-5) : « Nouveau client » installe un client pas à pas ; réservé à l'équipe, jamais par une clé (clients.creer).
     _r(TOUTES, r"^/installations-client(/.*)?$", P("clients.creer")),
+    # Chantier Partie 1, lot 17 : les gabarits. Lire le gabarit et contrôler un formulaire n'écrivent rien ; créer un agent est le geste de
+    # « Nouveau client » ; l'état d'un agent installé (rodage compris) se lit comme ses appels ; la porte se rejoue comme les tests ; la diffusion
+    # se publie (la portée « toutes » exige en plus « gabarits.diffuser_toutes_organisations », contrôlée par le service).
+    _r({"GET"}, r"^/gabarits/agents/\{workflow_id\}$", P("conversations.voir")),
+    _r({"POST"}, r"^/gabarits/agents/\{workflow_id\}/porte$", P("tests.jouer")),
+    _r({"POST"}, r"^/gabarits/agents/\{workflow_id\}/tests/regenerer$", P("tests.jouer")),
+    _r({"POST"}, r"^/gabarits/agents/\{workflow_id\}/appels/\{run_id\}/relu$", P("agents.modifier")),
+    # D2-I4 : « garder ma retouche » modifie l'agent installé comme « relu » : un geste de l'équipe, jamais par une clé d'API.
+    _r({"POST"}, r"^/gabarits/agents/\{workflow_id\}/retouches/\{etape\}/garder$", P("agents.modifier")),
+    _r({"GET"}, r"^/gabarits/\{nom\}$", MEMBRE),
+    _r({"POST"}, r"^/gabarits/\{nom\}/formulaire/controle$", MEMBRE),
+    _r({"POST"}, r"^/gabarits/\{nom\}/agents$", P("clients.creer")),
+    _r({"GET"}, r"^/gabarits/installations/\{installation_id\}$", P("clients.creer")),
+    _r(TOUTES, r"^/gabarits/\{nom\}/diffusions$", P("agents.publier")),
     _r({"GET"}, r"^/organizations$", MEMBRE),
     _r({"PUT"}, r"^/organizations/selected$", MEMBRE),
     _r(ECRITURE, r"^/organizations/(telephony-configs|telephony-providers)(/.*)?$", P("telephonie.gerer")),

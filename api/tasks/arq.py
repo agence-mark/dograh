@@ -65,16 +65,17 @@ from api.services.apres_appel.taches import recapitulatif as recapitulatif_apres
 from api.services.panne.rattrapage import rattrapage_horaire as rattrapage_panne
 from api.services.base_client.synchro import tic_de_synchro
 from api.services.conservation_appels.purge import conservation_de_nuit
-from api.services.restauration.conservation import purge_restauration_de_nuit
-from api.services.restauration.prises.hubrise_reception import NOM_TACHE as HUBRISE_MESSAGE
-from api.services.restauration.prises.hubrise_reception import releve_des_messages_hubrise
-from api.services.restauration.caisse_demo.messages import rendre_les_messages_de_la_caisse_de_demo
-from api.services.restauration.rattrapage import alerte_des_commandes_sans_reponse, rattrapage_des_envois, relecture_de_nuit
-from api.services.restauration.tickets import surveiller_les_tickets
-from api.services.restauration.prises.hubrise_reception import traiter_le_message as traiter_message_hubrise
+from api.services.restauration.appel_et_memoire.conservation import purge_restauration_de_nuit
+from api.services.restauration.caisse.prises.hubrise_reception import NOM_TACHE as HUBRISE_MESSAGE
+from api.services.restauration.caisse.prises.hubrise_reception import releve_des_messages_hubrise
+from api.services.restauration.caisse.caisse_demo.messages import rendre_les_messages_de_la_caisse_de_demo
+from api.services.restauration.caisse.rattrapage import alerte_des_commandes_sans_reponse, rattrapage_des_envois, relecture_de_nuit
+from api.services.restauration.caisse.tickets import surveiller_les_tickets
+from api.services.restauration.caisse.prises.hubrise_reception import traiter_le_message as traiter_message_hubrise
 from api.services.equipe_mark.journal import purge_de_nuit as purge_du_journal_de_l_equipe
 from api.services.alertes_agent.taches import evaluer_les_alertes, rejouer_les_suites_planifiees
 from api.tasks.appel_simule import jouer_serie_simulee
+from api.tasks.installation_gabarit import installer_un_restaurant_en_tache
 from api.tasks.campaign_tasks import (
     process_campaign_batch,
     sync_campaign_source,
@@ -89,7 +90,16 @@ from api.tasks.webhook_delivery import deliver_webhook, sweep_webhook_deliveries
 from api.tasks.workflow_completion import process_workflow_completion
 
 
+async def inscrire_les_modules(ctx: dict) -> None:
+    """[.mark] Lot 8a (75) : l'ouvrier joue lui aussi des appels (séries simulées, clôture des parties au clavier inactives) : ses modules s'inscrivent au démarrage, comme ceux de l'API. Ne rattrape rien :
+    un métier non inscrit (l'allergie) arrête le démarrage plutôt que de se taire."""
+    from api.services.modules import crochets
+
+    crochets.au_demarrage()
+
+
 class WorkerSettings:
+    on_startup = inscrire_les_modules
     functions = [
         run_integrations_post_workflow_run,
         process_workflow_completion,
@@ -104,6 +114,8 @@ class WorkerSettings:
         # [.mark] The after-call chain of a run (chantier l-agent-travaille, L4). Its retries
         # are its own (one job per retried step, spaced), never arq's: max_tries=1.
         func(tache_apres_appel, name=APRES_APPEL, timeout=600, max_tries=1),
+        # [.mark] Partie 1, lot 4: the install of a restaurant from the template, out of the request (resumable, one job per installation).
+        func(installer_un_restaurant_en_tache, timeout=1800, max_tries=3, keep_result=0),  # pas de résultat gardé : le même identifiant de tâche peut repartir après un échec
         # [.mark] Module Restauration, lot 9: a signed message of the till, handled out of the request (replayable, one job per message id).
         func(traiter_message_hubrise, name=HUBRISE_MESSAGE, timeout=120, max_tries=5),
     ]

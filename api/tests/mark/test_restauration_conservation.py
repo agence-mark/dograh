@@ -26,7 +26,7 @@ from api.db.bases_clients import horloge
 from api.db.bases_clients.restauration_carte import importer_carte
 from api.db.bases_clients.restauration_commande import changer_statut, enregistrer_commande
 from api.db.bases_clients.restauration_purge import agents_du_module, purger
-from api.services.restauration import conservation
+from api.services.restauration.appel_et_memoire import conservation
 from api.tests.mark.test_base_client import _serveur, base_essai, base_prete  # noqa: F401
 from api.tests.mark.test_conservation_appels import (  # noqa: F401  (fixtures et assistants)
     MAINTENANT,
@@ -46,7 +46,9 @@ async def resto(base_prete):
     try:
         await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('Entreprise')")
         a = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'a', 'a', 'Europe/Paris' FROM mark.entreprise RETURNING id")
+        await c.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) SELECT id, j, '00:00', '23:59' FROM mark.site, generate_series(1, 7) j WHERE NOT EXISTS (SELECT 1 FROM mark.horaire h WHERE h.site_id = mark.site.id)")  # 10B-f2 : sans horaires, rien n'est ouvert
         b = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'b', 'b', 'Europe/Paris' FROM mark.entreprise RETURNING id")
+        await c.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) SELECT id, j, '00:00', '23:59' FROM mark.site, generate_series(1, 7) j WHERE NOT EXISTS (SELECT 1 FROM mark.horaire h WHERE h.site_id = mark.site.id)")  # 10B-f2 : sans horaires, rien n'est ouvert
         with horloge.remplacer(base_prete, JEUDI_MIDI):
             await importer_carte(c, a, CARTE, "caisse")
             yield SimpleNamespace(c=c, a=a, b=b, base=base_prete)
@@ -65,8 +67,10 @@ async def _commander(resto, quand, *, tel="+33612345678", appel="x", remises=Non
             "relu",
         )
         assert r.statut == "ENREGISTREE", r
+        # 8b-1a (E2, ``restauration_commande.py:1007`` ; plan final § 17 l.403) : la commande de l'agent naît ``retenue`` et part à la fin de l'appel
+        assert (await changer_statut(resto.c, etab or resto.a, r.faits["numero"], "retenue", "nouvelle", "agent")).statut == "OK"
         if annuler:
-            await changer_statut(resto.c, etab or resto.a, r.faits["numero"], "nouvelle", "annulee", "portail")
+            assert (await changer_statut(resto.c, etab or resto.a, r.faits["numero"], "nouvelle", "annulee", "portail")).statut == "OK"
     return r.faits["numero"]
 
 
@@ -151,6 +155,7 @@ async def test_la_purge_d_une_base_ne_touche_jamais_une_autre_base(resto, monkey
     try:
         await c2.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('Autre')")
         site2 = await c2.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'x', 'x', 'Europe/Paris' FROM mark.entreprise RETURNING id")
+        await c2.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) SELECT id, j, '00:00', '23:59' FROM mark.site, generate_series(1, 7) j WHERE NOT EXISTS (SELECT 1 FROM mark.horaire h WHERE h.site_id = mark.site.id)")  # 10B-f2 : sans horaires, rien n'est ouvert
         await importer_carte(c2, site2, CARTE, "caisse")
         vieux = JEUDI_MIDI - timedelta(days=40)
         with horloge.remplacer(autre, vieux):
@@ -209,6 +214,7 @@ async def test_la_tache_de_nuit_lit_les_agents_du_module_et_purge_la_base_puis_l
     try:
         await c.execute("INSERT INTO mark.entreprise (raison_sociale) VALUES ('Entreprise')")
         a = await c.fetchval("INSERT INTO mark.site (entreprise_id, cle, nom, fuseau) SELECT id, 'a', 'a', 'Europe/Paris' FROM mark.entreprise RETURNING id")
+        await c.execute("INSERT INTO mark.horaire (site_id, jour, ouverture, fermeture) SELECT id, j, '00:00', '23:59' FROM mark.site, generate_series(1, 7) j WHERE NOT EXISTS (SELECT 1 FROM mark.horaire h WHERE h.site_id = mark.site.id)")  # 10B-f2 : sans horaires, rien n'est ouvert
         await importer_carte(c, a, CARTE, "caisse")
         assert await agents_du_module(c) == []  # le module n'est allumé nulle part : aucune copie d'appel n'est touchée
         await proprietaire.execute("INSERT INTO mark.module (code, libelle) VALUES ('restauration', 'Restauration')")
@@ -236,3 +242,18 @@ async def test_la_tache_de_nuit_lit_les_agents_du_module_et_purge_la_base_puis_l
         assert resultat[monde.org_a.id]["statut"] == "faite" and resultat[monde.org_a.id]["base"]["commandes"] == 0
     finally:
         await c.close()
+
+
+async def test_une_commande_retenue_suit_la_meme_duree_que_les_autres(resto):
+    """8b-1a (E2) : une commande de l'agent ``retenue`` (sa fin d'appel jamais jouée) n'est ni purgée avant les 30 jours ni gardée au-delà."""
+    c, a = resto.c, resto.a
+    for quand, appel in ((JEUDI_MIDI - timedelta(days=40), "vieille"), (JEUDI_MIDI - timedelta(days=5), "recente")):
+        with horloge.remplacer(resto.base, quand):
+            r = await enregistrer_commande(
+                c, a, {"mode": "emporter", "client": {"telephone": "+33612345678"}, "lignes": [{"code_caisse": "BOI-COCA-COLA-33-CL"}], "appel_id": appel,
+                       "paiement": {"moyens": [{"moyen": "carte", "montant": 200}]}}, "relu",
+            )
+            assert r.statut == "ENREGISTREE", r
+    assert await c.fetchval("SELECT count(*) FROM mark.resto_commande WHERE statut = 'retenue'") == 2
+    assert (await purger(c, JEUDI_MIDI - timedelta(days=30)))["commandes"] == 1
+    assert await c.fetchval("SELECT appel_id FROM mark.resto_commande WHERE statut = 'retenue'") == "recente"

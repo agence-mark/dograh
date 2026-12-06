@@ -544,6 +544,38 @@ export type AgentDuClient = {
 };
 
 /**
+ * AgentDuKit
+ *
+ * Un agent de l'organisation qui porte au moins un outil reçu du kit : sa version la plus ancienne reçue et celle du kit (la plus haute).
+ */
+export type AgentDuKit = {
+    /**
+     * Agent Id
+     */
+    agent_id: number;
+    /**
+     * Agent
+     */
+    agent: string;
+    /**
+     * Outils
+     */
+    outils: number;
+    /**
+     * Version Recue
+     */
+    version_recue: number;
+    /**
+     * Version Du Kit
+     */
+    version_du_kit: number;
+    /**
+     * A Jour
+     */
+    a_jour: boolean;
+};
+
+/**
  * AgentPilotage
  */
 export type AgentPilotage = {
@@ -787,6 +819,44 @@ export type AlertesPilotage = {
      * Liste
      */
     liste: Array<AlerteActive>;
+};
+
+/**
+ * AllergenePropose
+ */
+export type AllergenePropose = {
+    /**
+     * Objet
+     */
+    objet: 'produit' | 'option';
+    /**
+     * Ref
+     */
+    ref: string;
+    /**
+     * Nom
+     */
+    nom: string;
+    /**
+     * Allergenes
+     */
+    allergenes: Array<'gluten' | 'crustaces' | 'oeufs' | 'poissons' | 'arachides' | 'soja' | 'lait' | 'fruits_a_coque' | 'celeri' | 'moutarde' | 'sesame' | 'sulfites' | 'lupin' | 'mollusques'>;
+};
+
+/**
+ * AllergenesValidation
+ *
+ * Lot 15 (D22) : une personne valide les allergènes d'un produit ou d'une option. Sans liste, la suggestion en attente est validée telle quelle.
+ */
+export type AllergenesValidation = {
+    /**
+     * Objet
+     */
+    objet?: 'produit' | 'option';
+    /**
+     * Allergenes
+     */
+    allergenes?: Array<'gluten' | 'crustaces' | 'oeufs' | 'poissons' | 'arachides' | 'soja' | 'lait' | 'fruits_a_coque' | 'celeri' | 'moutarde' | 'sesame' | 'sulfites' | 'lupin' | 'mollusques'> | null;
 };
 
 /**
@@ -3954,6 +4024,90 @@ export type ColonneObjet = {
 };
 
 /**
+ * CommandeDeLAppel
+ *
+ * Une commande telle que ``resto_commande`` la garde : de quoi juger ce qui a été enregistré (heure, adresse, consigne, règlement, note, total, statut).
+ */
+export type CommandeDeLAppel = {
+    /**
+     * Numero
+     */
+    numero: string;
+    /**
+     * Numero Court
+     */
+    numero_court: string;
+    /**
+     * Statut
+     */
+    statut: string;
+    /**
+     * Mode
+     */
+    mode: string;
+    /**
+     * Heure Voulue
+     */
+    heure_voulue: string | null;
+    /**
+     * Heure Annoncee
+     */
+    heure_annoncee: string | null;
+    /**
+     * Heure A Confirmer
+     */
+    heure_a_confirmer?: boolean;
+    /**
+     * Adresse
+     */
+    adresse: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Consigne Livreur
+     */
+    consigne_livreur: string | null;
+    /**
+     * Paiement
+     */
+    paiement: {
+        [key: string]: unknown;
+    };
+    /**
+     * Note
+     */
+    note: string | null;
+    /**
+     * Sous Total
+     */
+    sous_total: number;
+    /**
+     * Frais
+     */
+    frais: number;
+    /**
+     * Frais Inconnus
+     */
+    frais_inconnus?: boolean;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Telephone
+     */
+    telephone: string | null;
+    /**
+     * Prenom
+     */
+    prenom: string | null;
+    /**
+     * Lignes
+     */
+    lignes: Array<LigneDeCommande>;
+};
+
+/**
  * CommandeRecente
  */
 export type CommandeRecente = {
@@ -3986,9 +4140,23 @@ export type CommandeRecente = {
      */
     le: string;
     /**
-     * Moyen
+     * Paiement
      */
-    moyen?: string | null;
+    paiement?: string | null;
+};
+
+/**
+ * CommandesDeLAppel
+ */
+export type CommandesDeLAppel = {
+    /**
+     * Appel Id
+     */
+    appel_id: string;
+    /**
+     * Commandes
+     */
+    commandes: Array<CommandeDeLAppel>;
 };
 
 /**
@@ -6177,6 +6345,32 @@ export type DemandeCreation = {
 };
 
 /**
+ * DemandeDeDiffusion
+ */
+export type DemandeDeDiffusion = {
+    /**
+     * Version
+     */
+    version: number;
+    /**
+     * Portee
+     */
+    portee: 'organisation' | 'toutes';
+};
+
+/**
+ * DemandeDeFormulaire
+ */
+export type DemandeDeFormulaire = {
+    /**
+     * Formulaire
+     */
+    formulaire?: {
+        [key: string]: unknown;
+    };
+};
+
+/**
  * DemandeDePublication
  *
  * Corps FACULTATIF de ``POST /workflow/{id}/publish`` : sans corps, la route se comporte comme avant.
@@ -7313,6 +7507,52 @@ export type DureeJournalRequest = {
 };
 
 /**
+ * EcartAllergenes
+ */
+export type EcartAllergenes = {
+    /**
+     * Objet
+     */
+    objet: 'produit' | 'option';
+    /**
+     * Ref
+     */
+    ref: string;
+    /**
+     * Nom
+     */
+    nom: string | null;
+    /**
+     * Nature
+     */
+    nature: 'different' | 'caisse_seule' | 'ici_seulement';
+    /**
+     * Ici
+     */
+    ici: Array<'gluten' | 'crustaces' | 'oeufs' | 'poissons' | 'arachides' | 'soja' | 'lait' | 'fruits_a_coque' | 'celeri' | 'moutarde' | 'sesame' | 'sulfites' | 'lupin' | 'mollusques'> | null;
+    /**
+     * Caisse
+     */
+    caisse: Array<'gluten' | 'crustaces' | 'oeufs' | 'poissons' | 'arachides' | 'soja' | 'lait' | 'fruits_a_coque' | 'celeri' | 'moutarde' | 'sesame' | 'sulfites' | 'lupin' | 'mollusques'> | null;
+    /**
+     * Suggestion
+     */
+    suggestion: Array<'gluten' | 'crustaces' | 'oeufs' | 'poissons' | 'arachides' | 'soja' | 'lait' | 'fruits_a_coque' | 'celeri' | 'moutarde' | 'sesame' | 'sulfites' | 'lupin' | 'mollusques'> | null;
+};
+
+/**
+ * EcartsRendus
+ *
+ * Ce que « Vérifier depuis ma caisse » rend : les écarts à trancher par une personne (rien n'est écrit).
+ */
+export type EcartsRendus = {
+    /**
+     * Ecarts
+     */
+    ecarts: Array<EcartAllergenes>;
+};
+
+/**
  * EchecInstallation
  */
 export type EchecInstallation = {
@@ -8107,6 +8347,26 @@ export type EnvoiDemande = {
 };
 
 /**
+ * EnvoiEnEchecRendu
+ *
+ * Un SMS qui n'est pas parti (D2-I5) : ni numéro, ni texte, ni clé ; la cause est un code (``delai``, ``fournisseur`` ou ``erreur``).
+ */
+export type EnvoiEnEchecRendu = {
+    /**
+     * Declencheur
+     */
+    declencheur: string;
+    /**
+     * Cause
+     */
+    cause: 'delai' | 'fournisseur' | 'erreur';
+    /**
+     * Le
+     */
+    le: string;
+};
+
+/**
  * EnvoiHeureChangee
  */
 export type EnvoiHeureChangee = {
@@ -8168,6 +8428,10 @@ export type EnvoisRendus = {
      * Envois
      */
     envois: Array<EnvoiRendu>;
+    /**
+     * Echecs
+     */
+    echecs?: Array<EnvoiEnEchecRendu>;
 };
 
 /**
@@ -8367,6 +8631,12 @@ export type Etablissement = {
      */
     horaires_ouverture?: string | null;
     /**
+     * Horaires De La Caisse
+     *
+     * Read only: the hours the till carries, when a till is connected and sends them. They then replace ``horaires_ouverture`` for the calls.
+     */
+    horaires_de_la_caisse?: string | null;
+    /**
      * Annonce Fermeture
      *
      * None: nothing is announced (the organization's prefills a new establishment).
@@ -8432,6 +8702,12 @@ export type EtablissementDuModule = {
      * Nom
      */
     nom: string;
+    /**
+     * Cle
+     *
+     * La clé de la fiche de l'établissement (celle de « Entreprise › Établissements ») : le lien entre la fiche et le classeur.
+     */
+    cle?: string | null;
 };
 
 /**
@@ -9452,6 +9728,18 @@ export type FusionDemandee = {
      * The main branch version id the preview was read on.
      */
     version_cible: number;
+    /**
+     * Forcer
+     *
+     * Merge although the acceptance gate refuses. A reason is then required.
+     */
+    forcer?: boolean;
+    /**
+     * Raison
+     *
+     * Why the gate is forced: written to the journal with the person.
+     */
+    raison?: string | null;
 };
 
 /**
@@ -10242,9 +10530,9 @@ export type HttpApiConfig = {
     /**
      * Restitution
      *
-     * How the model says the sentence a tool proposes (suggestion): word for word, or reworded with the same facts. Empty: nothing added.
+     * How the model says the sentence a tool proposes (suggestion): word for word, reworded with the same facts, or said by the code itself (sent to the voice, never through the model). Empty: nothing added.
      */
-    restitution?: 'mot_pour_mot' | 'reformule' | null;
+    restitution?: 'mot_pour_mot' | 'reformule' | 'dit_par_le_code' | null;
     /**
      * Un Seul Appel A La Fois
      *
@@ -10866,6 +11154,28 @@ export type ImprimanteRendue = {
 };
 
 /**
+ * IngredientAPreciser
+ */
+export type IngredientAPreciser = {
+    /**
+     * Objet
+     */
+    objet: 'produit' | 'option';
+    /**
+     * Ref
+     */
+    ref: string;
+    /**
+     * Nom
+     */
+    nom: string;
+    /**
+     * Ingredients
+     */
+    ingredients: Array<string>;
+};
+
+/**
  * IngredientDemande
  */
 export type IngredientDemande = {
@@ -11153,9 +11463,9 @@ export type IntegrationToolConfig = {
     /**
      * Restitution
      *
-     * How the model says the sentence a tool proposes (suggestion): word for word, or reworded with the same facts. Empty: nothing added.
+     * How the model says the sentence a tool proposes (suggestion): word for word, reworded with the same facts, or said by the code itself (sent to the voice, never through the model). Empty: nothing added.
      */
-    restitution?: 'mot_pour_mot' | 'reformule' | null;
+    restitution?: 'mot_pour_mot' | 'reformule' | 'dit_par_le_code' | null;
     /**
      * Champs Appliques
      *
@@ -12144,6 +12454,48 @@ export type LigneDHistorique = {
 };
 
 /**
+ * LigneDeCommande
+ */
+export type LigneDeCommande = {
+    /**
+     * Rang
+     */
+    rang: number;
+    /**
+     * Code Caisse
+     */
+    code_caisse: string;
+    /**
+     * Nom
+     */
+    nom: string;
+    /**
+     * Quantite
+     */
+    quantite: number;
+    /**
+     * Prix Unitaire
+     */
+    prix_unitaire: number;
+    /**
+     * Note
+     */
+    note?: string | null;
+    /**
+     * Choix
+     */
+    choix?: Array<unknown>;
+    /**
+     * Retires
+     */
+    retires?: Array<string>;
+    /**
+     * Formule Ref
+     */
+    formule_ref?: string | null;
+};
+
+/**
  * LigneDeConfiguration
  */
 export type LigneDeConfiguration = {
@@ -12881,9 +13233,9 @@ export type McpToolConfig = {
     /**
      * Restitution
      *
-     * How the model says the sentence a tool proposes (suggestion): word for word, or reworded with the same facts. Empty: nothing added.
+     * How the model says the sentence a tool proposes (suggestion): word for word, reworded with the same facts, or said by the code itself (sent to the voice, never through the model). Empty: nothing added.
      */
-    restitution?: 'mot_pour_mot' | 'reformule' | null;
+    restitution?: 'mot_pour_mot' | 'reformule' | 'dit_par_le_code' | null;
     /**
      * Un Seul Appel A La Fois
      *
@@ -17631,6 +17983,42 @@ export type ReglageChange = {
      * Conservation Client Mois
      */
     conservation_client_mois?: number | null;
+    /**
+     * Filet Retenue Min
+     */
+    filet_retenue_min?: number | null;
+    /**
+     * Reprise De L Alerte Min
+     */
+    reprise_de_l_alerte_min?: number | null;
+    /**
+     * Quantite Max
+     */
+    quantite_max?: number | null;
+    /**
+     * Nombre De Propositions
+     */
+    nombre_de_propositions?: number | null;
+    /**
+     * Tolerance Heure Voulue Min
+     */
+    tolerance_heure_voulue_min?: number | null;
+    /**
+     * Communes Livrees Max
+     */
+    communes_livrees_max?: number | null;
+    /**
+     * Sms Au Restaurant
+     */
+    sms_au_restaurant?: boolean | null;
+    /**
+     * Courriel Au Restaurant
+     */
+    courriel_au_restaurant?: boolean | null;
+    /**
+     * Meilleure Vente Semaines
+     */
+    meilleure_vente_semaines?: number | null;
 };
 
 /**
@@ -17721,6 +18109,60 @@ export type ReglageDuModule = {
      * Conservation Client Mois
      */
     conservation_client_mois?: number;
+    /**
+     * Filet Retenue Min
+     *
+     * Minutes après le dernier « oui » avant que le filet reprenne une commande dont la fin d'appel n'a pas été jouée. Elle ne part qu'une fois l'appel fini (noté terminé ou, à la voix, plus long que la durée maximale d'un appel) ; une commande qui ne peut pas partir alerte le restaurant une fois.
+     */
+    filet_retenue_min?: number;
+    /**
+     * Reprise De L Alerte Min
+     *
+     * Minutes après lesquelles une alerte au restaurant, marquée mais jamais confirmée partie (le serveur s'est arrêté pendant l'envoi), est reprise et dite une fois.
+     */
+    reprise_de_l_alerte_min?: number;
+    /**
+     * Quantite Max
+     *
+     * La quantité maximale d'un même article sur une ligne de commande (au-delà, l'agent refuse et le dit).
+     */
+    quantite_max?: number;
+    /**
+     * Nombre De Propositions
+     *
+     * Combien d'articles l'agent propose au plus : les plus proches d'un mot pas trouvé, les choix d'une vente en plus.
+     */
+    nombre_de_propositions?: number;
+    /**
+     * Tolerance Heure Voulue Min
+     *
+     * Jusqu'à combien de minutes après maintenant une heure demandée vaut « tout de suite » ; au-delà, c'est une commande pour plus tard.
+     */
+    tolerance_heure_voulue_min?: number;
+    /**
+     * Communes Livrees Max
+     *
+     * Combien de communes livrées l'agent peut citer au plus quand l'adresse est hors de la zone de livraison.
+     */
+    communes_livrees_max?: number;
+    /**
+     * Sms Au Restaurant
+     *
+     * Les alertes au restaurant partent aussi par SMS aux personnes de l'équipe marquées destinataires. Éteint par défaut : le portail montre toujours tout.
+     */
+    sms_au_restaurant?: boolean;
+    /**
+     * Courriel Au Restaurant
+     *
+     * Les alertes au restaurant partent aussi par courriel aux adresses de notification. Éteint par défaut : le portail montre toujours tout.
+     */
+    courriel_au_restaurant?: boolean;
+    /**
+     * Meilleure Vente Semaines
+     *
+     * Sur combien de semaines de ventes la meilleure vente de chaque catégorie se calcule (conseil au client qui hésite, D3 d'Evan ; 1 à 4, Q-N7).
+     */
+    meilleure_vente_semaines?: number;
 };
 
 /**
@@ -17898,7 +18340,7 @@ export type ReglagesAppelantSimule = {
     /**
      * Simultanes
      *
-     * Calls played at once in a series (L13: 1 by default, the Mistral limit).
+     * Calls played at once in a series (L13: 1 by default; 5 at most, D70, lot 20).
      */
     simultanes?: number;
     /**
@@ -17953,12 +18395,6 @@ export type ReglagesChanges = {
      */
     types?: Array<TypeChange> | null;
     reglage?: ReglageChange | null;
-    /**
-     * Recurrents
-     *
-     * Remplace la liste des soirs chargés (absente : intacte).
-     */
-    recurrents?: Array<TempsRecurrent> | null;
     /**
      * Fermetures
      *
@@ -18412,12 +18848,6 @@ export type ReglagesRendus = {
     types: Array<TypeReglage>;
     reglage: ReglageDuModule;
     /**
-     * Recurrents
-     *
-     * Les soirs toujours chargés (minutes ajoutées certains jours, dans une plage).
-     */
-    recurrents?: Array<TempsRecurrent>;
-    /**
      * Fermetures
      *
      * Les fermetures exceptionnelles en cours ou à venir.
@@ -18870,6 +19300,10 @@ export type ReglesDemandees = {
      * Couverts Max Groupe
      */
     couverts_max_groupe?: number | null;
+    /**
+     * Passer D Abord Par Une Personne
+     */
+    passer_d_abord_par_une_personne?: boolean;
     /**
      * Couverts Max Creneau
      */
@@ -20714,6 +21148,42 @@ export type SeuilsChanges = {
 };
 
 /**
+ * SignalementDeCarte
+ */
+export type SignalementDeCarte = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Produit
+     */
+    produit: string;
+    /**
+     * Texte
+     */
+    texte: string;
+    /**
+     * Cree Le
+     */
+    cree_le: string;
+};
+
+/**
+ * SignalementsDeCarteRendus
+ */
+export type SignalementsDeCarteRendus = {
+    /**
+     * Signalements
+     */
+    signalements: Array<SignalementDeCarte>;
+    /**
+     * Suivant
+     */
+    suivant?: number | null;
+};
+
+/**
  * SignupRequest
  */
 export type SignupRequest = {
@@ -21338,6 +21808,26 @@ export type StatutRendu = {
      * Caisse Informee
      */
     caisse_informee: boolean;
+};
+
+/**
+ * SuggestionRendue
+ *
+ * Ce que la suggestion a posé : jamais affirmé (``proposes``), les ingrédients composés à préciser, et ce qu'une personne avait déjà écrit (non touché).
+ */
+export type SuggestionRendue = {
+    /**
+     * Proposes
+     */
+    proposes: Array<AllergenePropose>;
+    /**
+     * A Preciser
+     */
+    a_preciser: Array<IngredientAPreciser>;
+    /**
+     * Deja Ecrits
+     */
+    deja_ecrits: number;
 };
 
 /**
@@ -22139,8 +22629,9 @@ export type TemoignagePatch = {
 /**
  * TempsDemande
  *
- * La puce d'un type : ``minutes_ajoutees`` REMPLACE la durée ajoutée du type (0 la retire) ; ``pause`` absente laisse la pause intacte, ``null``
- * la lève.
+ * Le bouton (TA-13, D2 d'Evan) : ``minutes`` est LE CHIFFRE annoncé, du type (emporter, sur place) ou de la zone ``zone_id`` (livraison) ; un clic de
+ * l'écran = ± 5, envoyé comme le nouveau chiffre. Absent : pas touché. ``pause`` absente laisse la pause intacte, ``null`` la lève (jamais avec une zone :
+ * la pause est celle du type).
  */
 export type TempsDemande = {
     /**
@@ -22148,53 +22639,21 @@ export type TempsDemande = {
      */
     type: 'emporter' | 'livraison' | 'sur_place' | 'reservation';
     /**
-     * Minutes Ajoutees
+     * Minutes
      *
-     * Minutes ajoutées par-dessus le délai du type (coup de feu).
+     * Le chiffre annoncé, en minutes (5 à 240, pas de 5) : ce que l'agent dit. Absent : pas touché.
      */
-    minutes_ajoutees?: number;
+    minutes?: number | null;
     /**
-     * Jusqu A
+     * Zone Id
      *
-     * La durée ajoutée s'éteint à cette heure, ou à la fin du service (lue dans les horaires). Vide : jusqu'à nouvel ordre.
+     * Livraison : la zone dont on règle le chiffre (une zone de CET établissement, 404 sinon).
      */
-    jusqu_a?: string | 'fin_du_service' | null;
+    zone_id?: number | null;
     /**
      * Absente : pas touchée. null : levée. Objet : en pause.
      */
     pause?: PauseDemandee | null;
-};
-
-/**
- * TempsRecurrent
- *
- * Un soir toujours chargé : des minutes ajoutées par-dessus le délai d'un type, ces jours (1 = lundi), dans cette plage (heure locale).
- */
-export type TempsRecurrent = {
-    /**
-     * Id
-     */
-    id?: number | null;
-    /**
-     * Type
-     */
-    type: 'emporter' | 'livraison' | 'sur_place';
-    /**
-     * Jours
-     */
-    jours: Array<1 | 2 | 3 | 4 | 5 | 6 | 7>;
-    /**
-     * Debut
-     */
-    debut: string;
-    /**
-     * Fin
-     */
-    fin: string;
-    /**
-     * Minutes Ajoutees
-     */
-    minutes_ajoutees: number;
 };
 
 /**
@@ -22927,6 +23386,18 @@ export type TransferAgentConfig = {
      * Whether the destination agent opens with its Start Call greeting. When false, it skips the greeting and opens with a reply generated from the handover note, continuing the conversation instead of introducing itself.
      */
     play_greeting?: boolean;
+    /**
+     * Cible
+     *
+     * [.mark] The target name of this handoff in the single passer_a tool (e.g. 'commande'). Empty: the tool is shown on its own.
+     */
+    cible?: string | null;
+    /**
+     * Description Demande
+     *
+     * [.mark] The description of the 'demande' case of the single passer_a tool, set by the agent template. Empty: the common text.
+     */
+    description_demande?: string | null;
 };
 
 /**
@@ -23015,6 +23486,12 @@ export type TransferCallConfig = {
      * Optional ordered context-to-destination routing rules.
      */
     context_mapping?: ContextDestinationMappingConfig | null;
+    /**
+     * Pose Par
+     *
+     * Server-managed, read-only: set by an agent template when it installs the tool. A value sent by a client is ignored.
+     */
+    pose_par?: string | null;
 };
 
 /**
@@ -23260,10 +23737,6 @@ export type TypeChange = {
      */
     jours_a_l_avance?: number | null;
     /**
-     * Delai Annonce
-     */
-    delai_annonce?: number | null;
-    /**
      * Annonce
      */
     annonce?: 'heure_fixe' | 'tranche' | 'duree' | null;
@@ -23309,14 +23782,6 @@ export type TypeReglage = {
      * Delai Annonce
      */
     delai_annonce?: number | null;
-    /**
-     * Minutes Ajoutees
-     */
-    minutes_ajoutees?: number;
-    /**
-     * Ajout Jusqu A
-     */
-    ajout_jusqu_a?: string | null;
     /**
      * Annonce
      */
@@ -23394,19 +23859,17 @@ export type TypeRendu = {
      */
     pause_jusqu_a?: string | null;
     /**
-     * Minutes Ajoutees
-     */
-    minutes_ajoutees: number;
-    /**
-     * Ajout Jusqu A
-     */
-    ajout_jusqu_a?: string | null;
-    /**
-     * Ajout Actif
+     * Chiffre
      *
-     * Les minutes ajoutées qui comptent à cet instant (0 quand l'ajout s'est éteint).
+     * Le chiffre du bouton de ce type (``delai_annonce``), celui que le bouton change ; ``None`` : non renseigné (jamais 0).
      */
-    ajout_actif: number;
+    chiffre?: number | null;
+    /**
+     * Chiffre De La Caisse
+     *
+     * Le chiffre de ce type vient de la caisse (état lu dans la caisse, temps de préparation porté) : le bouton est en lecture seule.
+     */
+    chiffre_de_la_caisse?: boolean;
     /**
      * Format
      */
@@ -23414,7 +23877,7 @@ export type TypeRendu = {
     /**
      * Delai Minutes
      *
-     * Le délai du type (jamais pour la livraison, portée par chaque zone, ni la réservation).
+     * Le délai annoncé du type (le chiffre, ou le temps de la caisse) ; ``None`` sans chiffre (jamais 0), pour la livraison (portée par chaque zone) et la réservation.
      */
     delai_minutes?: number | null;
     annonce?: AnnonceRendue | null;
@@ -25806,6 +26269,12 @@ export type WorkflowConfigurationDefaults = {
      */
     garde_fait_avant_outil?: boolean;
     /**
+     * Garde Confirmation Apres Reponse
+     *
+     * A confirmation (« confirm ») of a tool that reads back before saving is only accepted after the caller has spoken following that read-back; called in the same turn, it is not run and the model is told to wait for the answer. Off: the confirmation runs as soon as the model calls it.
+     */
+    garde_confirmation_apres_reponse?: boolean;
+    /**
      * Garde Prevenir Action Non Aboutie
      *
      * If the call ends anyway while a tool marked « must succeed before the end » has not succeeded, an alert is written for the call (Alerts page, grouped mail if the agent's mail box is on). Off: nothing is written.
@@ -25817,6 +26286,24 @@ export type WorkflowConfigurationDefaults = {
      * How many times per call the agent speaks of a discount of its own accord (never to a caller in a hurry or who said no). A caller's question about the offers is always answered. Zero: only on demand.
      */
     commande_mentions_de_remise?: number;
+    /**
+     * Commande Fois Avant La Sortie
+     *
+     * How many times the same refusal or the same question comes back in an order before the agent offers to leave a message for the team.
+     */
+    commande_fois_avant_la_sortie?: number;
+    /**
+     * Reservation Fois Avant La Sortie
+     *
+     * How many times a choice not understood, or a search without result, comes back in a reservation before the agent offers to leave a message for the team.
+     */
+    reservation_fois_avant_la_sortie?: number;
+    /**
+     * Reservation Boucle Fois Avant La Sortie
+     *
+     * How many times the same question or the same refusal comes back in a reservation, with nothing moving forward, before the agent offers to leave a message for the team.
+     */
+    reservation_boucle_fois_avant_la_sortie?: number;
     /**
      * Commande Moities Prix
      *
@@ -25981,6 +26468,12 @@ export type WorkflowConfigurationDefaults = {
      * Stop the agent from saying Monsieur, Madame or Mademoiselle. Same mechanism and same limits as the switch above. Independent of it: either can be used alone.
      */
     interdire_civilite_appelant?: boolean;
+    /**
+     * Retirer Vocatif Appelant
+     *
+     * Remove only the caller's name used to address him (« Merci Thomas » → « Merci »), at the start or the end of a sentence, never in the middle (« C'est noté pour Thomas » stays whole). Use it instead of the switch above, which can break a sentence. Same limit: sentence by sentence only.
+     */
+    retirer_vocatif_appelant?: boolean;
     /**
      * Relecture Des Numeros
      *
@@ -27183,12 +27676,16 @@ export type ZoneDite = {
     exclues?: Array<string>;
     /**
      * Frais
+     *
+     * Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « gratuit » (DC-1).
      */
-    frais?: number;
+    frais?: number | null;
     /**
      * Minimum
+     *
+     * Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « pas de minimum » (DC-1).
      */
-    minimum?: number;
+    minimum?: number | null;
     /**
      * Gratuite Des
      */
@@ -27196,9 +27693,9 @@ export type ZoneDite = {
     /**
      * Delai
      *
-     * Minutes entières annoncées pour cette zone.
+     * Minutes entières annoncées pour cette zone ; vide ou 0 : non renseigné (jamais écrit 0).
      */
-    delai?: number;
+    delai?: number | null;
 };
 
 /**
@@ -27500,10 +27997,13 @@ export type ApiSchemasRestaurationZoneRendue = {
     /**
      * Delai Zone
      *
-     * Le délai de la zone, EN ENTIER, en minutes.
+     * Le délai de la zone, EN ENTIER, en minutes ; ``None`` : non renseigné (jamais 0).
      */
-    delai_zone: number;
-    annonce: AnnonceRendue;
+    delai_zone?: number | null;
+    /**
+     * Ce que l'agent annoncerait ; ``None`` quand la zone n'a pas de délai (TA-8).
+     */
+    annonce?: AnnonceRendue | null;
 };
 
 /**
@@ -27556,12 +28056,16 @@ export type ApiSchemasRestaurationEcranZoneRendue = {
     exclues?: Array<string>;
     /**
      * Frais
+     *
+     * Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « gratuit » (DC-1).
      */
-    frais?: number;
+    frais?: number | null;
     /**
      * Minimum
+     *
+     * Centimes ; vide : inconnu (jamais 0 par défaut), un 0 saisi est « pas de minimum » (DC-1).
      */
-    minimum?: number;
+    minimum?: number | null;
     /**
      * Gratuite Des
      */
@@ -27569,9 +28073,9 @@ export type ApiSchemasRestaurationEcranZoneRendue = {
     /**
      * Delai
      *
-     * Minutes entières annoncées pour cette zone.
+     * Minutes entières annoncées pour cette zone ; vide ou 0 : non renseigné (jamais écrit 0).
      */
-    delai?: number;
+    delai?: number | null;
     /**
      * Rayon Km
      */
@@ -34987,7 +35491,10 @@ export type CreerUneBrancheApiV1BuilderBranchesWorkflowIdPostResponses = {
 };
 
 export type PublierUneBrancheApiV1BuilderBranchesWorkflowIdBranchIdPublierPostData = {
-    body?: never;
+    /**
+     * Corps
+     */
+    body?: DemandeDePublication | null;
     headers?: {
         /**
          * Authorization
@@ -35910,6 +36417,520 @@ export type RenvoyerAuPortailApiV1InstallationsClientCourantePortailPostResponse
 };
 
 export type RenvoyerAuPortailApiV1InstallationsClientCourantePortailPostResponse = RenvoyerAuPortailApiV1InstallationsClientCourantePortailPostResponses[keyof RenvoyerAuPortailApiV1InstallationsClientCourantePortailPostResponses];
+
+export type LireLeGabaritApiV1GabaritsNomGetData = {
+    body?: never;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Nom
+         */
+        nom: string;
+    };
+    query?: never;
+    url: '/api/v1/gabarits/{nom}';
+};
+
+export type LireLeGabaritApiV1GabaritsNomGetErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type LireLeGabaritApiV1GabaritsNomGetError = LireLeGabaritApiV1GabaritsNomGetErrors[keyof LireLeGabaritApiV1GabaritsNomGetErrors];
+
+export type LireLeGabaritApiV1GabaritsNomGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type ControlerUnFormulaireApiV1GabaritsNomFormulaireControlePostData = {
+    body: DemandeDeFormulaire;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Nom
+         */
+        nom: string;
+    };
+    query?: never;
+    url: '/api/v1/gabarits/{nom}/formulaire/controle';
+};
+
+export type ControlerUnFormulaireApiV1GabaritsNomFormulaireControlePostErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ControlerUnFormulaireApiV1GabaritsNomFormulaireControlePostError = ControlerUnFormulaireApiV1GabaritsNomFormulaireControlePostErrors[keyof ControlerUnFormulaireApiV1GabaritsNomFormulaireControlePostErrors];
+
+export type ControlerUnFormulaireApiV1GabaritsNomFormulaireControlePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type CreerDepuisLeGabaritApiV1GabaritsNomAgentsPostData = {
+    body: DemandeDeFormulaire;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Nom
+         */
+        nom: string;
+    };
+    query?: never;
+    url: '/api/v1/gabarits/{nom}/agents';
+};
+
+export type CreerDepuisLeGabaritApiV1GabaritsNomAgentsPostErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CreerDepuisLeGabaritApiV1GabaritsNomAgentsPostError = CreerDepuisLeGabaritApiV1GabaritsNomAgentsPostErrors[keyof CreerDepuisLeGabaritApiV1GabaritsNomAgentsPostErrors];
+
+export type CreerDepuisLeGabaritApiV1GabaritsNomAgentsPostResponses = {
+    /**
+     * Successful Response
+     */
+    202: unknown;
+};
+
+export type LireLInstallationApiV1GabaritsInstallationsInstallationIdGetData = {
+    body?: never;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Installation Id
+         */
+        installation_id: number;
+    };
+    query?: never;
+    url: '/api/v1/gabarits/installations/{installation_id}';
+};
+
+export type LireLInstallationApiV1GabaritsInstallationsInstallationIdGetErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type LireLInstallationApiV1GabaritsInstallationsInstallationIdGetError = LireLInstallationApiV1GabaritsInstallationsInstallationIdGetErrors[keyof LireLInstallationApiV1GabaritsInstallationsInstallationIdGetErrors];
+
+export type LireLInstallationApiV1GabaritsInstallationsInstallationIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type EtatDUnAgentApiV1GabaritsAgentsWorkflowIdGetData = {
+    body?: never;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Workflow Id
+         */
+        workflow_id: number;
+    };
+    query?: never;
+    url: '/api/v1/gabarits/agents/{workflow_id}';
+};
+
+export type EtatDUnAgentApiV1GabaritsAgentsWorkflowIdGetErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type EtatDUnAgentApiV1GabaritsAgentsWorkflowIdGetError = EtatDUnAgentApiV1GabaritsAgentsWorkflowIdGetErrors[keyof EtatDUnAgentApiV1GabaritsAgentsWorkflowIdGetErrors];
+
+export type EtatDUnAgentApiV1GabaritsAgentsWorkflowIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type RejouerLaPorteApiV1GabaritsAgentsWorkflowIdPortePostData = {
+    body?: never;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Workflow Id
+         */
+        workflow_id: number;
+    };
+    query?: never;
+    url: '/api/v1/gabarits/agents/{workflow_id}/porte';
+};
+
+export type RejouerLaPorteApiV1GabaritsAgentsWorkflowIdPortePostErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RejouerLaPorteApiV1GabaritsAgentsWorkflowIdPortePostError = RejouerLaPorteApiV1GabaritsAgentsWorkflowIdPortePostErrors[keyof RejouerLaPorteApiV1GabaritsAgentsWorkflowIdPortePostErrors];
+
+export type RejouerLaPorteApiV1GabaritsAgentsWorkflowIdPortePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type RegenererLesTestsApiV1GabaritsAgentsWorkflowIdTestsRegenererPostData = {
+    body?: never;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Workflow Id
+         */
+        workflow_id: number;
+    };
+    query?: never;
+    url: '/api/v1/gabarits/agents/{workflow_id}/tests/regenerer';
+};
+
+export type RegenererLesTestsApiV1GabaritsAgentsWorkflowIdTestsRegenererPostErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RegenererLesTestsApiV1GabaritsAgentsWorkflowIdTestsRegenererPostError = RegenererLesTestsApiV1GabaritsAgentsWorkflowIdTestsRegenererPostErrors[keyof RegenererLesTestsApiV1GabaritsAgentsWorkflowIdTestsRegenererPostErrors];
+
+export type RegenererLesTestsApiV1GabaritsAgentsWorkflowIdTestsRegenererPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type GarderMaRetoucheApiV1GabaritsAgentsWorkflowIdRetouchesEtapeGarderPostData = {
+    body?: never;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Workflow Id
+         */
+        workflow_id: number;
+        /**
+         * Etape
+         */
+        etape: string;
+    };
+    query?: never;
+    url: '/api/v1/gabarits/agents/{workflow_id}/retouches/{etape}/garder';
+};
+
+export type GarderMaRetoucheApiV1GabaritsAgentsWorkflowIdRetouchesEtapeGarderPostErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GarderMaRetoucheApiV1GabaritsAgentsWorkflowIdRetouchesEtapeGarderPostError = GarderMaRetoucheApiV1GabaritsAgentsWorkflowIdRetouchesEtapeGarderPostErrors[keyof GarderMaRetoucheApiV1GabaritsAgentsWorkflowIdRetouchesEtapeGarderPostErrors];
+
+export type GarderMaRetoucheApiV1GabaritsAgentsWorkflowIdRetouchesEtapeGarderPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type MarquerUnAppelReluApiV1GabaritsAgentsWorkflowIdAppelsRunIdReluPostData = {
+    body?: never;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Workflow Id
+         */
+        workflow_id: number;
+        /**
+         * Run Id
+         */
+        run_id: number;
+    };
+    query?: never;
+    url: '/api/v1/gabarits/agents/{workflow_id}/appels/{run_id}/relu';
+};
+
+export type MarquerUnAppelReluApiV1GabaritsAgentsWorkflowIdAppelsRunIdReluPostErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type MarquerUnAppelReluApiV1GabaritsAgentsWorkflowIdAppelsRunIdReluPostError = MarquerUnAppelReluApiV1GabaritsAgentsWorkflowIdAppelsRunIdReluPostErrors[keyof MarquerUnAppelReluApiV1GabaritsAgentsWorkflowIdAppelsRunIdReluPostErrors];
+
+export type MarquerUnAppelReluApiV1GabaritsAgentsWorkflowIdAppelsRunIdReluPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type JournalDesDiffusionsApiV1GabaritsNomDiffusionsGetData = {
+    body?: never;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Nom
+         */
+        nom: string;
+    };
+    query?: never;
+    url: '/api/v1/gabarits/{nom}/diffusions';
+};
+
+export type JournalDesDiffusionsApiV1GabaritsNomDiffusionsGetErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type JournalDesDiffusionsApiV1GabaritsNomDiffusionsGetError = JournalDesDiffusionsApiV1GabaritsNomDiffusionsGetErrors[keyof JournalDesDiffusionsApiV1GabaritsNomDiffusionsGetErrors];
+
+export type JournalDesDiffusionsApiV1GabaritsNomDiffusionsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type DiffuserUneVersionApiV1GabaritsNomDiffusionsPostData = {
+    body: DemandeDeDiffusion;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Nom
+         */
+        nom: string;
+    };
+    query?: never;
+    url: '/api/v1/gabarits/{nom}/diffusions';
+};
+
+export type DiffuserUneVersionApiV1GabaritsNomDiffusionsPostErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DiffuserUneVersionApiV1GabaritsNomDiffusionsPostError = DiffuserUneVersionApiV1GabaritsNomDiffusionsPostErrors[keyof DiffuserUneVersionApiV1GabaritsNomDiffusionsPostErrors];
+
+export type DiffuserUneVersionApiV1GabaritsNomDiffusionsPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
 
 export type ControlesDePublicationApiV1BuilderPublicationWorkflowIdGetData = {
     body?: never;
@@ -43103,6 +44124,63 @@ export type PutTempsApiV1RestaurationEtablissementsEtablissementIdTempsPutRespon
 
 export type PutTempsApiV1RestaurationEtablissementsEtablissementIdTempsPutResponse = PutTempsApiV1RestaurationEtablissementsEtablissementIdTempsPutResponses[keyof PutTempsApiV1RestaurationEtablissementsEtablissementIdTempsPutResponses];
 
+export type GetSignalementsDeCarteApiV1RestaurationEtablissementsEtablissementIdSignalementsDeCarteGetData = {
+    body?: never;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Etablissement Id
+         */
+        etablissement_id: number;
+    };
+    query?: {
+        /**
+         * Limite
+         */
+        limite?: number;
+        /**
+         * Avant
+         */
+        avant?: number | null;
+    };
+    url: '/api/v1/restauration/etablissements/{etablissement_id}/signalements-de-carte';
+};
+
+export type GetSignalementsDeCarteApiV1RestaurationEtablissementsEtablissementIdSignalementsDeCarteGetErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetSignalementsDeCarteApiV1RestaurationEtablissementsEtablissementIdSignalementsDeCarteGetError = GetSignalementsDeCarteApiV1RestaurationEtablissementsEtablissementIdSignalementsDeCarteGetErrors[keyof GetSignalementsDeCarteApiV1RestaurationEtablissementsEtablissementIdSignalementsDeCarteGetErrors];
+
+export type GetSignalementsDeCarteApiV1RestaurationEtablissementsEtablissementIdSignalementsDeCarteGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: SignalementsDeCarteRendus;
+};
+
+export type GetSignalementsDeCarteApiV1RestaurationEtablissementsEtablissementIdSignalementsDeCarteGetResponse = GetSignalementsDeCarteApiV1RestaurationEtablissementsEtablissementIdSignalementsDeCarteGetResponses[keyof GetSignalementsDeCarteApiV1RestaurationEtablissementsEtablissementIdSignalementsDeCarteGetResponses];
+
 export type GetPanierApiV1RestaurationEtablissementsEtablissementIdAppelsAppelIdPanierGetData = {
     body?: never;
     headers?: {
@@ -45008,6 +46086,58 @@ export type GetCommandesRecentesApiV1RestaurationEtablissementsEtablissementIdCo
 
 export type GetCommandesRecentesApiV1RestaurationEtablissementsEtablissementIdCommandesRecentesGetResponse = GetCommandesRecentesApiV1RestaurationEtablissementsEtablissementIdCommandesRecentesGetResponses[keyof GetCommandesRecentesApiV1RestaurationEtablissementsEtablissementIdCommandesRecentesGetResponses];
 
+export type GetCommandeDeLAppelApiV1RestaurationEtablissementsEtablissementIdAppelsAppelIdCommandeGetData = {
+    body?: never;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Etablissement Id
+         */
+        etablissement_id: number;
+        /**
+         * Appel Id
+         */
+        appel_id: string;
+    };
+    query?: never;
+    url: '/api/v1/restauration/etablissements/{etablissement_id}/appels/{appel_id}/commande';
+};
+
+export type GetCommandeDeLAppelApiV1RestaurationEtablissementsEtablissementIdAppelsAppelIdCommandeGetErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetCommandeDeLAppelApiV1RestaurationEtablissementsEtablissementIdAppelsAppelIdCommandeGetError = GetCommandeDeLAppelApiV1RestaurationEtablissementsEtablissementIdAppelsAppelIdCommandeGetErrors[keyof GetCommandeDeLAppelApiV1RestaurationEtablissementsEtablissementIdAppelsAppelIdCommandeGetErrors];
+
+export type GetCommandeDeLAppelApiV1RestaurationEtablissementsEtablissementIdAppelsAppelIdCommandeGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: CommandesDeLAppel;
+};
+
+export type GetCommandeDeLAppelApiV1RestaurationEtablissementsEtablissementIdAppelsAppelIdCommandeGetResponse = GetCommandeDeLAppelApiV1RestaurationEtablissementsEtablissementIdAppelsAppelIdCommandeGetResponses[keyof GetCommandeDeLAppelApiV1RestaurationEtablissementsEtablissementIdAppelsAppelIdCommandeGetResponses];
+
 export type GetRemisesApiV1RestaurationEtablissementsEtablissementIdRemisesGetData = {
     body?: never;
     headers?: {
@@ -45632,6 +46762,154 @@ export type PutProduitApiV1RestaurationEtablissementsEtablissementIdCarteProduit
 };
 
 export type PutProduitApiV1RestaurationEtablissementsEtablissementIdCarteProduitPutResponse = PutProduitApiV1RestaurationEtablissementsEtablissementIdCarteProduitPutResponses[keyof PutProduitApiV1RestaurationEtablissementsEtablissementIdCarteProduitPutResponses];
+
+export type PostAllergenesSuggestionApiV1RestaurationEtablissementsEtablissementIdAllergenesSuggestionPostData = {
+    body?: never;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Etablissement Id
+         */
+        etablissement_id: number;
+    };
+    query?: never;
+    url: '/api/v1/restauration/etablissements/{etablissement_id}/allergenes/suggestion';
+};
+
+export type PostAllergenesSuggestionApiV1RestaurationEtablissementsEtablissementIdAllergenesSuggestionPostErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostAllergenesSuggestionApiV1RestaurationEtablissementsEtablissementIdAllergenesSuggestionPostError = PostAllergenesSuggestionApiV1RestaurationEtablissementsEtablissementIdAllergenesSuggestionPostErrors[keyof PostAllergenesSuggestionApiV1RestaurationEtablissementsEtablissementIdAllergenesSuggestionPostErrors];
+
+export type PostAllergenesSuggestionApiV1RestaurationEtablissementsEtablissementIdAllergenesSuggestionPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: SuggestionRendue;
+};
+
+export type PostAllergenesSuggestionApiV1RestaurationEtablissementsEtablissementIdAllergenesSuggestionPostResponse = PostAllergenesSuggestionApiV1RestaurationEtablissementsEtablissementIdAllergenesSuggestionPostResponses[keyof PostAllergenesSuggestionApiV1RestaurationEtablissementsEtablissementIdAllergenesSuggestionPostResponses];
+
+export type PostAllergenesVerifierDepuisLaCaisseApiV1RestaurationEtablissementsEtablissementIdAllergenesVerifierDepuisLaCaissePostData = {
+    body?: never;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Etablissement Id
+         */
+        etablissement_id: number;
+    };
+    query?: never;
+    url: '/api/v1/restauration/etablissements/{etablissement_id}/allergenes/verifier-depuis-la-caisse';
+};
+
+export type PostAllergenesVerifierDepuisLaCaisseApiV1RestaurationEtablissementsEtablissementIdAllergenesVerifierDepuisLaCaissePostErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostAllergenesVerifierDepuisLaCaisseApiV1RestaurationEtablissementsEtablissementIdAllergenesVerifierDepuisLaCaissePostError = PostAllergenesVerifierDepuisLaCaisseApiV1RestaurationEtablissementsEtablissementIdAllergenesVerifierDepuisLaCaissePostErrors[keyof PostAllergenesVerifierDepuisLaCaisseApiV1RestaurationEtablissementsEtablissementIdAllergenesVerifierDepuisLaCaissePostErrors];
+
+export type PostAllergenesVerifierDepuisLaCaisseApiV1RestaurationEtablissementsEtablissementIdAllergenesVerifierDepuisLaCaissePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: EcartsRendus;
+};
+
+export type PostAllergenesVerifierDepuisLaCaisseApiV1RestaurationEtablissementsEtablissementIdAllergenesVerifierDepuisLaCaissePostResponse = PostAllergenesVerifierDepuisLaCaisseApiV1RestaurationEtablissementsEtablissementIdAllergenesVerifierDepuisLaCaissePostResponses[keyof PostAllergenesVerifierDepuisLaCaisseApiV1RestaurationEtablissementsEtablissementIdAllergenesVerifierDepuisLaCaissePostResponses];
+
+export type PostAllergenesValiderApiV1RestaurationEtablissementsEtablissementIdAllergenesRefValiderPostData = {
+    body: AllergenesValidation;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Etablissement Id
+         */
+        etablissement_id: number;
+        /**
+         * Ref
+         */
+        ref: string;
+    };
+    query?: never;
+    url: '/api/v1/restauration/etablissements/{etablissement_id}/allergenes/{ref}/valider';
+};
+
+export type PostAllergenesValiderApiV1RestaurationEtablissementsEtablissementIdAllergenesRefValiderPostErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PostAllergenesValiderApiV1RestaurationEtablissementsEtablissementIdAllergenesRefValiderPostError = PostAllergenesValiderApiV1RestaurationEtablissementsEtablissementIdAllergenesRefValiderPostErrors[keyof PostAllergenesValiderApiV1RestaurationEtablissementsEtablissementIdAllergenesRefValiderPostErrors];
+
+export type PostAllergenesValiderApiV1RestaurationEtablissementsEtablissementIdAllergenesRefValiderPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: OkRendu;
+};
+
+export type PostAllergenesValiderApiV1RestaurationEtablissementsEtablissementIdAllergenesRefValiderPostResponse = PostAllergenesValiderApiV1RestaurationEtablissementsEtablissementIdAllergenesRefValiderPostResponses[keyof PostAllergenesValiderApiV1RestaurationEtablissementsEtablissementIdAllergenesRefValiderPostResponses];
 
 export type PutSynonymesApiV1RestaurationEtablissementsEtablissementIdCarteSynonymesPutData = {
     body: SynonymesDemandes;
@@ -52398,6 +53676,56 @@ export type ModifierUnKitApiV1ToolsKitsKitIdPatchResponses = {
 };
 
 export type ModifierUnKitApiV1ToolsKitsKitIdPatchResponse = ModifierUnKitApiV1ToolsKitsKitIdPatchResponses[keyof ModifierUnKitApiV1ToolsKitsKitIdPatchResponses];
+
+export type ListerLesAgentsDUnKitApiV1ToolsKitsKitIdAgentsGetData = {
+    body?: never;
+    headers?: {
+        /**
+         * Authorization
+         */
+        authorization?: string | null;
+        /**
+         * X-Api-Key
+         */
+        'X-API-Key'?: string | null;
+        /**
+         * X-Mark-Auteur
+         */
+        'X-Mark-Auteur'?: string | null;
+    };
+    path: {
+        /**
+         * Kit Id
+         */
+        kit_id: number;
+    };
+    query?: never;
+    url: '/api/v1/tools/kits/{kit_id}/agents';
+};
+
+export type ListerLesAgentsDUnKitApiV1ToolsKitsKitIdAgentsGetErrors = {
+    /**
+     * Not found
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListerLesAgentsDUnKitApiV1ToolsKitsKitIdAgentsGetError = ListerLesAgentsDUnKitApiV1ToolsKitsKitIdAgentsGetErrors[keyof ListerLesAgentsDUnKitApiV1ToolsKitsKitIdAgentsGetErrors];
+
+export type ListerLesAgentsDUnKitApiV1ToolsKitsKitIdAgentsGetResponses = {
+    /**
+     * Response Lister Les Agents D Un Kit Api V1 Tools Kits  Kit Id  Agents Get
+     *
+     * Successful Response
+     */
+    200: Array<AgentDuKit>;
+};
+
+export type ListerLesAgentsDUnKitApiV1ToolsKitsKitIdAgentsGetResponse = ListerLesAgentsDUnKitApiV1ToolsKitsKitIdAgentsGetResponses[keyof ListerLesAgentsDUnKitApiV1ToolsKitsKitIdAgentsGetResponses];
 
 export type AjouterUnOutilAuKitApiV1ToolsKitsKitIdOutilsPostData = {
     body: AjouterUnOutilAuKit;

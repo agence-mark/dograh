@@ -6,9 +6,18 @@ donc pendant tous les tests suivants. Le 20/10/2026, une telle veille a tourné 
 ``asyncio.sleep`` remplacé par un test de l'amont et porté le processus à plus de 100 Go.
 """
 
+import sys
+from pathlib import Path
+
 import pytest
 
-from api.services.analyse_run import silences
+# ``scripts/mark`` est à la RACINE du dépôt ; lancés depuis ``api/``, les tests voyaient ``scripts`` sur ``api/scripts`` seul (modules introuvables : ``generer_openapi``,
+# ``retirer_delai_modele_panne``). La racine est posée dans ``sys.path`` pour toute la suite.
+_RACINE_DU_DEPOT = str(Path(__file__).resolve().parents[3])
+if _RACINE_DU_DEPOT not in sys.path:
+    sys.path.append(_RACINE_DU_DEPOT)
+
+from api.services.analyse_run import silences  # noqa: E402
 from api.services.etablissements import copie
 from api.services.travail import retour
 
@@ -45,5 +54,16 @@ def _sources_des_cerveaux_sur_cle_api_par_defaut(monkeypatch):
     monkeypatch.setattr(sources_cerveaux, "DEFAUT", "cle_api")
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _modules_inscrits():
+    """Lot 8a (75) : le métier (l'allergie) s'inscrit au démarrage de chaque processus, plus à l'import ; la séance de tests se démarre comme l'API."""
+    from api.services.modules import crochets
+
+    crochets.au_demarrage()
+
+
 # [.mark] builder-agent-vocal : la fixture ``monde`` (base en mémoire) est offerte à tous les tests du builder.
 from api.tests.mark.builder_commun import monde  # noqa: E402, F401
+
+# [.mark] Clôture A3 : la base migrée une fois par séance, copiée par ``base_prete`` (fixture de séance, visible de tous les tests de .mark).
+from api.tests.mark.test_base_client import base_modele  # noqa: E402, F401

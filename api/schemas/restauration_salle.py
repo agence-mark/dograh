@@ -94,7 +94,8 @@ class ReglesDemandees(BaseModel):
     model_config = _Ferme
     delai_minimal: int | None = Field(default=None, ge=0, le=10080)
     jours_a_l_avance: int | None = Field(default=None, ge=0, le=730)
-    couverts_max_groupe: int | None = Field(default=None, ge=1, le=200)
+    couverts_max_groupe: int | None = Field(default=None, ge=1, le=200)  # V-7 : le seuil du grand groupe (plus de refus au-delà)
+    passer_d_abord_par_une_personne: bool = False  # V-7 : un grand groupe passe d'abord par une personne (éteint par défaut) ; jamais nul
     couverts_max_creneau: int | None = Field(default=None, ge=1, le=1000)
 
 
@@ -135,11 +136,52 @@ class CommandeRecente(BaseModel):
     total: int
     ref_caisse: str | None
     le: str
-    moyen: str | None = None
+    # Le règlement noté sur la commande, tel que le ticket le dit (``None`` tant que rien n'est noté).
+    paiement: str | None = None
 
 
 class CommandesRecentes(BaseModel):
     commandes: list[CommandeRecente]
+
+
+class LigneDeCommande(BaseModel):
+    rang: int
+    code_caisse: str
+    nom: str
+    quantite: int
+    prix_unitaire: int
+    note: str | None = None
+    choix: list[Any] = []
+    retires: list[str] = []
+    formule_ref: str | None = None
+
+
+class CommandeDeLAppel(BaseModel):
+    """Une commande telle que ``resto_commande`` la garde : de quoi juger ce qui a été enregistré (heure, adresse, consigne, règlement, note, total, statut)."""
+
+    numero: str
+    numero_court: str
+    statut: str
+    mode: str
+    heure_voulue: str | None
+    heure_annoncee: str | None
+    heure_a_confirmer: bool = False  # V-6 : commande prise sans heure (ni annoncée ni voulue) ; le restaurant confirme l'heure au client
+    adresse: dict[str, Any] | None
+    consigne_livreur: str | None
+    paiement: dict[str, Any]
+    note: str | None
+    sous_total: int
+    frais: int
+    frais_inconnus: bool = False  # DC-1 : des frais non saisis sont inconnus (« à confirmer »), jamais 0
+    total: int
+    telephone: str | None
+    prenom: str | None
+    lignes: list[LigneDeCommande]
+
+
+class CommandesDeLAppel(BaseModel):
+    appel_id: str
+    commandes: list[CommandeDeLAppel]
 
 
 # --------------------------------------------------------------------------- remises
@@ -235,8 +277,17 @@ class EnvoiRendu(BaseModel):
     trous: list[str]
 
 
+class EnvoiEnEchecRendu(BaseModel):
+    """Un SMS qui n'est pas parti (D2-I5) : ni numéro, ni texte, ni clé ; la cause est un code (``delai``, ``fournisseur`` ou ``erreur``)."""
+
+    declencheur: str
+    cause: Literal["delai", "fournisseur", "erreur"]
+    le: datetime
+
+
 class EnvoisRendus(BaseModel):
     envois: list[EnvoiRendu]
+    echecs: list[EnvoiEnEchecRendu] = []  # les 20 derniers envois non partis de l'établissement, les plus récents d'abord
 
 
 class EnvoiDemande(BaseModel):

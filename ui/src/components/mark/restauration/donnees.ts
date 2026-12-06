@@ -22,6 +22,8 @@ const lire = <T>(p: Promise<unknown>) => p as Promise<Reponse<T>>;
 export interface EtablissementDuModule {
     id: number;
     nom: string;
+    /** La clé de la fiche (Entreprise › Établissements) : le lien entre la fiche et le classeur. */
+    cle?: string | null;
 }
 export interface ModuleRendu {
     actif: boolean;
@@ -167,10 +169,10 @@ export interface Zone {
     cercle_km: number | null;
     communes: string[];
     exclues: string[];
-    frais: number;
-    minimum: number;
+    frais: number | null; // DC-1 : vide = non saisi (inconnu), jamais 0
+    minimum: number | null;
     gratuite_des: number | null;
-    delai: number;
+    delai: number | null;
 }
 export interface CommuneTrouvee {
     insee: string;
@@ -204,8 +206,6 @@ export interface TypeReglage {
     delai_minimal: number;
     jours_a_l_avance: number;
     delai_annonce: number | null;
-    minutes_ajoutees: number;
-    ajout_jusqu_a: string | null;
     annonce: FormatAnnonce;
 }
 export type MoyenDePaiement = "carte" | "especes" | "titre_restaurant" | "cheque" | "en_ligne" | "carte_livraison";
@@ -220,14 +220,24 @@ export interface ReglageDuModule {
     moyens_paiement: MoyenDePaiement[];
     plafond_titre_restaurant: number | null;
     conservation_client_mois: number;
-}
-export interface TempsRecurrent {
-    id?: number | null;
-    type: "emporter" | "livraison" | "sur_place";
-    jours: number[];
-    debut: string;
-    fin: string;
-    minutes_ajoutees: number;
+    /** Minutes après le dernier « oui » avant que le filet reprenne une commande dont la fin d'appel n'a pas été jouée (1 à 120). */
+    filet_retenue_min: number;
+    /** Minutes après lesquelles une alerte au restaurant jamais confirmée partie (serveur arrêté pendant l'envoi) est reprise (1 à 120). */
+    reprise_de_l_alerte_min: number;
+    /** La quantité maximale d'un même article sur une ligne de commande (1 à 99). */
+    quantite_max: number;
+    /** Combien d'articles l'agent propose au plus : les plus proches d'un mot pas trouvé, les choix d'une vente en plus (1 à 5). */
+    nombre_de_propositions: number;
+    /** Jusqu'à combien de minutes après maintenant une heure demandée vaut « tout de suite » ; au-delà, une commande pour plus tard (1 à 15). */
+    tolerance_heure_voulue_min: number;
+    /** Combien de communes livrées l'agent peut citer au plus quand l'adresse est hors de la zone de livraison (1 à 20). */
+    communes_livrees_max: number;
+    /** P14 : les alertes au restaurant partent aussi par SMS aux destinataires de l'équipe (éteint par défaut ; le portail montre toujours tout). */
+    sms_au_restaurant: boolean;
+    /** P14 : les alertes au restaurant partent aussi par courriel aux adresses de notification (éteint par défaut). */
+    courriel_au_restaurant: boolean;
+    /** Lot 4 (L4-3, Q-N7) : sur combien de semaines de ventes la meilleure vente de chaque catégorie se calcule (1 à 4, défaut 4). */
+    meilleure_vente_semaines: number;
 }
 export type ObjetReglable = "carte" | "ruptures" | "etat" | "horaires";
 export interface SourceDeObjet {
@@ -247,7 +257,6 @@ export interface FermetureExceptionnelle {
 export interface ReglagesRendus {
     types: TypeReglage[];
     reglage: ReglageDuModule;
-    recurrents: TempsRecurrent[];
     fermetures: FermetureExceptionnelle[];
     envoi_heure_changee: { texte: string | null; actif: boolean };
     seuils: { alerte_sans_reponse_min: number; releve_messages_min: number } | null;
@@ -261,7 +270,6 @@ export interface ReglagesRendus {
 export type ReglagesChanges = Partial<{
     types: Partial<TypeReglage> & { type: TypeDeCommande }[];
     reglage: Partial<ReglageDuModule> & { sources?: Partial<Record<ObjetReglable, "caisse" | "ici">> };
-    recurrents: TempsRecurrent[];
     fermetures: FermetureExceptionnelle[];
     envoi_heure_changee: { texte?: string; actif?: boolean };
     seuils: Partial<{ alerte_sans_reponse_min: number; releve_messages_min: number }>;
@@ -312,13 +320,14 @@ export interface TempsRendu {
         ouvert: boolean;
         raison: string | null;
         pause_jusqu_a: string | null;
-        minutes_ajoutees: number;
-        ajout_jusqu_a: string | null;
-        ajout_actif: number;
+        /** TA-13 : le chiffre du bouton de ce type (``delai_annonce``), celui que le bouton change ; ``null`` : non renseigné (jamais 0). */
+        chiffre: number | null;
+        /** TA-4 : le chiffre de ce type vient de la caisse (état lu dans la caisse, temps de préparation porté) : le bouton est en lecture seule. */
+        chiffre_de_la_caisse: boolean;
         format: FormatAnnonce;
         delai_minutes: number | null;
         annonce: { phrase: string; minutes: number | null } | null;
-        par_zone: { zone_id: number; nom: string; delai_zone: number; annonce: { phrase: string; minutes: number | null } }[];
+        par_zone: { zone_id: number; nom: string; delai_zone: number | null; annonce: { phrase: string; minutes: number | null } | null }[];
     }[];
     lecture_seule: boolean;
     source_de_l_etat: "caisse" | "portail";
@@ -326,5 +335,6 @@ export interface TempsRendu {
 export const lireLeTemps = (etab: number) => lire<TempsRendu>(client.get({ url: `${E(etab)}/temps` }));
 export const poserLeTemps = (
     etab: number,
-    corps: { type: TypeDeCommande; minutes_ajoutees: number; jusqu_a?: string | null; pause?: { minutes?: number } | null },
+    /** TA-13 : ``minutes`` est LE CHIFFRE annoncé (5 à 240, pas de 5), d'un type ou de la zone ``zone_id`` ; absent : pas touché. */
+    corps: { type: TypeDeCommande; minutes?: number; zone_id?: number; pause?: { minutes?: number } | null },
 ) => lire<TempsRendu>(client.put({ url: `${E(etab)}/temps`, body: corps, headers: JSON_ENTETE }));

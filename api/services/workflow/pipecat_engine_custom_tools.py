@@ -26,6 +26,7 @@ from api.services.apres_appel.demande_de_rappel import (
     creer_gestionnaire as creer_gestionnaire_de_rappel,
 )
 from api.services.apres_appel.demande_de_rappel import est_un_outil_de_rappel
+from api.services.integrations.connectors.catalogue import version_du_gabarit
 from api.services.apres_appel.rappels import CLE_RAPPEL, ORIGINE_TRANSFERT
 from api.services.groupe.prechauffage import precharge_de
 from api.services.groupe.reglages_passation import (
@@ -42,9 +43,16 @@ from api.services.groupe.passations import (
     tracer_passation,
 )
 from api.services.pipecat.audio_playback import play_audio_loop
-from api.services.pipecat.reponse_avalee import noter_un_outil_de_passation
+from api.services.pipecat.reponse_avalee import noter_un_outil_de_fiche, noter_un_outil_de_passation
 from api.services.pipecat.speech_playback import PlaybackOutcome, SpeechPlayback
 from api.services.telephony.call_transfer_manager import get_call_transfer_manager
+from api.services.actions_communes.transfert import (
+    CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE,
+    CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT,
+    CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE,
+    CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT,
+    sujet_du_renvoi_rate,
+)
 from api.services.equipe.transferts_humains import (
     ETAPE_ISSUE,
     delai_d_attente,
@@ -59,7 +67,7 @@ from api.services.telephony.external_pbx import resolve_external_pbx_field_mappi
 from api.services.telephony.factory import get_telephony_provider_for_run
 from api.services.telephony.transfer_event_protocol import TransferContext
 from api.services.tests_rejouables.simulation import simuler_si_rejeu
-from api.services.workflow import action_non_aboutie, nom_d_outil_abime
+from api.services.workflow import action_non_aboutie, nom_d_outil_abime, passage_unique
 from api.services.workflow.enveloppe_des_actions import envelopper_l_action
 from api.services.workflow.renvoi_en_test import (
     ACCEPTE,
@@ -90,6 +98,17 @@ _TRANSFER_PLAYBACK_START_TIMEOUT_SECS = 5.0
 _TRANSFER_PLAYBACK_FINISH_TIMEOUT_SECS = 30.0
 _TRANSFER_EXTERNAL_PBX_API_TIMEOUT_SECS = 30.0
 _TRANSFER_POST_HANDOFF_DELAY_SECS = 4.0
+
+
+POSE_PAR_LE_GABARIT = "gabarit"
+
+
+def outil_du_gabarit(tool: Any) -> bool:
+    """[.mark] 10B-d0 : l'outil de transfert posé par le gabarit : SEUL le marqueur ``config.pose_par`` = ``gabarit`` le désigne (écrit par le serveur : l'installation le pose,
+    la route outil le garde et un client de l'API ne peut pas le poser). ``{{numero_transfert}}`` est une variable documentée pour tous les agents : elle ne désigne rien.
+    Cet outil est lancé par le MODÈLE seulement : le code (transfert garanti, mise en relation figée) l'ignore ; sans numéro réglé il n'est pas montré."""
+    config = (getattr(tool, "definition", None) or {}).get("config") or {}
+    return config.get("pose_par") == POSE_PAR_LE_GABARIT
 
 
 def _render_transfer_destination(
@@ -215,9 +234,13 @@ class CustomToolManager:
 
         try:
             tools = await self._lire_outils(tool_uuids, organization_id)
+            # [.mark] Chantier Partie 1, lot 6 (6.11) : les passages de l'étape en un seul outil ``passer_a``, en tête (réglage éteint par défaut).
+            passages = self._passages_uniques(tools)
 
             schemas: list[FunctionSchema] = []
             for tool in tools:
+                if tool in passages:
+                    continue
                 if tool.category == ToolCategory.CALCULATOR.value:
                     # Built-in calculator: return pre-defined schemas
                     for tool_def in get_calculator_tools():
@@ -234,7 +257,7 @@ class CustomToolManager:
 
                 # [.mark] Lot 6 (K3) : pas de transfert d'appel montré au modèle quand
                 # l'entreprise est fermée (ou qu'un renvoi a déjà échoué).
-                if tool.category == ToolCategory.TRANSFER_CALL.value and not self._transfert_expose():
+                if tool.category == ToolCategory.TRANSFER_CALL.value and not self._transfert_expose(tool):
                     continue
 
                 if tool.category == ToolCategory.MCP.value:
@@ -263,9 +286,7 @@ class CustomToolManager:
                         continue
                     nom = tool_to_function_schema(tool)["function"]["name"]
                     # l-agent-collegue (C7): a closed list built at pick-up is read here.
-                    fs = integration.schema(
-                        tool, nom, getattr(self._engine, "_call_context_vars", None)
-                    )
+                    fs = integration.schema(tool, nom, getattr(self._engine, "_call_context_vars", None), version_du_gabarit(self._agent))  # T49 : le nœud de CET agent
                     if fs is not None:
                         schemas.append(fs)
                     continue
@@ -287,6 +308,10 @@ class CustomToolManager:
                 )
                 schemas.append(func_schema)
 
+            if passages:
+                f = passage_unique.schema(passages)["function"]
+                noter_un_outil_de_passation(getattr(self._agent, "llm", None), passage_unique.NOM)
+                schemas.insert(0, get_function_schema(f["name"], f["description"], properties=f["parameters"]["properties"], required=f["parameters"]["required"]))
             logger.debug(
                 f"Loaded {len(schemas)} custom tools for node: "
                 f"{[s.name for s in schemas]}"
@@ -319,8 +344,13 @@ class CustomToolManager:
 
         try:
             tools = await self._lire_outils(tool_uuids, organization_id)
+            passages = self._passages_uniques(tools)
+            if passages:
+                self._enregistrer_le_passage_unique(passages)
 
             for tool in tools:
+                if tool in passages:
+                    continue
                 if tool.category == ToolCategory.CALCULATOR.value:
                     self._register_calculator_handler()
                     logger.debug(
@@ -333,6 +363,12 @@ class CustomToolManager:
                 if tool.category != ToolCategory.MCP.value:
                     try:
                         action_non_aboutie.inscrire_l_outil(
+                            self._engine, tool_to_function_schema(tool)["function"]["name"], tool
+                        )
+                        # [.mark] Agent fiable (17/11) : le connecteur de l'outil, pour donner son état au modèle (``etat_des_connecteurs``).
+                        from api.services.workflow import etat_des_connecteurs
+
+                        etat_des_connecteurs.inscrire_l_outil(
                             self._engine, tool_to_function_schema(tool)["function"]["name"], tool
                         )
                     except Exception:  # noqa: BLE001
@@ -395,6 +431,10 @@ class CustomToolManager:
                     nom = tool_to_function_schema(tool)["function"]["name"]
                     if integration.schema(tool, nom) is None:
                         continue
+                    # [.mark] Appel 2631 : le nom vu par le modèle, pour le code qui lui nomme un outil (où va la réponse, l'action à finir).
+                    integration.retenir_le_nom(getattr(self._engine, "_gathered_context", None), tool, nom)
+                    if integration.config_de(tool).get("action") == "fiche":
+                        noter_un_outil_de_fiche(getattr(self._agent, "llm", None), nom)  # P5 : sa fiche aux arguments illisibles est refusée par la porte, jamais un tour muet
                     delai = float(integration.config_de(tool).get("delai_ms") or 5000) / 1000
                     # l-agent-collegue (L2): an internal action may transfer the call; it gets
                     # the transfer's deadline and its place as a workflow-control boundary.
@@ -421,6 +461,8 @@ class CustomToolManager:
                                     integration.creer_gestionnaire(self, tool, nom),
                                     # SA-18 (C15) : une action locale d'un connecteur interne (aucun tiers) est jouée pour de vrai au rejeu.
                                     local=integration.action_locale(tool),
+                                    # Partie 1, lot 6 : jouée pour de vrai aussi quand sa prise ne parle à aucun client (démo, essai).
+                                    sans_tiers=integration.sans_tiers_de(self, tool),
                                 ),
                                 self._agent,
                                 garde=not interne,
@@ -474,6 +516,33 @@ class CustomToolManager:
 
         except Exception as e:
             logger.error(f"Failed to register custom tool handlers: {e}")
+
+    def _passages_uniques(self, tools: list[Any]) -> list[Any]:
+        """Les outils de passage montrés en ``passer_a`` (réglage ``passage_unique`` de l'agent), sinon aucun. ⛔ Ne lève jamais."""
+        try:
+            if not passage_unique.actif(getattr(self._agent, "reglages", None)):
+                return []
+            return [t for t in tools if t.category == ToolCategory.TRANSFER_AGENT.value]
+        except Exception:  # noqa: BLE001
+            return []
+
+    def _enregistrer_le_passage_unique(self, passages: list[Any]) -> None:
+        """``passer_a`` remet l'appel au gestionnaire de passage de sa cible, tel quel ; une cible hors liste est refusée, la liste dite."""
+        gestionnaires = {id(t): self._create_transfer_agent_handler(t, passage_unique.NOM) for t in passages}
+
+        async def passer_a(function_call_params: FunctionCallParams) -> None:
+            outil = passage_unique.outil_de_la_cible(passages, getattr(function_call_params, "arguments", None))
+            if outil is None:
+                await function_call_params.result_callback(passage_unique.refus_de_cible(passages))
+                return
+            await gestionnaires[id(outil)](function_call_params)
+
+        self._agent.llm.register_function(
+            passage_unique.NOM,
+            self._agent.bind_tool(self._engine, passer_a, is_node_transition=True, timeout_secs=10.0),
+            timeout_secs=10.0,
+            is_node_transition=True,
+        )
 
     def _create_handler(self, tool: Any, function_name: str):
         """Create a handler function for a tool based on its category.
@@ -793,8 +862,8 @@ class CustomToolManager:
             if not engine.agent_transfer_enabled:
                 await refuse(
                     "transfer_unavailable",
-                    "Transferring to another agent is not available on this call. "
-                    "Continue helping the caller yourself.",
+                    "Passer la main à un collègue n'est pas possible dans cet appel. "
+                    "Continue d'aider la personne toi-même.",
                 )
                 return
 
@@ -802,8 +871,8 @@ class CustomToolManager:
             if not isinstance(workflow_id, int):
                 await refuse(
                     "destination_misconfigured",
-                    "That transfer is not configured correctly. Continue "
-                    "helping the caller yourself.",
+                    "Ce passage n'est pas réglé correctement. Continue "
+                    "d'aider la personne toi-même.",
                 )
                 return
 
@@ -856,7 +925,7 @@ class CustomToolManager:
             if not engine.transfer_coordinator.accept(request):
                 await refuse(
                     "transfer_in_progress",
-                    "A transfer is already under way. Wait for it to finish.",
+                    "Un passage est déjà en cours : attends qu'il soit fini.",
                 )
                 return
 
@@ -873,7 +942,7 @@ class CustomToolManager:
                 context_ready.set()
 
             await function_call_params.result_callback(
-                {"status": "transferring", "message": "Connecting the caller now."},
+                {"status": "transferring", "message": "La personne est passée à ton collègue."},
                 # The caller is about to hear the transfer message and then a
                 # ringer; another generation from this agent would talk over
                 # both, and it is being handed off regardless of what it says.
@@ -884,6 +953,11 @@ class CustomToolManager:
             )
 
         return transfer_agent_handler
+
+    def _noter_le_transfert_externe_reussi(self) -> None:
+        """[.mark] Suites V-7 (4) : un transfert par un central externe a réussi : la marque du moteur, et l'issue « décroché » dans la fiche de l'appel (``transferts_humains``)."""
+        self._engine._gathered_context["external_pbx_transferred"] = True
+        noter_issue(self._engine._gathered_context, getattr(self, "_cible_transfert_humain", None) or "numero:***", "decroche")
 
     def _create_transfer_call_handler(self, tool: Any, function_name: str):
         """Create a handler function for a transfer call tool.
@@ -1096,9 +1170,7 @@ class CustomToolManager:
                     )
                     if external_result is not None:
                         if external_result.get("status") == "success":
-                            self._engine._gathered_context[
-                                "external_pbx_transferred"
-                            ] = True
+                            self._noter_le_transfert_externe_reussi()   # [.mark] suites V-7 (4) : la fiche garde le transfert ET l'issue « décroché », comme l'autre chemin
                             # The PBX drops our media leg within ~100ms of the
                             # transfer API returning, so on_client_disconnected
                             # reaches end_call_with_reason long before the settle
@@ -1471,13 +1543,33 @@ class CustomToolManager:
             getattr(self._engine, "_gathered_context", None)
         )
 
-    def _transfert_expose(self) -> bool:
+    def _destination_vide(self, tool: Any) -> bool:
+        """[.mark] 10B-d0 (T-d1) : la destination ÉCRITE de l'outil DU GABARIT (``outil_du_gabarit``) se rend vide dans cet appel : aucun numéro réglé.
+        Tout autre outil garde son comportement d'avant la tranche, y compris une destination modèle encore vide (``{{gathered_context.num}}`` pas encore dit) : exposé, le geste dira l'échec.
+        Une destination résolue à l'appel (``dynamic``, ``context_mapping``) n'est jamais jugée ici. Appelée par ``_transfert_expose``, qui ne lève jamais."""
+        if not outil_du_gabarit(tool):
+            return False
+        config = (getattr(tool, "definition", None) or {}).get("config") or {}
+        if config.get("destination_source", "static") != "static" or not str(config.get("destination") or "").strip():
+            return False  # rien d'écrit : le geste dira l'échec
+        rendue = _render_transfer_destination(
+            config.get("destination", ""),
+            getattr(self._engine, "_call_context_vars", None),
+            getattr(self._engine, "_gathered_context", None),
+        )
+        return not rendue
+
+    def _transfert_expose(self, tool: Any = None) -> bool:
         """[.mark] Lot 6 (K3, A7) : l'outil de transfert d'appel n'est montré au modèle que si
         l'entreprise est ouverte (ou sur rendez-vous) à cet appel et qu'aucun renvoi n'a déjà échoué
         (réglage « un seul renvoi »). Sans état d'ouverture dans l'appel (agent sans horaires) :
-        exposé comme avant. ⛔ Ne lève jamais."""
+        exposé comme avant. 10B-d0 (T-d1) : et que sa destination écrite se rend non vide (le gabarit
+        met ``{{numero_transfert}}`` : sans numéro réglé, l'outil n'existe pas, le fait ``transfert``
+        vaut ``impossible``). ⛔ Ne lève jamais."""
         try:
             if self._renvoi_deja_echoue():
+                return False
+            if tool is not None and self._destination_vide(tool):
                 return False
             variables = getattr(self._engine, "_call_context_vars", None) or {}
             etat = variables.get("etat_ouverture")
@@ -1532,9 +1624,11 @@ class CustomToolManager:
                 getattr(self, "_cible_transfert_humain", None) or "numero:***",
                 issue_du_resultat(result),
             )
-            rappel_ecrit = self._demander_le_rappel_apres_echec(result)
+            # V-7 (le renvoi d'un grand groupe : la réservation reprend l'appel) et DS-4 (le renvoi de la demande non réglée : l'alerte de la fin est le repli) : chacun consomme SA marque, aucun rappel en plus
+            grand_groupe, demande_notee = sujet_du_renvoi_rate(getattr(self._engine, "_gathered_context", None)) if action == "transfer_failed" else (False, False)
+            rappel_ecrit = not grand_groupe and not demande_notee and self._demander_le_rappel_apres_echec(result)
         else:
-            rappel_ecrit = False
+            rappel_ecrit = grand_groupe = demande_notee = False
 
         if action == "destination_answered":
             # Transfer destination answered - proceeding with bridge swap/conference join
@@ -1578,11 +1672,7 @@ class CustomToolManager:
             # un statut neutre et une consigne ; le message d'origine reste dans le journal.
             if result.get("message"):
                 logger.info(f"Transfer failed, provider message kept out of the result: {result['message']!r}")
-            echec = {
-                "status": "transfer_failed",
-                "reason": reason,
-                "message": CONSIGNE_ECHEC_TRANSFERT,
-            }
+            echec = {"status": "transfer_failed", "reason": reason, "message": CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE if grand_groupe else (CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE if demande_notee else CONSIGNE_ECHEC_TRANSFERT)}
             # [.mark] Fiabilite-orchestration, lot 4 bis : la règle « le transfert d'appel
             # échoue » (éteinte par défaut : le modèle le dit lui-même, comme avant).
             # correctifs-apres-banc-v4 (lot 4, 4.10) : le modèle reçoit un compte rendu en français
@@ -1603,7 +1693,7 @@ class CustomToolManager:
                 if self._renvoi_deja_echoue():
                     interdits.append("transférer")
                 if probleme.dit:
-                    echec["said_to_caller"] = probleme.dit
+                    echec.update(said_to_caller=probleme.dit, **({"message": CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT} if grand_groupe else ({"message": CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT} if demande_notee else {})))  # V-7 (3) : déjà dit, pas de « dis-le »
                 compte = compte_rendu(
                     MOTIFS[TRANSFERT_ECHOUE].fait_fr,
                     dit=probleme.dit,
