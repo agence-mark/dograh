@@ -52,6 +52,10 @@ const SANS_ECRAN: Record<string, string> = {
     "McpToolConfig.timeout_secs": "réglé dans Intégrations › Serveurs MCP",
     "McpToolConfig.sse_read_timeout_secs": "réglé dans Intégrations › Serveurs MCP",
     "McpToolConfig.transport": "réglé dans Intégrations › Serveurs MCP",
+    // Posés par le gabarit de l'agent (jamais saisis) ; la fenêtre les garde à l'enregistrement (`FenetreOutil` : `{ ...configDe(courant), ...modifs }`).
+    "TransferCallConfig.pose_par": "écrit par le serveur quand un gabarit d'agent installe l'outil (lecture seule, ignoré s'il vient d'un client)",
+    "TransferAgentConfig.cible": "posée par le gabarit (outil unique ``passer_a``) ; conservée à l'enregistrement, jamais saisie",
+    "TransferAgentConfig.description_demande": "posée par le gabarit (outil unique ``passer_a``) ; conservée à l'enregistrement, jamais saisie",
     "IntegrationToolConfig.compte": "choisi dans l'onglet Général (compte branché)",
 };
 
