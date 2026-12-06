@@ -44,3 +44,20 @@ def test_un_et_sans_entre_entre_deux_heures_reste_une_plage_d_heures():
     """Audit P2 : fait « Services à 19 et 21 h », réservation pour 6 à 20 h. Agent : « six personnes à vingt heures, dix-neuf personnes » : refusée (le 19 est une heure)."""
     assert not porte_les_chiffres("C'est noté pour six personnes à vingt heures, nous pouvons accueillir dix-neuf personnes.", ATTENDUS, ["Services à 19 et 21 h"])
     assert not porte_les_chiffres("C'est noté pour six personnes à vingt heures, nous pouvons accueillir dix-neuf personnes.", ATTENDUS, ["Deux services, à 19 et 21 h"])
+
+
+@pytest.mark.parametrize("fait, faux", [
+    ("Services à 19, 21 h", "dix-neuf"),
+    ("Services à 18, 19 et 21 h", "dix-huit"),
+    ("Services à 18 et 19 et 21 h", "dix-huit"),
+    ("Services à 18, 19 et 21 h", "dix-neuf"),
+])
+def test_une_suite_d_heures_n_est_pas_un_compte(fait, faux):
+    """Réaudit P2 : un nombre est une heure si le suivant porte « h » ou est lui-même début d'une plage d'heures (de proche en proche) ; une virgule seule est un lien."""
+    assert not porte_les_chiffres(f"C'est noté pour six personnes à vingt heures, nous pouvons accueillir {faux} personnes.", ATTENDUS, [fait])
+    assert not (_comptes_d_un_fait(fait) & {"18", "19", "21"})
+
+
+def test_un_compte_avant_une_virgule_et_un_a_garde_son_compte():
+    assert "8" in _comptes_d_un_fait("Maximum 8, à 22 h")
+    assert "8" in _comptes_d_un_fait("Maximum 8, ouvert à 22 h")
