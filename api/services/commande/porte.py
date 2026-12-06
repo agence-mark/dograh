@@ -2416,6 +2416,8 @@ def _enveloppe_de_la_fiche(p, resultats, executees, refus, ecartees, dernier, ne
     statut = "PARTIEL" if refus or bloquant or refusants else ("ENREGISTREE" if dernier is not None and dernier.statut in STATUTS_ENREGISTRES else ("ANNULEE" if p.get("annulee") else "FAIT"))
     if question is not None and statut == "FAIT" and q.get("type") in ("variante", "ambiguite", formule_a_etapes.TYPE_DE_LA_QUESTION, contrat.TYPE_QUELLE_COMMANDE):
         statut = "A_PRECISER"
+    if question is not None and statut == "FAIT" and q.get("type") == "proposition" and (getattr(dernier, "faits", None) or {}).get("a_preciser"):
+        statut = "A_PRECISER"  # Q-N22 : « oui » seul à plusieurs idées, rien n'est pris : le code dit « à préciser », jamais « fait »
     plus: dict[str, Any] = {"fiche_appliquee": bool(executees), "cases_executees": executees}
     if refus:
         plus["refus"] = refus

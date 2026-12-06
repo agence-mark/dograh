@@ -355,7 +355,7 @@ async def _faire(source: Source, p: dict[str, Any], regles: Reglages, proposee: 
 def _question_a_garder(r: Resultat) -> bool:
     """La réponse n'a rien pris et demande de préciser (une idée parmi plusieurs, une ligne parmi plusieurs) : la question reste posée."""
     faits = r.faits or {}
-    return r.statut == "OK" and bool(faits.get("rien_ajoute")) and ("idees" in faits or "lignes_possibles" in faits)
+    return r.statut == "OK" and bool(faits.get("rien_ajoute")) and ("a_preciser" in faits or "lignes_possibles" in faits)
 
 
 async def _accepter(source: Source, p: dict[str, Any], regles: Reglages, proposee: dict[str, Any], mots: list[str], appel_id: str | None) -> Resultat:
@@ -372,7 +372,7 @@ async def _accepter(source: Source, p: dict[str, Any], regles: Reglages, propose
     if idee is None and len(idees) == 1:
         idee = idees[0]
     if idee is None:
-        return _r("OK", {"rien_ajoute": True, "idees": [i["nom"] for i in idees]})  # C13 : « oui » seul à plusieurs idées : la question reste, le modèle demande laquelle
+        return _r("OK", {"rien_ajoute": True, "a_preciser": True})  # Q-N22 (les idées restent dans la question posée, jamais dans les faits) ; C13 : « oui » seul à plusieurs idées : la question reste, le modèle demande laquelle
     deja = {l.get("n") for l in p["lignes"]}
     r = await _faire(source, p, regles, proposee, idee, mots)
     if _question_a_garder(r):
