@@ -96,6 +96,32 @@ def test_un_nouveau_sujet_coupe_la_duree(phrase):
     assert not chiffre_dans_la_phrase(phrase, faits=FAITS_30), phrase
 
 
+@pytest.mark.parametrize("phrase", [
+    "Comptez trente minutes, quarante s'il y a du monde.",
+    "Comptez trente minutes, voire quarante s'il pleut.",
+    "Quarante si ça bouchonne, sinon trente minutes.",
+    "Quarante, si ça bouchonne, sinon trente minutes.",
+    "Trente minutes, il faut parfois quarante si ça bouchonne.",
+    "Trente minutes, il en faut parfois quarante si ça bouchonne.",
+    "Comptez trente minutes, quarante quand ça bouchonne.",
+    "Comptez trente minutes, quarante le samedi soir.",
+    "Comptez trente minutes, quarante en cas de rush.",
+])
+def test_un_nombre_hors_des_faits_pres_d_une_duree_est_retenu_quel_que_soit_le_mot_suivant(phrase):
+    assert chiffre_dans_la_phrase(phrase, faits=FAITS_30), phrase
+
+
+@pytest.mark.parametrize("phrase", [
+    "Comptez trente minutes, je vous en mets deux si vous voulez.",
+    "Je vous en mets deux si vous voulez.",
+    "Deux pizzas, trente minutes, c'est noté.",
+    "Comptez trente minutes.",
+    "Une demi-heure, trente minutes.",
+])
+def test_les_phrases_justes_restent_passantes_apres_le_durcissement(phrase):
+    assert not chiffre_dans_la_phrase(phrase, faits=FAITS_30), phrase
+
+
 def _menu(n: int, nom: str, offerte: bool) -> dict:
     return {"n": n, "nom": nom, "choix": [], **({"offerte_dite": True} if offerte else {})}
 

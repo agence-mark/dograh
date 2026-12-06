@@ -384,10 +384,35 @@ def _une_duree_precede(mots: list[str], fins: list[str], debut: int) -> bool:
     while k >= 0 and fins[k] != FIN_DE_PHRASE:
         if mots[k] in _UNITES_D_UNE_DUREE or mots[k] in _VERBES_D_UNE_DUREE:
             return True
-        if mots[k] in _NOUVEAUX_SUJETS:
+        if _est_un_nouveau_sujet(mots, k):
             return False
         k -= 1
     return False
+
+
+def _est_un_nouveau_sujet(mots: list[str], k: int) -> bool:
+    """« s'il », « s'ils » valent « si » (aucun sujet) ; « il faut », « il en faut », « il y a » n'ouvrent pas un nouveau sujet : la durée se poursuit."""
+    if mots[k] not in _NOUVEAUX_SUJETS:
+        return False
+    if mots[k] in ("il", "ils") and mots[k - 1:k] == ["s"]:
+        return False
+    return not (mots[k] in ("il", "ils") and (mots[k + 1:k + 2] == ["faut"] or mots[k + 1:k + 3] in (["en", "faut"], ["y", "a"])))
+
+
+def _une_duree_suit(mots: list[str], fins: list[str], fin: int) -> bool:
+    """Vrai si une durée (un mot d'unité) est dite plus loin dans la même phrase, sans nouveau sujet entre : « Quarante si ça bouchonne, sinon trente minutes. »"""
+    k = fin + 1
+    while k < len(mots) and fins[k - 1] != FIN_DE_PHRASE:
+        if mots[k] in _UNITES_D_UNE_DUREE:
+            return True
+        if _est_un_nouveau_sujet(mots, k):
+            return False
+        k += 1
+    return False
+
+
+def _condition_suit(mots: list[str], i: int) -> bool:
+    return mots[i:i + 1] in (["si"], ["quand"]) or mots[i:i + 2] == ["en", "cas"] or (mots[i:i + 1] == ["s"] and mots[i + 1:i + 2] in (["il"], ["ils"]))
 
 
 def nombre_nu_apres_une_duree(texte: str, sources: Iterable[str] = ()) -> bool:
@@ -427,7 +452,12 @@ def borne_de_fourchette_hors_des_faits(texte: str, sources: Iterable[str] = ()) 
         if genre != "nombre" or valeur_dite_par_elle(valeur, CASE_D_UN_NOMBRE, sources, heure=r in heures_du_texte):
             continue
         apres_la_virgule = mots[fin + 1:fin + 2] == [SEPARATEUR]  # la virgule est une respiration : « vingt, si ça va vite » comme « vingt si ça va vite »
-        if mots[fin + 1 + apres_la_virgule:fin + 2 + apres_la_virgule] == ["si"] and _une_duree_precede(mots, fins, debut):
+        apres = fin + 1 + apres_la_virgule
+        if mots[apres:apres + 1] and mots[apres] not in _UNITES_D_UNE_DUREE and _une_duree_precede(mots, fins, debut):
+            return True  # Faibles agent 14 (3) : après une durée dite (sans nouveau sujet entre), un nombre hors des faits est suspect quel que soit le mot suivant (« quarante quand ça bouchonne »)
+        if _condition_suit(mots, apres) and _une_duree_suit(mots, fins, fin):
+            return True  # Faibles agent 14 (4) : « Quarante si ça bouchonne, sinon trente minutes. »
+        if mots[apres:apres + 1] == ["si"] and _une_duree_precede(mots, fins, debut):
             return True  # Q-N25 : « Comptez vingt si ça va vite » : un nombre hors des faits suivi de « si » est une durée, si une durée précède (« Je vous en mets deux si vous voulez » : non)
         suivant = places[r + 1] if r + 1 < len(places) else None
         if suivant is None:
