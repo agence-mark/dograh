@@ -729,7 +729,7 @@ class CustomToolManager:
                     try:
                         return await session.call(function_name, arguments)
                     except Exception as e:
-                        logger.error(f"MCP tool '{function_name}' failed: {e}")
+                        logger.error(f"MCP tool '{function_name}' failed: {type(e).__name__}")
                         return {"status": "error", "error": str(e)}
 
                 result = await executer_avec_comportement(
@@ -738,7 +738,7 @@ class CustomToolManager:
                 # [.mark] lot R (C6) : la consigne de parole du résultat, éteinte par défaut.
                 await function_call_params.result_callback(avec_restitution(avec_consigne_de_parole(result, config), config))
             except Exception as e:
-                logger.error(f"MCP tool '{function_name}' failed: {type(e).__name__}")
+                logger.error(f"MCP tool '{function_name}' failed: {e}")
                 await function_call_params.result_callback(
                     echec_pour_la_voix({"status": "error", "error": str(e)}, config)
                 )
