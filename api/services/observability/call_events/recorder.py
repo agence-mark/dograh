@@ -685,7 +685,7 @@ class CallEventRecorder:
         except RuntimeError as e:
             # No running loop: nothing to arm the watchdog on.
             coroutine.close()
-            logger.debug(f"Diagnostics watchdog {name} not started: {e}")
+            logger.debug(f"Diagnostics watchdog {name} not started: {type(e).__name__}")
             return None
 
     def _cancel_task(self, task: asyncio.Task | None) -> None:
