@@ -163,7 +163,7 @@ def _cible(perimetre: dict, carte: dict) -> set[str]:
 
 
 async def offres_a_portee(
-    connexion: asyncpg.Connection, etablissement_id: int, mode: str, lignes: list[dict], moment: datetime | None = None
+    connexion: asyncpg.Connection, etablissement_id: int, mode: str, lignes: list[dict], moment: datetime | None = None, gagnants: set | frozenset | None = None
 ) -> list[dict[str, Any]]:
     """Les offres « X achetés, Y offerts d'une autre catégorie » atteintes ou presque atteintes par ce panier (``lignes`` : les lignes chiffrées).
 
@@ -176,6 +176,8 @@ async def offres_a_portee(
     combien = (await reglages_du_module(connexion, etablissement_id))["nombre_de_propositions"]  # RE-9 : réglage du restaurant (la ligne de l'appel, aucune requête de plus)
     carte = await carte_du_restaurant(connexion, etablissement_id, moment)
     ruptures = {r["code_caisse"] for r in await ruptures_du_restaurant(connexion, etablissement_id, moment)}
+    if gagnants is None:  # L4-7 (C4) : la meilleure vente d'abord aussi pour une offre, lue une fois par appel (``ventes_de_l_appel``)
+        gagnants = gagnants_par_categorie(carte, await ventes_de_l_appel(connexion, etablissement_id))
     unites = _unites(lignes)
     sortie = []
     for r in await _remises_actives(connexion, etablissement_id, moment):
@@ -200,7 +202,7 @@ async def offres_a_portee(
         else:
             continue
         dans = _cible(offert, carte)
-        propositions = _candidats(carte, ruptures, mode, dans) if dans else []
+        propositions = _candidats(carte, ruptures, mode, dans, gagnants) if dans else []
         achats = _cible(perimetre, carte) if etat == "presque" else set()
         sortie.append(
             {
@@ -208,7 +210,7 @@ async def offres_a_portee(
                 "offerts_a_prendre": a_prendre if etat == "atteinte" else y,
                 "proposition": propositions[0] if propositions else None, "choix": [p["nom"] for p in propositions[:combien]],
                 # Q-N14 (R-G 3 de L4-7) : presque atteinte, ce qui la débloque (les articles achetés qui manquent), dans l'ordre de C4
-                "pour_l_atteindre": _candidats(carte, ruptures, mode, achats)[:combien] if achats else [],
+                "pour_l_atteindre": _candidats(carte, ruptures, mode, achats, gagnants)[:combien] if achats else [],
             }
         )
     return sortie
@@ -475,7 +477,7 @@ def _trou_supplement(pan: _Panier) -> dict[str, Any] | None:
 async def _trou_offre(connexion: asyncpg.Connection, etablissement_id: int, pan: _Panier, moment: datetime, quand: str) -> dict[str, Any] | None:
     """C11 : l'offre atteinte (son article offert pas encore au panier), sinon presque atteinte (ce qui la débloque), famille *proposer* : posée dès qu'elle est à portée, elle remplace la question de fin.
     Jugée au moment de la commande (C29 : l'heure voulue si elle est planifiée)."""
-    offres = await offres_a_portee(connexion, etablissement_id, pan.mode, pan.lignes, moment)
+    offres = await offres_a_portee(connexion, etablissement_id, pan.mode, pan.lignes, moment, pan.gagnants)
     for offre in offres:
         if offre["etat"] == "atteinte" and offre["proposition"]:
             idee = {**_idee(offre["proposition"]), "offerte": True, "prix": None}
