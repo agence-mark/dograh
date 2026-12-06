@@ -176,7 +176,7 @@ def _lisible(fichier: Path) -> bool:
             connexion.close()
         return True
     except Exception as erreur:  # noqa: BLE001 -- a bad file is rebuilt, not fatal
-        logger.warning(f"[.mark] Street file {fichier.name} unusable, rebuilding it: {erreur!r}")
+        logger.warning(f"[.mark] Street file {fichier.name} unusable, rebuilding it: {type(erreur).__name__}")
         fichier.unlink(missing_ok=True)
         return False
 
