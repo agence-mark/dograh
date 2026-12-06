@@ -17,7 +17,7 @@ def test_une_heure_dite_ne_vaut_jamais_la_quantite_ou_la_duree_vingt(parole):
     assert not valeur_dite_par_elle(20, CASE_D_UN_NOMBRE, [parole]), parole
     assert not valeur_dite_par_elle(30, CASE_D_UN_NOMBRE, [parole]), parole
     assert chiffre_dans_la_phrase("Comptez vingt minutes.", paroles=[parole]), parole  # retenue : « vingt » n'est pas une valeur dite
-    assert chiffre_dans_la_phrase("Je note vingt pizzas.", paroles=[parole]), parole
+    assert chiffre_dans_la_phrase("Je note 20 pizzas.", paroles=[parole]), parole  # en chiffres : « vingt pizzas » en lettres n est jamais contrôlé, avec ou sans parole (comportement d avant)
 
 
 @pytest.mark.parametrize("parole", HEURES_DITES)
@@ -37,3 +37,11 @@ def test_temoin_une_quantite_dite_reste_une_quantite():
 
 def test_un_nombre_nu_apres_une_duree_n_est_pas_excuse_par_une_heure_dite():
     assert nombre_nu_apres_une_duree("Comptez trente minutes, peut-être vingt.", ["pour 20 h"])
+
+
+def test_temoin_une_quantite_dite_avec_une_heure_reste_dite():
+    """Q-N23 : « deux pizzas pour 20 h » : la quantité deux reste dite (rien de perdu), l'heure 20 ne vaut pas une quantité."""
+    paroles = ["je voudrais deux pizzas pour 20 h", "20 pizzas pour 20 h"]
+    assert valeur_dite_par_elle(2, CASE_D_UN_NOMBRE, paroles[:1])
+    assert not valeur_dite_par_elle(20, CASE_D_UN_NOMBRE, paroles[:1])
+    assert valeur_dite_par_elle(20, CASE_D_UN_NOMBRE, paroles[1:])

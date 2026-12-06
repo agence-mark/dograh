@@ -357,6 +357,21 @@ def valeurs_et_places(texte: object) -> tuple[list[tuple[int, int, str, str]], l
     return out, w
 
 
+_UNITES_D_UNE_HEURE = frozenset({"h", "heure", "heures"})
+
+
+def places_d_une_heure(places: list[tuple[int, int, str, str]], mots: list[str]) -> set[int]:
+    """Q-N23 (06/12 02 h 00) : les rangs, dans ``places``, des valeurs qui sont une HEURE dite en nombres : le nombre suivi de « h » ou « heure(s) » (« 20 h », « 20 heures »), et
+    le nombre collé derrière cette unité (« 20 h 30 » : le 30). Une heure n'est jamais une quantité."""
+    rangs: set[int] = set()
+    for r, (debut, fin, _, genre) in enumerate(places):
+        if genre != "nombre":
+            continue
+        if mots[fin + 1:fin + 2] and mots[fin + 1] in _UNITES_D_UNE_HEURE or (r - 1 in rangs and debut >= 1 and mots[debut - 1] in _UNITES_D_UNE_HEURE and places[r - 1][1] + 1 == debut - 1):
+            rangs.add(r)
+    return rangs
+
+
 def valeurs(texte: object) -> list[tuple[str, str]]:
     """Les valeurs d'un texte (valeurs_b13.valeurs) : [(valeur, genre)], genre « argent » (suivie d'une unité d'argent, ou après « billet de »)
     ou « nombre »."""
@@ -388,8 +403,16 @@ def _texte_dit(valeur: str, textes: list[str], lire_l_heure: bool = False) -> bo
     return all(m in ensemble for m in v)
 
 
-def valeur_dite_par_elle(valeur: object, case: str, paroles: Iterable[str], dit_par_le_code: Iterable[str] = ()) -> bool:
-    """Vrai si la valeur de cette case se retrouve dans ce qu'elle a dit dans l'appel (ou, pour un texte, dans ce que le code a dit)."""
+def _nombres_dits(parole: str, avec_les_heures: bool) -> list[str]:
+    """Les nombres d'une parole ; sans ses heures (``places_d_une_heure``) quand ``avec_les_heures`` est faux."""
+    places, mots = valeurs_et_places(parole)
+    heures_dites = set() if avec_les_heures else places_d_une_heure(places, mots)
+    return [v for r, (_, _, v, _) in enumerate(places) if r not in heures_dites]
+
+
+def valeur_dite_par_elle(valeur: object, case: str, paroles: Iterable[str], dit_par_le_code: Iterable[str] = (), *, heure: bool = False) -> bool:
+    """Vrai si la valeur de cette case se retrouve dans ce qu'elle a dit dans l'appel (ou, pour un texte, dans ce que le code a dit).
+    Q-N23 : pour un nombre, une heure qu'elle a dite (« 20 h », « 20 h 30 ») ne vaut jamais une quantité ni une durée : elle ne couvre qu'une valeur dite elle-même comme heure (``heure``)."""
     paroles = [str(p) for p in paroles or () if p]
     if valeur is None or (isinstance(valeur, str) and not valeur.strip()):
         return True
@@ -406,6 +429,6 @@ def valeur_dite_par_elle(valeur: object, case: str, paroles: Iterable[str], dit_
             return False
         return any((v, "argent") in valeurs(p) for p in paroles)
     if case == CASE_D_UN_NOMBRE:
-        return any(str(valeur) == v for p in paroles for v, _ in valeurs(p))
+        return any(str(valeur) == v for p in paroles for v in _nombres_dits(p, heure))
     textes = paroles + [str(t) for t in dit_par_le_code or () if t]
     return _texte_dit(str(valeur), textes, lire_l_heure=case == CASE_DE_L_HEURE)

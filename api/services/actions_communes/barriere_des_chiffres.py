@@ -35,6 +35,7 @@ from api.services.actions_communes.forme import (
     heures,
     lecture_a_virgule_decimale,
     norm,
+    places_d_une_heure,
     valeur_dite_par_elle,
     valeurs,
     valeurs_et_places,
@@ -162,9 +163,10 @@ def sans_valeurs_dites(texte: str, paroles: Iterable[str]) -> str:
     if not places:
         return texte
     garder = [True] * len(mots)
-    for i, k, valeur, genre in places:
+    heures_du_texte = places_d_une_heure(places, mots)
+    for r, (i, k, valeur, genre) in enumerate(places):
         case = CASE_DE_L_ARGENT if genre == "argent" else CASE_D_UN_NOMBRE
-        if valeur_dite_par_elle(valeur, case, paroles):
+        if valeur_dite_par_elle(valeur, case, paroles, heure=r in heures_du_texte):  # Q-N23 : une heure dite ne couvre qu'une heure de la phrase, jamais « vingt minutes »
             for x in range(i, k + 1):
                 garder[x] = False
     if all(garder):
@@ -326,8 +328,9 @@ def nombre_nu_apres_une_duree(texte: str, sources: Iterable[str] = ()) -> bool:
     sources = list(sources)
     places, mots = valeurs_et_places(texte)
     fins = _mots_de_valeur(texte, fins_de_phrase=True)
-    for debut, fin, valeur, genre in places:
-        if genre != "nombre" or mots[fin + 1:fin + 2] not in ([], [SEPARATEUR]) or valeur_dite_par_elle(valeur, CASE_D_UN_NOMBRE, sources):
+    heures_du_texte = places_d_une_heure(places, mots)
+    for r, (debut, fin, valeur, genre) in enumerate(places):
+        if genre != "nombre" or mots[fin + 1:fin + 2] not in ([], [SEPARATEUR]) or valeur_dite_par_elle(valeur, CASE_D_UN_NOMBRE, sources, heure=r in heures_du_texte):
             continue
         k = debut - 1
         while k >= 0 and fins[k] != FIN_DE_PHRASE:
