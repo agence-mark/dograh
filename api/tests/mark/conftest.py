@@ -45,6 +45,29 @@ def _aucune_tache_de_fond_ne_survit():
             tache.cancel()
 
 
+def rendre_la_vraie_base_aux_modules_nes_pendant_un_test(avant: set[str], reel) -> list[str]:
+    """Un module importé pour la première fois pendant qu'un test remplace ``api.db.db_client`` (``monkeypatch.setattr("api.db.db_client",
+    faux)``) garde ce faux à vie : le monkeypatch ne défait que ce qu'il a posé, il rend au module ce qu'il y a trouvé, donc le faux.
+    Cause de l'instable ``test_boucle_u8`` (07/12) : ``tests_rejouables.creation`` importé sous le faux de ``test_builder_tests_agent``, puis la
+    route ``…/test`` lisait le run dans la base factice. On rend la vraie base à tout module né pendant le test."""
+    rendus = []
+    for nom in set(sys.modules) - avant:
+        module = sys.modules.get(nom)
+        if module is not None and nom.startswith("api.") and getattr(module, "db_client", reel) is not reel:
+            module.db_client = reel
+            rendus.append(nom)
+    return sorted(rendus)
+
+
+@pytest.fixture(autouse=True)
+def _les_modules_nes_pendant_un_test_gardent_la_vraie_base():
+    from api.db import db_client as reel
+
+    avant = set(sys.modules)
+    yield
+    rendre_la_vraie_base_aux_modules_nes_pendant_un_test(avant, reel)
+
+
 @pytest.fixture(autouse=True)
 def _sources_des_cerveaux_sur_cle_api_par_defaut(monkeypatch):
     """U12 : en production tout est sur Claude Code au départ ; les tests des autres lots jouent leurs cerveaux sur clé (un faux cerveau,
