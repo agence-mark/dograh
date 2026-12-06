@@ -136,7 +136,7 @@ def _est_le_type_seul(n: ast.AST, noms: set[str]) -> bool:
         return False
     v = n.value
     if isinstance(v, ast.Call) and isinstance(v.func, ast.Name) and v.func.id == "type" and len(v.args) == 1:
-        return _nom_complet(v.args[0]) in noms
+        return _nom_complet(v.args[0]) in noms or _est_une_erreur_rendue(v.args[0])  # type(tache.exception()).__name__ : le type seul
     return isinstance(v, ast.Attribute) and v.attr == "__class__" and _nom_complet(v.value) in noms
 
 
@@ -205,10 +205,22 @@ def _opt_avec_exception(n: ast.Call) -> bool:
     return any(k.arg == "exception" and not (isinstance(k.value, ast.Constant) and not k.value.value) for k in n.keywords)
 
 
+def _noeuds(portee: ast.AST):
+    """Les noeuds d'une portée. Pour le module : ceux qui ne sont dans aucune fonction (chaque fonction a sa portée ; sinon un ``raison = str(e)`` d'une fonction condamnerait ``raison`` partout dans le fichier)."""
+    if not isinstance(portee, ast.Module):
+        yield from ast.walk(portee)
+        return
+    pile = [portee]
+    while pile:
+        n = pile.pop()
+        yield n
+        pile.extend(c for c in ast.iter_child_nodes(n) if not isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)))
+
+
 def _noms_de_la_fonction(fonction: ast.AST, attributs: frozenset[str] = frozenset()) -> set[str]:
     """Noms d'exception (except ... as x, noms reconnus) et variables qui en dérivent. ``attributs`` : ``self.derniere`` gardés par un autre code du fichier."""
     noms: set[str] = set(attributs)
-    for n in ast.walk(fonction):
+    for n in _noeuds(fonction):
         if isinstance(n, ast.ExceptHandler) and n.name:
             noms.add(n.name)
         elif isinstance(n, ast.arg) and _NOMS_D_ERREUR.match(n.arg):
@@ -216,7 +228,7 @@ def _noms_de_la_fonction(fonction: ast.AST, attributs: frozenset[str] = frozense
         elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and _NOMS_D_ERREUR.match(n.id):
             noms.add(n.id)
     for _ in range(3):  # variables dérivées : msg = str(e), for sous in groupe.exceptions, résultats de gather(return_exceptions=True)
-        for n in ast.walk(fonction):
+        for n in _noeuds(fonction):
             if isinstance(n, ast.Assign) and _derive(n.value, noms):
                 for cible in n.targets:
                     noms |= _noms_d_une_cible(cible)
@@ -257,7 +269,7 @@ def _fautes_detaillees(chemin: Path) -> list[tuple[int, str]]:
     portees = [n for n in ast.walk(arbre) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))] + [arbre]
     for portee in portees:
         noms = _noms_de_la_fonction(portee, attributs)
-        for n in ast.walk(portee):
+        for n in _noeuds(portee):
             if not isinstance(n, ast.Call):
                 continue
             if _opt_avec_exception(n) and _a_pour_base_un_journal(n, bases):
@@ -458,3 +470,23 @@ def test_les_formes_ratees_ne_gonflent_pas_les_faux_positifs(tmp_path):
         f = tmp_path / "b.py"
         f.write_text("def f():\n    try:\n        pass\n    except Exception as e:\n        " + corps.replace("\n    ", "\n        ") + "\n", encoding="utf-8")
         assert _fautes_du_fichier(f) == [], corps
+
+
+def test_une_variable_d_une_autre_fonction_ne_condamne_pas_le_fichier(tmp_path):
+    """Faux positifs du 07/12 : ``raison = str(e)`` dans une fonction rendait ``raison`` fautif dans toutes les autres du fichier."""
+    f = tmp_path / "a.py"
+    f.write_text(
+        "def a():\n    try:\n        pass\n    except Exception as e:\n        raison = str(e)\n        return raison\n"
+        "def b(raison, verdict):\n    logger.info(f'x {raison} {verdict.statut}')\n"
+        "logger.info(f'x {raison}')\n",
+        encoding="utf-8",
+    )
+    assert _fautes_du_fichier(f) == []
+
+
+def test_le_type_d_une_erreur_rendue_est_permis(tmp_path):
+    f = tmp_path / "a.py"
+    f.write_text("def f(tache):\n    logger.error(f'x {type(tache.exception()).__name__}')\n", encoding="utf-8")
+    assert _fautes_du_fichier(f) == []
+    f.write_text("def f(tache):\n    logger.error(f'x {tache.exception()!r}')\n", encoding="utf-8")
+    assert _fautes_du_fichier(f) == [2]

@@ -412,7 +412,6 @@
   "logger.warning(f\"Agent visit {self.visit_id} never became ready: {e}\")"
  ],
  "services/workflow/agent_transfer.py": [
-  "logger.info(f\"[transfer] {request.request_id} {outcome}\")",
   "logger.opt(exception=error).warning( f\"[transfer] {request.request_id}: {outcome}\" )",
   "logger.opt(exception=task.exception())"
  ],
