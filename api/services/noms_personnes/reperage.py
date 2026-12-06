@@ -142,7 +142,7 @@ def reperer(
     try:
         return _reperer(texte or "", list(personnes or []), seuil, plancher)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Names of the team not searched in a text: {erreur!r}")
+        logger.warning(f"[.mark] Names of the team not searched in a text: {type(erreur).__name__}")
         return []
 
 
