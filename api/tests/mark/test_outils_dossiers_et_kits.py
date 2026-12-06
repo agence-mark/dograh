@@ -215,8 +215,12 @@ async def test_creer_un_kit_rend_son_numero_quand_la_session_expire_au_commit(as
     ce qui cachait qu'« Ajouter un kit » rendait un 500 (``MissingGreenlet`` en relisant ``kit.id`` après le commit)."""
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
-    monkeypatch.setattr(db_session, "async_session", async_sessionmaker(bind=async_session.bind, expire_on_commit=True))
-    kit = await db_session.creer_un_kit("Kit expirant")
+    # ⛔ Le remplacement se défait DANS le test (``monkeypatch.context``) : ``db_session`` est le ``db_client`` global et sa fixture restaure
+    # ``async_session`` à son propre démontage ; le ``monkeypatch`` du test, défait APRÈS elle (il est monté avant, par un fixture automatique),
+    # remettait le fabricant de sessions du test (lié à une connexion fermée) et empoisonnait tous les tests suivants du même processus.
+    with monkeypatch.context() as m:
+        m.setattr(db_session, "async_session", async_sessionmaker(bind=async_session.bind, expire_on_commit=True))
+        kit = await db_session.creer_un_kit("Kit expirant")
     assert kit["name"] == "Kit expirant" and kit["items"] == [] and isinstance(kit["id"], int)
 
 
