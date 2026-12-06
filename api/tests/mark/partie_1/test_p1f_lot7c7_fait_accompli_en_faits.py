@@ -47,7 +47,7 @@ def test_un_changement_qui_ne_change_rien_de_dit_ne_redit_pas_la_confirmation():
     meme = textes_du_code(p, _enregistree(remplace=12), None, [], True, 1090, QUESTION, phrase_du_changement="TOTAL")
     assert meme["a_faire"] == porte.A_FAIRE_DU_CHANGEMENT and meme["suffixe"] == QUESTION, meme
     autre_heure = textes_du_code(p, _enregistree("pour vingt heures", remplace=12), None, [], True, 1090, QUESTION, phrase_du_changement="TOTAL")
-    assert autre_heure["a_faire"] == porte.A_FAIRE_DE_LA_CONFIRMATION, autre_heure
+    assert autre_heure["a_faire"] == porte.A_FAIRE_DE_L_HEURE_CHANGEE and "changée" in autre_heure["a_faire"] and "quand_dit" in autre_heure["a_faire"], autre_heure  # attendu changé (décision du coordinateur 06/12, point 3) : une heure qui change se dit « changée », pas « enregistrée » ; l'heure reste dite
     autre_total = textes_du_code(p, _enregistree(remplace=12), None, [], True, 990, QUESTION, phrase_du_changement="TOTAL")
     assert autre_total["suffixe"] == f"TOTAL {QUESTION}" and autre_total["fait_accompli"] == {"fait": "changee", "total": 1090}, autre_total
 
@@ -59,7 +59,7 @@ def test_emporter_puis_sur_place_a_la_meme_heure_ne_change_rien_de_dit():
     sur_place = textes_du_code(p, _enregistree(mode="sur_place", remplace=12), None, [], True, 1090, QUESTION)
     assert sur_place["a_faire"] == porte.A_FAIRE_DU_CHANGEMENT, sur_place
     livree = textes_du_code(p, _enregistree(mode="livraison", remplace=12), None, [], True, 1090, QUESTION)
-    assert livree["a_faire"] == porte.A_FAIRE_DE_LA_CONFIRMATION, livree
+    assert livree["a_faire"] == porte.A_FAIRE_DE_L_HEURE_CHANGEE and "enregistrée" not in livree["a_faire"], livree  # attendu changé (décision du coordinateur 06/12, point 3) : une heure qui change se dit « changée », pas « enregistrée » ; l'heure reste dite
 
 
 def test_l_annulation_en_cours_se_lit_sur_son_fait():

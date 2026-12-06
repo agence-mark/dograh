@@ -315,7 +315,7 @@ def _retenue(texte: str, fiches: list, sources: list[str]) -> bool:
         code = fiche.get("code_de_remise") if isinstance(fiche, dict) else None
         if isinstance(code, str) and code_lu(code):
             reste = sans_le_code(reste, code_lu(code))
-    return a_un_chiffre(reste) or a_un_nombre_en_lettres_que_le_code_dit(reste) or nombre_nu_apres_une_duree(texte, sources)
+    return a_un_chiffre(reste) or a_un_nombre_en_lettres_que_le_code_dit(reste) or nombre_nu_apres_une_duree(texte, sources) or borne_de_fourchette_hors_des_faits(texte, sources)
 
 
 _UNITES_D_UNE_DUREE = frozenset({"minute", "minutes", "heure", "heures", "h"}) | _ABREVIATIONS_DES_MINUTES
@@ -337,6 +337,33 @@ def nombre_nu_apres_une_duree(texte: str, sources: Iterable[str] = ()) -> bool:
             if mots[k] in _UNITES_D_UNE_DUREE:
                 return True
             k -= 1
+    return False
+
+
+_APPROXIMATIONS = frozenset({"dizaine", "quinzaine", "vingtaine", "trentaine", "quarantaine", "cinquantaine", "soixantaine", "centaine"})
+_LIENS_D_UNE_FOURCHETTE = (["a"], ["ou"], ["voire"], ["jusqu", "a"])
+
+
+def borne_de_fourchette_hors_des_faits(texte: str, sources: Iterable[str] = ()) -> bool:
+    """L4-1 (faibles, audits 5 et 6) : « Comptez vingt à trente minutes. » avec un fait à trente : la borne basse, dans aucun fait, est lue comme une quantité et passait.
+    Un nombre hors des faits et des paroles, suivi de « à », « ou », « voire » ou « jusqu'à » puis d'un nombre avec une unité de durée, est une durée que le code ne dit pas : retenu.
+    Une quantité nommée (« deux pizzas, trente minutes ») n'a pas de lien devant le second nombre : jamais retenue. Q-N25 : un nombre hors des faits suivi de « si » est retenu aussi."""
+    sources = list(sources)
+    places, mots = valeurs_et_places(texte)
+    if any(m in _APPROXIMATIONS and mots[i + 1:i + 2] in (["de"], ["d"]) and mots[i + 2:i + 3] and mots[i + 2] in _UNITES_D_UNE_DUREE for i, m in enumerate(mots)):
+        return True  # Q-N25 : « une vingtaine de minutes » n'est jamais un fait du code
+    heures_du_texte = places_d_une_heure(places, mots)
+    for r, (_debut, fin, valeur, genre) in enumerate(places):
+        if genre != "nombre" or valeur_dite_par_elle(valeur, CASE_D_UN_NOMBRE, sources, heure=r in heures_du_texte):
+            continue
+        if mots[fin + 1:fin + 2] == ["si"]:
+            return True  # Q-N25 : « Comptez vingt si ça va vite » : un nombre hors des faits suivi de « si » est une durée
+        suivant = places[r + 1] if r + 1 < len(places) else None
+        if suivant is None:
+            continue
+        lien = [m for m in mots[fin + 1:suivant[0]] if m != SEPARATEUR]
+        if lien in _LIENS_D_UNE_FOURCHETTE and suivant[3] == "nombre" and mots[suivant[1] + 1:suivant[1] + 2] and mots[suivant[1] + 1] in _UNITES_D_UNE_DUREE:
+            return True
     return False
 
 

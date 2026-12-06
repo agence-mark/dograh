@@ -16,6 +16,8 @@ from types import SimpleNamespace
 import pytest
 
 from api.services.commande import moteur, panier
+from api.services.commande import porte
+from api.services.commande.etat_pour_le_modele import _question as etat_question
 from api.tests.mark import commande_sur_la_fiche as F
 from api.tests.mark.commande_sur_la_fiche import article as A
 from api.tests.mark.test_base_client import base_essai, base_prete  # noqa: F401
@@ -96,7 +98,12 @@ async def test_le_oui_a_l_offre_en_plus_ajoute_l_article_propose(commerce):
     idees = await _idees_de_la_fin(a)
     assert len(idees) == 2, idees
     r = await moteur.repondre_a_la_proposition(a.source, a.p, a.regles, a.appelant, "accepte")
-    assert r.faits.get("idees") == idees and len(a.p["lignes"]) == 1 and a.p.get("proposition_en_plus"), (r, a.p["lignes"])
+    # Attendu changé par décision Q-N22 (99-a-valider.md) : « oui » seul rend « à préciser », les idées ne sont plus dans les faits ; elles restent dans la question
+    # en attente que le modèle lit (``etat_pour_le_modele``), donc il peut redemander laquelle : cette vérification remplace l'ancienne « idees dans les faits »
+    assert r.faits.get("a_preciser") and "idees" not in r.faits and len(a.p["lignes"]) == 1 and a.p.get("proposition_en_plus"), (r, a.p["lignes"])
+    # la question en attente (celle que la porte pose d'après ``proposition_en_plus``) cite encore les deux idées : le modèle les voit et peut redemander laquelle
+    vu = etat_question({"id": "Q-1", "type": "proposition", **porte._objet_de_la_proposition(a.p["proposition_en_plus"])})
+    assert " ; ".join(idees) in vu, vu
     prix = a.p["proposition_en_plus"]["idees"][0]["prix"]
     r = await moteur.repondre_a_la_proposition(a.source, a.p, a.regles, a.appelant, "accepte", valeurs=[idees[0]])
     assert r.manque != "vente_en_plus", r

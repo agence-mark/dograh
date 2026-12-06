@@ -151,12 +151,14 @@ async def test_le_format_regle_ne_change_plus_l_heure_dite(commerce, format_):
     """Règle 2, TA-6 et TA-9 (D5 d'Evan, fiche du temps d'attente) : le format réglé (durée, heure fixe, tranche) ne vaut plus pour la voix ni pour l'heure écrite : une seule
     forme, le chiffre et l'heure arrondie à 5 (avant : « dans vingt-deux minutes », « à douze heures vingt-cinq », « entre douze heures trente et … »). Vérification de
     remplacement : ``moteur_trois/test_ta2_faits_du_delai.py::test_enregistree``."""
-    await _reglage(commerce, emporter={"delai_annonce": 22, "annonce": format_})
+    await _reglage(commerce, emporter={"delai_annonce": 35, "annonce": format_})
     r = await enregistrer_commande(commerce.c, commerce.a, brouillon(), "relu-1")
     assert r.statut == "ENREGISTREE"
-    attendue = JEUDI_MIDI + timedelta(minutes=25)  # 12 h 22 arrondie à 12 h 25
-    assert r.faits["heure_annoncee"] == attendue and (r.faits["delai_minutes"], r.faits["delai_renseigne"]) == (22, True)
-    assert (r.suggestion, r.faits["mode"], r.faits["quand_dit"]) == ("", "emporter", "douze heures vingt-cinq")
+    # décision R-EV7 (99-a-valider, migration 077) : la base refuse un délai hors règle (5 à 240 par pas de 5) ; le chiffre de ce test passe de 22 à 35 (avant : 12 h 22 arrondie à 12 h 25) ;
+    # vérification de remplacement : ``moteur_trois/test_l4_faibles_b_contrainte_delais.py`` (la base refuse 22 et 33)
+    attendue = JEUDI_MIDI + timedelta(minutes=35)
+    assert r.faits["heure_annoncee"] == attendue and (r.faits["delai_minutes"], r.faits["delai_renseigne"]) == (35, True)
+    assert (r.suggestion, r.faits["mode"], r.faits["quand_dit"]) == ("", "emporter", "douze heures trente-cinq")
     assert await commerce.c.fetchval("SELECT heure_annoncee FROM mark.resto_commande WHERE numero = $1::uuid", r.faits["numero"]) == attendue
 
 

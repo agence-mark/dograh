@@ -22,6 +22,7 @@ import asyncpg
 
 from api.services.actions_communes.moyens_de_paiement import ABREGES
 from api.services.actions_communes.euros import en_euros
+from api.services.restauration.caisse import qui_prevenir
 from api.db.bases_clients.restauration_commun import fuseau_de, maintenant, poser_session, json_lu
 
 GRILLE_COLONNES = 20
@@ -257,7 +258,7 @@ async def commandes_de_l_appel(connexion: asyncpg.Connection, etablissement_id: 
             "numero": str(r["numero"]), "numero_court": r["numero_court"], "statut": r["statut"], "mode": r["mode"],
             "heure_voulue": r["heure_voulue"].astimezone(fuseau).isoformat() if r["heure_voulue"] else None,
             "heure_annoncee": r["heure_annoncee"].astimezone(fuseau).isoformat() if r["heure_annoncee"] else None,
-            "heure_a_confirmer": r["heure_annoncee"] is None and r["heure_voulue"] is None,  # V-6 (geste 7 bis) : une commande prise sans heure, marquée (P13)
+            "heure_a_confirmer": qui_prevenir.heure_a_confirmer({"heure_annoncee": r["heure_annoncee"], "heure_voulue": r["heure_voulue"]}),  # règle commune, jamais recopiée ici ; V-6 (geste 7 bis) : une commande prise sans heure, marquée (P13)
             "adresse": json_lu(r["adresse"]), "consigne_livreur": r["consigne_livreur"], "paiement": json_lu(r["paiement"]) or {}, "note": r["note"],
             "sous_total": r["sous_total"], "frais": r["frais"], "frais_inconnus": r["frais_inconnus"], "total": r["total"], "telephone": r["telephone"], "prenom": r["prenom"],
             "lignes": [
