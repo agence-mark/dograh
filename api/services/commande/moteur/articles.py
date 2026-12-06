@@ -1042,6 +1042,9 @@ async def _travailler_une_ligne(
 # --------------------------------------------------------------------------- #
 
 
+MOTS_D_UNE_LIGNE_OFFERTE = frozenset({"offert", "offerte", "offerts", "offertes", "gratuit", "gratuite", "gratuits", "gratuites", "cadeau"})
+
+
 async def _trouver_la_ligne(p: dict[str, Any], dit: str | None) -> tuple[dict | None, Resultat | None]:
     """La ligne que l'appelant désigne : son numéro (« la deuxième »), sinon son nom parmi les lignes du panier. ``(ligne, None)`` ou ``(None, refus)``."""
     if not p["lignes"]:
@@ -1061,8 +1064,12 @@ async def _trouver_la_ligne(p: dict[str, Any], dit: str | None) -> tuple[dict | 
         return None, _r("INCOMPLETE", {}, "", "ligne")
     # SA-52 (appel 2604) : « X deux couleurs » désigne la ligne « X 2 couleurs » (les nombres lus des deux côtés).
     voulus = {m for m in norme_de_recherche(texte).split() if m not in RENVOI_A_UNE_LIGNE}
+    # Q-N26 (coordinateur, 06/12) : « offert », « gratuit », « cadeau » dans le nom dit désignent la ligne OFFERTE de ce nom ; sans eux, la règle de la reprise A (la payée) reste.
+    offerte_voulue = bool(voulus & MOTS_D_UNE_LIGNE_OFFERTE)
+    voulus -= MOTS_D_UNE_LIGNE_OFFERTE
+    lignes = [l for l in p["lignes"] if bool(l.get("offerte_dite")) or not offerte_voulue]
     correspond = [
-        l for l in p["lignes"]
+        l for l in lignes
         if voulus and voulus <= set(norme_de_recherche(l["nom"] + " " + " ".join(c.get("nom", "") for c in l["choix"])).split())
     ]
     if len(correspond) == 1:
