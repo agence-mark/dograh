@@ -33,7 +33,7 @@ async def lire_annonce_ouverture(organization_id: int | None) -> ReglagesAnnonce
     except Exception as erreur:  # noqa: BLE001 -- a sentence is never worth a call
         logger.warning(
             f"[.mark] Announcement settings of organization {organization_id} unreadable, "
-            f"defaults used: {erreur!r}"
+            f"defaults used: {type(erreur).__name__}"
         )
         return ReglagesAnnonceOuverture()
 
