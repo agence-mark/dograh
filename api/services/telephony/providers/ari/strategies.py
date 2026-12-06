@@ -202,7 +202,7 @@ class ARIBridgeSwapStrategy(TransferStrategy):
             return True
 
         except Exception as e:
-            logger.error(f"Failed to execute ARI transfer: {type(e).__name__} ({type(e).__name__})")
+            logger.exception(f"Failed to execute ARI transfer: {e}")
             return False
 
 
@@ -265,7 +265,7 @@ class ARIHangupStrategy(HangupStrategy):
                         return False
 
         except Exception as e:
-            logger.error(f"Failed to hang up Asterisk channel: {type(e).__name__} ({type(e).__name__})")
+            logger.exception(f"Failed to hang up Asterisk channel: {e}")
             return False
 
     async def _await_external_pbx_bye(
@@ -313,7 +313,7 @@ class ARIHangupStrategy(HangupStrategy):
             except (aiohttp.ClientError, asyncio.TimeoutError) as e:
                 logger.warning(
                     f"[ARI Hangup] Failed to poll channel {channel_id} while waiting "
-                    f"for the external PBX BYE: {type(e).__name__}"
+                    f"for the external PBX BYE: {e}"
                 )
                 return False
 
@@ -383,11 +383,11 @@ class ARIHangupStrategy(HangupStrategy):
                         f"[ARI Hangup] External PBX rejected hangup: {result.message}"
                     )
         except Exception as e:
-            logger.error(f"[ARI Hangup] external PBX terminate check failed: {type(e).__name__}")
+            logger.error(f"[ARI Hangup] external PBX terminate check failed: {e}")
         finally:
             if redis is not None:
                 try:
                     await redis.aclose()
                 except Exception as e:
-                    logger.warning(f"[ARI Hangup] failed to close Redis client: {type(e).__name__}")
+                    logger.warning(f"[ARI Hangup] failed to close Redis client: {e}")
         return wait_seconds

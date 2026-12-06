@@ -44,5 +44,5 @@ class WorkerSyncEvent:
         try:
             return cls(**json.loads(data))
         except Exception as e:
-            logger.error(f"Failed to parse worker sync event: {type(e).__name__}, data: {data}")
+            logger.error(f"Failed to parse worker sync event: {e}, data: {data}")
             return None

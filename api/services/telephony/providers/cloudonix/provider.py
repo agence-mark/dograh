@@ -360,7 +360,7 @@ class CloudonixProvider(TelephonyProvider):
                     return phone_numbers
 
         except Exception as e:
-            logger.error(f"Exception fetching Cloudonix DNIDs: {type(e).__name__}")
+            logger.error(f"Exception fetching Cloudonix DNIDs: {e}")
             return []
 
     def validate_config(self) -> bool:
@@ -575,7 +575,7 @@ class CloudonixProvider(TelephonyProvider):
             )
 
         except Exception as e:
-            logger.error(f"Error in Cloudonix WebSocket handler: {type(e).__name__}")
+            logger.error(f"Error in Cloudonix WebSocket handler: {e}")
             raise
 
     async def handle_external_websocket(
@@ -764,7 +764,7 @@ class CloudonixProvider(TelephonyProvider):
             )
 
         except Exception as e:
-            logger.error(f"Error in Cloudonix agent-stream handler: {type(e).__name__}")
+            logger.error(f"Error in Cloudonix agent-stream handler: {e}")
             raise
 
     async def _validate_session(
@@ -796,7 +796,7 @@ class CloudonixProvider(TelephonyProvider):
         except Exception as e:
             logger.error(
                 f"Cloudonix session validation error for domain_id={domain_id} "
-                f"call_id={call_session}: {type(e).__name__}"
+                f"call_id={call_session}: {e}"
             )
             return False
 
@@ -1043,7 +1043,7 @@ class CloudonixProvider(TelephonyProvider):
         except Exception as e:
             logger.error(
                 f"Exception updating Cloudonix Voice Application "
-                f"{self.application_name}: {type(e).__name__}"
+                f"{self.application_name}: {e}"
             )
             return ProviderSyncResult(ok=False, message=f"Cloudonix update failed: {e}")
 
@@ -1194,7 +1194,7 @@ class CloudonixProvider(TelephonyProvider):
         except Exception as e:
             logger.error(
                 f"Exception provisioning Cloudonix DNID {expected} on domain "
-                f"{self.domain_id}: {type(e).__name__}"
+                f"{self.domain_id}: {e}"
             )
             return ProviderSyncResult(
                 ok=False, message=f"Cloudonix DNID provisioning failed: {e}"

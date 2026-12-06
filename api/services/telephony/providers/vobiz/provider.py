@@ -323,7 +323,7 @@ class VobizProvider(TelephonyProvider):
                     }
 
         except Exception as e:
-            logger.error(f"Exception fetching Vobiz call cost: {type(e).__name__}")
+            logger.error(f"Exception fetching Vobiz call cost: {e}")
             return {"cost_usd": 0.0, "duration": 0, "status": "error", "error": str(e)}
 
     def parse_status_callback(self, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -646,7 +646,7 @@ class VobizProvider(TelephonyProvider):
         except Exception as e:
             logger.error(
                 f"Exception syncing Vobiz application {self.application_id} "
-                f"for {address}: {type(e).__name__}"
+                f"for {address}: {e}"
             )
             return ProviderSyncResult(ok=False, message=f"Vobiz sync failed: {e}")
 

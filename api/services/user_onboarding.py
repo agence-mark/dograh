@@ -32,6 +32,6 @@ def _parse_state(value, user_id: int) -> OnboardingState:
         return OnboardingState.model_validate(value)
     except ValidationError as exc:
         logger.warning(
-            f"Invalid onboarding state for user {user_id}: {type(exc).__name__}. Returning defaults."
+            f"Invalid onboarding state for user {user_id}: {exc}. Returning defaults."
         )
         return OnboardingState()

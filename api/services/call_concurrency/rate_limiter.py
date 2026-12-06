@@ -95,7 +95,7 @@ class RateLimiter:
             )
             return bool(result)
         except Exception as e:
-            logger.error(f"Rate limiter error: {type(e).__name__}")
+            logger.error(f"Rate limiter error: {e}")
             # On error, be conservative and deny
             return False
 
@@ -122,7 +122,7 @@ class RateLimiter:
 
             return wait_time
         except Exception as e:
-            logger.error(f"Rate limiter get_next_available_slot error: {type(e).__name__}")
+            logger.error(f"Rate limiter get_next_available_slot error: {e}")
             return 1.0  # Default wait time on error
 
     async def try_acquire_concurrent_slot(
@@ -238,7 +238,7 @@ class RateLimiter:
                 active_count=int(active_count),
             )
         except Exception as e:
-            logger.error(f"Concurrent limiter error: {type(e).__name__}")
+            logger.error(f"Concurrent limiter error: {e}")
             return None
 
     async def release_concurrent_slot(
@@ -272,7 +272,7 @@ class RateLimiter:
                 )
             return bool(removed)
         except Exception as e:
-            logger.error(f"Error releasing concurrent slot: {type(e).__name__}")
+            logger.error(f"Error releasing concurrent slot: {e}")
             return None
 
     async def get_concurrent_count(
@@ -297,7 +297,7 @@ class RateLimiter:
             count = await redis_client.zcard(concurrent_key)
             return count
         except Exception as e:
-            logger.error(f"Error getting concurrent count: {type(e).__name__}")
+            logger.error(f"Error getting concurrent count: {e}")
             if raise_on_error:
                 raise
             return 0
@@ -341,7 +341,7 @@ class RateLimiter:
             await redis_client.expire(mapping_key, self.stale_call_timeout)
             return True
         except Exception as e:
-            logger.error(f"Error storing workflow slot mapping: {type(e).__name__}")
+            logger.error(f"Error storing workflow slot mapping: {e}")
             return False
 
     async def store_workflow_slot_mapping_if_absent(
@@ -390,7 +390,7 @@ class RateLimiter:
             )
             return bool(stored)
         except Exception as e:
-            logger.error(f"Error storing workflow slot mapping if absent: {type(e).__name__}")
+            logger.error(f"Error storing workflow slot mapping if absent: {e}")
             return False
 
     async def get_workflow_slot_mapping(
@@ -414,7 +414,7 @@ class RateLimiter:
                 )
             return None
         except Exception as e:
-            logger.error(f"Error getting workflow slot mapping: {type(e).__name__}")
+            logger.error(f"Error getting workflow slot mapping: {e}")
             return None
 
     async def reconcile_workflow_slot_mapping(
@@ -459,7 +459,7 @@ class RateLimiter:
             deleted = await redis_client.delete(mapping_key)
             return bool(deleted)
         except Exception as e:
-            logger.error(f"Error deleting workflow slot mapping: {type(e).__name__}")
+            logger.error(f"Error deleting workflow slot mapping: {e}")
             return False
 
     async def select_from_number(
@@ -484,7 +484,7 @@ class RateLimiter:
             return numbers[int(index) % len(numbers)]
         except Exception as exc:
             logger.warning(
-                f"Caller-ID rotation unavailable for config {telephony_configuration_id}: {type(exc).__name__}"
+                f"Caller-ID rotation unavailable for config {telephony_configuration_id}: {exc}"
             )
             return numbers[0]
 

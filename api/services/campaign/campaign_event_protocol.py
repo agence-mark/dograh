@@ -280,5 +280,5 @@ def parse_campaign_event(data: str) -> Any:
     except Exception as e:
         from loguru import logger
 
-        logger.error(f"Failed to parse campaign event: {type(e).__name__}, data: {data}")
+        logger.error(f"Failed to parse campaign event: {e}, data: {data}")
         return None

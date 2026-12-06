@@ -460,7 +460,7 @@ class ARIConnection:
             # Keep retrying rather than spinning on a config we failed to park.
             logger.error(
                 f"[ARI org={self.organization_id}] Failed to mark config "
-                f"{self.telephony_configuration_id} inactive: {type(e).__name__}"
+                f"{self.telephony_configuration_id} inactive: {e}"
             )
             return
 
@@ -701,7 +701,7 @@ class ARIConnection:
         except Exception as e:
             logger.warning(
                 f"[ARI org={self.organization_id}] Could not finalize destroyed "
-                f"channel {channel_id}: {type(e).__name__}"
+                f"channel {channel_id}: {e}"
             )
 
     async def _ari_request(self, method: str, path: str, **kwargs) -> dict:
@@ -1049,7 +1049,7 @@ class ARIConnection:
                 await call_concurrency.release_slot(concurrency_slot)
             logger.error(
                 f"[ARI org={self.organization_id}] Error handling inbound StasisStart "
-                f"for channel {channel_id}: {type(e).__name__}"
+                f"for channel {channel_id}: {e}"
             )
             try:
                 await self._delete_channel(channel_id)
@@ -1135,7 +1135,7 @@ class ARIConnection:
             await self._pop_pending_bridge(ext_channel_id)
             logger.error(
                 f"[ARI org={self.organization_id}] Error handling StasisStart "
-                f"for channel {channel_id}: {type(e).__name__}"
+                f"for channel {channel_id}: {e}"
             )
 
     async def _complete_bridge_after_ext_ready(
@@ -1170,7 +1170,7 @@ class ARIConnection:
         except Exception as e:
             logger.error(
                 f"[ARI org={self.organization_id}] Error completing bridge for "
-                f"caller {caller_channel_id} / ext {ext_channel_id}: {type(e).__name__}"
+                f"caller {caller_channel_id} / ext {ext_channel_id}: {e}"
             )
 
     async def _handle_stasis_end(self, channel_id: str, workflow_run_id: str):
@@ -1324,7 +1324,7 @@ class ARIConnection:
         except Exception as e:
             logger.error(
                 f"[ARI org={self.organization_id}] Error cleaning up StasisEnd "
-                f"for channel {channel_id}: {type(e).__name__}"
+                f"for channel {channel_id}: {e}"
             )
 
     async def _delete_bridge(self, bridge_id: str):
@@ -1366,7 +1366,7 @@ class ARIConnection:
 
             logger.error(
                 f"[ARI org={self.organization_id}] Failed to delete bridge {bridge_id}: "
-                f"{delete_status} {type(delete_error).__name__}"
+                f"{delete_status} {delete_error}"
             )
 
     # ======== CALL TRANSFER HELPER METHODS ========
@@ -1408,7 +1408,7 @@ class ARIConnection:
             return transfer_id
         except Exception as e:
             logger.error(
-                f"[ARI org={self.organization_id}] Error getting transfer ID for channel {channel_id}: {type(e).__name__}"
+                f"[ARI org={self.organization_id}] Error getting transfer ID for channel {channel_id}: {e}"
             )
             return None
 
@@ -1454,7 +1454,7 @@ class ARIConnection:
 
         except Exception as e:
             logger.error(
-                f"[ARI Transfer org={self.organization_id}] Error handling transfer answer: {type(e).__name__}"
+                f"[ARI Transfer org={self.organization_id}] Error handling transfer answer: {e}"
             )
             # On error, publish failure event
             await self._handle_transfer_failed(
@@ -1485,7 +1485,7 @@ class ARIConnection:
             await transfer_manager.publish_transfer_event(failure_event)
 
         except Exception as e:
-            logger.error(f"[ARI Transfer] Error handling transfer failure: {type(e).__name__}")
+            logger.error(f"[ARI Transfer] Error handling transfer failure: {e}")
 
     async def _delete_channel(self, channel_id: str):
         """Delete (hang up) an ARI channel. Ignores 404 (already gone)."""
@@ -1559,7 +1559,7 @@ class ARIManager:
         try:
             active_configs = await self._load_ari_configs()
         except Exception as e:
-            logger.error(f"Failed to load ARI configurations: {type(e).__name__}")
+            logger.error(f"Failed to load ARI configurations: {e}")
             return
 
         active_keys: Set[str] = set()
@@ -1671,7 +1671,7 @@ class ARIManager:
             # beats dropping the config on the floor with no record of why.
             logger.error(
                 f"[ARI Manager] Failed to mark config {row.id} "
-                f"(org {row.organization_id}) inactive: {type(e).__name__}"
+                f"(org {row.organization_id}) inactive: {e}"
             )
             return
 

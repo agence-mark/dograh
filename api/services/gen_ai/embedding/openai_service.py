@@ -114,7 +114,7 @@ class OpenAIEmbeddingService(BaseEmbeddingService):
             )
             return [item.embedding for item in response.data]
         except Exception as e:
-            logger.error(f"Error generating OpenAI embeddings: {type(e).__name__}")
+            logger.error(f"Error generating OpenAI embeddings: {e}")
             raise
 
     async def embed_query(self, query: str) -> List[float]:

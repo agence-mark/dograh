@@ -106,13 +106,13 @@ async def report_workflow_run_platform_usage(workflow_run) -> None:
             logger.warning(
                 "Failed to report platform usage for workflow run {}: {}",
                 workflow_run.id,
-                type(e).__name__,
+                e,
             )
         else:
             logger.error(
                 "Failed to report platform usage for workflow run {}: {}",
                 workflow_run.id,
-                type(e).__name__,
+                e,
             )
 
 

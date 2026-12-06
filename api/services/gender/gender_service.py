@@ -91,7 +91,7 @@ class GenderService:
             return model
 
         except Exception as e:
-            logger.error(f"Error loading gender prediction model: {type(e).__name__}")
+            logger.error(f"Error loading gender prediction model: {e}")
             return {"metadata": {}, "names": {}}
 
     @property
@@ -162,7 +162,7 @@ class GenderService:
                 )
                 return GenderPrediction(**cached_result, source="genderapi")
         except Exception as e:
-            logger.warning(f"Redis cache check failed: {type(e).__name__}")
+            logger.warning(f"Redis cache check failed: {e}")
 
         # Step 3: Fallback to GenderAPI
         if self.gender_api_key:
@@ -178,7 +178,7 @@ class GenderService:
                     )
                     await redis_client.setex(cache_key, REDIS_CACHE_TTL, cache_data)
                 except Exception as e:
-                    logger.warning(f"Failed to cache result in Redis: {type(e).__name__}")
+                    logger.warning(f"Failed to cache result in Redis: {e}")
 
                 # No need for additional debug log here as _call_gender_api logs with timing
                 return result
@@ -285,7 +285,7 @@ class GenderService:
                 else 0
             )
             logger.error(
-                f"GenderAPI unexpected error for '{first_name}': {type(e).__name__} "
+                f"GenderAPI unexpected error for '{first_name}': {str(e)} "
                 f"(took {elapsed_time:.2f}ms)"
             )
             raise
@@ -362,7 +362,7 @@ class GenderService:
                 "ttl_seconds": REDIS_CACHE_TTL,
             }
         except Exception as e:
-            logger.warning(f"Failed to get Redis stats: {type(e).__name__}")
+            logger.warning(f"Failed to get Redis stats: {e}")
             cache_stats = {"cached_names": 0, "cache_type": "redis", "error": str(e)}
 
         return {
@@ -388,4 +388,4 @@ class GenderService:
             else:
                 logger.debug("No cache entries to clear")
         except Exception as e:
-            logger.error(f"Failed to clear Redis cache: {type(e).__name__}")
+            logger.error(f"Failed to clear Redis cache: {e}")

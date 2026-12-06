@@ -290,7 +290,7 @@ class VonageProvider(TelephonyProvider):
                     }
 
         except Exception as e:
-            logger.error(f"Exception fetching Vonage call cost: {type(e).__name__}")
+            logger.error(f"Exception fetching Vonage call cost: {e}")
             return {"cost_usd": 0.0, "duration": 0, "status": "error", "error": str(e)}
 
     def parse_status_callback(self, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -405,7 +405,7 @@ class VonageProvider(TelephonyProvider):
             )
 
         except Exception as e:
-            logger.error(f"Error in Vonage WebSocket handler: {type(e).__name__}")
+            logger.error(f"Error in Vonage WebSocket handler: {e}")
             raise
 
     # ======== INBOUND CALL METHODS ========
@@ -508,7 +508,7 @@ class VonageProvider(TelephonyProvider):
                 options={"verify_signature": True, "verify_aud": False},
             )
         except jwt.InvalidTokenError as exc:
-            logger.warning(f"Invalid Vonage signed webhook JWT: {type(exc).__name__}")
+            logger.warning(f"Invalid Vonage signed webhook JWT: {exc}")
             return None
 
         if claims.get("iss") != "Vonage":
@@ -631,7 +631,7 @@ class VonageProvider(TelephonyProvider):
                         )
                     app_data = await response.json()
         except Exception as e:
-            logger.error(f"Exception fetching Vonage application: {type(e).__name__}")
+            logger.error(f"Exception fetching Vonage application: {e}")
             return ProviderSyncResult(ok=False, message=f"Vonage lookup failed: {e}")
 
         capabilities = app_data.get("capabilities") or {}
@@ -674,7 +674,7 @@ class VonageProvider(TelephonyProvider):
                             message=f"Vonage API {response.status}: {body}",
                         )
         except Exception as e:
-            logger.error(f"Exception updating Vonage application: {type(e).__name__}")
+            logger.error(f"Exception updating Vonage application: {e}")
             return ProviderSyncResult(ok=False, message=f"Vonage update failed: {e}")
 
         logger.info(

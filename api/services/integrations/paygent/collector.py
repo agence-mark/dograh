@@ -139,7 +139,7 @@ class _UsageAccumulator:
             self.tts_characters += int(val or 0)
         except Exception as exc:
             logger.warning(
-                "[paygent] Failed to accumulate TTS characters (val={!r}): {}", val, type(exc).__name__
+                "[paygent] Failed to accumulate TTS characters (val={!r}): {}", val, exc
             )
 
     def add_tts_manual(self, text: str) -> None:
@@ -727,5 +727,6 @@ class PaygentCollector(BaseObserver):
             logger.warning(
                 "[paygent] Unexpected error processing frame {!r} in collector: {}",
                 type(data.frame).__name__,
-                type(exc).__name__,
+                exc,
+                exc_info=True,
             )

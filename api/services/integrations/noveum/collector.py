@@ -46,7 +46,7 @@ def make_storage_audio_sink(
             ok = await storage_fs.acreate_file_from_bytes(storage_key, wav_bytes)
         except Exception as exc:
             logger.warning(
-                f"Noveum audio sink failed to store {kind} segment {audio_uuid}: {type(exc).__name__}"
+                f"Noveum audio sink failed to store {kind} segment {audio_uuid}: {exc}"
             )
             return False
         if not ok:
@@ -141,7 +141,7 @@ def build_payload_envelope(
     try:
         return _to_pure_json(envelope)
     except Exception as exc:
-        logger.warning(f"Noveum envelope sanitization failed: {type(exc).__name__}")
+        logger.warning(f"Noveum envelope sanitization failed: {exc}")
         return None
 
 

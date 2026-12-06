@@ -54,7 +54,7 @@ async def register_channel(channel_id: str, workflow_run_id: int | str | None) -
     except Exception as e:
         logger.warning(
             f"[ARI] Could not register channel {channel_id} for workflow run "
-            f"{workflow_run_id}: {type(e).__name__}. Cleanup falls back to the stale sweep."
+            f"{workflow_run_id}: {e}. Cleanup falls back to the stale sweep."
         )
 
 
@@ -65,6 +65,6 @@ async def unregister_channel(channel_id: str) -> None:
         await client.delete(f"{CHANNEL_KEY_PREFIX}{channel_id}")
     except Exception as e:
         logger.warning(
-            f"[ARI] Could not unregister channel {channel_id}: {type(e).__name__}. "
+            f"[ARI] Could not unregister channel {channel_id}: {e}. "
             "The mapping will expire."
         )

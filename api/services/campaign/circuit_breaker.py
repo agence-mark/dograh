@@ -77,7 +77,7 @@ class CircuitBreaker:
         except Exception as e:
             # Never let recent-failure bookkeeping disrupt the call path.
             logger.error(
-                f"Failed to record recent failure for campaign {campaign_id}: {type(e).__name__}"
+                f"Failed to record recent failure for campaign {campaign_id}: {e}"
             )
 
     async def _get_recent_failures(self, campaign_id: int) -> List[Dict[str, Any]]:
@@ -88,7 +88,7 @@ class CircuitBreaker:
             entries = await redis_client.lrange(key, 0, -1)
         except Exception as e:
             logger.error(
-                f"Failed to read recent failures for campaign {campaign_id}: {type(e).__name__}"
+                f"Failed to read recent failures for campaign {campaign_id}: {e}"
             )
             return []
         decoded: List[Dict[str, Any]] = []
@@ -209,7 +209,7 @@ class CircuitBreaker:
             return tripped, stats
 
         except Exception as e:
-            logger.error(f"Circuit breaker error for campaign {campaign_id}: {type(e).__name__}")
+            logger.error(f"Circuit breaker error for campaign {campaign_id}: {e}")
             # Fail open - do NOT trip on errors
             return False, None
 
@@ -288,7 +288,7 @@ class CircuitBreaker:
             return is_open, stats
 
         except Exception as e:
-            logger.error(f"Circuit breaker check error for campaign {campaign_id}: {type(e).__name__}")
+            logger.error(f"Circuit breaker check error for campaign {campaign_id}: {e}")
             return False, None
 
     async def record_and_evaluate(
@@ -368,7 +368,7 @@ class CircuitBreaker:
                 )
 
         except Exception as e:
-            logger.error(f"Error in circuit breaker for campaign {campaign_id}: {type(e).__name__}")
+            logger.error(f"Error in circuit breaker for campaign {campaign_id}: {e}")
 
     async def reset(self, campaign_id: int) -> bool:
         """Reset the circuit breaker state for a campaign.
@@ -387,7 +387,7 @@ class CircuitBreaker:
             return True
         except Exception as e:
             logger.error(
-                f"Error resetting circuit breaker for campaign {campaign_id}: {type(e).__name__}"
+                f"Error resetting circuit breaker for campaign {campaign_id}: {e}"
             )
             return False
 

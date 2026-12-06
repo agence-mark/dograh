@@ -359,7 +359,7 @@ class ExotelProvider(TelephonyProvider):
                 "raw_response": call_data,
             }
         except Exception as e:
-            logger.error(f"Exception fetching Exotel call cost: {type(e).__name__}")
+            logger.error(f"Exception fetching Exotel call cost: {e}")
             return {
                 "cost_usd": 0.0,
                 "duration": 0,
@@ -447,7 +447,7 @@ class ExotelProvider(TelephonyProvider):
                 },
             )
         except Exception as e:
-            logger.error(f"Error in Exotel WebSocket handler: {type(e).__name__}")
+            logger.error(f"Error in Exotel WebSocket handler: {e}")
             raise
 
     # Exotel-unique field names that appear on Voicebot Applet / Passthru
@@ -618,7 +618,7 @@ class ExotelProvider(TelephonyProvider):
                 )
                 user, _, password = decoded.partition(":")
             except Exception as e:
-                logger.warning(f"Exotel inbound Basic Auth decode failed: {type(e).__name__}")
+                logger.warning(f"Exotel inbound Basic Auth decode failed: {e}")
                 return False
             ok = user == self.api_key and password == self.api_token
             if not ok:

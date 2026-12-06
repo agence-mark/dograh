@@ -58,7 +58,7 @@ async def _read_stored_audio(storage_key: str) -> bytes | None:
             return None
         return await asyncio.to_thread(_read_file, tmp_path)
     except Exception as exc:
-        logger.warning(f"Noveum completion failed to read {storage_key}: {type(exc).__name__}")
+        logger.warning(f"Noveum completion failed to read {storage_key}: {exc}")
         return None
     finally:
         # Covers every exit: success, failure, and CancelledError (a
@@ -112,7 +112,7 @@ async def _upload_manifest_audio(client: Any, manifest: Any) -> tuple[int, int]:
                 return True
             except Exception as exc:
                 logger.warning(
-                    f"Noveum completion failed to upload audio {audio_uuid}: {type(exc).__name__}"
+                    f"Noveum completion failed to upload audio {audio_uuid}: {exc}"
                 )
                 return False
 
@@ -145,7 +145,7 @@ async def run_completion(
         try:
             noveum_data = NoveumNodeData.model_validate(node.get("data", {}))
         except Exception as exc:
-            logger.warning(f"Noveum node #{node_id} failed validation, skipping: {type(exc).__name__}")
+            logger.warning(f"Noveum node #{node_id} failed validation, skipping: {exc}")
             results[f"noveum_{node_id}"] = {"error": "validation_failed"}
             continue
 
@@ -237,7 +237,7 @@ async def run_completion(
                 "exported_at": datetime.now(UTC).isoformat(),
             }
         except Exception as exc:
-            logger.error(f"Noveum export failed for node '{noveum_data.name}': {type(exc).__name__}")
+            logger.error(f"Noveum export failed for node '{noveum_data.name}': {exc}")
             results[f"noveum_{node_id}"] = {"error": str(exc)}
         finally:
             if client is not None:
@@ -247,6 +247,6 @@ async def run_completion(
                     # off-loop because the SDK's shutdown is synchronous.
                     await asyncio.to_thread(client.shutdown)
                 except Exception as exc:
-                    logger.warning(f"Noveum client shutdown failed: {type(exc).__name__}")
+                    logger.warning(f"Noveum client shutdown failed: {exc}")
 
     return results

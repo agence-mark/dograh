@@ -29,7 +29,7 @@ async def _parse_callback_body(request: Request) -> dict:
             return data if isinstance(data, dict) else {}
         return dict(await request.form())
     except Exception as e:
-        logger.warning(f"Exotel status callback body parse failed: {type(e).__name__}")
+        logger.warning(f"Exotel status callback body parse failed: {e}")
         return {}
 
 

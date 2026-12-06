@@ -186,7 +186,7 @@ async def handle_cloudonix_cdr(request: Request):
     try:
         cdr_data = await request.json()
     except Exception as e:
-        logger.error(f"Failed to parse Cloudonix CDR JSON: {type(e).__name__}")
+        logger.error(f"Failed to parse Cloudonix CDR JSON: {e}")
         return {"status": "error", "message": "Invalid JSON payload"}
 
     # Extract domain to find organization

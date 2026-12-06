@@ -68,7 +68,7 @@ class CallConcurrencyService:
                     return int(value)
         except Exception as e:
             logger.warning(
-                f"Error getting concurrent limit for org {organization_id}: {type(e).__name__}"
+                f"Error getting concurrent limit for org {organization_id}: {e}"
             )
         return self.default_concurrent_limit
 
@@ -198,10 +198,10 @@ class CallConcurrencyService:
                     event=PostHogEvent.USAGE_CONCURRENT_CALL_LIMIT_REACHED,
                     properties=properties,
                 )
-        except Exception as erreur:
-            logger.error(
+        except Exception:
+            logger.exception(
                 "Failed to send concurrent-call-limit PostHog event for org "
-                f"{organization_id} ({type(erreur).__name__})"
+                f"{organization_id}"
             )
 
     async def bind_workflow_run(
@@ -256,7 +256,7 @@ class CallConcurrencyService:
         except Exception as e:
             logger.warning(
                 f"Failed to release concurrent call slot for workflow run "
-                f"{workflow_run_id}: {type(e).__name__}"
+                f"{workflow_run_id}: {e}"
             )
             return False
 

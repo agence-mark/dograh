@@ -140,7 +140,7 @@ async def _effective_for_workflow(
         # bound tightened later — that day, existing overrides stop applying in
         # silence. Raised by the third review of 2026-09-11.
         logger.error(
-            f"Invalid model_overrides for organization {organization_id}: {type(exc).__name__}. "
+            f"Invalid model_overrides for organization {organization_id}: {exc}. "
             f"This run falls back to the organization configuration, so the "
             f"agent plays with its client's model instead of its own."
         )
@@ -185,7 +185,7 @@ def _parse_organization_ai_model_configuration_v2(
     except ValidationError as exc:
         logger.warning(
             "Invalid org AI model configuration v2 for organization "
-            f"{organization_id}: {type(exc).__name__}. Falling back to legacy configuration."
+            f"{organization_id}: {exc}. Falling back to legacy configuration."
         )
         return None
 
@@ -301,7 +301,7 @@ def migrate_workflow_configuration_model_override_to_v2(
             # Raised by the second review of 2026-09-11.
             logger.warning(
                 f"Legacy model_overrides cannot be migrated because they no "
-                f"longer validate: {type(exc).__name__}. Left untouched."
+                f"longer validate: {exc}. Left untouched."
             )
             return copy.deepcopy(workflow_configurations), False
         v2_override = convert_legacy_ai_model_configuration_to_v2(effective)

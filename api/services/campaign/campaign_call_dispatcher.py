@@ -123,7 +123,7 @@ class CampaignCallDispatcher:
                     raise
                 except Exception as exc:
                     logger.warning(
-                        f"Error processing queued run {queued_run.id}: {type(exc).__name__}"
+                        f"Error processing queued run {queued_run.id}: {exc}"
                     )
                     await db_client.update_queued_run(
                         queued_run_id=queued_run.id,
@@ -191,7 +191,7 @@ class CampaignCallDispatcher:
         except Exception as revert_error:
             logger.error(
                 f"Failed to return claimed queued runs; reason={reason}; "
-                f"queued_run_ids={queued_run_ids}; error={type(revert_error).__name__}"
+                f"queued_run_ids={queued_run_ids}; error={revert_error}"
             )
 
     async def dispatch_call(
@@ -307,8 +307,8 @@ class CampaignCallDispatcher:
         except (Exception, asyncio.CancelledError) as exc:
             if accepted:
                 # Bookkeeping failure cannot free capacity occupied by a real call.
-                logger.error(
-                    f"Call accepted for run {workflow_run.id}; persistence interrupted ({type(exc).__name__})"
+                logger.exception(
+                    f"Call accepted for run {workflow_run.id}; persistence interrupted"
                 )
                 if isinstance(exc, asyncio.CancelledError):
                     await self._await_cleanup(
@@ -444,12 +444,12 @@ class CampaignCallDispatcher:
                 await db_client.mark_campaign_dispatch_slot_reconciled(
                     recovery["workflow_run_id"], recovery["organization_id"]
                 )
-            except Exception as erreur:
+            except Exception:
                 # This persisted cleanup record is scanned even after its
                 # campaign completes, pauses or stops.
-                logger.error(
+                logger.exception(
                     f"Stale dispatch slot cleanup failed for run "
-                    f"{recovery['workflow_run_id']}; will retry ({type(erreur).__name__})"
+                    f"{recovery['workflow_run_id']}; will retry"
                 )
 
     async def apply_rate_limit(

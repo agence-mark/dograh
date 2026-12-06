@@ -105,7 +105,7 @@ async def fetch_credential(credential_uuid: Optional[str], organization_id: int)
     try:
         return await db_client.get_credential_by_uuid(credential_uuid, organization_id)
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"Tool credential fetch failed: {type(e).__name__}")
+        logger.warning(f"Tool credential fetch failed: {e}")
         return None
 
 
@@ -189,7 +189,7 @@ async def populate_discovered_tools(
                 extra_headers=await _entetes_mcp(cfg, organization_id),
             )
         except BaseException as e:  # noqa: BLE001
-            logger.warning(f"MCP discovery failed; caching empty list: {type(e).__name__}")
+            logger.warning(f"MCP discovery failed; caching empty list: {e}")
             return []
 
     discovered = await asyncio.ensure_future(_run())
@@ -294,7 +294,7 @@ async def refresh_mcp_tool_for_user(
             extra_headers=await _entetes_mcp(cfg, user.selected_organization_id),
         )
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"MCP refresh discovery failed: {type(e).__name__}")
+        logger.warning(f"MCP refresh discovery failed: {e}")
         discovered = []
 
     if not discovered:

@@ -75,7 +75,7 @@ class TelnyxConferenceStrategy(TransferStrategy):
 
         except Exception as e:
             logger.error(
-                f"[Telnyx Transfer] Failed to join caller into conference: {type(e).__name__}"
+                f"[Telnyx Transfer] Failed to join caller into conference: {e}"
             )
             await self._cleanup_transfer_context(transfer_context.transfer_id)
             return False
@@ -124,7 +124,7 @@ class TelnyxConferenceStrategy(TransferStrategy):
             return await manager.find_transfer_context_for_call(caller_call_control_id)
 
         except Exception as e:
-            logger.error(f"[Telnyx Transfer] Error finding transfer context: {type(e).__name__}")
+            logger.error(f"[Telnyx Transfer] Error finding transfer context: {e}")
             return None
 
     async def _cleanup_transfer_context(self, transfer_id: str):
@@ -136,7 +136,7 @@ class TelnyxConferenceStrategy(TransferStrategy):
             manager = await get_call_transfer_manager()
             await manager.remove_transfer_context(transfer_id)
         except Exception as e:
-            logger.error(f"[Telnyx Transfer] Error cleaning up transfer context: {type(e).__name__}")
+            logger.error(f"[Telnyx Transfer] Error cleaning up transfer context: {e}")
 
 
 class TelnyxHangupStrategy(HangupStrategy):
@@ -198,5 +198,5 @@ class TelnyxHangupStrategy(HangupStrategy):
                     return False
 
         except Exception as e:
-            logger.error(f"Failed to hang up Telnyx call: {type(e).__name__} ({type(e).__name__})")
+            logger.exception(f"Failed to hang up Telnyx call: {e}")
             return False

@@ -66,7 +66,7 @@ class CSVSyncService(CampaignSourceSyncService):
                 response.raise_for_status()
                 csv_content = response.text
             except httpx.HTTPError as e:
-                logger.error(f"Failed to download CSV file: {type(e).__name__} for url: {signed_url}")
+                logger.error(f"Failed to download CSV file: {e} for url: {signed_url}")
                 raise ValueError(f"Failed to download CSV file from storage: {str(e)}")
 
         return self._parse_csv(csv_content)
@@ -167,5 +167,5 @@ class CSVSyncService(CampaignSourceSyncService):
             reader = csv.reader(csv_file)
             return list(reader)
         except Exception as e:
-            logger.error(f"Failed to parse CSV: {type(e).__name__}")
+            logger.error(f"Failed to parse CSV: {e}")
             raise ValueError(f"Invalid CSV format: {str(e)}")

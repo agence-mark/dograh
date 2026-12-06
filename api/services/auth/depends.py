@@ -247,8 +247,8 @@ def _sync_created_organization_to_posthog(
                 properties=properties,
                 groups={POSTHOG_ORGANIZATION_GROUP_TYPE: str(organization_id)},
             )
-    except Exception as erreur:
-        logger.error(f"Failed to sync created organization to PostHog ({type(erreur).__name__})")
+    except Exception:
+        logger.exception("Failed to sync created organization to PostHog")
 
 
 def _associate_user_with_posthog_organization(
@@ -300,8 +300,8 @@ def _associate_user_with_posthog_organization(
             properties=event_properties,
             groups={POSTHOG_ORGANIZATION_GROUP_TYPE: str(organization_id)},
         )
-    except Exception as erreur:
-        logger.error(f"Failed to associate user with PostHog organization ({type(erreur).__name__})")
+    except Exception:
+        logger.exception("Failed to associate user with PostHog organization")
 
 
 async def get_user_with_selected_organization(

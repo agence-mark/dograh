@@ -79,9 +79,9 @@ class WorkerSyncManager:
                 if handler:
                     try:
                         await handler(event)
-                    except Exception as erreur:
-                        logger.error(
-                            f"Worker sync handler error: {event.event_type} ({type(erreur).__name__})"
+                    except Exception:
+                        logger.exception(
+                            f"Worker sync handler error: {event.event_type}"
                         )
                 else:
                     logger.warning(
@@ -89,8 +89,8 @@ class WorkerSyncManager:
                     )
         except asyncio.CancelledError:
             raise
-        except Exception as erreur:
-            logger.error(f"Worker sync listener crashed ({type(erreur).__name__})")
+        except Exception:
+            logger.exception("Worker sync listener crashed")
 
 
 # Module-level singleton, initialized in app lifespan

@@ -107,7 +107,7 @@ class TwilioConferenceStrategy(TransferStrategy):
                         return False
 
         except Exception as e:
-            logger.error(f"Failed to transfer Twilio call: {type(e).__name__}")
+            logger.error(f"Failed to transfer Twilio call: {e}")
             if transfer_context:
                 await self._cleanup_transfer_context(transfer_context.transfer_id)
             return False
@@ -123,7 +123,7 @@ class TwilioConferenceStrategy(TransferStrategy):
             return await call_transfer_manager.find_transfer_context_for_call(call_sid)
 
         except Exception as e:
-            logger.error(f"[Twilio Transfer] Error finding transfer context: {type(e).__name__}")
+            logger.error(f"[Twilio Transfer] Error finding transfer context: {e}")
             return None
 
     async def _cleanup_transfer_context(self, transfer_id: str):
@@ -136,7 +136,7 @@ class TwilioConferenceStrategy(TransferStrategy):
             call_transfer_manager = await get_call_transfer_manager()
             await call_transfer_manager.remove_transfer_context(transfer_id)
         except Exception as e:
-            logger.error(f"[Twilio Transfer] Error cleaning up transfer context: {type(e).__name__}")
+            logger.error(f"[Twilio Transfer] Error cleaning up transfer context: {e}")
 
 
 class TwilioHangupStrategy(HangupStrategy):

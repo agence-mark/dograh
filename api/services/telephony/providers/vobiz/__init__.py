@@ -85,7 +85,7 @@ async def _ensure_application_id(
                     )
                 data = await response.json()
     except aiohttp.ClientError as e:
-        logger.error(f"[Vobiz] applicationCreate transport error: {type(e).__name__}")
+        logger.error(f"[Vobiz] applicationCreate transport error: {e}")
         raise HTTPException(
             status_code=502,
             detail=f"Failed to reach Vobiz to auto-create application: {e}",

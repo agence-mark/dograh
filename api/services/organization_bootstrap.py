@@ -103,14 +103,14 @@ async def ensure_organization_bootstrapped(
             configuration=configuration,
             sip_provisioned=sip_provisioned,
         )
-    except Exception as erreur:
+    except Exception:
         await db_client.release_configuration_lease(
             organization_id, _BOOTSTRAP_KEY, owner_token
         )
         logger.warning(
-            "Failed to bootstrap organization {}; will retry on a later request ({})",
+            "Failed to bootstrap organization {}; will retry on a later request",
             organization_id,
-            type(erreur).__name__,
+            exc_info=True,
         )
         return False
 
@@ -160,11 +160,11 @@ async def _bootstrap_organization(
                 organization_id,
                 created_by=created_by,
             )
-        except Exception as erreur:
+        except Exception:
             logger.warning(
-                "Failed to initialize hosted MPS billing account for organization {} ({})",
+                "Failed to initialize hosted MPS billing account for organization {}",
                 organization_id,
-                type(erreur).__name__,
+                exc_info=True,
             )
 
         configuration = await provision_dograh_managed_model_configuration(
@@ -244,12 +244,12 @@ async def provision_managed_sip_connectivity(
             mps_organization_id=(None if DEPLOYMENT_MODE == "oss" else organization_id),
             created_by=created_by,
         )
-    except Exception as erreur:
+    except Exception:
         logger.error(
             "Failed to provision managed Cloudonix SIP connectivity for "
-            "organization {} ({})",
+            "organization {}",
             organization_id,
-            type(erreur).__name__,
+            exc_info=True,
         )
         return False
     return True

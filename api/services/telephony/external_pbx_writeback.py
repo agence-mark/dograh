@@ -88,7 +88,7 @@ async def _adapter_for_organization(
         except ValueError as exc:
             logger.warning(
                 f"[External PBX] unusable adapter config on telephony "
-                f"configuration {configuration.id}: {type(exc).__name__}"
+                f"configuration {configuration.id}: {exc}"
             )
     return None
 
@@ -174,5 +174,5 @@ async def sync_external_pbx_call_record(workflow_run_id: int) -> None:
             )
     except Exception as exc:
         logger.error(
-            f"[External PBX] lead write-back failed for run {workflow_run_id}: {type(exc).__name__}"
+            f"[External PBX] lead write-back failed for run {workflow_run_id}: {exc}"
         )

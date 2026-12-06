@@ -87,7 +87,7 @@ class MinioFileSystem(BaseFileSystem):
             self.client.set_bucket_policy(self.bucket_name, json.dumps(policy))
         except Exception as e:
             # Bucket might already exist or we might be in a restricted environment
-            logger.debug(f"Bucket setup note: {type(e).__name__}")
+            logger.debug(f"Bucket setup note: {e}")
             pass
 
     async def acreate_file(self, file_path: str, content: AsyncReadable) -> bool:
@@ -134,7 +134,7 @@ class MinioFileSystem(BaseFileSystem):
                 base = self.public_endpoint
             return f"{base}/{self.bucket_name}/{file_path}"
         except Exception as e:
-            logger.error(f"Error generating MinIO URL: {type(e).__name__}")
+            logger.error(f"Error generating MinIO URL: {e}")
             return None
 
     async def aget_file_metadata(self, file_path: str) -> Optional[Dict[str, Any]]:
@@ -177,7 +177,7 @@ class MinioFileSystem(BaseFileSystem):
             logger.debug(f"Generated unsigned upload URL: {url}")
             return url
         except Exception as e:
-            logger.error(f"Error generating MinIO upload URL: {type(e).__name__}")
+            logger.error(f"Error generating MinIO upload URL: {e}")
             return None
 
     async def adownload_file(self, source_path: str, local_path: str) -> bool:
