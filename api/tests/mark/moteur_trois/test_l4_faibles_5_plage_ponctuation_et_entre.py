@@ -13,7 +13,8 @@ from api.services.actions_communes.forme import valeurs_et_places
 ATTENDUS = {"personnes": "6", "heure": "vingt heures"}
 
 
-@pytest.mark.parametrize("fait", ["Maximum 8, à 22 h", "Maximum 8 ; à 22 h", "8 et 22 h", "Maximum 8 et 22 h"])
+# Décision du coordinateur (audit P2) : « 8 et 22 h » redevient une plage d'heures, ses deux cas sont retirés.
+@pytest.mark.parametrize("fait", ["Maximum 8, à 22 h", "Maximum 8 ; à 22 h"])
 def test_une_ponctuation_ou_un_et_sans_entre_n_est_pas_une_plage(fait):
     assert "8" in _comptes_d_un_fait(fait)
 
