@@ -64,7 +64,7 @@ async def mark_workflow_run_failed(workflow_run_id: int, error_message: str) -> 
             logs={"realtime_feedback_events": [failure_event]},
         )
     except Exception as e:  # noqa: BLE001 - bookkeeping must remain best-effort
-        logger.error(f"Failed to record failure on workflow run {workflow_run_id}: {e}")
+        logger.error(f"Failed to record failure on workflow run {workflow_run_id}: {type(e).__name__}")
         return
 
     try:
@@ -79,5 +79,5 @@ async def mark_workflow_run_failed(workflow_run_id: int, error_message: str) -> 
     except Exception as e:  # noqa: BLE001 - notification must not mask rejection
         logger.error(
             f"Failed to enqueue integrations for failed workflow run "
-            f"{workflow_run_id}: {e}"
+            f"{workflow_run_id}: {type(e).__name__}"
         )
