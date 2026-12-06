@@ -1,6 +1,6 @@
 """[.mark] Les consignes au modèle de la restauration qui nomment le restaurant : transfert d'un grand groupe, rappel, échec du transfert (R-EV5, lot propreté).
 
-Sorties du mécanisme commun (``reservation/lire.py``, ``actions_communes/transfert.py``) : ce vocabulaire est celui du métier. Le commun les demande par clé
+Sorties du mécanisme commun (``reservation/lire.py``, ``actions_communes/transfert.py``, ``commande/porte.py``) : ce vocabulaire est celui du métier. Le commun les demande par clé
 (``actions_communes/consignes_du_metier.consigne``) ; ``restauration/crochets.inscrire`` les lui donne au démarrage. Textes inchangés, mot pour mot.
 """
 
@@ -41,5 +41,15 @@ TEXTES: dict[str, str] = {
     ),
     C.ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT: (
         "Le transfert n'a pas abouti : personne n'est disponible au restaurant, et l'appelant en a déjà été informé. Ne le redis pas ; sa demande est notée et le restaurant en sera prévenu ; ne promets rien de plus (ni heure, ni suite précise)."
+    ),
+    # P5 bis : les trois consignes de la porte de la commande (``commande/porte.py``), un fait que le modèle dit avec ses mots, et la demande sur une commande prête.
+    C.A_FAIRE_FRAIS_INCONNUS: (
+        "dis-lui avec tes mots que les frais de livraison lui seront confirmés par le restaurant (le code dit lui-même la mention des frais dans la phrase du total et du rendu de monnaie : ne la redis pas) : ne dis jamais qu'ils sont gratuits ni qu'il n'y en a pas, et ne donne aucun montant de frais"
+    ),
+    C.A_FAIRE_MINIMUM_INCONNU: (
+        "si le client te demande le minimum de commande, dis-lui avec tes mots que le restaurant le lui confirmera : ne dis jamais qu'il n'y en a pas, et n'en donne aucun montant"
+    ),
+    C.A_FAIRE_COMMANDE_PRETE_DEMANDE_NOTEE: (
+        "la commande qu'elle a retrouvée est prête : rien n'est ajouté, changé ni annulé, sa demande est notée pour le restaurant ; dis-lui avec tes mots où elle en est, puis ce que le fait transfert permet ; si elle veut une commande à part, ou dit de laisser, pose garder_la_commande (avec ses articles pour la commande à part)"
     ),
 }

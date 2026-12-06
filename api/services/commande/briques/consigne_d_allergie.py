@@ -20,5 +20,5 @@ def brique_inf6_repeter_et_noter(consigne: str | None, allergie_dite: str | None
 enregistrer(Brique(
     "INF6", "informations", "C", (), brique_inf6_repeter_et_noter,
     change_la_fiche_du_modele=False, vue_sur_carte=True, sans_la_brique=lambda carte: carte, carte_d_essai="briques/INF6",
-    phrase="la consigne d'allergie du restaurant est un fait à répéter ; l'allergie dite part en note",
+    phrase="la consigne d'allergie de l'établissement est un fait à répéter ; l'allergie dite part en note",
 ))

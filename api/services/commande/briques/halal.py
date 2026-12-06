@@ -27,5 +27,5 @@ def _sans(carte: dict) -> dict:
 enregistrer(Brique(
     "INF4", "informations", "C", (("produits", "regimes"),), brique_inf4_dire_ce_qui_est_ecrit,
     change_la_fiche_du_modele=False, vue_sur_carte=True, sans_la_brique=_sans, carte_d_essai="briques/INF4",
-    phrase="halal : ce qui est écrit (le restaurant, l'article), rien de plus",
+    phrase="halal : ce qui est écrit (l'établissement, l'article), rien de plus",
 ))

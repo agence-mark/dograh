@@ -38,5 +38,4 @@ def consigne_si_liste(noms: list[Any]) -> dict[str, str]:
 
 
 SOURCE_FICHE = "D'après la fiche"
-SOURCE_FICHE_DU_RESTAURANT = "D'après la fiche du restaurant"
 SOURCE_ARTICLES = "D'après nos articles"

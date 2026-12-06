@@ -31,6 +31,7 @@ from api.services.commande.moteur.enregistrement import CLE_NUMERO_PROPOSE
 from api.services.commande.moteur.reglement import numero_retenu
 from api.services.actions_communes import barrieres as B
 from api.services.actions_communes import consignes as C
+from api.services.actions_communes import consignes_du_metier as CM
 from api.services.actions_communes import du as DU
 from api.services.actions_communes import journal_du_dit as J
 from api.services.actions_communes import porte_commune as PC
@@ -196,13 +197,25 @@ A_FAIRE_AVANT_LE_NUMERO_DICTE = (  # C6 n° 12 : DC10, le modèle dit ce que la 
 )
 A_FAIRE_DE_L_ANNULATION_FAITE = "dis-lui avec tes mots que sa commande est annulée, sans prix"  # C6 n° 7 : DC4, second temps
 A_FAIRE_DE_L_ANNULATION_EN_COURS = "dis-lui avec tes mots que la commande n'est pas passée : rien n'est enregistré"  # C6 n° 7 : la commande en cours annulée
-A_FAIRE_DES_FAITS = {  # second audit de Pierre (point 14) : un fait de 10B-c que le modèle dit avec ses mots ; le code ne dit rien lui-même
+
+class _FaitsDuModele(dict):
+    """P5 bis (R-EV5) : ``A_FAIRE_DES_FAITS`` dont deux consignes nomment l'établissement : elles se lisent AU MOMENT de la demande dans ``consignes_du_metier`` (le module du métier les y inscrit
+    au démarrage, après l'import de ce fichier). Le texte rangé dans le dictionnaire est le neutre ; ``[]`` rend celui du métier. Les autres faits restent des textes fixes."""
+
+    _DU_METIER = {"frais_inconnus": CM.A_FAIRE_FRAIS_INCONNUS, "minimum_inconnu": CM.A_FAIRE_MINIMUM_INCONNU}
+
+    def __getitem__(self, fait: str) -> str:
+        cle = self._DU_METIER.get(fait)
+        return CM.consigne(cle) if cle else super().__getitem__(fait)
+
+
+A_FAIRE_DES_FAITS = _FaitsDuModele({  # second audit de Pierre (point 14) : un fait de 10B-c que le modèle dit avec ses mots ; le code ne dit rien lui-même
     "annulation_retiree": "dis-lui avec tes mots que sa commande est gardée : l'annulation est retirée",
     "annulation_deja_demandee": "dis-lui avec tes mots que l'annulation de cette commande a déjà été demandée : rien de plus à faire de sa part",
     "remise_ne_s_applique_plus": "dis-lui avec tes mots que la remise citée ne s'applique plus à sa commande changée ; le nouveau total est dit par le code",
     "heure_annoncee_passee": "dis-lui avec tes mots que l'heure annoncée pour sa commande est déjà passée",  # coordinateur 03/12 23 h 05 bis : le fait seul, sans question
-    "frais_inconnus": "dis-lui avec tes mots que les frais de livraison lui seront confirmés par le restaurant (le code dit lui-même la mention des frais dans la phrase du total et du rendu de monnaie : ne la redis pas) : ne dis jamais qu'ils sont gratuits ni qu'il n'y en a pas, et ne donne aucun montant de frais",
-    "minimum_inconnu": "si le client te demande le minimum de commande, dis-lui avec tes mots que le restaurant le lui confirmera : ne dis jamais qu'il n'y en a pas, et n'en donne aucun montant",
+    "frais_inconnus": CM.NEUTRES[CM.A_FAIRE_FRAIS_INCONNUS],
+    "minimum_inconnu": CM.NEUTRES[CM.A_FAIRE_MINIMUM_INCONNU],
     # V-6 (Evan, 02/12 ; remplace DC-1 ``heure_sans_le_delai`` et I2 ``heure_sans_le_trajet``) : le chiffre est vide, la commande est prise sans heure ; dit quand le fait est FAUX
     "delai_renseigne": INFO.CONSIGNE_DELAI_INCONNU,
     "changement_annule": "dis-lui avec tes mots que le changement est annulé : sa commande reste comme avant",
@@ -211,7 +224,7 @@ A_FAIRE_DES_FAITS = {  # second audit de Pierre (point 14) : un fait de 10B-c qu
     CLE_HEURE_REVENUE: "dis-lui avec tes mots quand sa commande sera prête ou livrée, comme avant (faits.heure_revenue, à dire tel quel)",  # F13 (Q-N6) : l'heure qui revient au « non »
     "version_d_avant_non_remise": "dis-lui avec tes mots que la commande d'avant n'a pas pu être remise : la version changée reste",  # 23 h 05 bis : le fait seul
     "commande_rechargee": "dis-lui avec tes mots que sa commande ne peut plus être rechargée : ne dis pas qu'elle peut encore changer",
-}
+})
 # Coordinateur 03/12 23 h 05 bis (4e refus du juge E18 : on simplifie) : ces faits disent seulement le fait ; la seule question du tour est celle de l'outil (« c'est bon ? »,
 # la confirmation, la taille…), sinon le modèle enchaîne avec ses mots (Q-N4)
 # Coordinateur 03/12 22 h 58 : ce que le « non » a fait se dit AVANT ce que la même fiche change ensuite (« Je garde votre margherita… et j'ajoute une regina, 24,70 €, c'est bon ? »)
@@ -1790,8 +1803,7 @@ def _refuse_faute_de_commande_modifiable(f: LaFiche, case: str) -> bool:
         return False
     _noter_la_demande_sur_une_prete(f, [case])
     f.refus.append(B.refus("commande_pas_modifiable", [case], ou_en_est="prete", transfert=_transfert_de_l_appel(f.ctx), a_faire=(
-        "la commande qu'elle a retrouvée est prête : rien n'est ajouté, changé ni annulé, sa demande est notée pour le restaurant ; dis-lui avec tes mots où elle en est, puis ce que le fait transfert permet ; "
-        "si elle veut une commande à part, ou dit de laisser, pose garder_la_commande (avec ses articles pour la commande à part)")))
+        CM.consigne(CM.A_FAIRE_COMMANDE_PRETE_DEMANDE_NOTEE))))
     return True
 
 
