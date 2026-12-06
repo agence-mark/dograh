@@ -20,6 +20,7 @@ import unicodedata
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from api.services.actions_communes.petits_mots import ARTICLES
 from api.services.actions_communes.forme import (
     _PETITS_MOTS_D_UN_DELAI,
     CASE_D_UN_NOMBRE,
@@ -190,7 +191,8 @@ def valeurs_des_faits(faits: Any) -> list[str]:
         return [faits] if any(c.isdigit() for c in faits) or any(valeurs_et_places(_lu(faits, i))[0] for i in _LECTURES_DES_INVISIBLES) else []
     if isinstance(faits, dict):
         # Clôture du lot 4 (audit n° 17) : le délai d'un outil est une DURÉE (« N minutes »), jamais un montant ni un nombre nu ; ``_delai_des_faits`` le lit toujours en entier.
-        return [v for k, x in faits.items() for v in ([f"{x} minutes"] if k == "delai_minutes" and isinstance(x, int) and not isinstance(x, bool) and x >= 0 else valeurs_des_faits(x))]
+        # Final c : « 20.0 » et « "20" » sont le même délai que 20 (``_delai_entier``) ; une valeur non convertible n'est admise sous aucune forme.
+        return [v for k, x in faits.items() for v in ((lambda d: [f"{d} minutes"] if d is not None and d >= 0 else [])(_delai_entier(x)) if k == "delai_minutes" else valeurs_des_faits(x))]
     if isinstance(faits, (list, tuple)):
         return [v for x in faits for v in valeurs_des_faits(x)]
     return []
@@ -309,11 +311,24 @@ def heure_hors_des_sources(texte: str, sources: list[str]) -> bool:
     return any(dite and not dite & connues for lu in _lectures(texte) for dite in _heures_dites_une_par_une(lu))
 
 
+def _delai_entier(x: Any) -> int | None:
+    """Un délai lu en entier s'il l'est en valeur (20, 20.0, « 20 ») ; sinon rien : une valeur non convertible n'est admise sous aucune forme."""
+    if isinstance(x, bool):
+        return None
+    if isinstance(x, int):
+        return x
+    if isinstance(x, float):
+        return int(x) if x.is_integer() else None
+    if isinstance(x, str) and x.strip().isascii() and x.strip().isdigit():
+        return int(x.strip())
+    return None
+
+
 def _delai_des_faits(faits: Any) -> int | None:
     """Le délai que les faits donnent (clé ``delai_minutes``, à n'importe quel niveau), seul : jamais un autre fait de même valeur (un total de 30 n'est pas un délai de 30)."""
     if isinstance(faits, dict):
-        d = faits.get("delai_minutes")
-        if isinstance(d, int) and not isinstance(d, bool):
+        d = _delai_entier(faits.get("delai_minutes"))
+        if d is not None:
             return d
         return next((x for v in faits.values() if (x := _delai_des_faits(v)) is not None), None)
     if isinstance(faits, (list, tuple)):
@@ -440,9 +455,9 @@ _LIENS_D_UNE_FOURCHETTE = (["a"], ["ou"], ["voire"], ["jusqu", "a"])
 
 
 _MOTS_AVANT_UN_COMPTE = frozenset({"vos", "les", "des", "mes", "ces", "pour", "de", "d"})
-_MOTS_QUI_NE_NOMMENT_PAS = frozenset({
-    "le", "la", "l", "les", "un", "une", "du", "au", "aux", "en", "et", "ou", "voire", "sinon", "mais", "donc", "puis", "a", "ca", "c", "je", "vous", "on", "il", "ils",
-    "elle", "elles", "nous", "si", "quand", "s", "environ", "peut", "etre", "mettons", "meme", "jusqu", "dans", "vers", "avec", "sans", "par", "sur", "chez", "apres", "avant", "des", "grand", "maximum", "max", "maxi", "minimum", "pire", "parfois", "souvent", "plutot", "bien", "plus", "moins", "tout", "pile", "tres", "presque", "seulement", "aussi", "maintenant", "alors", "enfin", "peutetre",
+_MOTS_QUI_NE_NOMMENT_PAS = (ARTICLES - {"de"}) | frozenset({  # les articles viennent de leur module (``petits_mots``), jamais récrits ici
+    "au", "aux", "en", "et", "ou", "voire", "sinon", "mais", "donc", "puis", "a", "ca", "c", "je", "vous", "on", "il", "ils",
+    "elle", "elles", "nous", "si", "quand", "s", "environ", "peut", "etre", "mettons", "meme", "jusqu", "dans", "vers", "avec", "sans", "par", "sur", "chez", "apres", "avant", "grand", "maximum", "max", "maxi", "minimum", "pire", "parfois", "souvent", "plutot", "bien", "plus", "moins", "tout", "pile", "tres", "presque", "seulement", "aussi", "maintenant", "alors", "enfin", "peutetre",
 })
 
 
@@ -527,13 +542,21 @@ def _heures_connues(connues: Iterable[str]) -> set[tuple[int, int]]:
     return set().union(*(heures(_mots_d_heure(lu)) for s in connues for lu in _lectures(s)))
 
 
+def _comptes_d_un_fait(fait: str) -> set[str]:
+    """Final c (agent 21) : les nombres d'un fait écrit en texte qui ne sont pas une heure (« 20 h », « vingt heures trente ») ; le reste du fait (« 8 personnes ») compte."""
+    places, mots = valeurs_et_places(fait)
+    return {valeur for deb, fin, valeur, genre in places
+            if _genre_lu(mots, fin, genre) != "duree" and not (deb > 0 and mots[deb - 1] in {"heure", "heures", "h"})}
+
+
 def _contredit(phrase: str, attendus: Mapping[str, Any], connues: Iterable[str] = ()) -> bool:
     """Vrai si la phrase porte une autre heure que l'heure exigée, ou un autre compte de personnes que celui exigé (``personnes``), qui n'est pas une
     valeur des faits du tour (``connues`` : l'ancienne heure d'un changement, la fermeture ; Q-N13, coordinateur 05/12 07 h)."""
     permises = set().union(*(_heures_de(str(v)) for v in attendus.values() if v is not None))
     if permises and any(not dite & (permises | _heures_connues(connues)) for dite in _heures_de_la_phrase(phrase)):
         return True
-    comptes = {v for v, _ in valeurs(attendus.get("personnes"))} | {v for s in connues for v, _ in valeurs(s)} if attendus.get("personnes") is not None else set()
+    # Final c : une heure des faits (« vingt heures ») n'est jamais un nombre de personnes connu : seules les valeurs des faits qui ne se lisent pas comme une heure comptent.
+    comptes = {v for v, _ in valeurs(attendus.get("personnes"))} | {v for s in connues for v in _comptes_d_un_fait(s)} if attendus.get("personnes") is not None else set()
     places, mots = valeurs_et_places(phrase)
     return bool(comptes) and any(mots[fin + 1:fin + 2] and mots[fin + 1] in _MOTS_D_UN_COMPTE_DE_GENS and valeur not in comptes
                                  for _, fin, valeur, genre in places if genre == "nombre")

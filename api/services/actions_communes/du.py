@@ -20,6 +20,7 @@ from loguru import logger
 from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes import consignes as C
 from api.services.actions_communes import journal_du_dit as J
+from api.services.actions_communes.barriere_des_chiffres import _delai_entier
 
 
 RIEN_CHANGE = "rien_change"
@@ -155,7 +156,7 @@ def le_delai_annonce(faits: Any) -> dict[str, Any] | None:
     if not isinstance(faits, dict):
         return None
     delai, quand = faits.get("delai_minutes"), faits.get("quand_dit")
-    admis = {**({"delai_minutes": delai} if isinstance(delai, int) and not isinstance(delai, bool) else {}), **({"quand_dit": quand} if isinstance(quand, str) and quand else {})}
+    admis = {**({"delai_minutes": _delai_entier(delai)} if _delai_entier(delai) is not None else {}), **({"quand_dit": quand} if isinstance(quand, str) and quand else {})}
     return admis or None
 
 
