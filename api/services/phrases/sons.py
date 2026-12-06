@@ -196,7 +196,7 @@ class FabriqueDesSons:
                 try:
                     emprunter(self._voix_de_l_appel)
                 except Exception as erreur:  # noqa: BLE001 -- la voix ouvre alors la sienne
-                    logger.warning(f"[phrases] connexion de l'appel non empruntée : {erreur!r}")
+                    logger.warning(f"[phrases] connexion de l'appel non empruntée : {type(erreur).__name__}")
             collecteur = nouveau_collecteur()
             params = PipelineParams(enable_metrics=False, enable_heartbeats=False)
             params.audio_out_sample_rate = self._taux
@@ -233,7 +233,7 @@ class FabriqueDesSons:
         except asyncio.CancelledError:
             raise
         except Exception as erreur:  # noqa: BLE001 -- la voix de l'appel dira les phrases
-            logger.warning(f"[phrases] fabrique des sons en échec : {erreur!r}")
+            logger.warning(f"[phrases] fabrique des sons en échec : {type(erreur).__name__}")
         finally:
             if worker is not None:
                 try:
@@ -294,4 +294,4 @@ def lancer_la_fabrique(moteur: Any) -> None:
             agents.append(getattr(runtime, "reglages", None))
         fabrique.lancer(textes_a_fabriquer(agents, principal))
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[phrases] fabrique non lancée : {erreur!r}")
+        logger.warning(f"[phrases] fabrique non lancée : {type(erreur).__name__}")

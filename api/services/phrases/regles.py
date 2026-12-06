@@ -97,7 +97,7 @@ def regles_de(reglages: Mapping[str, Any] | None) -> list[ReglePhrase]:
                 brute if isinstance(brute, ReglePhrase) else ReglePhrase.model_validate(brute)
             )
         except Exception as erreur:  # noqa: BLE001 -- une règle illisible ne coûte pas l'appel
-            logger.warning(f"[phrases] règle illisible ignorée : {erreur!r}")
+            logger.warning(f"[phrases] règle illisible ignorée : {type(erreur).__name__}")
     return regles
 
 
@@ -165,7 +165,7 @@ def ancien_reglage(motif: Motif, reglages: Mapping[str, Any] | None) -> PhraseRe
                 motif=motif, variantes=(texte,), delai_s=None, active=True, niveau=NIVEAU_PRINCIPAL
             )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[phrases] ancien réglage de {motif.id} illisible : {erreur!r}")
+        logger.warning(f"[phrases] ancien réglage de {motif.id} illisible : {type(erreur).__name__}")
     return None
 
 
@@ -273,7 +273,7 @@ def _resoudre(
         if ancienne is not None:
             return ancienne
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[phrases] résolution de {motif_id} illisible : {erreur!r}")
+        logger.warning(f"[phrases] résolution de {motif_id} illisible : {type(erreur).__name__}")
     return defaut_du_motif(motif)
 
 
@@ -297,6 +297,6 @@ def texte_dans_un_resultat(
         propres = [v.strip() for v in phrase.variantes if isinstance(v, str) and v.strip()]
         return propres[rang % len(propres)] if propres else None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[phrases] texte de {motif_id} illisible : {erreur!r}")
+        logger.warning(f"[phrases] texte de {motif_id} illisible : {type(erreur).__name__}")
         motif = MOTIFS.get(motif_id)
         return motif.variantes_defaut[0] if motif and motif.actif_par_defaut and motif.variantes_defaut else None

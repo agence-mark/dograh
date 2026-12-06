@@ -140,7 +140,7 @@ def lecture_du_graphe(graphe: Mapping[str, Any] | None) -> list[dict[str, Any]]:
                     {"nature": "porte", "endroit": f"{source} → {cible}", "texte": phrase.strip()}
                 )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[phrases] graphe illisible pour la carte : {erreur!r}")
+        logger.warning(f"[phrases] graphe illisible pour la carte : {type(erreur).__name__}")
     return lignes
 
 
@@ -280,7 +280,7 @@ def construire_la_carte(
                 }
             )
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[phrases] carte de l'agent {agent.id} illisible : {erreur!r}")
+            logger.warning(f"[phrases] carte de l'agent {agent.id} illisible : {type(erreur).__name__}")
     carte["actions"] = [
         {"fichier": fichier, "description": description}
         for fichier, endroits in INVENTAIRE_DU_CODE.items()
@@ -361,5 +361,5 @@ async def carte_de_l_agent(workflow_id: int, organization_id: int, *, runs: int 
                 )
             )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[phrases] runs illisibles pour la carte : {erreur!r}")
+        logger.warning(f"[phrases] runs illisibles pour la carte : {type(erreur).__name__}")
     return construire_la_carte(agents, principal, derniers_declenchements(traces))

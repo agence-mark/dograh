@@ -81,7 +81,7 @@ def _noter_dans_la_fiche(moteur: Any, phrase: PhraseResolue, issue: IssueDeSorti
             issue.erreurs.append(f"{note.champ} non écrit ({verdict.raison})")
     except Exception as erreur:  # noqa: BLE001
         issue.erreurs.append(f"{note.champ} non écrit")
-        logger.warning(f"[sortie] note non écrite : {erreur!r}")
+        logger.warning(f"[sortie] note non écrite : {type(erreur).__name__}")
 
 
 async def _attendre_la_phrase(moteur: Any, parole: Any) -> None:
@@ -93,7 +93,7 @@ async def _attendre_la_phrase(moteur: Any, parole: Any) -> None:
         if drain is not None and getattr(moteur, "sans_sortie_audio", False) is not True:
             await drain()
     except Exception as erreur:  # noqa: BLE001
-        logger.debug(f"[sortie] fin de phrase illisible : {erreur!r}")
+        logger.debug(f"[sortie] fin de phrase illisible : {type(erreur).__name__}")
 
 
 async def transferer_a(moteur: Any, destination: str) -> tuple[bool, str | None]:
@@ -149,7 +149,7 @@ async def transferer_a(moteur: Any, destination: str) -> tuple[bool, str | None]
             return True, None
         return False, f"transfert non abouti ({statut or 'sans résultat'})"
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[sortie] transfert non lancé : {erreur!r}")
+        logger.warning(f"[sortie] transfert non lancé : {type(erreur).__name__}")
         return False, "transfert non lancé"
 
 
@@ -168,7 +168,7 @@ def transfert_refuse(moteur: Any) -> str | None:
         if etat and etat not in (OUVERT, SUR_RENDEZ_VOUS):
             return "l'entreprise n'est pas ouverte"
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[sortie] état d'ouverture illisible : {erreur!r}")
+        logger.warning(f"[sortie] état d'ouverture illisible : {type(erreur).__name__}")
     return None
 
 
@@ -184,7 +184,7 @@ def lancer_apres(moteur: Any, issue: IssueDeSortie) -> None:
         tache.add_done_callback(taches.discard)
         issue.apres = None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[sortie] action finale non lancée : {erreur!r}")
+        logger.warning(f"[sortie] action finale non lancée : {type(erreur).__name__}")
 
 
 async def _reprendre_la_parole(moteur: Any) -> None:
@@ -196,7 +196,7 @@ async def _reprendre_la_parole(moteur: Any) -> None:
         if agent is not None and not moteur.is_call_disposed():
             await agent.queue_frame(LLMRunFrame())
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[sortie] reprise de la parole impossible : {erreur!r}")
+        logger.warning(f"[sortie] reprise de la parole impossible : {type(erreur).__name__}")
 
 
 async def executer(
@@ -304,5 +304,5 @@ async def executer(
         issue.action = ACTION_MODELE
         issue.prise_en_main = False
         issue.erreurs.append("sortie en échec")
-        logger.warning(f"[sortie] {phrase.motif.id} en échec : {erreur!r}")
+        logger.warning(f"[sortie] {phrase.motif.id} en échec : {type(erreur).__name__}")
     return issue
