@@ -1065,13 +1065,16 @@ async def _trouver_la_ligne(p: dict[str, Any], dit: str | None) -> tuple[dict | 
     # SA-52 (appel 2604) : « X deux couleurs » désigne la ligne « X 2 couleurs » (les nombres lus des deux côtés).
     voulus = {m for m in norme_de_recherche(texte).split() if m not in RENVOI_A_UNE_LIGNE}
     # Q-N26 (coordinateur, 06/12) : « offert », « gratuit », « cadeau » dans le nom dit désignent la ligne OFFERTE de ce nom ; sans eux, la règle de la reprise A (la payée) reste.
-    offerte_voulue = bool(voulus & MOTS_D_UNE_LIGNE_OFFERTE)
-    voulus -= MOTS_D_UNE_LIGNE_OFFERTE
-    lignes = [l for l in p["lignes"] if bool(l.get("offerte_dite")) or not offerte_voulue]
-    correspond = [
-        l for l in lignes
-        if voulus and voulus <= set(norme_de_recherche(l["nom"] + " " + " ".join(c.get("nom", "") for c in l["choix"])).split())
-    ]
+    # Une ligne correspond si les mots dits sont dans son nom tels quels (« menu cadeau » vise le « Menu cadeau ») ; sinon (aucune ligne ainsi), sans le mot d'offre, parmi les lignes offertes.
+    sans_offre = voulus - MOTS_D_UNE_LIGNE_OFFERTE
+    offerte_voulue = sans_offre != voulus
+
+    def _mots_de(l: dict) -> set[str]:
+        return set(norme_de_recherche(l["nom"] + " " + " ".join(c.get("nom", "") for c in l["choix"])).split())
+
+    correspond = [l for l in p["lignes"] if voulus and voulus <= _mots_de(l)]
+    if not correspond and offerte_voulue and sans_offre:
+        correspond = [l for l in p["lignes"] if bool(l.get("offerte_dite")) and sans_offre <= _mots_de(l)]
     if len(correspond) == 1:
         return correspond[0], None
     if len(correspond) > 1 and len({l["nom"] for l in correspond}) == 1:
