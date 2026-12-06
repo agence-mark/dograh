@@ -219,6 +219,20 @@ async def idees_pour_combler(source: Source, p: dict[str, Any], regles: Reglages
     return [{"nom": i["nom"], "phrase": i.get("phrase"), "du_moment": bool(i.get("du_moment"))} for i in trou["idees"]]
 
 
+async def noter_l_idee_du_minimum_prise(source: Source, p: dict[str, Any], regles: Reglages, chiffre: Resultat, appel_id: str | None) -> None:
+    """INV-55 (L4-8) : ``idees_pour_combler`` n'ouvre aucune question, donc aucune réponse ne la ferme : quand un article cité par ces idées est au panier depuis, la
+    vente du minimum est notée « oui » (état et trace), le montant lu au chiffrage (sous-total d'après moins celui d'avant). Sans cela, rien : le refus ou la fin sans
+    l'idée se notent à l'enregistrement (``lier_a_la_commande``)."""
+    vente = (p.get("ventes") or {}).get(PROPOSER)
+    if not isinstance(vente, dict) or vente.get("geste") != "minimum" or vente.get("reponse") is not None or not vente.get("refs"):
+        return
+    if not any(l.get("ref") in vente["refs"] for l in p.get("lignes") or []):
+        return
+    montant = max(int(chiffre.faits.get("sous_total") or 0) - int(vente.get("sous_total_avant") or 0), 0)
+    if noter_la_reponse(p, PROPOSER, "oui", montant):
+        await tracer_la_reponse(source, appel_id, PROPOSER, "oui", montant)
+
+
 async def avec_les_idees_du_minimum(source: Source, p: dict[str, Any], regles: Reglages, chiffre: Resultat, appel_id: str | None) -> Resultat:
     """L4-8 : sous le minimum, le chiffrage gagne ``idees_pour_combler`` (un fait de plus, aucune question ouverte) ; sinon il reste tel quel."""
     if chiffre.statut != "MINIMUM_NON_ATTEINT":
@@ -306,6 +320,8 @@ async def _prendre_la_taille(source: Source, p: dict[str, Any], regles: Reglages
     neuve["retires"] = list(dict.fromkeys([*(neuve.get("retires") or []), *(ligne.get("retires") or [])]))
     if ligne.get("note") and not neuve.get("note"):
         neuve["note"] = ligne["note"]
+    if ligne.get("offerte_dite"):
+        neuve["offerte_dite"] = True  # le cadeau dit au client reste dit ; la remise se recalcule par le panier
     _refondre_la_ligne_identique(p, neuve)
     await retirer(source, p, regles, ligne=str(cible))
     return r
