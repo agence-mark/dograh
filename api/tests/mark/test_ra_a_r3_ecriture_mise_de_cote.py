@@ -104,7 +104,7 @@ class FausseConnexion:
 @pytest.fixture
 def banc(monkeypatch):
     """La chaîne réelle ; autour d'elle, le magasin des runs, le connecteur et l'alerte sont remplacés."""
-    etat = SimpleNamespace(stock=None, appels=[], alertes=[], rappels=[], echoue=False, agent=ApresAppelAgent())
+    etat = SimpleNamespace(stock=None, appels=[], alertes=[], portees=[], rappels=[], echoue=False, agent=ApresAppelAgent())
 
     async def appeler(organization_id, connecteur, action, arguments, ctx, delai):
         etat.appels.append((connecteur.nom, action.nom, arguments))
@@ -118,8 +118,9 @@ def banc(monkeypatch):
     async def sujets(connexion):
         return []
 
-    async def notifier(organization_id, sujet, texte):
+    async def notifier(organization_id, sujet, texte, *, portee: str):
         etat.alertes.append(sujet)
+        etat.portees.append(portee)
         return ["equipe@exemple.test"]
 
     async def base(organization_id):
@@ -171,7 +172,9 @@ async def test_un_echec_definitif_cree_une_demande_de_rappel_et_alerte_l_equipe_
     for tentative in (1, 2, 3):  # trois essais : le dernier est définitif
         await chaine.executer(9, [ETAPE], tentative)
     assert banc.stock.bloc["etapes"][ETAPE]["definitive"] is True
-    assert len(banc.alertes) == 1
+    # Q-N1 (99-a-valider, validé par Evan ; note du 04/12 § 2a) : un échec définitif de l'après-appel est une panne de notre infrastructure : le restaurant (texte complet) ET .mark (texte court), deux envois et non plus un seul.
+    assert banc.portees == ["organisation", "mark"], banc.portees
+    assert len(banc.alertes) == 2
     assert len(banc.rappels) == 1
     appel_id, resume = banc.rappels[0]
     assert appel_id == 41 and "book_appointment" in resume and "+33612345678" in resume

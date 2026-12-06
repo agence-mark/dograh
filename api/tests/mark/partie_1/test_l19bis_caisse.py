@@ -102,7 +102,8 @@ async def test_caisse_injoignable_au_renvoi_passe_en_echec_et_alerte(db_session,
         assert (await _etat(cas.base_a, numero))["tentatives"] == essai and secours.messages == []
     dernier = await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=transport, secours=secours)
     assert dernier is not None and dernier.issue == "a_reprendre"
-    assert (await _etat(cas.base_a, numero))["statut"] == "echec" and len(secours.messages) == 1
+    assert (await _etat(cas.base_a, numero))["statut"] == "echec" and len(secours.messages) == 2  # P3 (lot propreté, note du 04/12 § 2a, Q-N1 ; décision d'Evan du 05/12) : le restaurant (courriel complet) puis .mark (envoi court)
+    assert secours.messages[1][2].startswith("Panne :") and "+33" not in secours.messages[1][2], secours.messages[1]
     assert [r.method for r in demandes if r.method == "POST"] == []  # le renvoi n'est jamais tenté sans savoir si la caisse a déjà la commande
 
 

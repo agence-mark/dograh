@@ -95,7 +95,7 @@ async def rattraper(organization_id: int, maintenant: datetime | None = None) ->
     from api.db.bases_clients import apres_appel as sql
     from api.db.bases_clients import traces
     from api.db.bases_clients.connexion import BaseClientIndisponible, connecter
-    from api.services.apres_appel.notification import notifier
+    from api.services.apres_appel.notification import notifier, texte_court_de_panne
     from api.services.base_client.rattachement import nom_de_la_base
 
     from api.services.panne.routes import lire_reglages
@@ -185,11 +185,15 @@ async def rattraper(organization_id: int, maintenant: datetime | None = None) ->
             f"- {a.get('from') or 'numéro masqué'} le {(_date(a.get('start_time')) or maintenant).strftime('%d/%m à %H:%M')} (vers {a.get('to')})"
             for a in nouveaux
         ]
+        # Q-N1 (P3 ter) : une panne de notre infrastructure part au restaurant (il rappelle : les numéros) ET à .mark (texte court, sans donnée du client)
         await notifier(
             organization_id,
             "Appels perdus pendant une panne, à rappeler",
             "\n".join(lignes),
+            portee="organisation",
         )
+        sujet_court, texte_court = texte_court_de_panne("appels_perdus", organization_id)
+        await notifier(organization_id, sujet_court, texte_court, portee="mark")
     return bilan
 
 

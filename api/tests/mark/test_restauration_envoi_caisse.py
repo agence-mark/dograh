@@ -173,13 +173,14 @@ async def test_une_caisse_en_panne_laisse_a_reprendre_puis_echec_et_un_seul_seco
     dernier = await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse.transport, secours=secours)
     assert dernier.issue == "a_reprendre"
     assert (await _etat(cas.base_a, numero))["statut"] == "echec"
-    assert len(secours.messages) == 1  # UNE alerte, commande jointe
+    assert len(secours.messages) == 2  # UNE alerte, commande jointe, au restaurant ; P3 (note du 04/12 § 2a, décision d'Evan du 05/12) : une panne de .mark part en deux envois, le courriel complet au restaurant puis le court à .mark
     organisation, sujet, texte = secours.messages[0]
+    assert secours.messages[1][2].startswith("Panne :") and "+33600000001" not in secours.messages[1][2] and "12,50" not in secours.messages[1][2], secours.messages[1]
     assert organisation == cas.a and "C7" in sujet and "1 x Reine" in texte and "+33600000001" in texte and "12,50 €" in texte
     # une commande en échec n'est plus envoyée : plus d'appel, plus d'alerte
     apres = caisse.posts()
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse.transport, secours=secours)
-    assert caisse.posts() == apres and len(secours.messages) == 1
+    assert caisse.posts() == apres and len(secours.messages) == 2
     assert ("commande.statut", {"numero": numero, "de": "envoyee", "vers": "echec", "source": "agent"}) in await _evenements(cas.a, etab)
 
 
@@ -198,7 +199,7 @@ async def test_un_jeton_refuse_rompt_la_liaison_et_previent_tout_de_suite_le_res
     numero = await commande_en_base(cas.base_a, etab)
     secours = Secours()
     issue = await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=CaisseQuiRegistre(mode="jeton_faux").transport, secours=secours)
-    assert issue.issue == "echec_acces" and (await _etat(cas.base_a, numero))["statut"] == "echec" and len(secours.messages) == 1
+    assert issue.issue == "echec_acces" and (await _etat(cas.base_a, numero))["statut"] == "echec" and len(secours.messages) == 2  # P3 : restaurant puis .mark
     c = await schema.connecter(cas.base_a)
     try:
         assert (await lia.liaison(c, etab))["etat"] == "rompue"

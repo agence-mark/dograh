@@ -315,7 +315,7 @@ async def test_inv24_mark_ne_recoit_que_ses_pannes(essai_de, monkeypatch):
 
     portees: list[str] = []
 
-    async def notifier(_organisation, _sujet, _texte, *, portee: str = "tous"):
+    async def notifier(_organisation, _sujet, _texte, *, portee: str):
         portees.append(portee)
         return ["restaurant@essai.test"]
 
@@ -651,7 +651,7 @@ async def test_inv24_temoin_une_panne_de_caisse_va_aussi_a_mark(monkeypatch):
 
     portees: list[str] = []
 
-    async def notifier(_organisation, _sujet, _texte, *, portee: str = "tous"):
+    async def notifier(_organisation, _sujet, _texte, *, portee: str):
         portees.append(portee)
         return ["quelqu-un@essai.test"]
 

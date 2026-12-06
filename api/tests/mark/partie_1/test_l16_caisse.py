@@ -259,9 +259,11 @@ async def test_erreur_de_code_n_est_pas_une_panne(db_session, seconde_base, sans
     assert issue.issue == "echec_code" and caisse.posts() == 0
     etat = await _lignes(cas.base_a, "SELECT statut, cause_echec, tentatives FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero))
     assert (etat[0]["statut"], etat[0]["cause_echec"]) == ("echec", "code") and etat[0]["tentatives"] == 1
-    assert len(secours.messages) == 1 and "erreur de .mark" in secours.messages[0][2], secours.messages
+    # P3 (lot propreté, note du 04/12 § 2a, Q-N1 ; décision d'Evan du 05/12) : une panne de .mark part en deux envois, le courriel complet au restaurant puis le court à .mark (sans donnée du client)
+    assert len(secours.messages) == 2 and "erreur de .mark" in secours.messages[0][2], secours.messages
+    assert secours.messages[1][2].startswith("Panne :") and "Détail au portail" in secours.messages[1][2], secours.messages[1]
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse.transport, secours=secours)  # rien de plus : pas de nouvel essai, pas de seconde alerte
-    assert caisse.posts() == 0 and len(secours.messages) == 1
+    assert caisse.posts() == 0 and len(secours.messages) == 2
 
 
 async def test_panne_cinq_essais_puis_alerte(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811
@@ -274,7 +276,8 @@ async def test_panne_cinq_essais_puis_alerte(db_session, seconde_base, sans_prep
     issue = await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse.transport, secours=secours)
     assert issue.issue == "a_reprendre"
     etat = await _lignes(cas.base_a, "SELECT statut, cause_echec FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero))
-    assert (etat[0]["statut"], etat[0]["cause_echec"]) == ("echec", "caisse") and len(secours.messages) == 1
+    assert (etat[0]["statut"], etat[0]["cause_echec"]) == ("echec", "caisse") and len(secours.messages) == 2  # P3 (lot propreté, note du 04/12 § 2a, Q-N1 ; décision d'Evan du 05/12) : restaurant puis .mark
+    assert secours.messages[1][2].startswith("Panne :") and "+33" not in secours.messages[1][2], secours.messages[1]
 
 
 async def test_commande_restee_nouvelle_cinq_minutes_alerte(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):  # noqa: F811

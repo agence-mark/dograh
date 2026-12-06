@@ -123,10 +123,13 @@ async def test_toute_raison_porte_l_allergie_de_la_note(monkeypatch, raison, plu
     portail = _portail(monkeypatch)
 
     async def secours(_organisation, sujet, texte):
-        vu["courriels"].append((sujet, texte))
+        portee = EC._PORTEE_DU_SECOURS.get()  # P3 (note du 04/12 § 2a, décision d'Evan du 05/12) : l'allergie est dite au restaurant ; .mark reçoit un envoi court, sans l'allergie
+        vu.setdefault("portees", []).append(portee)
+        vu.setdefault("a_mark" if portee == "mark" else "courriels", []).append((sujet, texte))
 
     await EC.alerter(_Connexion(), 7, 3, commande_d_essai()["numero"], secours, raison, **plus)
     assert vu["courriels"] and all("noix" in sujet + texte for sujet, texte in vu["courriels"]), vu["courriels"]
+    assert "tous" not in vu["portees"] and not any("noix" in sujet + texte for sujet, texte in vu.get("a_mark", [])), vu  # P3 : le texte du restaurant ne part jamais à .mark
     assert vu["sms"] and all(modele.startswith("ALLERGIE") and fiche.get("allergie_dite") == "noix" for modele, fiche, _ in vu["sms"]), vu["sms"]
     assert portail and all(p.get("allergie") == "noix" for p in portail), portail
 
@@ -161,7 +164,9 @@ async def test_les_alertes_au_texte_propre_portent_l_allergie(monkeypatch, quoi)
     portail = _portail(monkeypatch)
 
     async def secours(_organisation, sujet, texte):
-        vu["courriels"].append((sujet, texte))
+        portee = EC._PORTEE_DU_SECOURS.get()  # P3 (note du 04/12 § 2a, décision d'Evan du 05/12) : l'allergie est dite au restaurant ; .mark reçoit un envoi court, sans l'allergie
+        vu.setdefault("portees", []).append(portee)
+        vu.setdefault("a_mark" if portee == "mark" else "courriels", []).append((sujet, texte))
 
     numero = commande["numero"]
     if quoi == "ticket_non_imprime":
@@ -175,6 +180,7 @@ async def test_les_alertes_au_texte_propre_portent_l_allergie(monkeypatch, quoi)
     else:
         await EC._prevenir_d_un_ecart_de_total(_Connexion(), 7, 3, numero, secours, 1250, 1300)
     assert vu["courriels"] and all("noix" in sujet + texte for sujet, texte in vu["courriels"]), vu["courriels"]
+    assert "tous" not in vu["portees"] and not any("noix" in sujet + texte for sujet, texte in vu.get("a_mark", [])), vu  # P3 : le texte du restaurant ne part jamais à .mark
     assert all(modele.startswith("ALLERGIE") and fiche.get("allergie_dite") == "noix" for modele, fiche, _ in vu["sms"]), vu["sms"]
     assert portail and all(p.get("allergie") == "noix" for p in portail), portail
 
