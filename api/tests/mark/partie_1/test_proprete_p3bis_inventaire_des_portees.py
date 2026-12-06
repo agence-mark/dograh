@@ -31,6 +31,10 @@ RACINE = Path(__file__).resolve().parents[3] / "services"  # api/services
 PORTEES = {"organisation", "mark", "tous"}
 PORTEES_DU_SECOURS = {"organisation", "mark"}
 MOTS_DE_TEXTE_LIBRE = ("texte", "sujet", "corps", "message", "detail")
+# P3 quinquies (réaudit du 06/12 22 h 30, décision n° 1) : la porte vers .mark ne prend que des identifiants ; un nom de téléphone, de client ou de texte n'y passe jamais.
+MOTS_DE_DONNEE_DU_CLIENT = ("telephone", "phone", "tel", "client", "restaurant", "numero", "nom", "allergie")
+PARAMETRES_DE_LA_PORTE = ["secours", "connexion", "organization_id", "etablissement_id", "raison", "commande", "quoi", "portail_en_echec"]
+LA_PORTE = ("restauration/caisse/envoi_caisse.py", "envoyer_a_mark")  # la seule fonction qui pose la portée « mark » du secours
 # (fichier relatif à api/services, fonction) : les seuls envois qui atteignent .mark. Un envoi de plus se décide (Q-N1), il ne s'ajoute pas ici sans décision.
 ENVOIS_A_MARK = {
     ("apres_appel/chaine.py", "_signaler"),  # panne : après-appel en échec
@@ -70,18 +74,30 @@ def controler(source: str, chemin: str) -> list[str]:
     arbre = ast.parse(source)
     contenant = _fonction_de(arbre)
     en_restauration = chemin.startswith("restauration/")
+    appeles = {id(c.func) for c in ast.walk(arbre) if isinstance(c, ast.Call)}
     fautes: list[str] = []
     for n in ast.walk(arbre):
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "envoyer_a_mark":
             libres = [a.arg for a in n.args.args + n.args.kwonlyargs if any(m in a.arg for m in MOTS_DE_TEXTE_LIBRE)]
             if libres:
                 fautes.append(f"{chemin}: envoyer_a_mark prend un texte libre ({libres})")
+            if [a.arg for a in n.args.args + n.args.kwonlyargs] != PARAMETRES_DE_LA_PORTE:
+                fautes.append(f"{chemin}: envoyer_a_mark n'a plus les paramètres de la porte ({PARAMETRES_DE_LA_PORTE})")
         if isinstance(n, ast.Constant) and n.value == "tous" and en_restauration:
             fautes.append(f"{chemin}:{n.lineno}: la portée « tous » est interdite en restauration")
+        if isinstance(n, ast.ImportFrom) and any(a.name == "notifier" and a.asname for a in n.names):
+            fautes.append(f"{chemin}:{n.lineno}: notifier importé sous un alias")
+        if isinstance(n, (ast.Name, ast.Attribute)) and (getattr(n, "id", None) == "notifier" or getattr(n, "attr", None) == "notifier") and id(n) not in appeles:
+            fautes.append(f"{chemin}:{n.lineno}: notifier n'est appelé que directement (ni passé en valeur, ni partial, ni alias)")
         if not isinstance(n, ast.Call):
             continue
         nom = _nom_appele(n)
         ou = f"{chemin}:{n.lineno}"
+        ici = (chemin, contenant.get(id(n), ""))
+        if nom == "getattr" and any(isinstance(a, ast.Constant) and a.value == "notifier" for a in n.args):
+            fautes.append(f"{ou}: notifier n'est appelé que directement (getattr)")
+        if isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) and n.func.value.id == "_PORTEE_DU_SECOURS" and n.func.attr in ("set", "reset") and ici[1] != "portee_du_secours":
+            fautes.append(f"{ou}: _PORTEE_DU_SECOURS ne se pose que dans portee_du_secours")
         if nom == "notifier":
             portee = next((k.value for k in n.keywords if k.arg == "portee"), None)
             if portee is None:
@@ -94,9 +110,16 @@ def controler(source: str, chemin: str) -> list[str]:
             texte_libre = [i for a in list(n.args) + [k.value for k in n.keywords] for i in _identifiants(a) if any(m in i.lower() for m in MOTS_DE_TEXTE_LIBRE)]
             if texte_libre:
                 fautes.append(f"{ou}: envoyer_a_mark reçoit un texte libre ({texte_libre})")
+            # la porte : sept arguments (le dernier, ``quoi``, ne va qu'au journal), aucun mot-clé de texte, aucun nom de donnée du client dans les six premiers
+            donnees = [i for a in list(n.args[:6]) + [k.value for k in n.keywords if k.arg != "quoi"] for i in _identifiants(a) if any(m in i.lower() for m in MOTS_DE_DONNEE_DU_CLIENT)]
+            donnees += [k.arg for k in n.keywords if k.arg and k.arg not in ("quoi", "portail_en_echec")]
+            if donnees or len(n.args) + len([k for k in n.keywords if k.arg == "quoi"]) != 7:
+                fautes.append(f"{ou}: envoyer_a_mark reçoit autre chose que des identifiants ({donnees or 'nombre d arguments'})")
         elif nom == "portee_du_secours":
             if not (len(n.args) == 1 and not n.keywords and isinstance(n.args[0], ast.Constant) and n.args[0].value in PORTEES_DU_SECOURS):
                 fautes.append(f"{ou}: portee_du_secours ne prend qu'un littéral « organisation » ou « mark »")
+            elif n.args[0].value == "mark" and ici != LA_PORTE:
+                fautes.append(f"{ou}: la portée « mark » du secours est posée hors de envoyer_a_mark ({ici[1]})")
     return fautes
 
 
@@ -127,8 +150,8 @@ def test_le_controleur_laisse_passer_un_code_juste():
         "async def _signaler(org, sujet, texte, court):\n"
         "    await notifier(org, sujet, texte, portee=\"organisation\")\n"
         "    await notifier(org, court, court, portee=\"mark\")\n"
-        "def g():\n    with portee_du_secours(\"mark\"):\n        pass\n"
-        "async def h(secours, org, type_de_panne, restaurant, numero, quoi):\n    await envoyer_a_mark(secours, org, type_de_panne, restaurant, numero, quoi)\n"
+        "def g():\n    with portee_du_secours(\"organisation\"):\n        pass\n"  # P3 quinquies (décision n° 1 du réaudit du 06/12) : « mark » ne se pose plus que dans envoyer_a_mark
+        "async def h(secours, c, org, site, type_de_panne, commande, quoi):\n    await envoyer_a_mark(secours, c, org, site, type_de_panne, commande, quoi)\n"
     )
     assert controler(source, "apres_appel/chaine.py") == []
 
