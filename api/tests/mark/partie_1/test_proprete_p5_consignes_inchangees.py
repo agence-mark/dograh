@@ -34,8 +34,12 @@ AVANT = {
 
 @pytest.fixture(autouse=True)
 def _commun_remis_a_neuf():
+    """P5 bis : sauvegarde l'état d'avant et le remet tel quel (jamais ``TEXTES`` en dur : cela masquerait pour les tests suivants une inscription débranchée)."""
+    avant, averti = dict(C._DU_METIER), C._AVERTI
     yield
-    C.enregistrer_consignes(TEXTES)   # l'état de démarrage des autres tests (conftest : le module restauration inscrit)
+    C._DU_METIER.clear()
+    C._DU_METIER.update(avant)
+    C._AVERTI = averti
 
 
 def test_le_module_restauration_rend_les_textes_d_avant_mot_pour_mot():
