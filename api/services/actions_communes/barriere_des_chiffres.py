@@ -204,8 +204,9 @@ def chiffre_dans_la_phrase(texte: Any, fiches: Iterable[dict] = (), paroles: Ite
     sources = list(dict.fromkeys(_lu(x, invisible) for x in brutes for invisible in _LECTURES_DES_INVISIBLES))
     sources += [x for x in map(_sans_virgule, sources) if x not in sources]
     # Faibles 2 du lot 4 : retenue si l'une des lectures des invisibles l'est (jamais plus permissif) ; dans chacune, les deux lectures de la virgule.
+    delai = _delai_des_faits(faits)
     lus = dict.fromkeys(_lu(texte, invisible) for invisible in _LECTURES_DES_INVISIBLES)
-    return any(all(_retenue(t, fiches, sources) for t in dict.fromkeys((lu, _sans_virgule(lu)))) for lu in lus)
+    return any(all(_retenue(t, fiches, sources, delai) for t in dict.fromkeys((lu, _sans_virgule(lu)))) for lu in lus)
 
 
 _VIRGULE_EN_ESPACE = str.maketrans({",": " ", ";": " "})
@@ -307,20 +308,39 @@ def heure_hors_des_sources(texte: str, sources: list[str]) -> bool:
     return any(dite and not dite & connues for lu in _lectures(texte) for dite in _heures_dites_une_par_une(lu))
 
 
-def _sans_la_demi_heure_redite(texte: str, sources: list[str]) -> str:
-    """P1 (l'agent 11, 06/12) : « une demi-heure, trente minutes » avec un délai de trente : deux façons de dire la même durée, toutes deux égales au fait."""
+def _delai_des_faits(faits: Any) -> int | None:
+    """Le délai que les faits donnent (clé ``delai_minutes``, à n'importe quel niveau), seul : jamais un autre fait de même valeur (un total de 30 n'est pas un délai de 30)."""
+    if isinstance(faits, dict):
+        d = faits.get("delai_minutes")
+        if isinstance(d, int) and not isinstance(d, bool):
+            return d
+        return next((x for v in faits.values() if (x := _delai_des_faits(v)) is not None), None)
+    if isinstance(faits, (list, tuple)):
+        return next((x for v in faits if (x := _delai_des_faits(v)) is not None), None)
+    return None
+
+
+def _sans_la_demi_heure_redite(texte: str, delai: int | None) -> str:
+    """P1 (l'agent 11, 06/12) : « une demi-heure, trente minutes » (ou « trente minutes, une demi-heure », agent 12) avec un DÉLAI de trente : deux façons de dire la même durée,
+    toutes deux égales au délai (jamais à un autre fait de valeur 30)."""
     mots = norm(texte).split()
-    if "30" not in sources:
+    if delai != 30:
         return texte
     for i in range(len(mots) - 3):
         if mots[i:i + 2] == ["demi", "heure"] and mots[i + 2] in ("30", "trente") and mots[i + 3] in _UNITES_D_UNE_DUREE:
             debut = i - 1 if mots[i - 1:i] == ["une"] else i
             return " ".join(mots[:debut] + mots[i + 2:])
+        if mots[i] in ("30", "trente") and mots[i + 1] in _UNITES_D_UNE_DUREE:
+            suite = mots[i + 2:]
+            if suite[:3] == ["une", "demi", "heure"]:
+                return " ".join(mots[:i + 2] + suite[3:])
+            if suite[:2] == ["demi", "heure"]:
+                return " ".join(mots[:i + 2] + suite[2:])
     return texte
 
 
-def _retenue(texte: str, fiches: list, sources: list[str]) -> bool:
-    texte = _sans_la_demi_heure_redite(texte, sources)
+def _retenue(texte: str, fiches: list, sources: list[str], delai: int | None = None) -> bool:
+    texte = _sans_la_demi_heure_redite(texte, delai)
     if heure_hors_des_sources(texte, sources):
         return True
     reste = sans_valeurs_dites(texte, sources)
