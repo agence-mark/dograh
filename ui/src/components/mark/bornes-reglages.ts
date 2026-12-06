@@ -87,6 +87,9 @@ export const BORNES: Record<string, Borne> = {
     recherche_liste_seuil_retenu: { min: 0.6, minStrict: false, max: 1 },
     recherche_liste_seuil_ambigu: { min: 0.5, minStrict: false, max: 0.95 },
     commande_mentions_de_remise: { min: 0, minStrict: false, max: 5 },
+    commande_fois_avant_la_sortie: { min: 2, minStrict: false, max: 5 },
+    reservation_fois_avant_la_sortie: { min: 2, minStrict: false, max: 5 },
+    reservation_boucle_fois_avant_la_sortie: { min: 2, minStrict: false, max: 5 },
 };
 
 /**

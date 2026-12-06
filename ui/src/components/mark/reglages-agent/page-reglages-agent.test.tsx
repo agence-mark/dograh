@@ -158,11 +158,11 @@ describe("[.mark] the theme « Modules »", () => {
     const reglages = readFileSync(join(process.cwd(), "..", "api/services/groupe/reglages.py"), "utf8");
 
     it("holds the registry's modules and exactly the keys of CLES_THEME_MODULES, in order", () => {
-        const codes = [...registre.matchAll(/^ {4}Module\(\s*"([a-z_]+)"/gm)].map((m) => m[1]);
+        const codes = [...registre.matchAll(/^(?: {4}|RESTAURATION = )Module\(\s*"([a-z_]+)"/gm)].map((m) => m[1]);
         expect(codes.length).toBeGreaterThan(5);
         expect(MODULES_AGENT.map((m) => m.code)).toEqual(codes);
         const debut = reglages.indexOf("CLES_THEME_MODULES: tuple[str, ...] = (");
-        const corps = reglages.slice(debut, reglages.indexOf(")", debut)).replace(/#.*$/gm, "");
+        const corps = reglages.slice(debut, reglages.indexOf("\n)", debut)).replace(/#.*$/gm, "");
         expect(CLES_MODULES).toEqual([...corps.matchAll(/"([a-z_0-9]+)"/g)].map((m) => m[1]));
     });
 

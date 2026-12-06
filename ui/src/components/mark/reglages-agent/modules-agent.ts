@@ -55,6 +55,7 @@ export const MODULES_AGENT: ModuleAgent[] = [
             "commande_vente_en_plus",
             "commande_notes_libres",
             "commande_mentions_de_remise",
+            "commande_fois_avant_la_sortie",
             "commande_moities_prix",
         ],
     },
@@ -72,6 +73,13 @@ export const MODULES_AGENT: ModuleAgent[] = [
         reglages: [],
     },
     { code: "planificateur", titre: { en: "Appointment planner", fr: "Planificateur de rendez-vous" }, interrupteur: null, reglages: [] },
+    // [.mark] Module Restauration, lot 7b (M6) : dernier du registre ; ses deux seuils de sortie de la réservation (celui de la commande est au module « commande »).
+    {
+        code: "restauration",
+        titre: { en: "Restaurant", fr: "Restauration" },
+        interrupteur: null,
+        reglages: ["reservation_fois_avant_la_sortie", "reservation_boucle_fois_avant_la_sortie"],
+    },
 ];
 
 /** Every agent key the modules own, in order. */

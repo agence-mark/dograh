@@ -111,6 +111,9 @@
     "commande_vente_en_plus": true,
     "commande_notes_libres": true,
     "commande_mentions_de_remise": 1,
+    "commande_fois_avant_la_sortie": 3,
+    "reservation_fois_avant_la_sortie": 2,
+    "reservation_boucle_fois_avant_la_sortie": 3,
     "commande_moities_prix": "plus_chere",
     "garde_arguments_controles": false,
     "garde_echec_repete": false,
@@ -2519,6 +2522,48 @@
           "nom": "Accueil de référence",
           "modifiees": {
             "commande_mentions_de_remise": 2
+          },
+          "retirees": []
+        }
+      ]
+    },
+    "commande-fois-sortie": {
+      "carte": "ajout-mark",
+      "theme": "modules",
+      "appels": [
+        {
+          "fonction": "saveWorkflowConfigurations",
+          "nom": "Accueil de référence",
+          "modifiees": {
+            "commande_fois_avant_la_sortie": 4
+          },
+          "retirees": []
+        }
+      ]
+    },
+    "reservation-fois-sortie": {
+      "carte": "ajout-mark",
+      "theme": "modules",
+      "appels": [
+        {
+          "fonction": "saveWorkflowConfigurations",
+          "nom": "Accueil de référence",
+          "modifiees": {
+            "reservation_fois_avant_la_sortie": 4
+          },
+          "retirees": []
+        }
+      ]
+    },
+    "reservation-boucle-fois-sortie": {
+      "carte": "ajout-mark",
+      "theme": "modules",
+      "appels": [
+        {
+          "fonction": "saveWorkflowConfigurations",
+          "nom": "Accueil de référence",
+          "modifiees": {
+            "reservation_boucle_fois_avant_la_sortie": 4
           },
           "retirees": []
         }

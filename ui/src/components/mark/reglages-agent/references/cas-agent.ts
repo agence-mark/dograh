@@ -165,6 +165,9 @@ export const CAS_AGENT: CasAgent[] = [
     c("recherche-liste-seuil-retenu", "ajout-mark", "modules", ["recherche_liste_seuil_retenu"], [saisir("recherche_liste_seuil_retenu", "0.85")]),
     c("recherche-liste-seuil-ambigu", "ajout-mark", "modules", ["recherche_liste_seuil_ambigu"], [saisir("recherche_liste_seuil_ambigu", "0.7")]),
     c("commande-mentions-remise", "ajout-mark", "modules", ["commande_mentions_de_remise"], [saisir("commande_mentions_de_remise", "2")]),
+    c("commande-fois-sortie", "ajout-mark", "modules", ["commande_fois_avant_la_sortie"], [saisir("commande_fois_avant_la_sortie", "4")]),
+    c("reservation-fois-sortie", "ajout-mark", "modules", ["reservation_fois_avant_la_sortie"], [saisir("reservation_fois_avant_la_sortie", "4")]),
+    c("reservation-boucle-fois-sortie", "ajout-mark", "modules", ["reservation_boucle_fois_avant_la_sortie"], [saisir("reservation_boucle_fois_avant_la_sortie", "4")]),
     c("commande-moities-prix", "ajout-mark", "modules", ["commande_moities_prix"], [choisir("commande_moities_prix", "moyenne")]),
     // Module Restauration, lot 24 (lot 13, M8) : the tool guards, « Engine interventions », frozen once.
     c("garde-arguments", "ajout-mark", "interventions", ["garde_arguments_controles"], [inter("garde_arguments_controles")]),

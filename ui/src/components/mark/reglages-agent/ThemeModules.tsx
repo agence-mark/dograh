@@ -218,13 +218,18 @@ export const ThemeModules = ({
                                 champ(module.interrupteur)
                             ) : (
                                 <p className="text-xs text-muted-foreground" data-allume-par-ses-outils={module.code}>
-                                    {t({
-                                        en: "Switched on by its tools: on as soon as a published step carries one of them (Tools, connector « Planner »). Its settings: organization settings, theme « Appointments ».",
-                                        fr: "Allumé par ses outils : dès qu'une étape publiée en porte un (Outils, connecteur « Planificateur »). Ses réglages : paramètres de l'organisation, thème « Rendez-vous ».",
-                                    })}
+                                    {module.code === "restauration"
+                                        ? t({
+                                              en: "Switched on by its tools: on as soon as a published step carries one of the order, reservation or service tools. Its settings below apply to this agent.",
+                                              fr: "Allumé par ses outils : dès qu'une étape publiée porte un outil de commande, de réservation ou de service. Ses réglages ci-dessous valent pour cet agent.",
+                                          })
+                                        : t({
+                                              en: "Switched on by its tools: on as soon as a published step carries one of them (Tools, connector « Planner »). Its settings: organization settings, theme « Appointments ».",
+                                              fr: "Allumé par ses outils : dès qu'une étape publiée en porte un (Outils, connecteur « Planificateur »). Ses réglages : paramètres de l'organisation, thème « Rendez-vous ».",
+                                          })}
                                 </p>
                             )}
-                            {module.reglages.map((cle) => champ(cle, Boolean(module.interrupteur && valeur(module.interrupteur))))}
+                            {module.reglages.map((cle) => champ(cle, module.interrupteur ? Boolean(valeur(module.interrupteur)) : module.reglages.length > 0))}
                             <Besoins module={serveur} />
                         </SousMenuModule>
                     );
