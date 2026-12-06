@@ -118,7 +118,10 @@ async def conseiller(source: Source, p: dict[str, Any], regles: Any, *, rubrique
     if inconnue and (rubriques := _rubriques_de(permis)):  # coordinateur 05/12 20 h 44 : un mot qui n'est aucune rubrique, plusieurs à proposer : la question, cœurs compris
         return Resultat("OK", {"rubriques": rubriques, **faits_de_la_rubrique, "a_faire": INFO.CONSIGNE_CHOISIR_UNE_RUBRIQUE}, "")
     cible = _rubriques_visees(articles, retenues)
+    allergie_en_jeu = bool(a_eviter or allergie or codes or mot_inconnu)
     if cible and J.noter(p, "conseil_demande:" + "|".join(sorted(cible))) >= DEMANDES_AVANT_TOUT_LIRE:  # D8 : au second refus, proposer de lire toute la rubrique (la demande se compte sur la rubrique RETENUE, jamais sur le texte dit)
+        if allergie_en_jeu:  # Q-N16 (2), clôture du lot 4 : lire la rubrique est réservé à « sans allergie en jeu » ; sinon, le chemin « non garanti »
+            return Resultat("OK", {"conseils": [], "aucun_plat_permis": True, **faits_de_la_rubrique, "a_faire": INFO.CONSIGNE_NON_GARANTI}, "")
         return _tout_lire(cible, faits_de_la_rubrique)
     if not permis and not (codes or mot_inconnu):  # coordinateur 05/12 (R-G 2) : tout a été proposé : lire la rubrique, jamais « je ne peux pas le garantir »
         if not cible and (rubriques := _rubriques_de(articles)):  # aucune rubrique visée et plusieurs à la carte : la question, jamais ``rubrique: None``
