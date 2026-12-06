@@ -14,7 +14,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import logging
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
@@ -25,6 +24,7 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 
+from loguru import logger
 from api.db.bases_clients.annonce_heure import heure_dite
 from api.services.actions_communes.moyens_de_paiement import ABREGES
 from api.services.mots_dits import montant_en_lettres
@@ -1077,7 +1077,7 @@ async def _noter_les_offres_acceptees(connexion: asyncpg.Connection, a: _AComman
         async with connexion.transaction():
             await noter_l_acceptation(connexion, a.etablissement_id, a.brouillon.get("appel_id"), [r["id"] for r in a.retenues if r.get("id") is not None], numero)
     except Exception:  # un compteur d'écran ne défait jamais une commande, mais il se voit
-        logging.exception("[.mark] Offer acceptance not counted")  # journal standard, repris par celui de l'application (``InterceptHandler``)
+        logger.exception("[.mark] Offer acceptance not counted")  # la pile sort, jamais le message (R-EV6)
 
 
 async def _lier_les_ventes(connexion: asyncpg.Connection, a: _ACommande, numero: uuid.UUID) -> None:
@@ -1087,7 +1087,7 @@ async def _lier_les_ventes(connexion: asyncpg.Connection, a: _ACommande, numero:
         async with connexion.transaction():
             await lier_a_la_commande(connexion, a.etablissement_id, a.brouillon.get("appel_id"), numero, a.sous_total)
     except Exception:  # une trace de mesure ne défait jamais une commande, mais elle se voit
-        logging.exception("[.mark] Upsell trace not linked")  # journal standard, repris par celui de l'application (``InterceptHandler``)
+        logger.exception("[.mark] Upsell trace not linked")  # la pile sort, jamais le message (R-EV6)
 
 
 async def enregistrer_commande(

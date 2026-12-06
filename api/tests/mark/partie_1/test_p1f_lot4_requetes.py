@@ -74,7 +74,14 @@ async def test_un_compteur_d_offre_en_panne_ne_defait_pas_la_commande_mais_se_vo
     async def casse(*_a, **_k):
         raise RuntimeError("table absente")
 
+    from loguru import logger  # R-EV6 : le journal est celui de loguru
+
+    recus: list[dict] = []
+    jeton = logger.add(lambda message: recus.append(message.record), level="ERROR")
     monkeypatch.setattr(RC, "noter_l_acceptation", casse)
-    r = await RC.enregistrer_commande(commerce.c, commerce.a, brouillon(), "relu-1")
+    try:
+        r = await RC.enregistrer_commande(commerce.c, commerce.a, brouillon(), "relu-1")
+    finally:
+        logger.remove(jeton)
     assert r.statut == "ENREGISTREE"
-    assert any("Offer acceptance not counted" in m.getMessage() and m.exc_info for m in caplog.records)
+    assert any("Offer acceptance not counted" in m["message"] and m["exception"] for m in recus)

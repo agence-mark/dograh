@@ -171,7 +171,7 @@ async def appel_simule_websocket(
         await _fermer(websocket, 1000, "Call ended")
     except WebSocketDisconnect as e:
         logger.info(f"[appel simulé] déconnecté : code={e.code}")
-    except Exception as e:
+    except Exception:
         logger.exception(f"[appel simulé] erreur sur le run {run.id}")
         await _fermer(websocket, 1011, "Internal server error")
     finally:

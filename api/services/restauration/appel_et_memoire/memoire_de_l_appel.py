@@ -15,7 +15,6 @@ Aucun état partagé entre deux appels ni entre deux processus : tout vit dans l
 from __future__ import annotations
 
 import asyncio
-import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -319,7 +318,7 @@ async def appel_termine_en_base(cle: str) -> bool:
         run = await db_client.get_workflow_run_by_id(int(cle))
         return bool(run is not None and run.is_completed)
     except Exception:
-        logging.exception(f"[.mark] Call {cle} left open: its state could not be read")  # le journal standard : l'erreur y est écrite avec sa pile
+        logger.exception(f"[.mark] Call {cle} left open: its state could not be read")  # la pile sort, jamais le message (R-EV6)
         return False
 
 
@@ -350,12 +349,12 @@ async def etats_des_appels_en_base(cles: list[str], organization_id: int) -> dic
     try:
         lignes = await db_client.get_workflow_runs_completion(ids, organization_id=organization_id, cle_de_la_fiche=P.CLE)
     except Exception:
-        logging.exception("[.mark] Catch-up net: the calls' state could not be read")  # le journal standard : l'erreur y est écrite avec sa pile
+        logger.exception("[.mark] Catch-up net: the calls' state could not be read")  # la pile sort, jamais le message (R-EV6)
         return None
     try:
         allergies = dict(await db_client.get_workflow_runs_valeurs_de_la_fiche(ids, organization_id=organization_id, cle=CLE_ALLERGIE_DE_LA_FICHE))
     except Exception:
-        logging.exception("[.mark] Catch-up net: the calls' notes could not be read")  # une allergie qu'on n'a pas pu lire : le filet ne décide rien (rejoué au passage suivant)
+        logger.exception("[.mark] Catch-up net: the calls' notes could not be read")  # une allergie qu'on n'a pas pu lire : le filet ne décide rien (rejoué au passage suivant)
         return None
     return {
         str(i): EtatDeLAppel(termine=fini, au_clavier=mode == WorkflowRunMode.TEXTCHAT.value, commande=commande if isinstance(commande, dict) else None, allergie=allergies.get(int(i)))
@@ -397,7 +396,7 @@ async def fiches_aux_notes_en_base(organization_id: int, depuis: datetime) -> li
             organization_id=organization_id, depuis=depuis, cle_de_la_fiche=P.CLE, cle_de_la_valeur=CLE_NOTES_DU_GREFFIER)
         etats = await etats_des_appels_en_base([str(i) for i, *_ in candidats], organization_id)
     except (SQLAlchemyError, OSError):
-        logging.exception("[.mark] Catch-up net: the calls' sheets with notes could not be read")  # le journal standard : l'erreur y est écrite avec sa pile
+        logger.exception("[.mark] Catch-up net: the calls' sheets with notes could not be read")  # la pile sort, jamais le message (R-EV6)
         return None
     if etats is None:
         return None
@@ -417,7 +416,7 @@ async def annulations_a_poser_en_base(organization_id: int, depuis: datetime) ->
         lignes = await db_client.get_workflow_runs_with_context_value(
             organization_id=organization_id, depuis=depuis, cle_de_la_fiche=P.CLE, cle_de_la_valeur=CLE_ANNULATION_DEMANDEE_A_REFAIRE)
     except (SQLAlchemyError, OSError):
-        logging.exception("[.mark] Catch-up net: the cancellations left to mark could not be read")  # le journal standard : l'erreur y est écrite avec sa pile
+        logger.exception("[.mark] Catch-up net: the cancellations left to mark could not be read")  # la pile sort, jamais le message (R-EV6)
         return None
     return [
         AnnulationAPoser(appel_id=str(i), numero=numero, etat=EtatDeLAppel(termine=fini, au_clavier=mode == WorkflowRunMode.TEXTCHAT.value), cree_le=cree_le)
