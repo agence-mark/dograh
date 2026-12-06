@@ -50,3 +50,19 @@ async def test_l_outil_d_accueil_admet_son_delai(essai_de):
     assert chiffre_dans_la_phrase(FAUSSE, faits=admis)
     assert chiffre_dans_la_phrase("Comptez environ onze minutes, vers douze heures vingt.", faits=admis)
 
+
+
+# Clôture du lot 4, audit n° 17 : le délai est admis comme une DURÉE seulement, jamais comme un montant ni un nombre nu.
+async def test_le_delai_n_est_jamais_un_montant(essai_de):
+    e = await essai_de("casa-italia")
+    await porte.executer(SimpleNamespace(nom="heure_annoncee"), {"mode_de_retrait": "emporter"}, e.ctx, 5.0)
+    admis = PAROLE.etat_du_tour(e.fiche_de_l_appel).faits_du_refus
+    assert chiffre_dans_la_phrase("Ça fait vingt euros.", faits=admis)
+    assert chiffre_dans_la_phrase("Le supplément est à 0,20 €.", faits=admis)
+    assert not chiffre_dans_la_phrase("Comptez vingt minutes.", faits=admis)
+
+
+def test_un_delai_de_trente_n_est_pas_trente_euros():
+    faits = [{"delai_minutes": 30}]
+    assert chiffre_dans_la_phrase("Ça fait trente euros.", faits=faits)
+    assert not chiffre_dans_la_phrase("Comptez trente minutes.", faits=faits)
