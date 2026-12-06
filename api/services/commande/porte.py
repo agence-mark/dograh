@@ -2237,7 +2237,7 @@ def _garder_l_heure_d_avant(entendue: dict[str, Any], quand_d_avant: str | None)
     """Q-N14 (R-G 4 de L4-7 ; Q-N13) : la question d'un changement d'heure garde l'heure d'avant, un fait que le modèle peut dire (« de … à … ») quand il la repose."""
     quand = entendue["exiges"].get("quand")
     if quand and quand_d_avant and quand_d_avant != quand:
-        entendue["avant_le_changement"] = {"quand_dit": quand_d_avant}
+        entendue[DU.CLE_AVANT_LE_CHANGEMENT] = {"quand_dit": quand_d_avant}
 
 
 def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[int, str]]:
@@ -2382,8 +2382,8 @@ def _changement_a_confirmer(p: dict[str, Any], nee: dict[str, Any] | None) -> di
         return {"total": p["enregistree"]["total"]}
     if not exiges.get("quand"):
         return None
-    if entendue.get("avant_le_changement"):
-        return {"quand_dit": exiges["quand"], "avant_le_changement": dict(entendue["avant_le_changement"])}
+    if entendue.get(DU.CLE_AVANT_LE_CHANGEMENT):
+        return {"quand_dit": exiges["quand"], DU.CLE_AVANT_LE_CHANGEMENT: dict(entendue[DU.CLE_AVANT_LE_CHANGEMENT])}
     return {"quand_dit": exiges["quand"]}
 
 
