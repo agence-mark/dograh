@@ -373,19 +373,21 @@ def _nu(mots: list[str], fin: int, debut: int | None = None) -> bool:
 _VERBES_D_UNE_DUREE = frozenset({"comptez", "compter", "prevoyez", "prevoir", "attendez", "attendre", "patientez", "patienter", "delai"})
 
 
-_PETITS_MOTS_AVANT_UN_NOMBRE = frozenset({"environ", "plutot", "bien", "peut", "etre", "au", "moins", "a", "peu", "pres", "facilement"})
+_NOUVEAUX_SUJETS = frozenset({"je", "j", "vous", "on", "il", "elle", "nous", "ils", "elles"})
 
 
 def _une_duree_precede(mots: list[str], fins: list[str], debut: int) -> bool:
-    """Vrai si la durée précède JUSTE avant la place ``debut`` : un verbe qui annonce une durée (« Comptez vingt si », « Comptez environ vingt si ») ou un mot d'unité
-    (« trente minutes, quarante si »), la virgule seule entre les deux. Un nouveau verbe ou sujet entre la durée et le nombre la coupe : « Comptez trente minutes, je vous
-    en mets deux si vous voulez » n'annonce aucune durée avant « deux »."""
+    """Vrai si une durée est dite plus tôt dans la même phrase : un verbe qui annonce une durée (« Comptez vingt si ») ou un mot d'unité (« trente minutes, voire quarante si »),
+    quels que soient les petits mots et virgules entre elle et le nombre. Un nouveau sujet (je, vous, on, il…) entre les deux la coupe : « Comptez trente minutes, je vous
+    en mets deux si vous voulez » n'annonce aucune durée avant « deux ». Au doute, la durée compte (une fausse durée qui passe est pire qu'une phrase juste retenue)."""
     k = debut - 1
-    while k >= 0 and fins[k] != FIN_DE_PHRASE and mots[k] in _PETITS_MOTS_AVANT_UN_NOMBRE:
+    while k >= 0 and fins[k] != FIN_DE_PHRASE:
+        if mots[k] in _UNITES_D_UNE_DUREE or mots[k] in _VERBES_D_UNE_DUREE:
+            return True
+        if mots[k] in _NOUVEAUX_SUJETS:
+            return False
         k -= 1
-    if k >= 0 and mots[k] == SEPARATEUR and fins[k] != FIN_DE_PHRASE:
-        k -= 1
-    return k >= 0 and fins[k] != FIN_DE_PHRASE and (mots[k] in _UNITES_D_UNE_DUREE or mots[k] in _VERBES_D_UNE_DUREE)
+    return False
 
 
 def nombre_nu_apres_une_duree(texte: str, sources: Iterable[str] = ()) -> bool:
