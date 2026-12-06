@@ -96,10 +96,35 @@ def _vider_les_cadres(pile: object) -> None:
                 cadre.pop("vars", None)
 
 
+_TYPE_D_ERREUR_EN_TETE = re.compile(r"^([\w.]*(?:Error|Exception|Exit|Interrupt|Warning|Group))")
+_ENCHAINEMENT = ("The above exception was the direct cause", "During handling of the above exception", "Traceback (most recent call last):")
+
+
+def _ligne_de_pile(ligne: str) -> str | None:
+    """Une ligne de pile qui peut sortir : cadre, code du cadre, enchaînement, TYPE seul d'une erreur. Une annotation de variable (``-> valeur``) ou un message : jamais."""
+    if ligne.startswith((" ", chr(9))):
+        return None if ligne.lstrip().startswith("->") else ligne
+    if ligne.startswith(_ENCHAINEMENT):
+        return ligne
+    type_ = _TYPE_D_ERREUR_EN_TETE.match(ligne)
+    return type_.group(1) if type_ else None
+
+
+def _texte_de_journal_sans_donnee(texte: object) -> str:
+    """Ce qui peut sortir d'un message de journal : la ligne ``[.mark]`` et la pile (``Traceback`` et la suite). Dans la pile, le filtre central a déjà tout réduit aux cadres et aux types ;
+    elle est relue ici ligne à ligne (défense en profondeur, un journal de loguru non filtré porte le message et les variables). Tout autre texte (une ligne de l'amont) est retiré."""
+    texte = texte if isinstance(texte, str) else ""
+    avant, trouve, pile = texte.partition("Traceback (most recent call last):")
+    morceaux = [ligne for ligne in avant.splitlines() if "[.mark]" in ligne]
+    if trouve:
+        morceaux += [gardee for gardee in map(_ligne_de_pile, (trouve + pile).splitlines()) if gardee is not None]
+    return masquer_jeton_du_flux(masquer_les_numeros(chr(10).join(morceaux))) or "[retiré : journal]"
+
+
 def avant_envoi_sentry(evenement: dict, indice: object = None) -> dict:
     """``before_send`` de Sentry (R-EV6) : l'événement garde le TYPE de l'erreur et ses CADRES, jamais le message, les valeurs ni les variables locales.
 
-    Retirés : la valeur de chaque exception, le message du journal (``logentry``, ``message``), les variables de chaque cadre, ``extra``, le texte et les données des
+    Retirés : la valeur de chaque exception, le texte du journal (``logentry`` ne garde que la pile déjà masquée et la ligne ``[.mark]``), ``message``, les variables de chaque cadre, ``extra``, le texte et les données des
     fils d'Ariane (un journal y est recopié en entier), le corps et les cookies de la requête. Même règle que ``masquer_l_exception`` pour les journaux locaux.
     """
     for valeur in (evenement.get("exception") or {}).get("values") or []:
@@ -113,7 +138,8 @@ def avant_envoi_sentry(evenement: dict, indice: object = None) -> dict:
     evenement.pop("message", None)
     evenement.pop("extra", None)
     if "logentry" in evenement:
-        evenement["logentry"] = {"message": "[retiré : journal]"}
+        entree = evenement["logentry"]
+        evenement["logentry"] = {"message": _texte_de_journal_sans_donnee(entree.get("message") if isinstance(entree, dict) else None)}
     for miette in (evenement.get("breadcrumbs") or {}).get("values") or []:
         if isinstance(miette, dict):
             miette.pop("message", None)
