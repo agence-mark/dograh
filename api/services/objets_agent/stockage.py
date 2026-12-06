@@ -27,7 +27,7 @@ async def lire_noms(organization_id: int | None) -> list[str]:
         noms = (ligne.value or {}).get("noms") if ligne is not None else None
         return [n for n in noms if isinstance(n, str)] if isinstance(noms, list) else []
     except Exception as erreur:  # noqa: BLE001 -- read at pick-up
-        logger.warning(f"[.mark] Known object names of organization {organization_id} unreadable: {erreur!r}")
+        logger.warning(f"[.mark] Known object names of organization {organization_id} unreadable: {type(erreur).__name__}")
         return []
 
 
@@ -39,4 +39,4 @@ async def retenir_noms(organization_id: int, noms: list[str]) -> None:
             return
         await db_client.upsert_configuration(organization_id, CLE_NOMS, {"noms": propres})
     except Exception as erreur:  # noqa: BLE001 -- a mirror never fails a screen
-        logger.warning(f"[.mark] Known object names of organization {organization_id} not kept: {erreur!r}")
+        logger.warning(f"[.mark] Known object names of organization {organization_id} not kept: {type(erreur).__name__}")

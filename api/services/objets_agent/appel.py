@@ -62,7 +62,7 @@ def injecter_objets(contexte: dict, lecture) -> tuple[dict, dict | None]:
             return enrichi, {"etat": "injoignable", "noms": noms}
         return contexte, None
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.error(f"[.mark] Objects not injected, the call goes on without them: {erreur!r}")
+        logger.error(f"[.mark] Objects not injected, the call goes on without them: {type(erreur).__name__}")
         return contexte, None
 
 

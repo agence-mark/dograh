@@ -107,6 +107,6 @@ async def synchroniser_utilisation(organization_id: int | None) -> bool:
         return True
     except Exception as erreur:  # noqa: BLE001 -- never a reason to fail a publication or a screen
         logger.warning(
-            f"[.mark] Object readers of organization {organization_id} not written ({type(erreur).__name__}): {erreur}"
+            f"[.mark] Object readers of organization {organization_id} not written ({type(erreur).__name__})"
         )
         return False
