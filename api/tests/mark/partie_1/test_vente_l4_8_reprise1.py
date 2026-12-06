@@ -91,3 +91,13 @@ async def test_taille_acceptee_ne_recopie_pas_l_offerte_de_la_mega_d_avant(essai
     q = AC.question_posee(e)
     await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
     assert sum(int(l["quantite"]) for l in e.p["lignes"] if l.get("offerte_dite")) == 1, [(l["nom"], l["quantite"], l.get("offerte_dite")) for l in e.p["lignes"]]
+
+
+def test_la_consigne_de_l_ecart_s_accorde_pour_un_seul_article():
+    """Faible L4-8 (audit 2) : la consigne au modèle dit « pour 1 article » et non « pour 1 articles » (accord ; aucune phrase au client, Q-N4 intacte). Lue sur la
+    question telle que la porte la range (``ecart_par_article``, ``quantite``), la carte d'essai ne proposant la taille qu'à plusieurs pizzas."""
+    from api.services.commande.etat_pour_le_modele import _question
+
+    q = {"id": "Q-1", "type": "proposition", "article_propose": "Margherita Mega", "ecart_par_article": 600, "quantite": 1}
+    assert "pour 1 article," in _question(q) and "1 articles" not in _question(q), _question(q)
+    assert "pour 3 articles," in _question({**q, "quantite": 3})
