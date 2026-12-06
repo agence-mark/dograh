@@ -308,3 +308,18 @@ async def test_taille_pas_proposee_si_le_supplement_n_existe_pas_a_cette_taille(
     assert _geste(await _trous_de_la_fin(seule), "taille") is None, await _trous_de_la_fin(seule)
     sans = await _fin(essai_de, [{**PIZZA, "quantite": 3}], carte=_sans_supplement_en_mega(_carte(taille=True)))
     assert _geste(await _trous_de_la_fin(sans), "taille") is not None  # sans supplément, la Mega se propose toujours
+
+
+async def test_minimum_comble_par_une_idee_note_oui_dans_l_appel(essai_de):
+    """INV-55 (L4-8) : Client « Une margherita en livraison. » / Agent « Il vous manque trente-neuf euros dix : un Coca et un flan ? » / Client « Oui, un Coca. » : l'article
+    cité par les idées est pris, la réponse de la vente est « oui » dans l'appel et dans la trace, le montant celui du Coca (lu au chiffrage)."""
+    e = await _en_livraison_sous_le_minimum(essai_de)
+    idees = (await moteur.finaliser(e.source, e.p, moteur.Reglages(), _appelant(e))).faits["idees_pour_combler"]
+    assert e.p["ventes"]["proposer"]["reponse"] is None
+    await e.tour("oui, un coca", ajouter=[{"article": idees[0]["nom"], "quantite": 1}])
+    await moteur.finaliser(e.source, e.p, moteur.Reglages(), _appelant(e))
+    vente = e.p["ventes"]["proposer"]
+    assert vente["reponse"] == "oui" and vente["montant"] > 0, vente
+    [trace] = [dict(v) for v in await e.monde.c.fetch("SELECT reponse, montant_ajoute FROM mark.resto_vente_proposee WHERE site_id = $1", e.monde.a)]
+    assert trace["reponse"] == "oui" and trace["montant_ajoute"] == vente["montant"], trace
+
