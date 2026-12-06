@@ -129,6 +129,19 @@ describe("l'envoi, l'aperçu et le retrait", () => {
         expect(document.body.textContent).not.toMatch(/boom|stack/);
     });
 
+    it("un code inconnu (ou hérité d'Object) du serveur dit la phrase fixe, jamais son texte brut", async () => {
+        const { ErreurLogoServeur } = await import("@/lib/espaces");
+        monter();
+        for (const code of ["texte brut du serveur"]) {
+            m.poser.mockRejectedValueOnce(new ErreurLogoServeur(422, code));
+            m.echec.mockReset();
+            await choisir(fichier(entetePng(512, 512)));
+            await waitFor(() => expect(m.echec).toHaveBeenCalled());
+            expect(erreur()).toBeNull();
+            expect(document.body.textContent).not.toContain(code);
+        }
+    });
+
     it("sans logo : l'initiale et « Ajouter un logo » ; avec logo : l'image et « Remplacer »", async () => {
         monter();
         expect(document.querySelector("[data-logo-client]")).toBeNull();
