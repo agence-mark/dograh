@@ -243,7 +243,7 @@ class TelnyxProvider(TelephonyProvider):
         try:
             signature_bytes = base64.b64decode(signature, validate=True)
         except (binascii.Error, ValueError) as e:
-            logger.warning(f"Telnyx webhook signature not valid base64: {e}")
+            logger.warning(f"Telnyx webhook signature not valid base64: {type(e).__name__}")
             return False
 
         try:
@@ -251,7 +251,7 @@ class TelnyxProvider(TelephonyProvider):
                 self.webhook_public_key.strip(), validate=True
             )
         except (binascii.Error, ValueError) as e:
-            logger.error(f"Telnyx webhook_public_key not valid base64: {e}")
+            logger.error(f"Telnyx webhook_public_key not valid base64: {type(e).__name__}")
             return False
 
         if len(public_key_bytes) != TELNYX_PUBLIC_KEY_BYTES:
@@ -435,7 +435,7 @@ class TelnyxProvider(TelephonyProvider):
                 f"(call ended pre-answer): code={e.code}, reason={e.reason!r}"
             )
         except Exception as e:
-            logger.error(f"Error in Telnyx WebSocket handler: {e}")
+            logger.error(f"Error in Telnyx WebSocket handler: {type(e).__name__}")
             raise
 
     async def answer_and_stream(
@@ -612,7 +612,7 @@ class TelnyxProvider(TelephonyProvider):
         except Exception as e:
             logger.error(
                 f"Exception fetching Telnyx Call Control Application "
-                f"{self.connection_id}: {e}"
+                f"{self.connection_id}: {type(e).__name__}"
             )
             return ProviderSyncResult(ok=False, message=f"Telnyx lookup failed: {e}")
 
@@ -651,7 +651,7 @@ class TelnyxProvider(TelephonyProvider):
         except Exception as e:
             logger.error(
                 f"Exception updating Telnyx Call Control Application "
-                f"{self.connection_id}: {e}"
+                f"{self.connection_id}: {type(e).__name__}"
             )
             return ProviderSyncResult(ok=False, message=f"Telnyx update failed: {e}")
 
@@ -739,7 +739,7 @@ class TelnyxProvider(TelephonyProvider):
                 webhook_url=events_url,
             )
         except Exception as e:
-            logger.error(f"Failed to answer Telnyx inbound call: {e}")
+            logger.error(f"Failed to answer Telnyx inbound call: {type(e).__name__}")
             return self.generate_error_response(
                 "ANSWER_FAILED", "Failed to answer call"
             )
@@ -847,7 +847,7 @@ class TelnyxProvider(TelephonyProvider):
                         "raw_response": response_data,
                     }
         except Exception as e:
-            logger.error(f"Exception during Telnyx transfer dial: {e}")
+            logger.error(f"Exception during Telnyx transfer dial: {type(e).__name__}")
             raise
 
     def supports_transfers(self) -> bool:
@@ -900,5 +900,5 @@ class TelnyxProvider(TelephonyProvider):
                     )
                     return conference_id
         except Exception as e:
-            logger.error(f"Exception during Telnyx create_conference: {e}")
+            logger.error(f"Exception during Telnyx create_conference: {type(e).__name__}")
             return None

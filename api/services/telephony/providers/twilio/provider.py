@@ -229,7 +229,7 @@ class TwilioProvider(TelephonyProvider):
                     }
 
         except Exception as e:
-            logger.error(f"Exception fetching Twilio call cost: {e}")
+            logger.error(f"Exception fetching Twilio call cost: {type(e).__name__}")
             return {"cost_usd": 0.0, "duration": 0, "status": "error", "error": str(e)}
 
     def parse_status_callback(self, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -308,7 +308,7 @@ class TwilioProvider(TelephonyProvider):
             )
 
         except Exception as e:
-            logger.error(f"Error in Twilio WebSocket handler: {e}")
+            logger.error(f"Error in Twilio WebSocket handler: {type(e).__name__}")
             raise
 
     # ======== INBOUND CALL METHODS ========
@@ -428,7 +428,7 @@ class TwilioProvider(TelephonyProvider):
         try:
             sid = await self._lookup_incoming_number_sid(e164)
         except Exception as e:
-            logger.error(f"Failed to look up Twilio number {e164}: {e}")
+            logger.error(f"Failed to look up Twilio number {e164}: {type(e).__name__}")
             return ProviderSyncResult(ok=False, message=f"Twilio lookup failed: {e}")
 
         if not sid and webhook_url is None:
@@ -474,7 +474,7 @@ class TwilioProvider(TelephonyProvider):
                             message=f"Twilio API {response.status}: {body}",
                         )
         except Exception as e:
-            logger.error(f"Exception updating Twilio VoiceUrl for {e164}: {e}")
+            logger.error(f"Exception updating Twilio VoiceUrl for {e164}: {type(e).__name__}")
             return ProviderSyncResult(ok=False, message=f"Twilio update failed: {e}")
 
         action = "set" if webhook_url else "cleared"
@@ -722,7 +722,7 @@ class TwilioProvider(TelephonyProvider):
                             }
                         except Exception as e:
                             logger.error(
-                                f"Failed to parse Twilio transfer response JSON: {e}"
+                                f"Failed to parse Twilio transfer response JSON: {type(e).__name__}"
                             )
                             raise Exception(f"Failed to parse transfer response: {e}")
                     else:
@@ -731,7 +731,7 @@ class TwilioProvider(TelephonyProvider):
                         raise Exception(error_msg)
 
         except Exception as e:
-            logger.error(f"Exception during Twilio transfer call: {e}")
+            logger.error(f"Exception during Twilio transfer call: {type(e).__name__}")
             raise
 
     def supports_transfers(self) -> bool:

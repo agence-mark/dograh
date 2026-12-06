@@ -87,14 +87,14 @@ async def _fetch_domain_uuid(credentials: dict[str, Any]) -> dict[str, Any]:
                 data = await response.json()
             except ValueError as e:
                 logger.error(
-                    f"[Cloudonix] domainGet returned invalid JSON for {domain_id}: {e}"
+                    f"[Cloudonix] domainGet returned invalid JSON for {domain_id}: {type(e).__name__}"
                 )
                 raise HTTPException(
                     status_code=502,
                     detail="Cloudonix domainGet returned an invalid response",
                 ) from e
     except aiohttp.ClientError as e:
-        logger.error(f"[Cloudonix] domainGet transport error for {domain_id}: {e}")
+        logger.error(f"[Cloudonix] domainGet transport error for {domain_id}: {type(e).__name__}")
         raise HTTPException(
             status_code=502,
             detail=f"Failed to reach Cloudonix to fetch the domain UUID: {e}",
@@ -233,7 +233,7 @@ async def _ensure_application_name(credentials: dict[str, Any]) -> dict[str, Any
                         ),
                     )
     except aiohttp.ClientError as e:
-        logger.error(f"[Cloudonix] applicationCreate transport error: {e}")
+        logger.error(f"[Cloudonix] applicationCreate transport error: {type(e).__name__}")
         raise HTTPException(
             status_code=502,
             detail=f"Failed to reach Cloudonix to auto-create application: {e}",
@@ -351,7 +351,7 @@ async def _list_outbound_domain_trunks(
         try:
             data = await response.json()
         except (aiohttp.ContentTypeError, ValueError) as e:
-            logger.error(f"[Cloudonix] trunksList returned invalid JSON: {e}")
+            logger.error(f"[Cloudonix] trunksList returned invalid JSON: {type(e).__name__}")
             raise HTTPException(
                 status_code=502,
                 detail="Cloudonix trunksList returned an invalid response",
@@ -664,7 +664,7 @@ async def _apply_trunk_on_save(
                 trunk.external_id,
             )
     except aiohttp.ClientError as e:
-        logger.error(f"[Cloudonix] outbound trunk transport error: {e}")
+        logger.error(f"[Cloudonix] outbound trunk transport error: {type(e).__name__}")
         raise HTTPException(
             status_code=502,
             detail=f"Failed to reach Cloudonix to configure outbound trunk: {e}",
@@ -699,7 +699,7 @@ async def _remove_trunk_on_delete(
                     session, collection_endpoint, headers, remote
                 )
     except aiohttp.ClientError as e:
-        logger.error(f"[Cloudonix] outbound trunk transport error on delete: {e}")
+        logger.error(f"[Cloudonix] outbound trunk transport error on delete: {type(e).__name__}")
         raise HTTPException(
             status_code=502,
             detail=f"Failed to reach Cloudonix to remove outbound trunk: {e}",

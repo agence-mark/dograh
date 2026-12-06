@@ -75,14 +75,14 @@ async def _select_outbound_voice_profile(
                 return None
             payload = await response.json()
     except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-        logger.error(f"[Telnyx] outboundVoiceProfileList transport error: {e}")
+        logger.error(f"[Telnyx] outboundVoiceProfileList transport error: {type(e).__name__}")
         return None
     except ValueError as e:
         # A 200 carrying a JSON content type but a truncated or empty body
         # raises json.JSONDecodeError, a ValueError rather than an aiohttp
         # error. Uncaught it would escape _ensure_connection_id's
         # aiohttp.ClientError handler and 500 the config save.
-        logger.error(f"[Telnyx] outboundVoiceProfileList malformed JSON body: {e}")
+        logger.error(f"[Telnyx] outboundVoiceProfileList malformed JSON body: {type(e).__name__}")
         return None
 
     # Defensively tolerate any payload shape the API might return: a listing
@@ -206,7 +206,7 @@ async def _ensure_connection_id(
                     )
                 payload = await response.json()
     except aiohttp.ClientError as e:
-        logger.error(f"[Telnyx] callControlApplicationCreate transport error: {e}")
+        logger.error(f"[Telnyx] callControlApplicationCreate transport error: {type(e).__name__}")
         raise HTTPException(
             status_code=502,
             detail=(

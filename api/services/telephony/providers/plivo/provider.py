@@ -280,7 +280,7 @@ class PlivoProvider(TelephonyProvider):
                         "raw_response": call_data,
                     }
         except Exception as e:
-            logger.error(f"Exception fetching Plivo call cost: {e}")
+            logger.error(f"Exception fetching Plivo call cost: {type(e).__name__}")
             return {"cost_usd": 0.0, "duration": 0, "status": "error", "error": str(e)}
 
     def parse_status_callback(self, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -479,7 +479,7 @@ class PlivoProvider(TelephonyProvider):
                         )
         except Exception as e:
             logger.error(
-                f"Exception updating Plivo application {self.application_id}: {e}"
+                f"Exception updating Plivo application {self.application_id}: {type(e).__name__}"
             )
             return ProviderSyncResult(ok=False, message=f"Plivo update failed: {e}")
 
@@ -647,7 +647,7 @@ class PlivoProvider(TelephonyProvider):
                         response_data = json.loads(response_text)
                     except Exception as e:
                         logger.error(
-                            f"Failed to parse Plivo transfer response JSON: {e}"
+                            f"Failed to parse Plivo transfer response JSON: {type(e).__name__}"
                         )
                         raise Exception(f"Failed to parse transfer response: {e}")
 
@@ -668,7 +668,7 @@ class PlivoProvider(TelephonyProvider):
                 }
 
         except Exception as e:
-            logger.error(f"Error initiating Plivo transfer call: {e}")
+            logger.error(f"Error initiating Plivo transfer call: {type(e).__name__}")
             raise
 
     def supports_transfers(self) -> bool:

@@ -564,7 +564,7 @@ class ARIProvider(TelephonyProvider):
 
         except Exception as e:
             logger.error(
-                f"[ARI Transfer] Failed to originate call transfer destination channel: {e}"
+                f"[ARI Transfer] Failed to originate call transfer destination channel: {type(e).__name__}"
             )
             await call_transfer_manager.remove_transfer_context(transfer_id)
             raise
@@ -587,11 +587,11 @@ class ARIProvider(TelephonyProvider):
                     else:
                         error = await response.text()
                         logger.error(
-                            f"[ARI] Failed to hangup channel {channel_id}: {error}"
+                            f"[ARI] Failed to hangup channel {channel_id}: {type(error).__name__}"
                         )
                         return False
         except Exception as e:
-            logger.error(f"[ARI] Exception hanging up channel {channel_id}: {e}")
+            logger.error(f"[ARI] Exception hanging up channel {channel_id}: {type(e).__name__}")
             return False
 
     async def answer_channel(self, channel_id: str) -> bool:
@@ -607,11 +607,11 @@ class ARIProvider(TelephonyProvider):
                     else:
                         error = await response.text()
                         logger.error(
-                            f"[ARI] Failed to answer channel {channel_id}: {error}"
+                            f"[ARI] Failed to answer channel {channel_id}: {type(error).__name__}"
                         )
                         return False
         except Exception as e:
-            logger.error(f"[ARI] Exception answering channel {channel_id}: {e}")
+            logger.error(f"[ARI] Exception answering channel {channel_id}: {type(e).__name__}")
             return False
 
     def get_ws_url(self) -> str:

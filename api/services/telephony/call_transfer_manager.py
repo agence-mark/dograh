@@ -55,7 +55,7 @@ class CallTransferManager:
                 await redis.setex(index_key, ttl, context.transfer_id)
             logger.debug(f"Stored transfer context for {context.transfer_id}")
         except Exception as e:
-            logger.error(f"Failed to store transfer context: {e}")
+            logger.error(f"Failed to store transfer context: {type(e).__name__}")
 
     async def get_transfer_context(self, transfer_id: str) -> Optional[TransferContext]:
         """Retrieve transfer context from Redis.
@@ -74,7 +74,7 @@ class CallTransferManager:
                 return TransferContext.from_json(data)
             return None
         except Exception as e:
-            logger.error(f"Failed to get transfer context: {e}")
+            logger.error(f"Failed to get transfer context: {type(e).__name__}")
             return None
 
     async def claim_transfer_step(
@@ -108,7 +108,7 @@ class CallTransferManager:
                 await redis.delete(key)
             logger.debug(f"Removed transfer context for {transfer_id}")
         except Exception as e:
-            logger.error(f"Failed to remove transfer context: {e}")
+            logger.error(f"Failed to remove transfer context: {type(e).__name__}")
 
     async def store_transfer_channel_mapping(
         self, channel_id: str, transfer_id: str
@@ -129,7 +129,7 @@ class CallTransferManager:
             )
         except Exception as e:
             logger.error(
-                f"[Transfer Manager] Error storing transfer channel mapping: {e}"
+                f"[Transfer Manager] Error storing transfer channel mapping: {type(e).__name__}"
             )
 
     async def publish_transfer_event(
@@ -165,7 +165,7 @@ class CallTransferManager:
             logger.info(f"Published {event.type} event for {event.transfer_id}")
             return event
         except Exception as e:
-            logger.error(f"Failed to publish transfer event: {e}")
+            logger.error(f"Failed to publish transfer event: {type(e).__name__}")
             return None
 
     async def get_transfer_result(self, transfer_id: str) -> TransferEvent | None:
@@ -223,7 +223,7 @@ class CallTransferManager:
                                     await self.get_transfer_result(transfer_id) or event
                                 )
                         except Exception as e:
-                            logger.error(f"Failed to parse transfer event: {e}")
+                            logger.error(f"Failed to parse transfer event: {type(e).__name__}")
                             continue
                 return None
 
@@ -235,14 +235,14 @@ class CallTransferManager:
             logger.debug(f"Transfer completion wait timed out for {transfer_id}")
             return None
         except Exception as e:
-            logger.error(f"Error waiting for transfer completion: {e}")
+            logger.error(f"Error waiting for transfer completion: {type(e).__name__}")
             return None
         finally:
             try:
                 await pubsub.unsubscribe(channel)
                 await pubsub.close()
             except Exception as e:
-                logger.error(f"Error closing pubsub connection: {e}")
+                logger.error(f"Error closing pubsub connection: {type(e).__name__}")
 
     async def find_transfer_context_for_call(self, caller_channel_id: str):
         """Find the active transfer context for this caller channel.
@@ -266,7 +266,7 @@ class CallTransferManager:
             return None
 
         except Exception as e:
-            logger.error(f"[ARI Transfer] Error finding transfer context: {e}")
+            logger.error(f"[ARI Transfer] Error finding transfer context: {type(e).__name__}")
             return None
 
     async def cleanup(self):
@@ -285,7 +285,7 @@ class CallTransferManager:
                 await self._redis_client.close()
                 self._redis_client = None
         except Exception as e:
-            logger.error(f"Error during transfer coordinator cleanup: {e}")
+            logger.error(f"Error during transfer coordinator cleanup: {type(e).__name__}")
 
 
 # Global call transfer manager instance

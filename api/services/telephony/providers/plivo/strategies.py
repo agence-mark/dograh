@@ -70,7 +70,7 @@ class PlivoConferenceStrategy(TransferStrategy):
             )
             return True
         except Exception as exc:
-            logger.error(f"[Plivo Transfer] Failed to redirect caller: {exc}")
+            logger.error(f"[Plivo Transfer] Failed to redirect caller: {type(exc).__name__}")
             await manager.remove_transfer_context(transfer_context.transfer_id)
             return False
 
@@ -105,5 +105,5 @@ class PlivoHangupStrategy(HangupStrategy):
                     )
                     return False
         except Exception as exc:
-            logger.exception(f"Failed to hang up Plivo call: {exc}")
+            logger.error(f"Failed to hang up Plivo call: {type(exc).__name__} ({type(exc).__name__})")
             return False

@@ -272,7 +272,7 @@ async def handle_vobiz_hangup_callback_by_workflow(
         workflow_run = await db_client.get_workflow_run_by_call_id(call_uuid)
     except Exception as e:
         logger.error(
-            f"[workflow {workflow_id}] Error finding workflow run for call {call_uuid}: {e}"
+            f"[workflow {workflow_id}] Error finding workflow run for call {call_uuid}: {type(e).__name__}"
         )
         return {"status": "error", "message": str(e)}
 
@@ -327,6 +327,6 @@ async def handle_vobiz_hangup_callback_by_workflow(
 
     except Exception as e:
         logger.error(
-            f"[run {workflow_run_id}] Error processing Vobiz hangup callback: {e}"
+            f"[run {workflow_run_id}] Error processing Vobiz hangup callback: {type(e).__name__}"
         )
         return {"status": "error", "message": str(e)}

@@ -94,7 +94,7 @@ class CloudonixConferenceStrategy(TransferStrategy):
                     return False
 
         except Exception as e:
-            logger.error(f"[Cloudonix Transfer] Failed to transfer call: {e}")
+            logger.error(f"[Cloudonix Transfer] Failed to transfer call: {type(e).__name__}")
             if transfer_context:
                 await self._cleanup_transfer_context(transfer_context.transfer_id)
             return False
@@ -108,7 +108,7 @@ class CloudonixConferenceStrategy(TransferStrategy):
             manager = await get_call_transfer_manager()
             return await manager.find_transfer_context_for_call(call_sid)
         except Exception as e:
-            logger.error(f"[Cloudonix Transfer] Error finding transfer context: {e}")
+            logger.error(f"[Cloudonix Transfer] Error finding transfer context: {type(e).__name__}")
             return None
 
     async def _cleanup_transfer_context(self, transfer_id: str):
@@ -121,7 +121,7 @@ class CloudonixConferenceStrategy(TransferStrategy):
             await manager.remove_transfer_context(transfer_id)
         except Exception as e:
             logger.error(
-                f"[Cloudonix Transfer] Error cleaning up transfer context: {e}"
+                f"[Cloudonix Transfer] Error cleaning up transfer context: {type(e).__name__}"
             )
 
 
@@ -188,7 +188,7 @@ class CloudonixHangupStrategy(HangupStrategy):
         except Exception as e:
             logger.error(
                 f"Error terminating Cloudonix call "
-                f"{context.get('call_sid') or context.get('call_id')}: {e}",
+                f"{context.get('call_sid') or context.get('call_id')}: {type(e).__name__}",
                 exc_info=True,
             )
             return False
