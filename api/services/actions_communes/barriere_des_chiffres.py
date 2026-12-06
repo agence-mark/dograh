@@ -20,6 +20,7 @@ import unicodedata
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from api.services.actions_communes.petits_mots import ARTICLES
 from api.services.actions_communes.forme import (
     _PETITS_MOTS_D_UN_DELAI,
     CASE_D_UN_NOMBRE,
@@ -454,9 +455,9 @@ _LIENS_D_UNE_FOURCHETTE = (["a"], ["ou"], ["voire"], ["jusqu", "a"])
 
 
 _MOTS_AVANT_UN_COMPTE = frozenset({"vos", "les", "des", "mes", "ces", "pour", "de", "d"})
-_MOTS_QUI_NE_NOMMENT_PAS = frozenset({
-    "le", "la", "l", "les", "un", "une", "du", "au", "aux", "en", "et", "ou", "voire", "sinon", "mais", "donc", "puis", "a", "ca", "c", "je", "vous", "on", "il", "ils",
-    "elle", "elles", "nous", "si", "quand", "s", "environ", "peut", "etre", "mettons", "meme", "jusqu", "dans", "vers", "avec", "sans", "par", "sur", "chez", "apres", "avant", "des", "grand", "maximum", "max", "maxi", "minimum", "pire", "parfois", "souvent", "plutot", "bien", "plus", "moins", "tout", "pile", "tres", "presque", "seulement", "aussi", "maintenant", "alors", "enfin", "peutetre",
+_MOTS_QUI_NE_NOMMENT_PAS = (ARTICLES - {"de"}) | frozenset({  # les articles viennent de leur module (``petits_mots``), jamais récrits ici
+    "au", "aux", "en", "et", "ou", "voire", "sinon", "mais", "donc", "puis", "a", "ca", "c", "je", "vous", "on", "il", "ils",
+    "elle", "elles", "nous", "si", "quand", "s", "environ", "peut", "etre", "mettons", "meme", "jusqu", "dans", "vers", "avec", "sans", "par", "sur", "chez", "apres", "avant", "grand", "maximum", "max", "maxi", "minimum", "pire", "parfois", "souvent", "plutot", "bien", "plus", "moins", "tout", "pile", "tres", "presque", "seulement", "aussi", "maintenant", "alors", "enfin", "peutetre",
 })
 
 
@@ -541,6 +542,13 @@ def _heures_connues(connues: Iterable[str]) -> set[tuple[int, int]]:
     return set().union(*(heures(_mots_d_heure(lu)) for s in connues for lu in _lectures(s)))
 
 
+def _comptes_d_un_fait(fait: str) -> set[str]:
+    """Final c (agent 21) : les nombres d'un fait écrit en texte qui ne sont pas une heure (« 20 h », « vingt heures trente ») ; le reste du fait (« 8 personnes ») compte."""
+    places, mots = valeurs_et_places(fait)
+    return {valeur for deb, fin, valeur, genre in places
+            if _genre_lu(mots, fin, genre) != "duree" and not (deb > 0 and mots[deb - 1] in {"heure", "heures", "h"})}
+
+
 def _contredit(phrase: str, attendus: Mapping[str, Any], connues: Iterable[str] = ()) -> bool:
     """Vrai si la phrase porte une autre heure que l'heure exigée, ou un autre compte de personnes que celui exigé (``personnes``), qui n'est pas une
     valeur des faits du tour (``connues`` : l'ancienne heure d'un changement, la fermeture ; Q-N13, coordinateur 05/12 07 h)."""
@@ -548,7 +556,7 @@ def _contredit(phrase: str, attendus: Mapping[str, Any], connues: Iterable[str] 
     if permises and any(not dite & (permises | _heures_connues(connues)) for dite in _heures_de_la_phrase(phrase)):
         return True
     # Final c : une heure des faits (« vingt heures ») n'est jamais un nombre de personnes connu : seules les valeurs des faits qui ne se lisent pas comme une heure comptent.
-    comptes = {v for v, _ in valeurs(attendus.get("personnes"))} | {v for s in connues if not _heures_connues([s]) for v, _ in valeurs(s)} if attendus.get("personnes") is not None else set()
+    comptes = {v for v, _ in valeurs(attendus.get("personnes"))} | {v for s in connues for v in _comptes_d_un_fait(s)} if attendus.get("personnes") is not None else set()
     places, mots = valeurs_et_places(phrase)
     return bool(comptes) and any(mots[fin + 1:fin + 2] and mots[fin + 1] in _MOTS_D_UN_COMPTE_DE_GENS and valeur not in comptes
                                  for _, fin, valeur, genre in places if genre == "nombre")
