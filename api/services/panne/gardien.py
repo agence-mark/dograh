@@ -265,7 +265,7 @@ class GardienPanne:
         asyncio.get_running_loop().create_task(self._alerter(trace))
 
     async def _alerter(self, trace: dict) -> None:
-        from api.services.apres_appel.notification import notifier
+        from api.services.apres_appel.notification import notifier, texte_court_de_panne
 
         libelle = {
             "renvoi": "renvoyé vers le second numéro",
@@ -281,8 +281,12 @@ class GardienPanne:
             lignes.append(f"À rappeler : {trace['a_rappeler']}.")
         if trace.get("echec"):
             lignes.append(f"Échec : {trace['echec']}.")
+        # Q-N1 (P3 ter) : une panne de notre infrastructure part au restaurant (il rappelle : le numéro) ET à .mark (texte court, sans donnée du client)
         await notifier(
             self.contexte.organization_id,
             "Panne de l'agent, appel à rappeler",
             "\n".join(lignes),
+            portee="organisation",
         )
+        sujet_court, texte_court = texte_court_de_panne("appel_a_rappeler", self.contexte.organization_id)
+        await notifier(self.contexte.organization_id, sujet_court, texte_court, portee="mark")

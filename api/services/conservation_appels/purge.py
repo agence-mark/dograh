@@ -210,15 +210,19 @@ async def conservation_de_nuit(_ctx=None) -> dict[int, dict]:
             logger.error(f"[.mark] Retention of organization {organization_id} failed: {message}")
             sortie[organization_id] = {"statut": "echec", "erreur": message}
             try:
-                from api.services.apres_appel.notification import notifier
+                from api.services.apres_appel.notification import notifier, texte_court_de_panne
 
+                # Q-N1 (P3 ter) : une panne de notre infrastructure part au restaurant (texte complet) ET à .mark (texte court, sans donnée du client)
                 await notifier(
                     organization_id,
                     "Purge de conservation en échec",
                     "La purge de nuit des copies d'appel a échoué.\n"
                     f"Cause : {message}\n"
                     "Rien n'a été effacé à moitié : elle se rejoue la nuit suivante.",
+                    portee="organisation",
                 )
+                sujet_court, texte_court = texte_court_de_panne("purge_de_conservation", organization_id)
+                await notifier(organization_id, sujet_court, texte_court, portee="mark")
             except Exception:  # noqa: BLE001 -- telling a failure must not make a second one
                 pass
     # [.mark] U10 / S3 : les sessions du widget public (adresse IP, navigateur) ont leur durée écrite.

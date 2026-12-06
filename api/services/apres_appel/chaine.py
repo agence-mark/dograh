@@ -39,7 +39,7 @@ from api.services.apres_appel.modules import (
     ModuleEnEchec,
     ModuleSansObjet,
 )
-from api.services.apres_appel.notification import notifier
+from api.services.apres_appel.notification import notifier, texte_court_de_panne
 from api.services.site_mark.conversations import avis_entre_dans_la_base, est_du_widget
 from api.services.apres_appel.reglages import (
     CleManquante,
@@ -899,9 +899,12 @@ async def _signaler(
         f"Cause : {message}\n\n"
         f"Le détail et le bouton « Retry » sont dans la section « After the call » de la fenêtre du run.\n{lien}"
     )
+    # Q-N1 (P3 ter) : une panne de notre infrastructure part au restaurant (texte complet) ET à .mark (texte court, sans donnée du client)
     envoyes = await notifier(
-        organization_id, f"Après-appel en échec : {etape}, appel {run.id}", texte
+        organization_id, f"Après-appel en échec : {etape}, appel {run.id}", texte, portee="organisation"
     )
+    sujet_court, texte_court = texte_court_de_panne("apres_appel", organization_id)
+    envoyes += [a for a in await notifier(organization_id, sujet_court, texte_court, portee="mark") if a not in envoyes]
     # [.mark] Lot 9 : une action d'après-appel en échec définitif est un incident pour le portail
     # (si la base du client répond ; sinon, il n'y a nulle part où l'écrire).
     try:

@@ -138,7 +138,7 @@ async def envoyer_le_mail_de_l_appel(moteur: Any, run_id: Any, organization_id: 
         from api.services.apres_appel.notification import notifier
 
         sujet, texte = composer_le_mail(run_id, a_dire)
-        destinataires = await notifier(organization_id, sujet, texte)
+        destinataires = await notifier(organization_id, sujet, texte, portee="organisation")  # Q-N1 (P3 ter) : le courriel des alertes d'appel porte le détail de l'appel, au restaurant seul
         etat = "envoye" if destinataires else "non_envoye"
         contexte[donnees.CLE_ALERTES_MAIL] = {"etat": etat, "nombre": len(a_dire), "destinataires": len(destinataires)}
         if not destinataires:

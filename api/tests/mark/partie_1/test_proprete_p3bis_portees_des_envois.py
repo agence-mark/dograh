@@ -134,6 +134,11 @@ async def test_echec_du_recapitulatif(monkeypatch):
     monkeypatch.setattr(taches, "organisations_rattachees", rattachees)
     monkeypatch.setattr(taches, "_fuseau", fuseau)
     monkeypatch.setattr(taches, "recapitulatif_d_une_organisation", recap_qui_leve)
+
+    async def sans_redis():
+        raise RuntimeError("pas de Redis dans ce test : la marque de l'heure n'est jamais lue")
+
+    monkeypatch.setattr("api.services.etablissements.copie._redis", sans_redis)
     sortie = await taches.recapitulatif(maintenant=datetime(2026, 12, 6, 10, 0, tzinfo=UTC))
     assert sortie[ORGANISATION]["statut"] == "echec"
     assert envois.portees() == ["organisation"], envois.lus

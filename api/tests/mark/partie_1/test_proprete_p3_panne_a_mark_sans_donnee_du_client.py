@@ -161,4 +161,6 @@ def test_inventaire_aucun_envoi_a_mark_hors_de_la_porte():
         portees += [fichier.name for _ in re.finditer(r"\bportee_du_secours\(", source)]
         directs += [fichier.name for _ in re.finditer(r"notifier\([^)]*portee=\"(?:mark|tous)\"", source)]
     assert set(portees) == {"envoi_caisse.py"}, portees
-    assert sorted(directs) == ["demande_non_reglee.py", "envoi_a_la_fin.py"], directs
+    # P3 ter (audit P3 du 06/12, décision du coordinateur) : la porte du secours écrit ses deux portées en clair (``secours_par_defaut``) ; l'inventaire complet par la structure du code
+    # (``test_proprete_p3bis_inventaire_des_portees``, module ``ast``) remplace cette lecture par expression régulière, qui ne voit pas une parenthèse imbriquée.
+    assert sorted(directs) == ["demande_non_reglee.py", "envoi_a_la_fin.py", "envoi_caisse.py"], directs

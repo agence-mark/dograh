@@ -56,7 +56,6 @@ from api.services.restauration.caisse.envoi_caisse import (
     envoyer_a_mark,
     nom_du_restaurant,
     sans_lever,
-    texte_pour_mark,
     secours_par_defaut,
 )
 from api.services.restauration.caisse.prises.prise import ContexteDePrise, Prise, prise_de_l_etablissement
@@ -415,8 +414,8 @@ async def _alerter_l_heure_a_confirmer(c: Any, organization_id: int, etablisseme
     if await au_portail(c, etablissement_id, numero, RAISON_HEURE_A_CONFIRMER, allergie=allergie or None) is not None:
         return
     court, _ = identite_de_la_commande(commande)
-    sujet, texte = texte_pour_mark(RAISON_HEURE_A_CONFIRMER, await nom_du_restaurant(c, etablissement_id, organization_id), court)  # P3 : .mark ne lit ni l'allergie ni la commande
-    await envoyer_a_mark(secours, organization_id, sujet, texte, f"Order {numero}: the portal failure email ({RAISON_HEURE_A_CONFIRMER})")
+    # P3 : .mark ne lit ni l'allergie ni la commande ; P3 ter : ``envoyer_a_mark`` compose lui-même le texte court (type de panne, restaurant, numéro court)
+    await envoyer_a_mark(secours, organization_id, RAISON_HEURE_A_CONFIRMER, await nom_du_restaurant(c, etablissement_id, organization_id), court, f"Order {numero}: the portal failure email ({RAISON_HEURE_A_CONFIRMER})")
 
 
 async def _allergie_de_la_note(c: Any, etablissement_id: int, numero: str) -> str:

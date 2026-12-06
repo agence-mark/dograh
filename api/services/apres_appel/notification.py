@@ -4,7 +4,8 @@ Two lists: the organization's own (``adresses_notification`` of its preferences,
 « Organization »: only its own calls) and the .mark addresses of the installation (all
 calls), kept in .mark's organization (decision of Evan, 07/10, n° 319:
 ``services/apres_appel/installation.py``). A failed after-call step, a failed night task,
-a call to call back after a breakdown go to both.
+a call to call back after a breakdown go to both (P3 ter: two mails, the full text to the
+organization, a short one without any customer data to .mark: ``texte_court_de_panne``).
 
 The mail leaves through the organization's mail server; an organization without one uses
 the installation's backup server (same settings, its password a key of .mark's « Keys »).
@@ -28,11 +29,30 @@ async def smtp_de_secours_configure() -> bool:
     return reglages.smtp.configure
 
 
-async def notifier(organization_id: int | None, sujet: str, texte: str, *, portee: str = "tous") -> list[str]:
+# P3 ter (Q-N1, note de Pierre du 04/12 § 2a) : une panne de NOTRE infrastructure part en deux envois : le restaurant lit le texte complet (il rappelle son client), .mark lit ce texte court,
+# fait d'un type de panne (liste fermée, jamais un texte libre) et de l'organisation : aucune donnée du client.
+TYPES_DE_PANNE_D_INFRASTRUCTURE = {
+    "apres_appel": "étape d'après-appel en échec",
+    "purge_de_nuit": "purge de nuit en échec",
+    "purge_de_conservation": "purge de conservation en échec",
+    "appel_a_rappeler": "appel à rappeler après une panne",
+    "appels_perdus": "appels perdus pendant une panne",
+}
+PANNE_GENERIQUE = "panne de .mark"
+
+
+def texte_court_de_panne(type_de_panne: str, organization_id: int | None) -> tuple[str, str]:
+    """Le sujet et le texte que .mark reçoit pour une panne ``type_de_panne`` (une clé de ``TYPES_DE_PANNE_D_INFRASTRUCTURE``, sinon la panne générique) : jamais une donnée du client."""
+    libelle = TYPES_DE_PANNE_D_INFRASTRUCTURE.get(type_de_panne, PANNE_GENERIQUE)
+    organisation = f"organisation {organization_id}" if organization_id is not None else "organisation inconnue"
+    return f"Panne : {libelle} ({organisation})", f"Panne : {libelle}. Restaurant : {organisation}. Détail au portail.\n"
+
+
+async def notifier(organization_id: int | None, sujet: str, texte: str, *, portee: str) -> list[str]:
     """Send the alert; returns the addresses it went to (empty: nowhere, logged).
 
-    ``portee`` (clôture, D19) : ``tous`` (l'organisation et .mark, comme toujours), ``organisation`` ou ``mark`` seulement.
-    Une autre valeur n'envoie à personne (jamais un envoi large sur une faute de frappe)."""
+    ``portee`` (clôture, D19 ; P3 ter, Q-N1 : plus de valeur par défaut, chaque appel dit la sienne en clair) : ``organisation`` ou ``mark`` seulement ; ``tous`` (l'organisation et .mark,
+    le même texte aux deux) n'existe plus que pour un réglage choisi par l'organisation, jamais en restauration. Une autre valeur n'envoie à personne (jamais un envoi large sur une faute de frappe)."""
     destinataires: list[str] = []
     if portee not in ("tous", "organisation", "mark"):
         logger.warning(f"[.mark] Alert not sent: unknown audience {portee!r}")
