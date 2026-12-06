@@ -77,7 +77,7 @@ def _parse_preferences(value, organization_id: int) -> OrganizationPreferences:
     except ValidationError as exc:
         logger.warning(
             "Invalid organization preferences for organization "
-            f"{organization_id}: {exc}. Returning defaults."
+            f"{organization_id}: {type(exc).__name__}. Returning defaults."
         )
         return OrganizationPreferences()
 
