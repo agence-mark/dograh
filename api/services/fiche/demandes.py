@@ -77,7 +77,7 @@ def portee_par_defaut(champ: ChampFiche, motifs_des_types: Mapping[str, Any] | N
         if any(_correspond(champ.nom, motifs.get(t)) for t in TYPES_DE_COORDONNEES):
             return APPEL
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[demandes] portée par défaut illisible ({champ.nom}) : {erreur!r}")
+        logger.warning(f"[demandes] portée par défaut illisible ({champ.nom}) : {type(erreur).__name__}")
     return DEMANDE
 
 
@@ -175,7 +175,7 @@ def photographier_la_demande(gathered: dict, reglages: Any) -> None:
         else:
             gathered.pop(CLE_PHOTO, None)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[demandes] photo de la demande au retour non prise : {erreur!r}")
+        logger.warning(f"[demandes] photo de la demande au retour non prise : {type(erreur).__name__}")
 
 
 def ouvrir_une_demande(
@@ -272,7 +272,7 @@ def ouvrir_une_demande(
         )
         return bloc
     except Exception as erreur:  # noqa: BLE001 -- l'ouverture ne coûte jamais l'appel
-        logger.error(f"[demandes] ouverture d'une demande en échec : {erreur!r}")
+        logger.error(f"[demandes] ouverture d'une demande en échec : {type(erreur).__name__}")
         return None
 
 
@@ -307,5 +307,5 @@ def champs_hors_demandes_closes(reglages: Any, gathered: Mapping[str, Any] | Non
         garde = tuple(c for c in _champs(reglages) if portees.get(c.nom) == APPEL)
         return dataclasses.replace(reglages, champs=garde)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[demandes] filet de fin d'appel : réglages entiers gardés ({erreur!r})")
+        logger.warning(f"[demandes] filet de fin d'appel : réglages entiers gardés ({type(erreur).__name__})")
         return reglages
