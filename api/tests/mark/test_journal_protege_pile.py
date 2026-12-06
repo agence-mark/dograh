@@ -1,0 +1,94 @@
+"""[.mark] Clôture, lot propreté P6a bis (R-EV6) : le journal protégé garde la PILE, jamais le message de l'erreur.
+
+Décision R-EV6 (``99-a-valider.md``) : type d'erreur seul dans le message, trace complète seulement dans un journal protégé.
+Ce journal existe : ``logging_config.enrich_log_record`` passe toute exception par ``masquer_l_exception``. Sa sortie : les cadres
+(fichier, ligne, fonction, code) et le TYPE seul de chaque exception de la chaîne (``__cause__``, ``__context__``), jamais le
+message ni les arguments. Il protège aussi le code de l'amont (``workflow/``, ``pipecat/``), qu'on ne modifie pas.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+
+import loguru
+
+from api.logging_config import enrich_log_record
+from api.utils.masque_des_journaux import masquer_l_exception
+
+MESSAGE_PRIVE = "06 12 34 56 78, 12 rue des Lilas"
+
+
+def _la_base_refuse():
+    raise ValueError(MESSAGE_PRIVE)
+
+
+def _enveloppe():
+    try:
+        _la_base_refuse()
+    except ValueError as cause:
+        raise RuntimeError(MESSAGE_PRIVE) from cause
+
+
+def _contexte():
+    try:
+        _la_base_refuse()
+    except ValueError:
+        raise KeyError(MESSAGE_PRIVE)
+
+
+def _texte(fonction) -> str:
+    try:
+        fonction()
+    except Exception as erreur:
+        return masquer_l_exception(type(erreur), erreur, erreur.__traceback__)
+    raise AssertionError("la fonction devait lever")
+
+
+def _rien_de_prive(texte: str):
+    assert "rue" not in texte and "Lilas" not in texte and "06 12" not in texte and "34 56" not in texte, texte
+
+
+def test_la_pile_donne_fichier_fonction_et_ligne_sans_le_message():
+    texte = _texte(_la_base_refuse)
+    assert "test_journal_protege_pile.py" in texte and "_la_base_refuse" in texte, texte
+    assert "line" in texte and "raise ValueError(MESSAGE_PRIVE)" in texte, texte
+    assert "ValueError" in texte
+    _rien_de_prive(texte)
+
+
+def test_la_cause_est_suivie_type_seul_et_cadres():
+    texte = _texte(_enveloppe)
+    for attendu in ("_enveloppe", "_la_base_refuse", "ValueError", "RuntimeError"):
+        assert attendu in texte, (attendu, texte)
+    _rien_de_prive(texte)
+
+
+def test_le_contexte_est_suivi_type_seul_et_cadres():
+    texte = _texte(_contexte)
+    for attendu in ("_contexte", "_la_base_refuse", "ValueError", "KeyError"):
+        assert attendu in texte, (attendu, texte)
+    _rien_de_prive(texte)
+
+
+def test_le_journal_loguru_garde_la_pile_d_un_journal_de_l_amont():
+    """``api/services/workflow/answer_handling.py`` (amont, non touché) écrit ``logger.exception`` : la pile sort, le message non."""
+    from api.services.workflow.answer_handling import _speak
+
+    async def _queue_speech(**_):
+        _la_base_refuse()
+
+    engine = SimpleNamespace(queue_speech=_queue_speech, _format_prompt=lambda t: t)
+    message = SimpleNamespace(configured=True, recording_pk=None, recording_id=None, text="bonjour")
+    lignes: list[str] = []
+    identifiant = loguru.logger.add(lambda m: lignes.append(str(m)), level="ERROR", format="{message}", filter=lambda r: r["name"].endswith("answer_handling"))
+    try:
+        loguru.logger.configure(patcher=enrich_log_record)
+        asyncio.run(_speak(engine, message))
+    finally:
+        loguru.logger.remove(identifiant)
+        loguru.logger.configure(patcher=lambda r: None)
+    texte = "".join(lignes)
+    assert "Answer-handling speech failed" in texte, texte
+    assert "answer_handling.py" in texte and "_speak" in texte and "_la_base_refuse" in texte and "ValueError" in texte, texte
+    _rien_de_prive(texte)
