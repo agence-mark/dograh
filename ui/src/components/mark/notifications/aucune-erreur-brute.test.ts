@@ -50,6 +50,9 @@ export function lignesBrutes(source: string): number[] {
         if (/\{\s*erreur:\s*detailFromError\(/.test(ligne)) return; // le motif part dans « Détails »
         // Transport : l'erreur levée est attrapée plus loin ; l'affichage de son message est jugé par `messageAffiche`.
         if (/throw new Error\(\s*detailFromError\(/.test(ligne) || lignes.slice(Math.max(0, i - 3), i).some((l) => /throw new Error\(\s*$/.test(l))) return;
+        // Transport typé du logo (`lib/espaces.ts`) : le détail est un CODE stable (`logo_ratio`…), porté par `ErreurLogoServeur`. L'écran
+        // ne l'affiche jamais : `LigneLogoOrganisation` le traduit en phrase fixe bilingue (`ERREURS[code]`), toute autre valeur part en « Détails ».
+        if (/throw new ErreurLogoServeur\([^)]*detailFromError\(/.test(ligne)) return;
         if (/faute-de-champ/.test(ligne) || (i > 0 && /faute-de-champ/.test(lignes[i - 1]))) return;
         fautives.push(i + 1);
     });
