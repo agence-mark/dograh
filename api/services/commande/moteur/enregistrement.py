@@ -22,7 +22,7 @@ from api.services.commande.moteur.prealables import CLES_DE_L_ETAT, chiffrer_le_
 from api.services.commande.moteur.articles import _reprendre_les_dits, choix_obligatoire
 
 from api.services.commande.moteur.reglement import _numero_dit, _relecture_deja_dite, poser_la_relecture, regler, relecture_entendue, rendu_de_monnaie
-from api.services.commande.moteur.proposition import avec_les_idees_du_minimum, proposer_un_article_en_plus
+from api.services.commande.moteur.proposition import avec_les_idees_du_minimum, noter_l_idee_du_minimum_prise, proposer_un_article_en_plus
 
 
 # Le journal du dit pour le numéro (n° 44) : les refus de la personne, les demandes de nouveau numéro dites, les propositions du numéro affiché
@@ -332,6 +332,7 @@ async def _finaliser(
         if attente is not None:
             return attente
     chiffre = await chiffrer_le_panier(source, p, regles)
+    await noter_l_idee_du_minimum_prise(source, p, regles, chiffre, appelant.appel_id)  # INV-55 (L4-8)
     chiffre = await avec_les_idees_du_minimum(source, p, regles, chiffre, appelant.appel_id)  # L4-8 (E22, C20)
     if chiffre.statut != "OK":
         return avec_le_panier(chiffre, p)
