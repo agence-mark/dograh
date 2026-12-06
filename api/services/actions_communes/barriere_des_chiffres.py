@@ -100,7 +100,7 @@ def a_un_chiffre(texte: Any) -> bool:
 # Faibles 2 du lot 4 (05/12) : « min », « mins », « mn » sont des minutes (« Comptez trente min. » passait, même avec une espace normale).
 _ABREVIATIONS_DES_MINUTES = frozenset({"min", "mins", "mn"})
 UNITES_QUE_LE_CODE_DIT = frozenset({"heure", "heures", "h", "minute", "minutes", "seconde", "secondes"}) | _ABREVIATIONS_DES_MINUTES
-_DUREE_EN_MOTS = re.compile(r"(?<![a-z0-9])(?:(?:un|le|trois)\s+quarts?\s+d\s*heure|demi\s*heure|une?\s+(?:heure|minute|seconde)s?|(?:bonne|petite)\s+heure|plusieurs\s+(?:heure|minute)s)(?![a-z0-9])")
+_DUREE_EN_MOTS = re.compile(r"(?<![a-z0-9])(?:quarts?\s+d\s*heure|demie?\s*heure|une?\s+(?:heure|minute|seconde)s?|(?:bonne|petite)\s+heure|plusieurs\s+(?:heure|minute)s)(?![a-z0-9])")
 # R-G (2) appliquée en attendant Pierre (coordinateur, 05/12 03 h ; simplification L4-1) : « une bonne heure », « plusieurs heures » sont des durées sans nombre, retenues.
 _POURCENTAGE = re.compile(r"(?<!\w)pour\s*cent(?!\w)|%", re.I)
 
@@ -189,7 +189,8 @@ def valeurs_des_faits(faits: Any) -> list[str]:
         # Faibles 2 du lot 4 : un fait se juge avec la même norme que la phrase (``_lu`` : « vingt<U+00A0>minutes » porte 20)
         return [faits] if any(c.isdigit() for c in faits) or any(valeurs_et_places(_lu(faits, i))[0] for i in _LECTURES_DES_INVISIBLES) else []
     if isinstance(faits, dict):
-        return [v for x in faits.values() for v in valeurs_des_faits(x)]
+        # Clôture du lot 4 (audit n° 17) : le délai d'un outil est une DURÉE (« N minutes »), jamais un montant ni un nombre nu ; ``_delai_des_faits`` le lit toujours en entier.
+        return [v for k, x in faits.items() for v in ([f"{x} minutes"] if k == "delai_minutes" and isinstance(x, int) and not isinstance(x, bool) and x >= 0 else valeurs_des_faits(x))]
     if isinstance(faits, (list, tuple)):
         return [v for x in faits for v in valeurs_des_faits(x)]
     return []

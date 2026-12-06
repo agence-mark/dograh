@@ -146,7 +146,17 @@ def faits_du_refus(retour: Any) -> list[Any]:
     du_retour = [faits[k] for k in CLES_DES_FAITS_DU_REFUS if isinstance(faits, dict) and k in faits]
     resultats = retour.get("resultats") if isinstance(retour, dict) and isinstance(retour.get("resultats"), list) else []
     sources = [faits, *(r.get("faits") for r in resultats if isinstance(r, dict))]
-    return du_retour + [f[CLE_AVANT_LE_CHANGEMENT] for f in sources if isinstance(f, dict) and f.get(CLE_AVANT_LE_CHANGEMENT)]
+    return du_retour + [f[CLE_AVANT_LE_CHANGEMENT] for f in sources if isinstance(f, dict) and f.get(CLE_AVANT_LE_CHANGEMENT)] + [x for f in sources if (x := le_delai_annonce(f))]
+
+
+def le_delai_annonce(faits: Any) -> dict[str, Any] | None:
+    """Clôture du lot 4 (relecteurs finaux, coordinateur 06/12) : le délai qu'un outil rend (``delai_minutes``) et l'heure dite (``quand_dit``) sont des faits admis de la barrière sur tous les chemins
+    où un outil les rend (confirmation, changement, outils de l'accueil, lecture du délai) ; aucune autre valeur n'est admise avec eux."""
+    if not isinstance(faits, dict):
+        return None
+    delai, quand = faits.get("delai_minutes"), faits.get("quand_dit")
+    admis = {**({"delai_minutes": delai} if isinstance(delai, int) and not isinstance(delai, bool) else {}), **({"quand_dit": quand} if isinstance(quand, str) and quand else {})}
+    return admis or None
 
 
 def ce_qui_se_voit(dossier: dict[str, Any]) -> Any:

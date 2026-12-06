@@ -2672,7 +2672,9 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
             regles = await regles_avec_le_site(regles, source_ouverte)  # DC-2, RE-9 : les chiffres du métier réglés par le restaurant
             source = etat_pour_le_modele.SourceQuiRetient(source_ouverte)
             if action.nom in porte_du_service.OUTILS_DE_L_ACCUEIL:
-                return await porte_du_service.executer_un_outil_de_l_accueil(action.nom, source, p, regles, dict(arguments or {}), ctx)
+                retour_de_l_accueil = await porte_du_service.executer_un_outil_de_l_accueil(action.nom, source, p, regles, dict(arguments or {}), ctx)
+                PAROLE.admettre_les_valeurs(getattr(ctx, "fiche", None), {k: v for k, v in (retour_de_l_accueil.get("faits") or {}).items() if k in ("delai_minutes", "quand_dit")})  # clôture du lot 4 : le délai rendu est un fait admis
+                return retour_de_l_accueil
             if action.nom == "lire":
                 retour = await lire(source, p, regles, dict(arguments or {}), str(ctx.run_id) if getattr(ctx, "run_id", None) else None)
                 # PRX5, C6 n° 11 : le prix lu (seul, jamais le total : R2) passe la barrière des chiffres dans ce tour ; le code ne le dit plus
