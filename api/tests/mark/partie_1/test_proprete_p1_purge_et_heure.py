@@ -5,14 +5,18 @@
 | ventes proposées à 90 jours | la purge de nuit efface les propositions de vente de plus de 90 jours (Q-N27), garde celles de moins de 90 jours, tous sites ; rejouée, rien de plus |
 | jointure inutile | la purge n'a plus de jointure ``USING mark.site`` qui ne filtre rien (seule celle des compteurs, qui lit le fuseau, reste) et la docstring des alertes ne dit plus « site par site » |
 | demande de rappel | la demande « rappel » créée après coup prend l'heure de la source d'heure, jamais le ``now()`` du serveur |
+| action envoyée | ``noter_action`` pose ``envoyee_le`` à l'heure de la source d'heure |
+| index de la purge | la migration 078 pose un index sur ``proposee_le`` seul (la purge filtre sur lui sans site) ; la descente le retire, la montée le remet |
 """
 
 from __future__ import annotations
 
 import inspect
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from api.db.bases_clients import apres_appel, horloge, restauration_purge
+from api.db.bases_clients import connexion as schema
 from api.db.bases_clients.restauration_purge import purger
 from api.tests.mark.test_restauration_classeur_carte import JEUDI_MIDI
 from api.tests.mark.test_restauration_conservation import resto  # noqa: F401  (fixture)
@@ -54,3 +58,30 @@ async def test_la_demande_de_rappel_prend_l_heure_de_la_source_d_heure(resto):
     with horloge.remplacer(resto.base, quand):
         demande_id = await apres_appel.demande_de_rappel_ecriture_perdue(resto.c, appel_id, "rappeler le client")
     assert await resto.c.fetchval("SELECT creee_le FROM mark.demande WHERE id = $1", demande_id) == quand
+
+
+async def test_noter_action_prend_l_heure_de_la_source_d_heure(resto):
+    quand = datetime(2020, 1, 1, 12, tzinfo=UTC)
+    with horloge.remplacer(resto.base, quand):
+        action = await apres_appel.noter_action(resto.c, appel_id=None, demande_id=None, canal="mail", destinataire="a@b.fr", statut="envoyee")
+    assert await resto.c.fetchval("SELECT envoyee_le FROM mark.action WHERE id = $1", action) == quand
+
+
+async def _index_sur_proposee_le(c):
+    return await c.fetchval(
+        "SELECT count(*) FROM pg_indexes WHERE schemaname = 'mark' AND tablename = 'resto_vente_proposee' "
+        "AND indexdef LIKE '%USING btree (proposee_le)%'")
+
+
+async def test_un_index_sur_proposee_le_sert_la_purge_des_ventes_proposees(resto):
+    assert await _index_sur_proposee_le(resto.c) == 1
+    descente = Path(schema.__file__).parent / "migrations" / "descentes" / "078-descente.sql"
+    p = await schema.connecter_proprietaire(resto.base)  # le propriétaire seul descend et monte (l'index lui appartient)
+    try:
+        await p.execute(descente.read_text(encoding="utf-8"))
+        assert await _index_sur_proposee_le(resto.c) == 0
+        assert await p.fetchval("SELECT count(*) FROM mark.schema_version WHERE version = 78") == 0
+        assert 78 in await schema.appliquer_migrations(p)
+        assert await _index_sur_proposee_le(resto.c) == 1
+    finally:
+        await p.close()

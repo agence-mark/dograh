@@ -151,7 +151,7 @@ async def noter_action(
     reessais: int = 0,
 ) -> int:
     """One row per sending (A9): what was sent, to whom, and how it went."""
-    envoyee = datetime.now().astimezone() if statut in ("envoyee", "delivree") else None
+    envoyee = horloge(nom_de_la_base(connexion)).maintenant() if statut in ("envoyee", "delivree") else None
     return await connexion.fetchval(
         """
         INSERT INTO mark.action (appel_id, demande_id, canal, destinataire, statut, envoyee_le, reessais, erreur)
