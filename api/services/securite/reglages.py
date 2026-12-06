@@ -20,7 +20,7 @@ def lire(brut: Any) -> SecuriteConversation:
     try:
         return SecuriteConversation.model_validate(brut)
     except Exception as erreur:  # noqa: BLE001 -- jamais à la place de l'appel
-        logger.warning(f"[securite] réglages illisibles, tout reste éteint : {erreur!r}")
+        logger.warning(f"[securite] réglages illisibles, tout reste éteint : {type(erreur).__name__}")
         return SecuriteConversation()
 
 
