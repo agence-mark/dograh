@@ -479,19 +479,19 @@ async def ecrire_l_alerte_au_portail(connexion: asyncpg.Connection, etablissemen
         etablissement_id, raison, appel_id, maintenant_, telephone, detail)
 
 
-async def allergie_de_l_alerte_au_portail(connexion: asyncpg.Connection, alerte_id: int) -> str | None:
+async def allergie_de_l_alerte_au_portail(connexion: asyncpg.Connection, etablissement_id: int, alerte_id: int) -> str | None:
     """F41 : l'allergie que la ligne ``alerte_id`` porte, la ligne tenue jusqu'à la fin de la transaction de l'appelant (deux écritures ne se perdent pas l'une l'autre)."""
-    return await connexion.fetchval("SELECT allergie FROM mark.resto_alerte WHERE id = $1 FOR UPDATE", alerte_id)
+    return await connexion.fetchval("SELECT allergie FROM mark.resto_alerte WHERE id = $1 AND site_id = $2 FOR UPDATE", alerte_id, etablissement_id)
 
 
-async def poser_l_allergie_de_l_alerte_au_portail(connexion: asyncpg.Connection, alerte_id: int, allergie: str) -> None:
+async def poser_l_allergie_de_l_alerte_au_portail(connexion: asyncpg.Connection, etablissement_id: int, alerte_id: int, allergie: str) -> None:
     """F41 : l'allergie réunie de la ligne ``alerte_id`` ; jamais celle d'``allergie_non_transmise`` (elle est dans sa clé, DS-3)."""
-    await connexion.execute("UPDATE mark.resto_alerte SET allergie = $2 WHERE id = $1 AND raison <> $3", alerte_id, allergie, ALERTE_ALLERGIE)
+    await connexion.execute("UPDATE mark.resto_alerte SET allergie = $2 WHERE id = $1 AND site_id = $4 AND raison <> $3", alerte_id, allergie, ALERTE_ALLERGIE, etablissement_id)
 
 
-async def noter_le_courriel_de_l_alerte(connexion: asyncpg.Connection, alerte_id: int, parti: bool) -> None:
+async def noter_le_courriel_de_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, alerte_id: int, parti: bool) -> None:
     """A-1 (décision du coordinateur, 03/12) : ce que le courriel de l'alerte a donné, lisible au portail (``parti`` ou ``rate``) ; le dernier essai fait foi."""
-    await connexion.execute("UPDATE mark.resto_alerte SET courriel = $2 WHERE id = $1", alerte_id, "parti" if parti else "rate")
+    await connexion.execute("UPDATE mark.resto_alerte SET courriel = $2 WHERE id = $1 AND site_id = $3", alerte_id, "parti" if parti else "rate", etablissement_id)
 
 
 async def _poser_l_alerte(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, raison: str, condition: str, appel_id: str | None = None,

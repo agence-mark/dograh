@@ -24,7 +24,7 @@ MODULE = "restauration"
 
 
 async def purger(connexion: asyncpg.Connection, avant: datetime) -> dict:
-    """Le bilan : ``{commandes, reservations, messages, journal, clients, compteurs, recapitulatif}`` (lignes effacées ;
+    """Le bilan : ``{alertes, commandes, reservations, messages, journal, clients, compteurs, recapitulatif}`` (lignes effacées ;
     ``recapitulatif`` : lignes de récapitulatif écrites ou complétées)."""
     if avant.tzinfo is None:
         raise ValueError("``avant`` doit être aware.")
@@ -118,8 +118,13 @@ async def purger(connexion: asyncpg.Connection, avant: datetime) -> dict:
             "AND k.jour < (($1::timestamptz) AT TIME ZONE s.fuseau)::date RETURNING 1) SELECT count(*) FROM d",
             avant,
         )
+        # 6. Les alertes SANS commande (téléphone du client + détail) : la même conservation de 30 jours, site par site ; celles qui ont une commande partent avec elle.
+        alertes = await connexion.fetchval(
+            "WITH d AS (DELETE FROM mark.resto_alerte a USING mark.site s WHERE s.id = a.site_id AND a.numero IS NULL AND a.le < $1 RETURNING 1) SELECT count(*) FROM d",
+            avant,
+        )
     return {
-        "commandes": commandes, "reservations": reservations, "messages": messages, "journal": journal,
+        "alertes": alertes, "commandes": commandes, "reservations": reservations, "messages": messages, "journal": journal,
         "clients": clients, "compteurs": compteurs, "recapitulatif": int(recap_commandes.split()[-1]),
     }
 
