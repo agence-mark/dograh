@@ -38,7 +38,7 @@ async def run_completion(
         try:
             tuner_data = TunerNodeData.model_validate(node.get("data", {}))
         except Exception as exc:
-            logger.warning(f"Tuner node #{node_id} failed validation, skipping: {exc}")
+            logger.warning(f"Tuner node #{node_id} failed validation, skipping: {type(exc).__name__}")
             results[f"tuner_{node_id}"] = {"error": "validation_failed"}
             continue
 
@@ -80,7 +80,7 @@ async def run_completion(
                 "exported_at": datetime.now(UTC).isoformat(),
             }
         except Exception as exc:
-            logger.error(f"Tuner export failed for node '{tuner_data.name}': {exc}")
+            logger.error(f"Tuner export failed for node '{tuner_data.name}': {type(exc).__name__}")
             results[f"tuner_{node_id}"] = {"error": str(exc)}
 
     return results

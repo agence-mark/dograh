@@ -79,7 +79,7 @@ async def lire(organization_id: int) -> PropositionsStockees:
             return PropositionsStockees()
         return PropositionsStockees.model_validate(ligne.value)
     except Exception as erreur:  # noqa: BLE001 -- logged, the list is shown empty
-        logger.error(f"[.mark] Proposals of organization {organization_id} unreadable: {erreur!r}")
+        logger.error(f"[.mark] Proposals of organization {organization_id} unreadable: {type(erreur).__name__}")
         return PropositionsStockees()
 
 

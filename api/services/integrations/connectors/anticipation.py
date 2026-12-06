@@ -228,4 +228,4 @@ def apres_une_note(fiche: dict) -> None:
         if a is not None and a.outils:
             a.sur_note(fiche)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Anticipation skipped: {erreur!r}")
+        logger.warning(f"[.mark] Anticipation skipped: {type(erreur).__name__}")

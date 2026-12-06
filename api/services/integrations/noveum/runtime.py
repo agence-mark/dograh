@@ -90,7 +90,7 @@ class NoveumRuntimeSession(IntegrationRuntimeSession):
         try:
             await self._observer._finish_conversation()
         except Exception as exc:
-            logger.warning(f"Noveum observer finish at call end failed: {exc}")
+            logger.warning(f"Noveum observer finish at call end failed: {type(exc).__name__}")
 
         attributes = dict(self._call_attributes)
         disposition = gathered_context.get("call_disposition")
@@ -144,7 +144,7 @@ def create_runtime_sessions(
     except Exception as exc:
         logger.error(
             f"Noveum integration disabled for run {context.workflow_run_id}: "
-            f"observer construction failed: {exc}"
+            f"observer construction failed: {type(exc).__name__}"
         )
         return []
 
