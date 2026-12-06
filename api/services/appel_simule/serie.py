@@ -677,8 +677,8 @@ async def jouer_serie(organization_id: int, serie_id: str) -> None:
                     table,
                 )
             except Exception as erreur:  # noqa: BLE001
-                logger.error(
-                    f"[appel simulé] série {serie.id} : {type(erreur).__name__}"
+                logger.exception(
+                    f"[appel simulé] série {serie.id}"
                 )
                 appel.etat, appel.erreur = "echec", type(erreur).__name__
 
@@ -691,7 +691,7 @@ async def jouer_serie(organization_id: int, serie_id: str) -> None:
             serie.etat, serie.raison = "echec", "interrupted (worker stopped)"
         raise
     except Exception as erreur:  # noqa: BLE001
-        logger.error(f"[appel simulé] série {serie_id} : {type(erreur).__name__}")
+        logger.exception(f"[appel simulé] série {serie_id}")
         if serie is not None:
             serie.etat = "echec"
             serie.raison = (

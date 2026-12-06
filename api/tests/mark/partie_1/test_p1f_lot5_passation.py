@@ -67,21 +67,19 @@ def _journal(ecrire) -> str:
     return "\n".join(lignes)
 
 
-def test_une_erreur_de_lecture_de_la_passation_est_ecrite_au_journal_avec_son_type():
+def test_une_erreur_de_lecture_de_la_passation_est_ecrite_au_journal_avec_sa_pile():
     """n° 129 : la valeur de repli est rendue, l'erreur n'est plus avalée. Rouge si le journal disparaît."""
     with patch("api.services.integrations.connectors.catalogue.connecteurs", side_effect=RuntimeError("catalogue illisible")):
         sortie = {}
         texte = _journal(lambda: sortie.update(rendue=P.porteur_de_l_action_ouverte({"x": 1}), porteur=P.porteur_de_l_action_ouverte({"x": 1})))
     assert sortie == {"rendue": None, "porteur": None}
-    # R-EV6 (04/12) : le type seul au journal, jamais le texte de l'erreur
-    assert "RuntimeError" in texte and "catalogue illisible" not in texte
+    assert "catalogue illisible" in texte and "RuntimeError" in texte
 
     def noter_sans_dict():
         P.noter_le_porteur(object(), "commande", 3)  # ne lève pas : l'agent n'a pas de fiche
         N.visites_du_collegue(SimpleNamespace(get=lambda *_a: (_ for _ in ()).throw(ValueError("fiche cassée"))), 1)
 
-    journal = _journal(noter_sans_dict)  # R-EV6 : le type seul, jamais le texte de l'erreur
-    assert "ValueError" in journal and "fiche cassée" not in journal
+    assert "fiche cassée" in _journal(noter_sans_dict)
 
 
 def test_la_nature_d_un_message_est_publique_et_une_erreur_de_lecture_des_messages_se_dit():

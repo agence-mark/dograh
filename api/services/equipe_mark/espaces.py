@@ -51,8 +51,8 @@ async def rafraichir_labo(*, force: bool = False) -> int | None:
         return _cache[0]
     try:
         marque = await db_client.organisation_marquee_labo(_cle_espace)
-    except Exception as erreur:
-        logger.error(f"Lecture du marquage du Labo impossible : l'ancienne valeur (ou le repli) sert ({type(erreur).__name__})")
+    except Exception:
+        logger.exception("Lecture du marquage du Labo impossible : l'ancienne valeur (ou le repli) sert")
         return _cache[0] if _cache is not None else None
     _cache = (marque, maintenant)
     return marque

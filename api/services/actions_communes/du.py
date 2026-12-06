@@ -199,12 +199,12 @@ def constater(retour: dict[str, Any], vu_avant: Any, dossier: dict[str, Any], va
         signature = [json.dumps(CONV.identite_de_la_question(q), default=str) if q else None, json.dumps(bloquant, sort_keys=True, default=str) if bloquant else None, retour.get("raison")]
         memes_lignes = _articles_par_ref((vu_avant or {}).get("lignes")) == _articles_par_ref(ce_qui_se_voit(dossier).get("lignes"))  # la commande n'avance pas : mêmes articles, mêmes quantités
         sortie = J.boucle(dossier, signature, memes_lignes, seuil_de_sortie)  # RC6 : la même chose ``seuil_de_sortie`` fois sans issue : la sortie, dite par ``une_consigne`` d'après ``Du.boucle``
-    except Exception as erreur:  # noqa: BLE001
-        logger.error(f"[.mark] du : la sortie d'une boucle n'a pas pu être lue ({type(erreur).__name__})")
+    except Exception:  # noqa: BLE001
+        logger.exception("[.mark] du : la sortie d'une boucle n'a pas pu être lue")
     try:
         du = fusionner(replace(du_du_retour(retour), boucle=sortie), Du(consignes=tuple(posees)))
         retour[CLE_DU] = du.vers_json()  # lu par la parole, retiré de la copie du modèle
         ecrire_la_consigne(retour, du)
-    except (AttributeError, KeyError, TypeError, ValueError) as erreur:
-        logger.error(f"[.mark] du : le constat n'a pas pu être posé dans le retour ({type(erreur).__name__})")
+    except (AttributeError, KeyError, TypeError, ValueError):
+        logger.exception("[.mark] du : le constat n'a pas pu être posé dans le retour")
     return retour

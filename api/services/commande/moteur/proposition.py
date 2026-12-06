@@ -73,8 +73,8 @@ async def tracer_la_proposition(source: Source, appel_id: str | None, famille: s
     """F13 « toute proposition enregistrée » : la question posée est notée pour la mesure du portail (``resto_vente_proposee``). Ne casse jamais l'appel."""
     try:
         await source.noter_une_vente_proposee(appel_id, famille, geste, proposee, sous_total)
-    except Exception as erreur:  # une trace de mesure ne défait jamais la réponse à l'appelant, mais elle se voit
-        logging.error(f"[.mark] Upsell proposal not traced ({type(erreur).__name__})")
+    except Exception:  # une trace de mesure ne défait jamais la réponse à l'appelant, mais elle se voit
+        logging.exception("[.mark] Upsell proposal not traced")
 
 
 async def tracer_la_reponse(source: Source, appel_id: str | None, famille: str | None, reponse: str, montant: int) -> None:
@@ -83,8 +83,8 @@ async def tracer_la_reponse(source: Source, appel_id: str | None, famille: str |
         return
     try:
         await source.noter_la_reponse_a_la_vente(appel_id, famille, reponse, montant)
-    except Exception as erreur:  # une trace de mesure ne défait jamais la réponse à l'appelant, mais elle se voit
-        logging.error(f"[.mark] Upsell answer not traced ({type(erreur).__name__})")
+    except Exception:  # une trace de mesure ne défait jamais la réponse à l'appelant, mais elle se voit
+        logging.exception("[.mark] Upsell answer not traced")
 
 
 async def repondre_non(source: Source, p: dict[str, Any], famille: str | None, appel_id: str | None) -> None:

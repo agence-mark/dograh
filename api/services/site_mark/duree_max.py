@@ -149,13 +149,13 @@ def lancer_pour_moteur(
         debut = time.monotonic()
         try:
             await minuteur.derouler()
-        except Exception as erreur:  # noqa: BLE001 -- la durée ne doit jamais faire tomber l'appel ; le plafond de l'amont reste
-            logger.error(f"[.mark] Public widget duration timer failed ({type(erreur).__name__})")
+        except Exception:  # noqa: BLE001 -- la durée ne doit jamais faire tomber l'appel ; le plafond de l'amont reste
+            logger.exception("[.mark] Public widget duration timer failed")
         finally:
             if a_la_fin is not None:
                 try:
                     await a_la_fin(int(time.monotonic() - debut))
-                except Exception as erreur:  # noqa: BLE001 -- le versement des minutes n'est jamais une raison de planter
-                    logger.error(f"[.mark] Public widget duration not recorded ({type(erreur).__name__})")
+                except Exception:  # noqa: BLE001 -- le versement des minutes n'est jamais une raison de planter
+                    logger.exception("[.mark] Public widget duration not recorded")
 
     return asyncio.create_task(courir(), name="widget-duree-max")

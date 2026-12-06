@@ -205,8 +205,8 @@ async def _envoyer_le_mail(email: str, lien: str) -> bool:
     except MailImpossible as erreur:
         logger.warning(f"Invitation : le mail n'est pas parti ({type(erreur).__name__}) ; le lien s'affiche à l'écran")
         return False
-    except Exception as erreur_journal:  # noqa: BLE001
-        logger.error(f"Invitation : envoi du mail impossible ; le lien s'affiche à l'écran ({type(erreur_journal).__name__})")
+    except Exception:  # noqa: BLE001
+        logger.exception("Invitation : envoi du mail impossible ; le lien s'affiche à l'écran")
         return False
 
 

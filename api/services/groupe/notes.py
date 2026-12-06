@@ -343,8 +343,8 @@ def outil_de_passation_vers(gathered: Mapping[str, Any] | None, agent_id: Any) -
     try:
         faites = _passations_du_collegue(gathered or {}, agent_id)
         return str(faites[-1].get("raison")) if faites and faites[-1].get("raison") else None
-    except Exception as erreur:  # noqa: BLE001
-        logger.error(f"[notes] lecture en échec dans outil_de_passation_vers : la valeur de repli est rendue ({type(erreur).__name__})")
+    except Exception:  # noqa: BLE001
+        logger.exception("[notes] lecture en échec dans outil_de_passation_vers : la valeur de repli est rendue")
         return None
 
 
@@ -358,8 +358,8 @@ def visites_du_collegue(gathered: Mapping[str, Any] | None, agent_id: Any) -> in
             if isinstance(e, dict) and not e.get("refusee") and e.get("issue", "completed") == "completed" and e.get("vers") == agent_id
         ]
         return len(vers_lui) if any(e.get("raison") != "retour" for e in vers_lui) else 0
-    except Exception as erreur:  # noqa: BLE001
-        logger.error(f"[notes] lecture en échec dans visites_du_collegue : la valeur de repli est rendue ({type(erreur).__name__})")
+    except Exception:  # noqa: BLE001
+        logger.exception("[notes] lecture en échec dans visites_du_collegue : la valeur de repli est rendue")
         return 0
 
 
@@ -378,6 +378,6 @@ def demande_de_passation_vers(gathered: Mapping[str, Any] | None, agent_id: Any)
         faites = _passations_du_collegue(gathered or {}, agent_id)
         demande = faites[-1].get("demande") if faites else None
         return demande if isinstance(demande, str) and demande.strip() else None
-    except Exception as erreur:  # noqa: BLE001
-        logger.error(f"[notes] lecture en échec dans demande_de_passation_vers : la valeur de repli est rendue ({type(erreur).__name__})")
+    except Exception:  # noqa: BLE001
+        logger.exception("[notes] lecture en échec dans demande_de_passation_vers : la valeur de repli est rendue")
         return None

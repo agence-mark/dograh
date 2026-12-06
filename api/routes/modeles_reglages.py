@@ -67,7 +67,7 @@ def _refus(erreur: service.ModeleRefuse) -> HTTPException:
 
 
 def _stock_illisible(erreur: Exception) -> HTTPException:
-    logger.warning(f"[.mark] Settings templates unreadable: {erreur!r}")
+    logger.warning(f"[.mark] Settings templates unreadable: {type(erreur).__name__}")
     return HTTPException(
         status_code=500,
         detail="The templates saved for this organization cannot be read. Nothing was changed; saving now would replace them.",

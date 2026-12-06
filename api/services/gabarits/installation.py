@@ -172,8 +172,8 @@ async def _plafond_de_l_organisation(organization_id: int):
 
     try:
         stt = getattr((await get_resolved_ai_model_configuration(organization_id=organization_id)).effective, "stt", None)
-    except Exception as erreur:  # noqa: BLE001 -- un fournisseur illisible ne bloque pas l'installation
-        logger.error(f"[.mark] The transcription ceiling of organization {organization_id} could not be read ({type(erreur).__name__})")
+    except Exception:  # noqa: BLE001 -- un fournisseur illisible ne bloque pas l'installation
+        logger.exception(f"[.mark] The transcription ceiling of organization {organization_id} could not be read")
         return None
     fournisseur = getattr(stt, "provider", None)
     return plafond_du_lexique(str(getattr(fournisseur, "value", fournisseur)) if fournisseur else None, getattr(stt, "model", None))

@@ -115,8 +115,8 @@ async def tenter_la_demande_d_annulation(source: Source, p: dict[str, Any], nume
     journalisée avec sa trace, jamais le numéro."""
     try:
         posee = await source.demander_l_annulation(numero, appel_id)
-    except PANNES_DE_BASE as erreur:
-        logger.error(f"[.mark] la base est en panne à la demande d'annulation d'une commande d'un autre appel : elle est retentée aux tours suivants, sinon à la fin de l'appel ({type(erreur).__name__})")
+    except PANNES_DE_BASE:
+        logger.exception("[.mark] la base est en panne à la demande d'annulation d'une commande d'un autre appel : elle est retentée aux tours suivants, sinon à la fin de l'appel")
         p[CLE_ANNULATION_DEMANDEE_A_REFAIRE] = numero
         return None
     if posee:
@@ -128,8 +128,8 @@ async def _deja_demandee_ailleurs(source: Source, numero: str, appel_id: str) ->
     """R3 : la marque d'un autre appel sur la commande refusée. Une panne de base rend ``False`` (le refus reste « impossible », jamais un fait inventé), journalisée."""
     try:
         return await source.annulation_demandee_par_un_autre_appel(numero, appel_id)
-    except PANNES_DE_BASE as erreur:
-        logger.error(f"[.mark] la base est en panne à la lecture de la marque d'annulation d'un autre appel : le refus reste dit tel quel ({type(erreur).__name__})")
+    except PANNES_DE_BASE:
+        logger.exception("[.mark] la base est en panne à la lecture de la marque d'annulation d'un autre appel : le refus reste dit tel quel")
         return False
 
 
@@ -138,8 +138,8 @@ async def tenter_l_annulation(source: Source, p: dict[str, Any], numero: str, **
     ``CLE_ANNULATION_A_REFAIRE``. Une panne de base rend ``None`` : journalisée avec sa trace (jamais le numéro), le numéro est gardé dans la clé et la retente de chaque tour le rejoue."""
     try:
         r = await source.annuler_une_commande(numero, **options)
-    except PANNES_DE_BASE as erreur:  # une panne ne garde jamais l'accord : il est retiré quand même (la fin de l'appel n'envoie rien), la trace est journalisée
-        logger.error(f"[.mark] la base est en panne à l'annulation d'une ligne : l'accord est retiré quand même, l'annulation est retentée aux tours suivants ({type(erreur).__name__})")
+    except PANNES_DE_BASE:  # une panne ne garde jamais l'accord : il est retiré quand même (la fin de l'appel n'envoie rien), la trace est journalisée
+        logger.exception("[.mark] la base est en panne à l'annulation d'une ligne : l'accord est retiré quand même, l'annulation est retentée aux tours suivants")
         p[CLE_ANNULATION_A_REFAIRE] = numero
         p[CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE] = options.get("cause", "client")
         return None
@@ -154,8 +154,8 @@ async def tenter_de_retirer_l_accord(source: Source, p: dict[str, Any], numero: 
     DS-2 (INV-12 ; décision du coordinateur du 03/12 0 h 47) : l'allergie de la commande est écrite avec la ligne au retrait (``allergie``), pour que le filet sans fiche la relise."""
     try:
         r = await source.retirer_l_accord(numero, allergie=allergie_de_la_commande(p))
-    except PANNES_DE_BASE as erreur:
-        logger.error(f"[.mark] la base est en panne à la marque d'accord retiré : l'accord est retiré quand même, la marque est reposée aux tours suivants ({type(erreur).__name__})")
+    except PANNES_DE_BASE:
+        logger.exception("[.mark] la base est en panne à la marque d'accord retiré : l'accord est retiré quand même, la marque est reposée aux tours suivants")
         p[CLE_ANNULATION_A_REFAIRE] = numero
         p[CLE_CAUSE_DE_L_ANNULATION_A_REFAIRE] = "allergie"
         return None
@@ -173,8 +173,8 @@ async def noter_l_allergie_de_la_ligne_retiree(source: Source, p: dict[str, Any]
         return
     try:
         await source.noter_l_allergie(str(numero), allergie)
-    except PANNES_DE_BASE as erreur:
-        logger.error(f"[.mark] la base est en panne à l'écriture d'une allergie nouvelle sur la ligne retirée : la fiche la garde pour la fin de l'appel ({type(erreur).__name__})")
+    except PANNES_DE_BASE:
+        logger.exception("[.mark] la base est en panne à l'écriture d'une allergie nouvelle sur la ligne retirée : la fiche la garde pour la fin de l'appel")
 
 
 async def refaire_l_annulation(source: Source, p: dict[str, Any], appel_id: str | None = None) -> None:

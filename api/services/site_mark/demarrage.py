@@ -43,6 +43,6 @@ def lancer_la_duree_du_widget(engine, workflow_run, organization_id: int | None 
                 await plafond.verser_la_duree(jeton, secondes)
 
         return lancer_pour_moteur(engine, duree, a_la_fin=verser)
-    except Exception as erreur:  # noqa: BLE001 -- jamais une raison de ne pas prendre l'appel
-        logger.error(f"[.mark] Public widget duration timer not started ({type(erreur).__name__})")
+    except Exception:  # noqa: BLE001 -- jamais une raison de ne pas prendre l'appel
+        logger.exception("[.mark] Public widget duration timer not started")
         return None

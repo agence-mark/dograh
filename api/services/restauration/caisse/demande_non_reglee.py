@@ -126,8 +126,8 @@ async def _se_connecter(organization_id: int, run_id: Any) -> Any:
     try:
         nom_base = await rattachement.nom_de_la_base(organization_id)
         return await base_client.connecter(nom_base) if nom_base else None
-    except (BaseClientIndisponible, NomDeBaseInvalide) as erreur:
-        logger.error(f"[.mark] Call {run_id}: no connection to alert its unsettled request ({type(erreur).__name__})")
+    except (BaseClientIndisponible, NomDeBaseInvalide):
+        logger.exception(f"[.mark] Call {run_id}: no connection to alert its unsettled request")
         return None
 
 
@@ -184,10 +184,10 @@ async def _alerter_l_allergie_de_la_prete(c: Any, organization_id: int, run_id: 
         try:
             await alerter_l_allergie_de_l_appel(c, organization_id, str(run_id), str(prete["numero"]), allergie)
             return
-        except (BaseClientIndisponible, *PANNES_DE_BASE) as erreur:  # une panne de base sur le chemin de l'allergie n'est jamais tue : c'est la panne « base illisible »
-            logger.error(f"[.mark] Call {run_id}: the database failed on its allergy alert, alerted as unreadable ({type(erreur).__name__})")
-        except Exception as erreur:  # noqa: BLE001 -- F37 (faibles du lot 3) : une erreur de NOTRE code, pas la base : la même alerte part (rien de perdu), le journal la dit à part
-            logger.error(f"[.mark] Call {run_id}: a code error (not the database) on its allergy alert, alerted as unreadable all the same ({type(erreur).__name__})")
+        except (BaseClientIndisponible, *PANNES_DE_BASE):  # une panne de base sur le chemin de l'allergie n'est jamais tue : c'est la panne « base illisible »
+            logger.exception(f"[.mark] Call {run_id}: the database failed on its allergy alert, alerted as unreadable")
+        except Exception:  # noqa: BLE001 -- F37 (faibles du lot 3) : une erreur de NOTRE code, pas la base : la même alerte part (rien de perdu), le journal la dit à part
+            logger.exception(f"[.mark] Call {run_id}: a code error (not the database) on its allergy alert, alerted as unreadable all the same")
     await _l_allergie_sans_base(organization_id, prete, allergie, telephone, cle)
 
 

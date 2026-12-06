@@ -1110,8 +1110,8 @@ async def lots_des_quantites_hautes(source: Source, p: dict[str, Any], regles: R
                 lot = (article or {}).get("lot_de_vente")
             if lot:
                 lots[id(x)] = int(lot)
-    except Exception as erreur:  # noqa: BLE001  # ne lève jamais : sans lot trouvé, le plafond reste celui des quantités dites
-        logger.error(f"[.mark] lots_des_quantites_hautes ({type(erreur).__name__})")
+    except Exception:  # noqa: BLE001  # ne lève jamais : sans lot trouvé, le plafond reste celui des quantités dites
+        logger.exception("[.mark] lots_des_quantites_hautes")
     return lots
 
 
