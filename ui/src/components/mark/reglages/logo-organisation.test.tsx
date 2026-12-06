@@ -132,7 +132,7 @@ describe("l'envoi, l'aperçu et le retrait", () => {
     it("un code inconnu (ou hérité d'Object) du serveur dit la phrase fixe, jamais son texte brut", async () => {
         const { ErreurLogoServeur } = await import("@/lib/espaces");
         monter();
-        for (const code of ["texte brut du serveur"]) {
+        for (const code of ["texte brut du serveur", "constructor"]) {
             m.poser.mockRejectedValueOnce(new ErreurLogoServeur(422, code));
             m.echec.mockReset();
             await choisir(fichier(entetePng(512, 512)));

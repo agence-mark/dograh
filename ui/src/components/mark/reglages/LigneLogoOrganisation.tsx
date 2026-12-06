@@ -77,7 +77,7 @@ export function LigneLogoOrganisation({ id, nom }: { id: number; nom: string | n
         } catch (e) {
             // Un refus du serveur (type, taille, dimensions) se dit sous le champ ; une panne, par une notification.
             const code = e instanceof ErreurLogoServeur ? (e.code as CodeLogo) : null;
-            if (code && code in ERREURS && e instanceof ErreurLogoServeur && e.statut >= 400 && e.statut < 500) setErreur(ERREURS[code]);
+            if (code && Object.hasOwn(ERREURS, code) && e instanceof ErreurLogoServeur && e.statut >= 400 && e.statut < 500) setErreur(ERREURS[code]);
             else notifier.echec(T.echecPose, { erreur: e });
         } finally {
             setEnCours(false);
