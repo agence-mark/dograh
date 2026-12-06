@@ -28,7 +28,7 @@ from api.services.restauration.caisse.envoi_caisse import (
     marquer_puis_alerter,
     secours_par_defaut,
 )
-from api.services.restauration.caisse.prises.prise import GesteNonPermis, Prise
+from api.services.restauration.caisse.prises.prise import GesteNonPermis, Prise, PrisePortail
 from api.services.restauration.envois_et_sms.secours import NUMERO_MASQUE, secours_de_la_commande
 from loguru import logger
 
@@ -70,6 +70,9 @@ async def dire_l_annulation(
         gardee = await liaison_db.garder_l_annulation_a_dire(connexion, etablissement_id, numero_s)  # fausse : jamais envoyée à la caisse, rien à rejouer (un essai est fait quand même)
         if prise is None or not prise.capacites.annulation:
             await liaison_db.annulation_dite_a_la_caisse(connexion, etablissement_id, numero_s)  # cette caisse ne sait pas annuler : rien à rejouer
+            return False
+        if isinstance(prise, PrisePortail):  # R-EV3 (reco validée par Evan) : pas de caisse reliée, le classeur porte l'annulation : notée dite (ni essai ni alerte), mais la caisse n'est PAS informée
+            await liaison_db.annulation_dite_a_la_caisse(connexion, etablissement_id, numero_s)
             return False
         recue = False
         try:
