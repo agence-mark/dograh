@@ -40,3 +40,19 @@ async def test_voisin_sans_allergie_la_troisieme_demande_lit_la_rubrique():
     for _ in range(2):
         await conseil(ARTICLES, p, rubrique="Burgers")
     assert (await conseil(ARTICLES, p, rubrique="Burgers"))["faits"].get("tout_lire_possible") is True
+
+
+# Audit n° 17 : tant qu'il reste des plats sûrs jamais proposés, la 3e demande avec une allergie les propose encore ; « non garanti » seulement quand il n'en reste plus.
+PLATS_SURS = [art("a", "Classic", signalements=[{"code": "gluten"}])] + [art(str(i), f"Sans {i}") for i in range(8)]
+
+
+@pytest.mark.parametrize("demande", [3, 4])
+async def test_une_allergie_propose_encore_les_plats_surs_restants(demande):
+    p = P.nouveau()
+    cases = {"rubrique": "Burgers", "a_eviter": "gluten"}
+    for _ in range(demande - 1):
+        await conseil(PLATS_SURS, p, **cases)
+    r = await conseil(PLATS_SURS, p, **cases)
+    assert noms(r), r
+    assert not r["faits"].get("tout_lire_possible") and not r["faits"].get("aucun_plat_permis"), r
+    assert all(n != "Classic" for n in noms(r)), r
