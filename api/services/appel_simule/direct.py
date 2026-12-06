@@ -89,7 +89,7 @@ class _Direct:
             await asyncio.wait_for(redis.delete(cle), DELAI_ECRITURE_S)
         except Exception as erreur:  # noqa: BLE001
             logger.error(
-                f"[.mark] Live view of simulated run {self.run} not reset: {erreur!r}"
+                f"[.mark] Live view of simulated run {self.run} not reset: {type(erreur).__name__}"
             )
         while True:
             evenement = await self.file.get()
@@ -111,7 +111,7 @@ class _Direct:
                 self.ecrits += 1
             except Exception as erreur:  # noqa: BLE001
                 logger.error(
-                    f"[.mark] Live view of simulated run {self.run} failed: {erreur!r}"
+                    f"[.mark] Live view of simulated run {self.run} failed: {type(erreur).__name__}"
                 )
             finally:
                 self.file.task_done()
@@ -142,7 +142,7 @@ def canal_du_direct(workflow_run_id: int) -> Callable[[dict], Awaitable[None]]:
         except Exception as erreur:  # noqa: BLE001
             # R1 : le direct ne casse jamais l'appel ; il manquera à l'écran, qui le dira.
             logger.error(
-                f"[.mark] Live view of simulated run {workflow_run_id} failed: {erreur!r}"
+                f"[.mark] Live view of simulated run {workflow_run_id} failed: {type(erreur).__name__}"
             )
 
     return envoyer
@@ -168,7 +168,7 @@ async def fermer_le_direct(workflow_run_id: int) -> None:
     except Exception as erreur:  # noqa: BLE001
         direct.tache.cancel()
         logger.error(
-            f"[.mark] Live view of simulated run {workflow_run_id} not closed: {erreur!r}"
+            f"[.mark] Live view of simulated run {workflow_run_id} not closed: {type(erreur).__name__}"
         )
 
 
