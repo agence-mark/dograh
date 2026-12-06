@@ -100,7 +100,7 @@ def a_un_chiffre(texte: Any) -> bool:
 # Faibles 2 du lot 4 (05/12) : « min », « mins », « mn » sont des minutes (« Comptez trente min. » passait, même avec une espace normale).
 _ABREVIATIONS_DES_MINUTES = frozenset({"min", "mins", "mn"})
 UNITES_QUE_LE_CODE_DIT = frozenset({"heure", "heures", "h", "minute", "minutes", "seconde", "secondes"}) | _ABREVIATIONS_DES_MINUTES
-_DUREE_EN_MOTS = re.compile(r"(?<![a-z0-9])(?:(?:un|le|trois)\s+quarts?\s+d\s*heure|demi\s*heure|une?\s+(?:heure|minute|seconde)s?|bonne\s+heure|plusieurs\s+(?:heure|minute)s)(?![a-z0-9])")
+_DUREE_EN_MOTS = re.compile(r"(?<![a-z0-9])(?:(?:un|le|trois)\s+quarts?\s+d\s*heure|demi\s*heure|une?\s+(?:heure|minute|seconde)s?|(?:bonne|petite)\s+heure|plusieurs\s+(?:heure|minute)s)(?![a-z0-9])")
 # R-G (2) appliquée en attendant Pierre (coordinateur, 05/12 03 h ; simplification L4-1) : « une bonne heure », « plusieurs heures » sont des durées sans nombre, retenues.
 _POURCENTAGE = re.compile(r"(?<!\w)pour\s*cent(?!\w)|%", re.I)
 
@@ -321,6 +321,29 @@ def _retenue(texte: str, fiches: list, sources: list[str]) -> bool:
 _UNITES_D_UNE_DUREE = frozenset({"minute", "minutes", "heure", "heures", "h"}) | _ABREVIATIONS_DES_MINUTES
 
 
+_BORNES_HAUTES = (["au", "plus"], ["maximum"], ["max"], ["maxi"])
+
+
+def _nu(mots: list[str], fin: int) -> bool:
+    """Rien ne suit le nombre dans sa proposition, hors une borne haute (« trente-cinq au plus », « quarante maximum ») : elle ne le fait pas une quantité."""
+    suite = mots[fin + 1:]
+    return suite[:1] in ([], [SEPARATEUR]) or any(suite[:len(b)] == b and suite[len(b):len(b) + 1] in ([], [SEPARATEUR]) for b in _BORNES_HAUTES)
+
+
+_VERBES_D_UNE_DUREE = frozenset({"comptez", "compter", "prevoyez", "prevoir", "attendez", "attendre", "patientez", "patienter", "delai"})
+
+
+def _une_duree_precede(mots: list[str], fins: list[str], debut: int) -> bool:
+    """Vrai si, avant la place ``debut`` et dans la même phrase, un mot d'unité de durée (« minutes ») ou un verbe qui annonce une durée (« Comptez »,
+    « Prévoyez », « Patientez ») précède : « Comptez vingt si ça va vite » ; « Je vous en mets deux si vous voulez » n'annonce aucune durée."""
+    k = debut - 1
+    while k >= 0 and fins[k] != FIN_DE_PHRASE:
+        if mots[k] in _UNITES_D_UNE_DUREE or mots[k] in _VERBES_D_UNE_DUREE:
+            return True
+        k -= 1
+    return False
+
+
 def nombre_nu_apres_une_duree(texte: str, sources: Iterable[str] = ()) -> bool:
     """R-G (1) appliquée en attendant Pierre (coordinateur, 05/12 03 h) : un nombre NU (rien ne le suit dans sa proposition : ni unité, ni nom) dit après
     une durée de la même phrase se lit comme une durée : « Comptez soixante minutes, peut-être deux. » Un nombre des ``sources`` (faits, paroles :
@@ -330,7 +353,7 @@ def nombre_nu_apres_une_duree(texte: str, sources: Iterable[str] = ()) -> bool:
     fins = _mots_de_valeur(texte, fins_de_phrase=True)
     heures_du_texte = places_d_une_heure(places, mots)
     for r, (debut, fin, valeur, genre) in enumerate(places):
-        if genre != "nombre" or mots[fin + 1:fin + 2] not in ([], [SEPARATEUR]) or valeur_dite_par_elle(valeur, CASE_D_UN_NOMBRE, sources, heure=r in heures_du_texte):
+        if genre != "nombre" or not _nu(mots, fin) or valeur_dite_par_elle(valeur, CASE_D_UN_NOMBRE, sources, heure=r in heures_du_texte):
             continue
         k = debut - 1
         while k >= 0 and fins[k] != FIN_DE_PHRASE:
@@ -352,18 +375,21 @@ def borne_de_fourchette_hors_des_faits(texte: str, sources: Iterable[str] = ()) 
     places, mots = valeurs_et_places(texte)
     if any(m in _APPROXIMATIONS and mots[i + 1:i + 2] in (["de"], ["d"]) and mots[i + 2:i + 3] and mots[i + 2] in _UNITES_D_UNE_DUREE for i, m in enumerate(mots)):
         return True  # Q-N25 : « une vingtaine de minutes » n'est jamais un fait du code
+    fins = _mots_de_valeur(texte, fins_de_phrase=True)
     heures_du_texte = places_d_une_heure(places, mots)
-    for r, (_debut, fin, valeur, genre) in enumerate(places):
+    for r, (debut, fin, valeur, genre) in enumerate(places):
         if genre != "nombre" or valeur_dite_par_elle(valeur, CASE_D_UN_NOMBRE, sources, heure=r in heures_du_texte):
             continue
-        if mots[fin + 1:fin + 2] == ["si"]:
-            return True  # Q-N25 : « Comptez vingt si ça va vite » : un nombre hors des faits suivi de « si » est une durée
+        apres_la_virgule = mots[fin + 1:fin + 2] == [SEPARATEUR]  # la virgule est une respiration : « vingt, si ça va vite » comme « vingt si ça va vite »
+        if mots[fin + 1 + apres_la_virgule:fin + 2 + apres_la_virgule] == ["si"] and _une_duree_precede(mots, fins, debut):
+            return True  # Q-N25 : « Comptez vingt si ça va vite » : un nombre hors des faits suivi de « si » est une durée, si une durée précède (« Je vous en mets deux si vous voulez » : non)
         suivant = places[r + 1] if r + 1 < len(places) else None
         if suivant is None:
             continue
         lien = [m for m in mots[fin + 1:suivant[0]] if m != SEPARATEUR]
-        if lien in _LIENS_D_UNE_FOURCHETTE and suivant[3] == "nombre" and mots[suivant[1] + 1:suivant[1] + 2] and mots[suivant[1] + 1] in _UNITES_D_UNE_DUREE:
-            return True
+        avec_unite = suivant[3] == "nombre" and mots[suivant[1] + 1:suivant[1] + 2] and mots[suivant[1] + 1] in _UNITES_D_UNE_DUREE
+        if avec_unite and (lien in _LIENS_D_UNE_FOURCHETTE or (not lien and apres_la_virgule and _une_duree_precede(mots, fins, debut))):
+            return True  # fourchette nue : « Comptez vingt, trente minutes » ; « Deux pizzas, trente minutes » (un nom entre les deux) n'en est pas une
     return False
 
 
