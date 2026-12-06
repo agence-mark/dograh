@@ -48,7 +48,8 @@ def _classes_construites() -> list[str]:
     source = FABRIQUE.read_text(encoding="utf-8")
     debut = source.index("def create_llm_service_from_provider(")
     fin = source.index("\ndef ", debut + 10)
-    noms = re.findall(r"return\s+(\w*LLMService)\(", source[debut:fin])
+    # Depuis 782d51587 (24/11) la fabrique borne la plupart des services : ``return service_borne(XLLMService)(`` ; les deux formes se lisent.
+    noms = re.findall(r"return\s+(?:service_borne\()?(\w*LLMService)\)?\(", source[debut:fin])
     return sorted(set(noms))
 
 

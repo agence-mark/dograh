@@ -113,7 +113,8 @@ def appel_de_test(commerce, monkeypatch):
     async def organisation():
         return 7
 
-    manager = SimpleNamespace(_engine=moteur_double, get_organization_id=organisation)
+    # Depuis T49 (30/11) le gestionnaire lit la version du gabarit sur manager._agent : le décor le porte.
+    manager = SimpleNamespace(_engine=moteur_double, _agent=SimpleNamespace(current_node=None, reglages={}, workflow_id=None), get_organization_id=organisation)
 
     async def jouer(action: str, config: dict | None = None, **arguments) -> dict:
         # Agent fiable, agent B (Evan, 17/11) : le prénom, le numéro dicté et la note sont notés par le GREFFIER (la fiche), plus passés à

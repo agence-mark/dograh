@@ -31,7 +31,8 @@ class _Outil:
 
 def test_le_module_restauration_est_au_registre_et_ses_outils_ont_un_seul_proprietaire():
     module = registre.PAR_CODE["restauration"]
-    assert module.interrupteur is None and module.cles_de_l_agent() == ()
+    # Depuis le lot 7b (M6, 25/11) le module porte les deux seuils de sortie de la réservation (sans interrupteur : allumé par ses outils).
+    assert module.interrupteur is None and module.cles_de_l_agent() == ("reservation_fois_avant_la_sortie", "reservation_boucle_fois_avant_la_sortie")
     assert registre.module_du_connecteur("reservation") is module
     assert registre.module_du_connecteur("service") is module
     # Les outils de la commande restent au module ``commande`` : son interrupteur les garde.

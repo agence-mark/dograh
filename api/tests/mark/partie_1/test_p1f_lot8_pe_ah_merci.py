@@ -27,11 +27,12 @@ async def test_ah_merci_une_fiche_vide_rejouee_dit_la_phrase_du_modele(essai_de)
 
 
 async def test_une_fiche_qui_porte_une_case_rejouee_reste_une_relance_ratee(essai_de):
-    """Le voisin : la fiche rejouée n'est pas vide (un changement de mode déjà fait) : P3, comme avant."""
+    """Le voisin : la fiche rejouée n'est pas vide (elle porte une case) et ne change rien : P3, comme avant. Décor changé depuis la tranche 10B-c (fusion 87c72fa9c, 30/11) :
+    « finalement en livraison » sur une commande enregistrée n'est plus un changement libre (demande à confirmer, refus du tour), la case rejouée est donc celle qui ne change rien."""
     e = await essai_de()
     await jusqu_a_l_enregistrement_de_la_proposition(e)
-    cases = {"mode_de_retrait": "livraison"}
-    r = await e.tour("finalement en livraison", **cases)
+    cases = {"mode_de_retrait": "emporter"}
+    r = await e.tour("oui, à emporter", **cases)
     PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": PHRASE, **cases})
     r = await e.fiche(**cases)
     d = PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": PHRASE, **cases})
