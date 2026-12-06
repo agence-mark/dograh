@@ -30,3 +30,22 @@ async def test_offre_presque_atteinte_meilleure_vente_d_abord(essai_de):
     proposee = e.p.get("proposition_en_plus") or {}
     assert proposee.get("geste") == "offre", (proposee, r)
     assert proposee["idees"][0]["nom"] == derniere["nom"], [i["nom"] for i in proposee["idees"]]
+
+
+async def test_reponse_de_la_vente_notee_meme_quand_retrouver_refuse_la_suite(essai_de):
+    """L4-7 (audit 2, ``porte.py`` ``_appliquer``) : la question de vente attend ; Client « Non, plutôt un Orangina, et retrouvez ma commande de Karim » : retrouver n'a rien
+    repris, la suite (l'Orangina) est refusée ; la réponse à la vente n'en est pas moins reçue : elle est notée (« non »), jamais laissée sans réponse."""
+    from api.services.actions_communes import conversation as CONV
+    from api.services.commande import moteur
+
+    e = await essai_de()
+    await AC.a_emporter(e)
+    await AC.premier_article(e)
+    q = CONV.question_de(e.p) or {}
+    assert q.get("type") == "proposition", q
+    famille = moteur.famille_en_attente(e.p)
+    assert famille and e.p["ventes"][famille]["reponse"] is None, e.p.get("ventes")
+    r = await e.tour("non, plutôt un orangina, et retrouvez la commande de Karim", reponse={"question_id": q["id"], "sens": "refuse"},
+                     ajouter=[{"article": "orangina", "quantite": 1}],
+                     retrouver_une_commande_enregistree={"prenom": "Karim", "adresse": "12 rue de la République"})
+    assert e.p["ventes"][famille]["reponse"] is not None, (e.p["ventes"], r)
