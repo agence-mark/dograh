@@ -461,7 +461,7 @@ async def _cles_de_l_organisation(organization_id: int) -> tuple[dict[str, Any],
         cles[_CLE_PAR_SERVICE] = resolue.effective.model_dump(mode="json", exclude_none=True)
         return cles, resolue.effective
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Model configuration of organization {organization_id} unreadable: {erreur!r}")
+        logger.warning(f"[.mark] Model configuration of organization {organization_id} unreadable: {type(erreur).__name__}")
         return {}, None
 
 
