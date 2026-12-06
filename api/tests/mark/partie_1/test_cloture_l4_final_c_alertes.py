@@ -50,7 +50,7 @@ async def test_les_ecritures_d_alerte_ne_touchent_pas_une_alerte_d_un_autre_site
 async def test_la_demande_vide_n_est_jamais_close_avant_d_etre_creee(resto):
     from api.db.bases_clients import apres_appel
 
-    debut = datetime(2035, 1, 1, 12, tzinfo=UTC)  # la source d'heure est réglée APRÈS l'heure réelle du serveur : son now() serait avant la création
+    debut = datetime.now(UTC).replace(microsecond=0) + timedelta(days=365)  # la source d'heure est réglée APRÈS l'heure réelle du serveur : son now() serait avant la création
     version = await resto.c.fetchval(
         "WITH ag AS (INSERT INTO mark.agent (dograh_workflow_id, nom) VALUES (1, 'x') RETURNING id) "
         "INSERT INTO mark.version_agent (agent_id, dograh_definition_id) SELECT id, 1 FROM ag RETURNING id")
