@@ -76,8 +76,8 @@ def agent_principal_de(reglages: Mapping[str, Any] | None) -> int | None:
     """L'identifiant du principal d'un spécialisé, ``None`` pour un agent seul."""
     try:
         return _entier((reglages or {}).get(CLE_AGENT_PRINCIPAL))
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans agent_principal_de : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans agent_principal_de : la valeur de repli est rendue ({type(erreur).__name__})")
         return None
 
 
@@ -86,8 +86,8 @@ def plafond_de(reglages_appel: Mapping[str, Any] | None) -> int:
     try:
         valeur = _entier((reglages_appel or {}).get(CLE_PLAFOND))
         return PLAFOND_DEFAUT if valeur is None else max(0, valeur)
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans plafond_de : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans plafond_de : la valeur de repli est rendue ({type(erreur).__name__})")
         return PLAFOND_DEFAUT
 
 
@@ -95,8 +95,8 @@ def passations_de(gathered: Mapping[str, Any] | None) -> list[dict]:
     try:
         trace = (gathered or {}).get(TRACE_PASSATIONS) or []
         return [e for e in trace if isinstance(e, dict)]
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans passations_de : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans passations_de : la valeur de repli est rendue ({type(erreur).__name__})")
         return []
 
 
@@ -115,8 +115,8 @@ def est_un_groupe(reglages_appel: Mapping[str, Any] | None) -> bool:
     try:
         r = reglages_appel or {}
         return CLE_AGENTS_SPECIALISES in r or CLE_PLAFOND in r
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans est_un_groupe : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans est_un_groupe : la valeur de repli est rendue ({type(erreur).__name__})")
         return False
 
 
@@ -141,8 +141,8 @@ def hors_du_groupe(reglages_source: Mapping[str, Any] | None, vers: int | None) 
         liste = r.get(CLE_AGENTS_SPECIALISES) or []
         ids = {_entier(i) for i in (liste if isinstance(liste, (list, tuple)) else [])}
         return vers not in ids
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans hors_du_groupe : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans hors_du_groupe : la valeur de repli est rendue ({type(erreur).__name__})")
         return False
 
 
@@ -154,8 +154,8 @@ def noter_le_porteur(gathered: Any, connecteur: str | None, workflow_id: Any) ->
     try:
         if isinstance(gathered, dict) and connecteur and workflow_id is not None:
             CONV.de(gathered).setdefault(CLE_PORTEURS, {})[str(connecteur)] = int(workflow_id)
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] écriture en échec dans noter_le_porteur : le porteur de l'action n'est pas noté")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] écriture en échec dans noter_le_porteur : le porteur de l'action n'est pas noté ({type(erreur).__name__})")
 
 
 def porteur_de_l_action_ouverte(gathered: Mapping[str, Any] | None, sauf: Any = None, parmi: Iterable[str] | None = None) -> int | None:
@@ -175,8 +175,8 @@ def porteur_de_l_action_ouverte(gathered: Mapping[str, Any] | None, sauf: Any = 
             if porteur is not None and porteur != _entier(sauf) and c.action_ouverte is not None and c.action_ouverte(fiche):
                 return int(porteur)
         return None
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans porteur_de_l_action_ouverte : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans porteur_de_l_action_ouverte : la valeur de repli est rendue ({type(erreur).__name__})")
         return None
 
 
@@ -221,7 +221,7 @@ def refus_de_passation(
                 return "meme_agent"
         return None
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[groupe] règle de passation illisible : {e!r}")
+        logger.warning(f"[groupe] règle de passation illisible : {type(e).__name__}")
         return None
 
 
@@ -232,15 +232,15 @@ def tracer_passation(gathered: dict, **entree: Any) -> dict | None:
         gathered.setdefault(TRACE_PASSATIONS, []).append(ligne)
         return ligne
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[groupe] trace de passation non écrite : {e!r}")
+        logger.warning(f"[groupe] trace de passation non écrite : {type(e).__name__}")
         return None
 
 
 def est_une_etape_de_retour(noeud: Any) -> bool:
     try:
         return bool(getattr(getattr(noeud, "data", None), MARQUEUR_RETOUR, False))
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans est_une_etape_de_retour : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans est_une_etape_de_retour : la valeur de repli est rendue ({type(erreur).__name__})")
         return False
 
 
@@ -248,8 +248,8 @@ def est_une_etape_de_retour_de_l_accueil(noeud: Any) -> bool:
     """L'étape où l'accueil reçoit l'appel quand un collègue rend la main (D1). ⛔ Ne lève jamais."""
     try:
         return bool(getattr(getattr(noeud, "data", None), MARQUEUR_ETAPE_DE_RETOUR, False))
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans est_une_etape_de_retour_de_l_accueil : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans est_une_etape_de_retour_de_l_accueil : la valeur de repli est rendue ({type(erreur).__name__})")
         return False
 
 
@@ -297,7 +297,7 @@ def etape_de_retour_du_graphe(graphe: Any) -> Any:
                 return noeud
         return None
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[groupe] étape de retour de l'accueil illisible : {e!r}")
+        logger.warning(f"[groupe] étape de retour de l'accueil illisible : {type(e).__name__}")
         return None
 
 
@@ -307,8 +307,8 @@ def fins_du_noeud(noeud: Any) -> list[dict]:
         return [
             f if isinstance(f, dict) else f.model_dump() for f in fins if f is not None
         ]
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans fins_du_noeud : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans fins_du_noeud : la valeur de repli est rendue ({type(erreur).__name__})")
         return []
 
 
@@ -342,7 +342,7 @@ def condition_tenue(champ: Any, vaut: Any, gathered: Mapping[str, Any] | None) -
             return not _vide(valeur)
         return not _vide(valeur) and _egal(valeur, vaut)
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[groupe] condition illisible : {e!r}")
+        logger.warning(f"[groupe] condition illisible : {type(e).__name__}")
         return False
 
 
@@ -365,7 +365,7 @@ def choisir_la_fin(
                 return phrase
         return None
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[groupe] phrases de fin illisibles : {e!r}")
+        logger.warning(f"[groupe] phrases de fin illisibles : {type(e).__name__}")
         return None
 
 
@@ -419,8 +419,8 @@ def finit_par_l_assistant(messages: Iterable[Any]) -> bool:
             if isinstance(message, dict) and message.get("role") != "system":
                 return message.get("role") == "assistant"
         return False
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans finit_par_l_assistant : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans finit_par_l_assistant : la valeur de repli est rendue ({type(erreur).__name__})")
         return False
 
 
@@ -443,8 +443,8 @@ def l_appelant_a_parle_en_dernier(messages: Iterable[Any]) -> bool:
                 continue
             return role == "user"
         return False
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans l_appelant_a_parle_en_dernier : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans l_appelant_a_parle_en_dernier : la valeur de repli est rendue ({type(erreur).__name__})")
         return False
 
 
@@ -471,7 +471,7 @@ def porte_reecrite_vers_le_retour(graphe: Any, node: Any, nom: str) -> Any:
             None,
         )
     except Exception as e:  # noqa: BLE001
-        logger.error(f"[porte] réécriture vers le retour illisible : {e!r}")
+        logger.error(f"[porte] réécriture vers le retour illisible : {type(e).__name__}")
         return None
 
 
@@ -491,8 +491,8 @@ def est_un_outil_de_passation(outil: Any) -> bool:
         if isinstance(definition, Mapping) and definition.get("type") == "transfer_agent":
             return True
         return getattr(outil, "category", None) == "transfer_agent"
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans est_un_outil_de_passation : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans est_un_outil_de_passation : la valeur de repli est rendue ({type(erreur).__name__})")
         return False
 
 
@@ -508,8 +508,8 @@ def demande_de(arguments: Any) -> str | None:
             return None
         texte = " ".join(brute.replace("[", "(").replace("]", ")").split())
         return texte[:LONGUEUR_MAX_DEMANDE] or None
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans demande_de : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans demande_de : la valeur de repli est rendue ({type(erreur).__name__})")
         return None
 
 
@@ -520,8 +520,8 @@ def porte_ecrite_est_une_fin(graphe: Any, nom: str) -> bool:
         from api.services.workflow.workflow_graph import transition_tool_name
 
         return any(n.is_end and transition_tool_name(n.name) == nom for n in graphe.nodes.values())
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans porte_ecrite_est_une_fin : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans porte_ecrite_est_une_fin : la valeur de repli est rendue ({type(erreur).__name__})")
         return False
 
 
@@ -540,6 +540,6 @@ def sortie_de_fin_de_l_etape(noeud: Any, graphe: Any) -> Any:
             ),
             None,
         )
-    except Exception:  # noqa: BLE001
-        logger.exception("[groupe] lecture en échec dans sortie_de_fin_de_l_etape : la valeur de repli est rendue")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[groupe] lecture en échec dans sortie_de_fin_de_l_etape : la valeur de repli est rendue ({type(erreur).__name__})")
         return None

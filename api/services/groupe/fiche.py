@@ -33,7 +33,7 @@ def champs_fusionnes(
         nouveaux = tuple(champ for champ in autre.champs if champ.nom not in connus)
         return fiche.champs + nouveaux if nouveaux else None
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[fiche] champs de l'agent appelé illisibles : {e!r}")
+        logger.warning(f"[fiche] champs de l'agent appelé illisibles : {type(e).__name__}")
         return None
 
 
@@ -70,5 +70,5 @@ def traitement_pour_agent_appele(engine: Any) -> Any:
             return lecteur_de_portes_du_moteur(engine)
         return None
     except Exception as e:  # noqa: BLE001
-        logger.error(f"[fiche] prise de notes de l'agent appelé non branchée : {e!r}")
+        logger.error(f"[fiche] prise de notes de l'agent appelé non branchée : {type(e).__name__}")
         return None

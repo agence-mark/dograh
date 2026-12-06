@@ -357,7 +357,7 @@ async def lire_agents_servis(
         return servis
     except Exception as erreur:  # noqa: BLE001 -- une lecture n'écrit rien : on dit ce qu'on sait
         logger.error(
-            f"[.mark] Agents served of organization {organization_id} unreadable: {erreur!r}"
+            f"[.mark] Agents served of organization {organization_id} unreadable: {type(erreur).__name__}"
         )
         raise
 

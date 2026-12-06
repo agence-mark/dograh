@@ -51,7 +51,7 @@ def formules_de(contexte: Mapping[str, Any] | None) -> list[str]:
             if lignes:
                 return lignes
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[filet] formules de fin illisibles, celles par défaut : {erreur!r}")
+        logger.warning(f"[filet] formules de fin illisibles, celles par défaut : {type(erreur).__name__}")
     return list(FORMULES_PAR_DEFAUT)
 
 
@@ -96,7 +96,7 @@ def porte_de_retour(noeud: Any, graphe: Any) -> Any:
             None,
         )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[filet] sortie retour illisible : {erreur!r}")
+        logger.warning(f"[filet] sortie retour illisible : {type(erreur).__name__}")
         return None
 
 
@@ -118,7 +118,7 @@ def brancher_le_filet_de_fin(engine: Any, assistant_aggregator: Any) -> None:
             try:
                 await engine.filet_de_fin(getattr(message, "content", None) or "", depart.pop("etat", None))
             except Exception as erreur:  # noqa: BLE001
-                logger.warning(f"[filet] fin d'appel non traitée : {erreur!r}")
+                logger.warning(f"[filet] fin d'appel non traitée : {type(erreur).__name__}")
 
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[filet] non branché : {erreur!r}")
+        logger.warning(f"[filet] non branché : {type(erreur).__name__}")

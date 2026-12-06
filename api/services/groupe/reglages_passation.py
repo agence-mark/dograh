@@ -185,7 +185,7 @@ def attente_de(reglages: Mapping[str, Any] | None) -> Attente:
             delai_phrase_pont_s=delai,
         )
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[attente] réglage illisible, défaut gardé : {e!r}")
+        logger.warning(f"[attente] réglage illisible, défaut gardé : {type(e).__name__}")
         return Attente()
 
 
@@ -203,5 +203,5 @@ async def chemin_du_son(attente: Attente, taux_echantillonnage: int) -> str | No
             fichier[0], fichier[1], taux_echantillonnage
         )
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[attente] son déposé illisible, sonnerie par défaut : {e!r}")
+        logger.warning(f"[attente] son déposé illisible, sonnerie par défaut : {type(e).__name__}")
         return None
