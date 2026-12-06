@@ -483,7 +483,8 @@ def _fusionner(p: dict[str, Any], ligne: dict[str, Any]) -> bool:
     if ligne.get("attente"):
         return False
     for autre in P.lignes_pretes(p):
-        if (autre["code"], autre["choix"], sorted(autre["retires"]), autre.get("note"), autre.get("poids_g")) == (ligne["code"], ligne["choix"], sorted(ligne["retires"]), ligne.get("note"), ligne.get("poids_g")):
+        if (autre["code"], autre["choix"], sorted(autre["retires"]), autre.get("note"), autre.get("poids_g"), bool(autre.get("offerte_dite"))) == (
+                ligne["code"], ligne["choix"], sorted(ligne["retires"]), ligne.get("note"), ligne.get("poids_g"), bool(ligne.get("offerte_dite"))):
             autre["quantite"] += ligne["quantite"]
             return True
     return False

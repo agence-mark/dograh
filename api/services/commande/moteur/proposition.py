@@ -315,6 +315,7 @@ def _ligne_nee_de_la_taille(p: dict[str, Any], avant: dict[str, int], prise: dic
         return None
     neuve = copy.deepcopy(prise)
     neuve["n"], neuve["quantite"] = 0, posee
+    neuve.pop("offerte_dite", None)  # la part née de la taille n'est pas offerte : seule la ligne d'avant l'était
     prise["quantite"] = int(avant[str(prise["n"])])
     p["lignes"].append(neuve)
     P.numeroter_les_lignes(p)
