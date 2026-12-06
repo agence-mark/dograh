@@ -177,18 +177,14 @@ def test_le_detecteur_voit_les_formes_interdites(tmp_path):
         'print(f"x {e}")',
         # P6a bis : les formes ratées du premier inventaire (audit du 06/12)
         'logger.error(traceback.format_exc())',
-        'trace = traceback.format_exc()
-        logger.error(f"x {trace}")',
+        'trace = traceback.format_exc()\n        logger.error(f"x {trace}")',
         'logger.opt(exception=e).error("x")',
         'logger.opt(exception=True).warning("x")',
         'logger.error(f"x {sys.exc_info()}")',
-        'info = sys.exc_info()
-        logger.error("x", extra={"i": info})',
-        'texte = getattr(e, "message", "")
-        logger.error(f"x {texte}")',
+        'info = sys.exc_info()\n        logger.error("x", extra={"i": info})',
+        'texte = getattr(e, "message", "")\n        logger.error(f"x {texte}")',
         'logger.error("x", extra={"err": str(e)})',
-        'charge = {"err": str(e)}
-        logger.error("x", extra=charge)',
+        'charge = {"err": str(e)}\n        logger.error("x", extra=charge)',
         'logger.bind(err=str(e)).error("x")',
         'logger.bind(err=e).error("x")',
     ]
