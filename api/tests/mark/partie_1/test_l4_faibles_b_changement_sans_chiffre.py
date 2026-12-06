@@ -36,3 +36,15 @@ def test_la_premiere_confirmation_sans_heure_reste_enregistree():
     p: dict = {}
     textes = porte.textes_du_code(p, Resultat("ENREGISTREE", {"mode": "sur_place", "delai_renseigne": False}), None, [], False, 0)
     assert "enregistrée" in str(textes.get("a_faire")) and "changée" not in str(textes.get("a_faire")), textes
+
+
+def test_le_changement_avec_heure_se_dit_changee_et_garde_l_heure_exigee():
+    """Décision 06/12 (coordinateur, point 3) : une commande changée vers un autre mode QUI A une heure, sans question « c'est bon ? » née dans ce tour, se dit « changée » comme
+    le mode sans heure ; l'heure reste dite et exigée (``quand``), la consigne ne dit pas « enregistrée »."""
+    p = {"enregistree": {"total": 1090}}
+    J.dire_le_fait(p, {"fait": "enregistree", "livree": False, "quand_dit": "douze heures vingt"})
+    r = Resultat("ENREGISTREE", {"mode": "emporter", "remplace": 12, "delai_renseigne": True, "quand_dit": "douze heures trente"})
+    textes = porte.textes_du_code(p, r, None, [], True, 1090)
+    a_faire = str(textes.get("a_faire"))
+    assert "changée" in a_faire and "enregistrée" not in a_faire, textes
+    assert "quand_dit" in a_faire and textes.get("chiffres_exiges") == {"quand": "douze heures trente"}, textes
