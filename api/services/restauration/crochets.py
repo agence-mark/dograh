@@ -153,8 +153,8 @@ async def _retenter(appel: memoire_de_l_appel.AppelOuvert, fiche: dict | None, a
         await asyncio.wait_for(_une_tentative(appel, fiche, appel_id), DELAI_DE_LA_RETENTE_S)
     except TimeoutError:
         logger.warning("[.mark] Cancellation retry timed out: retried at the next turn")
-    except (BaseClientIndisponible, *PANNES_DE_BASE):
-        logger.exception("[.mark] Cancellation retry: the database is unavailable, retried at the next turn")
+    except (BaseClientIndisponible, *PANNES_DE_BASE) as erreur:
+        logger.error(f"[.mark] Cancellation retry: the database is unavailable, retried at the next turn ({type(erreur).__name__})")
     if appel.retentes >= RETENTES_PAR_APPEL and _a_refaire(fiche) is not None:
         logger.warning("[.mark] Cancellation retry: no more retries in this call, the end of the call and the catch-up never send the order")
 
