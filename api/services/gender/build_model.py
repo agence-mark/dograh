@@ -160,5 +160,5 @@ if __name__ == "__main__":
         print("\n✓ Model build complete!")
 
     except Exception as e:
-        print(f"\n✗ Error building model: {e}")
+        print(f"\n✗ Error building model: {type(e).__name__}")
         raise
