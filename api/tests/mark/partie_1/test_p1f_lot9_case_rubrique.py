@@ -88,3 +88,12 @@ async def test_une_categorie_nommee_autre_ne_se_confond_pas_avec_la_valeur_ferme
     assert faits["rubriques"] == [{"nom": "Autre", "articles": ["Café"]}] and "rubrique_inconnue" not in faits
     faits = (await lire(source, sujet="carte", rubrique="autre"))["faits"]
     assert len(faits["rubriques"]) == 3 and faits["rubrique_inconnue"] is True
+
+
+@pytest.mark.parametrize("valeur", ["pate", "Pates", "PÂTE", "pâtes"])
+async def test_le_meme_mot_sans_accent_est_la_rubrique_pates(valeur):
+    """Faible L4-9 (audit 3) : l'accent n'est pas une devinette, même famille que « pizza » et « Pizzas » (coordinateur 05/12 20 h 44) : « pate » lit la rubrique « Pâtes »,
+    rien d'inconnu."""
+    source = CarteDuLot9([*[dict(a) for a in CARTE], article("Carbonara", "Pâtes", ingredients=["lardons"])])
+    faits = (await lire(source, sujet="carte", rubrique=valeur))["faits"]
+    assert faits["rubriques"] == [{"nom": "Pâtes", "articles": ["Carbonara"]}] and "rubrique_inconnue" not in faits
