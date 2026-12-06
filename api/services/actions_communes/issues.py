@@ -50,8 +50,8 @@ def poser_l_issue(ctx: Any, issue: str) -> None:
     """L'issue de l'appel, posée dans la fiche de l'appel (P6 : « commande enregistrée » n'est jamais écrasée). Une fiche ou un réglage mal formé (``_PANNES_ATTENDUES``) ne lève pas : journal."""
     try:
         poser_l_issue_de_l_appel(getattr(ctx, "fiche", None), issue, code_de_l_issue(getattr(ctx, "reglages", None), issue))
-    except _PANNES_ATTENDUES:
-        logger.exception("[.mark] l'issue de l'appel n'a pas pu être posée")
+    except _PANNES_ATTENDUES as erreur:
+        logger.error(f"[.mark] l'issue de l'appel n'a pas pu être posée ({type(erreur).__name__})")
 
 
 def issue_de_fin_d_appel(fiche_de_l_appel: Any, cle_des_codes: str, issue_d_abandon: str, commencee: Callable[[Any], bool]) -> str | None:
@@ -61,6 +61,6 @@ def issue_de_fin_d_appel(fiche_de_l_appel: Any, cle_des_codes: str, issue_d_aban
         if not isinstance(fiche_de_l_appel, dict) or fiche_de_l_appel.get("call_disposition") or not commencee(fiche_de_l_appel):
             return None
         return code_de_l_issue({REGLAGE_DES_ISSUES: fiche_de_l_appel.get(cle_des_codes)}, issue_d_abandon)
-    except _PANNES_ATTENDUES:
-        logger.exception("[.mark] l\'issue de fin d\'appel n\'a pas pu être lue sur la fiche")
+    except _PANNES_ATTENDUES as erreur:
+        logger.error(f"[.mark] l\'issue de fin d\'appel n\'a pas pu être lue sur la fiche ({type(erreur).__name__})")
         return None
