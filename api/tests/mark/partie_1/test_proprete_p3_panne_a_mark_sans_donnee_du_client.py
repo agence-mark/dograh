@@ -10,6 +10,7 @@ Exemple : Client « Léa », 0612345678, allergique à l'arachide / la caisse ne
 |---|---|
 | ``test_aucun_envoi_a_mark_ne_porte_une_donnee_du_client`` | sept chemins d'alerte « panne » : aucun envoi à .mark (``tous`` ou ``mark``) ne porte téléphone, allergie, nom, montant ni ligne ; chacun dit la panne, le numéro et « Détail au portail » |
 | ``test_le_restaurant_garde_le_courriel_complet`` | courriel au restaurant allumé : un envoi ``organisation`` avec le téléphone, un envoi ``mark`` à part |
+| ``test_le_courriel_du_restaurant_dit_l_allergie_passee_meme_absente_de_la_note`` | décision du 06/12 : les 3 envois ratés (caisse muette, accès refusé, erreur de .mark) disent au restaurant l'allergie passée, même absente de la note ; .mark ne la lit pas |
 | ``test_inventaire_aucun_envoi_a_mark_hors_de_la_porte`` | le code ne pose la portée d'un secours qu'à un endroit ; les envois directs à ``notifier(…, portee=…)`` sont listés |
 """
 
@@ -131,6 +132,23 @@ async def test_le_restaurant_garde_le_courriel_complet(essai_de, monkeypatch):
     restaurant, mark = canaux.courriels
     assert "612345678" in restaurant[2] and ALLERGIE in restaurant[2], restaurant
     assert "612345678" not in mark[2] and ALLERGIE not in mark[2], mark
+
+
+@pytest.mark.parametrize("raison", ["la caisse ne répond pas", "la caisse refuse notre accès", "erreur de .mark, pas de la caisse"])
+async def test_le_courriel_du_restaurant_dit_l_allergie_passee_meme_absente_de_la_note(essai_de, monkeypatch, raison):
+    """Décision du coordinateur du 06/12 (sécurité d'abord, DS-2 / INV-12) : « la caisse ne répond pas » (et les deux autres envois ratés, dont le texte joint la commande) : l'allergie
+    passée à ``alerter(allergie=...)`` est dite au restaurant même si la note de la commande ne l'écrit pas. Exemple : Léa dit « arachide » au téléphone, la note est vide, la caisse
+    est muette : le courriel du restaurant dit « Allergie dite : arachide » ; .mark, lui, ne la lit pas."""
+    e, numero = await _enregistree(essai_de)
+    commande = await EC.commande_complete(e.monde.c, e.monde.a, numero)
+    assert ALLERGIE not in str(commande.get("note") or "").lower(), commande.get("note")  # la note n'écrit pas l'allergie : seul l'argument la porte
+    canaux = _Canaux(monkeypatch)
+    await ecrire_les_reglages(e.monde.c, e.monde.a, {"reglage": {"courriel_au_restaurant": True}}, "essai")
+    await EC.alerter(e.monde.c, ORGANISATION, e.monde.a, numero, canaux.secours, raison, allergie=ALLERGIE)
+    restaurant = [c for c in canaux.courriels if c[0] == "organisation"]
+    assert len(restaurant) == 1, canaux.courriels
+    assert f"Allergie dite : {ALLERGIE}" in restaurant[0][2], restaurant[0]
+    assert not any(ALLERGIE in c[1] + c[2] for c in canaux.a_mark()), canaux.a_mark()
 
 
 def test_inventaire_aucun_envoi_a_mark_hors_de_la_porte():
