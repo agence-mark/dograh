@@ -8,7 +8,6 @@ message ni les arguments. Il protège aussi le code de l'amont (``workflow/``, `
 
 from __future__ import annotations
 
-import asyncio
 from types import SimpleNamespace
 
 import loguru
@@ -74,6 +73,7 @@ def test_le_contexte_est_suivi_type_seul_et_cadres():
 def test_le_journal_loguru_garde_la_pile_d_un_journal_de_l_amont():
     """``api/services/workflow/answer_handling.py`` (amont, non touché) écrit ``logger.exception`` : la pile sort, le message non."""
     from api.services.workflow.answer_handling import _speak
+    from api.tests.mark.boucle_isolee import executer_sans_toucher_la_boucle_courante
 
     async def _queue_speech(**_):
         _la_base_refuse()
@@ -84,7 +84,7 @@ def test_le_journal_loguru_garde_la_pile_d_un_journal_de_l_amont():
     identifiant = loguru.logger.add(lambda m: lignes.append(str(m)), level="ERROR", format="{message}", filter=lambda r: r["name"].endswith("answer_handling"))
     try:
         loguru.logger.configure(patcher=enrich_log_record)
-        asyncio.run(_speak(engine, message))
+        executer_sans_toucher_la_boucle_courante(_speak(engine, message))
     finally:
         loguru.logger.remove(identifiant)
         loguru.logger.configure(patcher=lambda r: None)

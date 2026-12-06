@@ -41,7 +41,7 @@ ENVOIS_A_MARK = {
     ("apres_appel/taches.py", "nuit_d_une_base"),  # panne : purge de nuit
     ("conservation_appels/purge.py", "conservation_de_nuit"),  # panne : purge de conservation
     ("panne/gardien.py", "_alerter"),  # panne : appel à rappeler
-    ("panne/rattrapage.py", "rattraper"),  # panne : appels perdus
+    ("panne/rattrapage.py", "_prevenir_des_appels_perdus"),  # panne : appels perdus
     ("alertes_agent/service.py", "dire_par_mail"),  # alerte qualité de l'agent : .mark seul
     ("alertes_agent/planifie.py", "_prevenir_par_mail"),  # régression de la suite de tests : le réglage ``prevenir`` de l'organisation (aucune donnée de client)
     ("restauration/caisse/envoi_caisse.py", "secours_par_defaut"),  # la porte du secours de la caisse
