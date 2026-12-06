@@ -69,3 +69,44 @@ def test_la_demi_heure_redite_passe_dans_les_deux_ordres_avec_un_delai_de_trente
 def test_la_demi_heure_redite_ne_se_compare_qu_au_delai_pas_au_total(phrase):
     faits = {"delai_minutes": 45, "pieces": 30}
     assert chiffre_dans_la_phrase(phrase, faits=faits), phrase
+
+
+# --- Agent 13 (06/12) : une durée dite plus tôt compte, sauf nouveau sujet entre elle et le nombre ---
+@pytest.mark.parametrize("phrase", [
+    "Comptez trente minutes, voire quarante si ça bouchonne.",
+    "Comptez trente minutes environ, quarante si ça bouchonne.",
+    "Il faut compter, disons, vingt si ça roule.",
+    "Comptez trente minutes, ou quarante si ça bouchonne.",
+    "Comptez trente minutes, sinon quarante si ça bouchonne.",
+    "Comptez trente minutes, mettons quarante si ça bouchonne.",
+    "Comptez trente minutes, et même quarante si ça bouchonne.",
+    "Comptez trente minutes, jusqu'à quarante si ça bouchonne.",
+])
+def test_une_duree_dite_plus_tot_compte_malgre_les_petits_mots(phrase):
+    assert chiffre_dans_la_phrase(phrase, faits=FAITS_30), phrase
+
+
+@pytest.mark.parametrize("phrase", [
+    "Comptez trente minutes, je vous en mets deux si vous voulez.",
+    "Je vous en mets deux si vous voulez.",
+    "Deux pizzas, trente minutes, c'est noté.",
+    "Comptez trente minutes, on vous en met deux si vous voulez.",
+])
+def test_un_nouveau_sujet_coupe_la_duree(phrase):
+    assert not chiffre_dans_la_phrase(phrase, faits=FAITS_30), phrase
+
+
+def _menu(n: int, nom: str, offerte: bool) -> dict:
+    return {"n": n, "nom": nom, "choix": [], **({"offerte_dite": True} if offerte else {})}
+
+
+async def test_cadeau_dans_le_nom_vise_la_ligne_de_ce_nom():
+    p = {"lignes": [_menu(1, "Menu cadeau", False), _menu(2, "Menu enfant", True)]}
+    ligne, refus = await articles._trouver_la_ligne(p, "menu cadeau")
+    assert refus is None and ligne["n"] == 1, refus and (refus.statut, refus.faits)
+
+
+async def test_deux_lignes_au_nom_cadeau_sont_ambigues():
+    p = {"lignes": [_menu(1, "Menu cadeau", False), _menu(2, "Menu cadeau", False)]}
+    _, refus = await articles._trouver_la_ligne(p, "menu cadeau")
+    assert refus is not None and refus.statut == "AMBIGU", refus and refus.statut
