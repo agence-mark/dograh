@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-from api.db.bases_clients import restauration_en_plus as EN_PLUS
 from api.services.commande.etat_pour_le_modele import texte as etat_du_modele
 from api.services.mots_dits import montant_en_lettres
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
