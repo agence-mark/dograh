@@ -38,7 +38,7 @@ async def test_un_refus_definitif_de_hubrise_previent_le_restaurant_au_premier_e
     secours = Secours()
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=_transport(code), secours=secours)
     assert (await _etat(cas.base_a, numero))["statut"] == "echec"  # avant : « envoyee », réessayée cinq fois
-    assert len(secours.messages) == 1 and "C7" in secours.messages[0][1]
+    assert len(secours.messages) == 1 and "Commande C7." in secours.messages[0][2]  # P3 (§ 2a, Q-N1) : courriel de .mark seul, court : le numéro est dans le texte, plus dans le sujet
 
 
 async def test_une_panne_de_hubrise_reste_une_panne_reessayee_sans_deranger_personne(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
@@ -77,7 +77,7 @@ async def test_un_acces_retire_entre_le_premier_envoi_et_le_renvoi_previent_tout
     assert (await _etat(cas.base_a, numero))["statut"] == "envoyee" and secours.messages == []
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=_transport(code), secours=secours)
     assert (await _etat(cas.base_a, numero))["statut"] == "echec"
-    assert len(secours.messages) == 1 and "C7" in secours.messages[0][1]
+    assert len(secours.messages) == 1 and "Commande C7." in secours.messages[0][2]  # P3 (§ 2a, Q-N1) : courriel de .mark seul, court : le numéro est dans le texte, plus dans le sujet
 
 
 async def test_un_404_sur_une_commande_precise_ne_rompt_pas_la_liaison(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):

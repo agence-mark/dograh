@@ -43,7 +43,7 @@ async def test_une_heure_promise_proche_et_une_caisse_muette_previennent_le_rest
     with remplacer(cas.base_a, MIDI):
         await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse.transport, secours=secours)
     assert (await _etat(cas.base_a, numero))["statut"] == "echec"  # avant : encore « envoyee », personne prévenu avant le cinquième essai
-    assert len(secours.messages) == 1 and "C7" in secours.messages[0][1]
+    assert len(secours.messages) == 1 and "Commande C7." in secours.messages[0][2]  # P3 (§ 2a, Q-N1) : courriel de .mark seul, court : le numéro est dans le texte, plus dans le sujet
     with remplacer(cas.base_a, MIDI + timedelta(minutes=3)):  # rejoué : plus d'envoi, plus d'alerte
         await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse.transport, secours=secours)
     assert len(secours.messages) == 1
