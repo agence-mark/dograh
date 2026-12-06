@@ -95,7 +95,6 @@ async def rattraper(organization_id: int, maintenant: datetime | None = None) ->
     from api.db.bases_clients import apres_appel as sql
     from api.db.bases_clients import traces
     from api.db.bases_clients.connexion import BaseClientIndisponible, connecter
-    from api.services.apres_appel.notification import notifier, texte_court_de_panne
     from api.services.base_client.rattachement import nom_de_la_base
 
     from api.services.panne.routes import lire_reglages
@@ -179,22 +178,23 @@ async def rattraper(organization_id: int, maintenant: datetime | None = None) ->
             await connexion.close()
     nouveaux = [a for a in nouveaux if await _premiere_alerte(organization_id, a, reglages.rattrapage_fenetre_h)]
     if nouveaux:
-        lignes = [
-            f"{len(nouveaux)} appel(s) perdu(s) pendant une panne, à rappeler :"
-        ] + [
-            f"- {a.get('from') or 'numéro masqué'} le {(_date(a.get('start_time')) or maintenant).strftime('%d/%m à %H:%M')} (vers {a.get('to')})"
-            for a in nouveaux
-        ]
-        # Q-N1 (P3 ter) : une panne de notre infrastructure part au restaurant (il rappelle : les numéros) ET à .mark (texte court, sans donnée du client)
-        await notifier(
-            organization_id,
-            "Appels perdus pendant une panne, à rappeler",
-            "\n".join(lignes),
-            portee="organisation",
-        )
-        sujet_court, texte_court = texte_court_de_panne("appels_perdus", organization_id)
-        await notifier(organization_id, sujet_court, texte_court, portee="mark")
+        await _prevenir_des_appels_perdus(organization_id, nouveaux, maintenant)
     return bilan
+
+
+async def _prevenir_des_appels_perdus(organization_id: int, nouveaux: list[dict], maintenant: datetime) -> None:
+    """Q-N1 (P3 ter) : une panne de notre infrastructure part au restaurant (il rappelle : les numéros) ET à .mark (texte court, sans donnée du client). Sortie de ``rattraper`` pour qu'elle ne grossisse pas."""
+    from api.services.apres_appel.notification import notifier, texte_court_de_panne
+
+    lignes = [
+        f"{len(nouveaux)} appel(s) perdu(s) pendant une panne, à rappeler :"
+    ] + [
+        f"- {a.get('from') or 'numéro masqué'} le {(_date(a.get('start_time')) or maintenant).strftime('%d/%m à %H:%M')} (vers {a.get('to')})"
+        for a in nouveaux
+    ]
+    await notifier(organization_id, "Appels perdus pendant une panne, à rappeler", "\n".join(lignes), portee="organisation")
+    sujet_court, texte_court = texte_court_de_panne("appels_perdus", organization_id)
+    await notifier(organization_id, sujet_court, texte_court, portee="mark")
 
 
 async def rattrapage_horaire(_ctx=None) -> dict[int, dict]:
