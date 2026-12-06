@@ -50,7 +50,8 @@ from api.services.reservation import etat_pour_le_modele, moteur
 from api.services.reservation.moteur import en_plus_sans_valeur, jour_de, seconde_reservation_refusee, vers_e164
 from api.services.reservation import source as registre_des_sources
 from api.services.actions_communes.transfert import etat_du_transfert
-from api.services.reservation.lire import A_FAIRE_DE_LA_DEMANDE_A_RAPPELER, a_faire_du_refus, lire
+from api.services.actions_communes import consignes_du_metier as consignes
+from api.services.reservation.lire import a_faire_du_refus, lire
 from api.services.actions_communes import du as DU
 from api.services.reservation.phrases_du_manque import valeur_du_manque
 from api.services.restauration.mesures import mesures as mesures_du_module
@@ -674,7 +675,7 @@ def _refus_du_metier(ctx: Any, dernier: Resultat | None) -> tuple[list[dict], bo
         a_faire = str((dernier.faits or {}).get("a_faire") or a_faire_du_refus(dernier.faits) or defaut)
         if raison == "grand_groupe_sans_place" and _rappel_apres_le_transfert_rate(ctx, ctx.etat):
             # Troisième audit des suites V-7 (03/12 14 h 37) : la demande à rappeler est écrite ici, AVANT l'enveloppe : le refus visible et le haut disent la même consigne (une seule par retour)
-            a_faire, transmise = A_FAIRE_DE_LA_DEMANDE_A_RAPPELER, True
+            a_faire, transmise = consignes.consigne(consignes.A_FAIRE_DE_LA_DEMANDE_A_RAPPELER), True
         metier.append({"raison": raison, "cases": [], "a_faire": a_faire})
     return metier, transmise
 
@@ -764,7 +765,7 @@ def _lecture_apres_le_transfert_rate(retour: dict[str, Any], e: dict[str, Any], 
     """Une lecture des places, pas de place pour le grand groupe dont le transfert d'abord a raté : la même demande à rappeler que la fiche (``_refus_du_metier``), et sa consigne seule. Tout autre
     retour de lecture passe tel quel (troisième audit des suites V-7, 03/12 14 h 37 : aucune reprise annoncée)."""
     if retour.get("raison") == "grand_groupe_sans_place" and _rappel_apres_le_transfert_rate(ctx, e):
-        return {**retour, "a_faire": A_FAIRE_DE_LA_DEMANDE_A_RAPPELER}
+        return {**retour, "a_faire": consignes.consigne(consignes.A_FAIRE_DE_LA_DEMANDE_A_RAPPELER)}
     return retour
 
 

@@ -7,7 +7,10 @@ from types import SimpleNamespace
 
 from api.services.apres_appel.rappels import CLE_RAPPEL
 from api.services.groupe import passations as PASSATIONS
-from api.services.reservation.lire import A_FAIRE_SANS_PLACE_SANS_TRANSFERT
+from api.services.actions_communes.consignes_du_metier import A_FAIRE_SANS_PLACE_SANS_TRANSFERT as CLE_SANS_PLACE_SANS_TRANSFERT
+from api.services.restauration.consignes_des_appels import TEXTES as TEXTES_DU_METIER
+
+A_FAIRE_SANS_PLACE_SANS_TRANSFERT = TEXTES_DU_METIER[CLE_SANS_PLACE_SANS_TRANSFERT]  # R-EV5 : le texte vit au module restauration, inchangé
 from api.services.service_client import action as service
 from api.tests.mark import test_base_client as _BASE
 from api.tests.mark import test_restauration_reservation as _RESA
