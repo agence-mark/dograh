@@ -24,7 +24,7 @@ MODULE = "restauration"
 
 
 async def purger(connexion: asyncpg.Connection, avant: datetime) -> dict:
-    """Le bilan : ``{commandes, reservations, messages, journal, clients, compteurs, recapitulatif}`` (lignes effacées ;
+    """Le bilan : ``{alertes, commandes, reservations, messages, journal, clients, compteurs, recapitulatif}`` (lignes effacées ;
     ``recapitulatif`` : lignes de récapitulatif écrites ou complétées)."""
     if avant.tzinfo is None:
         raise ValueError("``avant`` doit être aware.")
@@ -91,7 +91,7 @@ async def purger(connexion: asyncpg.Connection, avant: datetime) -> dict:
             avant,
         )
         reservations = await connexion.fetchval("WITH d AS (DELETE FROM mark.resto_reservation WHERE debut < $1 RETURNING 1) SELECT count(*) FROM d", avant)
-        # 3. Le reste du détail.
+        alertes = await _alertes_sans_commande(connexion, avant)  # 3. Le reste du détail, dont les alertes sans commande (téléphone du client)
         messages = await connexion.fetchval("WITH d AS (DELETE FROM mark.resto_message_recu WHERE recu_le < $1 RETURNING 1) SELECT count(*) FROM d", avant)
         journal = await connexion.fetchval(
             "WITH d AS (DELETE FROM mark.resto_journal WHERE le < $1 AND objet = ANY($2::text[]) RETURNING 1) SELECT count(*) FROM d",
@@ -120,8 +120,14 @@ async def purger(connexion: asyncpg.Connection, avant: datetime) -> dict:
         )
     return {
         "commandes": commandes, "reservations": reservations, "messages": messages, "journal": journal,
-        "clients": clients, "compteurs": compteurs, "recapitulatif": int(recap_commandes.split()[-1]),
+        "clients": clients, "compteurs": compteurs, "alertes": alertes, "recapitulatif": int(recap_commandes.split()[-1]),
     }
+
+
+async def _alertes_sans_commande(connexion: asyncpg.Connection, avant: datetime) -> int:
+    """Conservation de 30 jours : une alerte sans commande porte le téléphone du client et un détail ; elle part, site par site, comme le reste. Celles qui ont une commande partent avec elle."""
+    return await connexion.fetchval(
+        "WITH d AS (DELETE FROM mark.resto_alerte a USING mark.site s WHERE s.id = a.site_id AND a.numero IS NULL AND a.le < $1 RETURNING 1) SELECT count(*) FROM d", avant)
 
 
 async def agents_du_module(connexion: asyncpg.Connection) -> list[int]:

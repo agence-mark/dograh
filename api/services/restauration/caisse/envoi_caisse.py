@@ -615,7 +615,7 @@ async def alerter_sans_commande(
         with portee_du_secours(raison in RAISONS_DE_PANNE_DE_MARK):
             courriel_parti = await sans_lever(secours(organization_id, sujet, texte), f"The rescue message ({raison})")
         if connexion is not None:
-            await noter_le_courriel(connexion, alerte_id, courriel_parti)
+            await noter_le_courriel(connexion, etablissement_id, alerte_id, courriel_parti)
     return alerte_id is not None or sms_parti or courriel_parti
 
 
@@ -659,7 +659,7 @@ async def au_portail(connexion, etablissement_id: int, numero: str | None, raiso
             alerte_id = await liaison_db.ecrire_l_alerte_au_portail(connexion, etablissement_id, numero, code, appel_id=appel_id, allergie=allergie, telephone=telephone,
                                                                    detail=detail or reste)
             if alerte_id is not None and allergie and code != RAISON_ALLERGIE_NON_TRANSMISE:
-                await _reunir_l_allergie_au_portail(connexion, alerte_id, allergie)
+                await _reunir_l_allergie_au_portail(connexion, etablissement_id, alerte_id, allergie)
             return alerte_id
     except PANNES_DE_BASE as erreur:  # dire une alerte ne doit pas en faire une panne ; les autres canaux partent, allumés ou non (décision du 04/12 08 h 49)
         logger.error(f"[.mark] Order {numero}: writing the alert ({code}) to the portal failed, the database failed: {type(erreur).__name__}")
@@ -669,21 +669,21 @@ async def au_portail(connexion, etablissement_id: int, numero: str | None, raiso
         return None
 
 
-async def _reunir_l_allergie_au_portail(connexion, alerte_id: int, allergie: str) -> None:
+async def _reunir_l_allergie_au_portail(connexion, etablissement_id: int, alerte_id: int, allergie: str) -> None:
     """F41 (faibles du lot 3 ; DS-2, INV-12) : la ligne déjà écrite (même cause) garde son allergie ET reçoit la nouvelle (``reunir_les_allergies`` : jamais l'une à la place de l'autre,
     jamais un élément redit). ``allergie_non_transmise`` n'y passe jamais : son allergie est celle de sa marque (DS-3, dans sa clé)."""
-    deja = await liaison_db.allergie_de_l_alerte_au_portail(connexion, alerte_id)
+    deja = await liaison_db.allergie_de_l_alerte_au_portail(connexion, etablissement_id, alerte_id)
     reunie = reunir_les_allergies(allergie, deja)
     if reunie and reunie != deja:
-        await liaison_db.poser_l_allergie_de_l_alerte_au_portail(connexion, alerte_id, reunie)
+        await liaison_db.poser_l_allergie_de_l_alerte_au_portail(connexion, etablissement_id, alerte_id, reunie)
 
 
-async def noter_le_courriel(connexion, alerte_id: int | None, parti: bool) -> None:
+async def noter_le_courriel(connexion, etablissement_id: int, alerte_id: int | None, parti: bool) -> None:
     """A-1 (décision du 03/12) : l'état du courriel de l'alerte, lisible au portail. Ne lève jamais."""
     if alerte_id is None:
         return
     try:
-        await liaison_db.noter_le_courriel_de_l_alerte(connexion, alerte_id, parti)
+        await liaison_db.noter_le_courriel_de_l_alerte(connexion, etablissement_id, alerte_id, parti)
     except Exception as erreur:  # noqa: BLE001
         logger.error(f"[.mark] Alert {alerte_id}: noting its email failed: {type(erreur).__name__}")
 
@@ -703,7 +703,7 @@ async def courriel_de_l_alerte(connexion, etablissement_id: int, organization_id
     with portee_du_secours(panne, au_restaurant=au_restaurant):
         parti = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), quoi)
     if au_restaurant:
-        await noter_le_courriel(connexion, alerte_id, parti)
+        await noter_le_courriel(connexion, etablissement_id, alerte_id, parti)
     return parti
 
 

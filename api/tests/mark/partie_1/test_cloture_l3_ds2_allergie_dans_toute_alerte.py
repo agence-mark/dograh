@@ -100,7 +100,7 @@ def _portail(monkeypatch) -> list[dict[str, Any]]:
         vus.append({"raison": raison, **plus})
         return len(vus)
 
-    async def allergie_ecrite(_c, alerte_id):
+    async def allergie_ecrite(_c, _etablissement, alerte_id):
         return vus[alerte_id - 1].get("allergie")
 
     monkeypatch.setattr(EC, "au_portail", _VRAI_AU_PORTAIL)

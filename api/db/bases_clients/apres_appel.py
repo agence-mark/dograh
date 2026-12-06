@@ -15,6 +15,9 @@ from typing import Any
 
 import asyncpg
 
+from api.db.bases_clients.connexion import nom_de_la_base
+from api.db.bases_clients.horloge import horloge
+
 
 async def recevoir_appel(connexion: asyncpg.Connection, envoi: dict) -> dict:
     """``{appel_id, demande_id, contact_id, doublon, autre_demande_ouverte_id}``."""
@@ -73,9 +76,10 @@ async def demande_vide_de_l_appel(connexion: asyncpg.Connection, appel_id: int) 
         if deja:
             return deja
         demande_id = await connexion.fetchval(
-            "INSERT INTO mark.demande (site_id, type, statut, priorite, creee_le, close_le) VALUES ($1, 'autre', 'close', 2, $2, now()) RETURNING id",
+            "INSERT INTO mark.demande (site_id, type, statut, priorite, creee_le, close_le) VALUES ($1, 'autre', 'close', 2, $2, $3) RETURNING id",
             appel["site_id"],
             appel["debut"],
+            max(appel["debut"], horloge(nom_de_la_base(connexion)).maintenant()),  # l'heure de la source d'heure, jamais avant la création
         )
         await connexion.execute("INSERT INTO mark.appel_demande (appel_id, ordre, demande_id) VALUES ($1, 1, $2)", appel_id, demande_id)
         return demande_id
