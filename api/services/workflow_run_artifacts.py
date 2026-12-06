@@ -39,7 +39,7 @@ async def _upload_bytes(
         )
         return False
     except Exception as e:
-        logger.error(f"Error uploading {label} for workflow {workflow_run_id}: {e}")
+        logger.error(f"Error uploading {label} for workflow {workflow_run_id}: {type(e).__name__}")
         return False
 
 
