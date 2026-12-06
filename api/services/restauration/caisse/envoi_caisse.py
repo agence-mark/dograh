@@ -218,7 +218,8 @@ def texte_du_secours(commande: dict | None, raison: str, detail: str = "", telep
         court, _ = identite_de_la_commande(commande)
         corps = (
             f"La commande {court} n'a pas pu être transmise à la caisse ({raison}). Elle est enregistrée ; il faut la saisir à la main.\n"
-            f"Order {court} could not be sent to the till ({raison}). It is saved; please enter it by hand.\n\n{_fiche_de_la_commande(commande)}"
+            f"Order {court} could not be sent to the till ({raison}). It is saved; please enter it by hand.\n"
+            f"{ligne_d_allergie(allergie)}\n{_fiche_de_la_commande(commande)}"  # DS-2 (décision du 06/12, sécurité d'abord) : l'allergie donnée est dite même si la note ne l'écrit pas ; sans allergie, texte d'avant, à l'octet
         )
         if commande.get("modification"):  # 10B-c : une neuve qui en remplace une déjà partie ; le restaurant corrige l'ancienne
             corps = f"{LIGNE_REMPLACE.format(court=commande['modification']['remplace'])}\n{corps}"
