@@ -92,3 +92,27 @@ def test_le_journal_loguru_garde_la_pile_d_un_journal_de_l_amont():
     assert "Answer-handling speech failed" in texte, texte
     assert "answer_handling.py" in texte and "_speak" in texte and "_la_base_refuse" in texte and "ValueError" in texte, texte
     _rien_de_prive(texte)
+
+
+def _groupe():
+    def _premiere():
+        raise ValueError(MESSAGE_PRIVE)
+
+    def _seconde():
+        raise KeyError(MESSAGE_PRIVE)
+
+    erreurs = []
+    for fonction in (_premiere, _seconde):
+        try:
+            fonction()
+        except Exception as erreur:
+            erreurs.append(erreur)
+    raise ExceptionGroup(MESSAGE_PRIVE, erreurs)
+
+
+def test_les_sous_erreurs_d_un_groupe_gardent_type_et_cadres_sans_le_message():
+    """Un ``ExceptionGroup`` (``asyncio.TaskGroup``, ``gather``) porte ses vraies erreurs dans ``.exceptions`` : chacune sort avec son type et ses lignes."""
+    texte = _texte(_groupe)
+    for attendu in ("ExceptionGroup", "ValueError", "KeyError", "_premiere", "_seconde", "raise ValueError(MESSAGE_PRIVE)", "raise KeyError(MESSAGE_PRIVE)"):
+        assert attendu in texte, (attendu, texte)
+    _rien_de_prive(texte)
