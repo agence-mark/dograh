@@ -180,7 +180,7 @@ def _fiche_allergie() -> dict:
 
 @pytest.mark.asyncio
 async def test_une_erreur_de_code_alerte_et_se_journalise_a_part(monkeypatch):
-    """F37 : une erreur de NOTRE code (pas la base) sur le chemin de l'allergie : la même alerte part (restaurant et .mark, une fois : rien de perdu), mais le journal dit
+    """F37 : une erreur de NOTRE code (pas la base) sur le chemin de l'allergie : la même alerte part (restaurant, puis .mark par un envoi court, une fois : rien de perdu), mais le journal dit
     « erreur de code », jamais « base illisible »."""
     async def bogue(*_a, **_k):
         raise KeyError("champ")
@@ -192,7 +192,8 @@ async def test_une_erreur_de_code_alerte_et_se_journalise_a_part(monkeypatch):
         await DNR.alerter_la_demande_non_reglee(7, "appel-1", _fiche_allergie())
     finally:
         logger.remove(puits)
-    assert [(o, p) for o, p, _ in appels] == [(7, "tous")], appels
+    assert [(o, p) for o, p, _ in appels] == [(7, "organisation"), (7, "mark")], appels  # P3 (lot propreté, note du 04/12 § 2a, Q-N1 ; décision d'Evan du 05/12) : le restaurant lit son courriel complet, .mark un envoi court à part
+    assert "noix" not in appels[1][2] and "+33611111111" not in appels[1][2], appels  # .mark ne reçoit ni l'allergie ni le téléphone
     assert any("code error" in ligne for ligne in lignes), lignes
     assert not any("database failed" in ligne for ligne in lignes), lignes
 
@@ -209,7 +210,8 @@ async def test_une_panne_de_base_reste_base_illisible(monkeypatch):
         await DNR.alerter_la_demande_non_reglee(7, "appel-1", _fiche_allergie())
     finally:
         logger.remove(puits)
-    assert [(o, p) for o, p, _ in appels] == [(7, "tous")], appels
+    assert [(o, p) for o, p, _ in appels] == [(7, "organisation"), (7, "mark")], appels  # P3 (lot propreté, note du 04/12 § 2a, Q-N1 ; décision d'Evan du 05/12) : le restaurant lit son courriel complet, .mark un envoi court à part
+    assert "noix" not in appels[1][2] and "+33611111111" not in appels[1][2], appels  # .mark ne reçoit ni l'allergie ni le téléphone
     assert any("database failed" in ligne for ligne in lignes) and not any("code error" in ligne for ligne in lignes), lignes
 
 

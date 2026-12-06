@@ -72,7 +72,7 @@ async def test_base_qui_leve_a_la_lecture_des_sites_previent_le_restaurant_et_ma
     monkeypatch.setattr(DNR.liaison_db, "ids_des_sites", _tombe)
     await DNR.alerter_la_demande_non_reglee(7, "appel-1", _fiche_allergie())
     await DNR.alerter_la_demande_non_reglee(7, "appel-1", _fiche_allergie())  # la fin rejouée
-    assert appels == [(7, "tous")], appels
+    assert appels == [(7, "organisation"), (7, "mark")], appels  # P3 (lot propreté, note du 04/12 § 2a, Q-N1 ; décision d'Evan du 05/12) : le restaurant (courriel complet) puis .mark (envoi court), une fois chacun
 
 
 @pytest.mark.asyncio
@@ -94,4 +94,4 @@ async def test_base_qui_leve_a_la_pose_de_la_marque_previent_le_restaurant_et_ma
     monkeypatch.setattr(DNR.liaison_db, "marquer_l_allergie_alertee", _tombe)
     await DNR.alerter_la_demande_non_reglee(7, "appel-1", _fiche_allergie())
     await DNR.alerter_la_demande_non_reglee(7, "appel-1", _fiche_allergie())
-    assert appels == [(7, "tous")], appels
+    assert appels == [(7, "organisation"), (7, "mark")], appels  # P3 (lot propreté, note du 04/12 § 2a, Q-N1 ; décision d'Evan du 05/12) : le restaurant (courriel complet) puis .mark (envoi court), une fois chacun
