@@ -229,19 +229,19 @@ async def _courir(org: int, fil_id: int, ctx: Contexte, message: str, cerveau: C
             await _sauver(org, fil_id, conv, reglages, ctx.workflow_id)
             await noter(fil_id, {"type": "fin", "raison": "arret"})
             await db_client.modifier_fil(org, fil_id, etat="arretee")
-        except Exception:  # noqa: BLE001
-            logger.exception(f"[builder] fil {fil_id}: l'arrêt n'a pas pu être enregistré")
+        except Exception as erreur_journal:  # noqa: BLE001
+            logger.error(f"[builder] fil {fil_id}: l'arrêt n'a pas pu être enregistré ({type(erreur_journal).__name__})")
         raise
     except Exception as erreur:  # noqa: BLE001 -- une panne ne laisse jamais la conversation « en cours »
-        logger.exception(f"[builder] fil {fil_id}: panne du travail de fond")
+        logger.error(f"[builder] fil {fil_id}: panne du travail de fond ({type(erreur).__name__})")
         reparer(conv)
         try:
             await _sauver(org, fil_id, conv, reglages, ctx.workflow_id)
             await noter(fil_id, {"type": "erreur", "code": "panne", "message": f"The builder stopped: {type(erreur).__name__}."})
             await noter(fil_id, {"type": "fin", "raison": "erreur"})
             await db_client.modifier_fil(org, fil_id, etat="erreur")
-        except Exception:  # noqa: BLE001
-            logger.exception(f"[builder] fil {fil_id}: la panne n'a pas pu être enregistrée")
+        except Exception as erreur_journal:  # noqa: BLE001
+            logger.error(f"[builder] fil {fil_id}: la panne n'a pas pu être enregistrée ({type(erreur_journal).__name__})")
     else:
         await db_client.modifier_fil(org, fil_id, etat=etat)
     finally:
