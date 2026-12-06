@@ -157,6 +157,11 @@ A_FAIRE_DE_LA_CONFIRMATION_SANS_HEURE = (
     "dis-lui avec tes mots que sa commande est enregistrée, sans prix, sans numéro de téléphone et sans question : "
     "le code dit le numéro noté s'il y en a un, le rendu de monnaie et la question juste après ta phrase"
 )
+# Faible L4-5 (audit 2) : une commande changée vers un mode sans chiffre, sans question « c'est bon ? » née dans ce tour : elle est CHANGÉE, pas « enregistrée » (la consigne de la première confirmation)
+A_FAIRE_DU_CHANGEMENT_SANS_HEURE = (
+    "dis-lui avec tes mots que sa commande est changée, sans prix, sans numéro de téléphone et sans question : "
+    "le code dit le numéro noté s'il y en a un, le rendu de monnaie et la question juste après ta phrase"
+)
 A_FAIRE_DU_CHANGEMENT = (  # C6 n° 6 : le modèle dit que la commande enregistrée est changée ; le nouveau total et la question sont dits par le code juste après sa phrase
     "dis-lui avec tes mots que sa commande est changée, sans prix et sans question : le code dit le nouveau total et la question juste après ta phrase"
 )
@@ -352,6 +357,8 @@ def textes_du_code(p: dict[str, Any], dernier: Resultat | None, nee: dict[str, A
             # Faible 3 (famille, V-6) : la nouvelle heure est vide (mode sans chiffre) : la question « c'est bon ? » se pose sans demander l'heure
             textes_du_changement = _a_relire(_textes_de_la_confirmation(p, dernier, question_apres, None if relu else phrase_du_rendu, phrase_du_numero, phrase_de_confirmation), relu,
                                              A_FAIRE_DE_L_HEURE_CHANGEE_A_RELIRE if (dernier.faits or {}).get("quand_dit") else A_FAIRE_DU_CHANGEMENT_A_RELIRE)
+            if not relu and not (dernier.faits or {}).get("quand_dit"):
+                textes_du_changement = {**textes_du_changement, "a_faire": A_FAIRE_DU_CHANGEMENT_SANS_HEURE}  # la commande est changée, pas « enregistrée »
         return _avec_l_adresse(_avec_le_nouveau_numero(textes_du_changement, phrase_du_numero_de_commande), dernier)
     if enregistree and not deja_enregistree:
         return _textes_de_la_confirmation(p, dernier, question_apres, phrase_du_rendu, phrase_du_numero, phrase_de_confirmation)
