@@ -68,7 +68,7 @@ def _adresse_de(valeur, source: str) -> AdresseEtablissement | None:
     try:
         return AdresseEtablissement.model_validate(valeur)
     except ValidationError as erreur:
-        logger.warning(f"[.mark] {source} business address ignored, invalid: {erreur}")
+        logger.warning(f"[.mark] {source} business address ignored, invalid: {type(erreur).__name__}")
         return None
 
 
@@ -87,7 +87,7 @@ def resoudre_adresse(
             return None
         return _adresse_de(getattr(preferences, CLE_ADRESSE, None), "Organization")
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.warning(f"[.mark] Business address not resolved, the call goes on without it: {erreur!r}")
+        logger.warning(f"[.mark] Business address not resolved, the call goes on without it: {type(erreur).__name__}")
         return None
 
 
@@ -100,7 +100,7 @@ async def lire_adresse_etablissement(
 
         preferences = await get_organization_preferences(organization_id)
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.warning(f"[.mark] Organization preferences unreadable, agent's address only: {erreur!r}")
+        logger.warning(f"[.mark] Organization preferences unreadable, agent's address only: {type(erreur).__name__}")
         preferences = None
     return resoudre_adresse(run_configs, preferences)
 
@@ -127,5 +127,5 @@ def injecter_adresse_etablissement(contexte: dict, adresse: AdresseEtablissement
             return contexte
         return {**contexte, CLE_ADRESSE: texte_adresse(adresse)}
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.error(f"[.mark] Business address not injected, the call goes on without it: {erreur!r}")
+        logger.error(f"[.mark] Business address not injected, the call goes on without it: {type(erreur).__name__}")
         return contexte
