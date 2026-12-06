@@ -22,9 +22,9 @@ from api.services.restauration.caisse import envoi_caisse as EC
 def _notifier_qui_note(monkeypatch) -> list[tuple[Any, str]]:
     appels: list[tuple[Any, str]] = []
 
-    async def notifier(organisation, _sujet, _texte, *, portee: str = "tous"):
+    async def notifier(organisation, _sujet, _texte, *, portee: str):
         appels.append((organisation, portee))
-        return ["quelqu-un@essai.test"] if (organisation is not None or portee in ("tous", "mark")) else []
+        return ["quelqu-un@essai.test"] if (organisation is not None or portee == "mark") else []
 
     monkeypatch.setattr(notification, "notifier", notifier)
     return appels
@@ -86,9 +86,9 @@ async def test_alerte_du_restaurant_sans_organisation_reste_au_journal(monkeypat
 async def test_une_panne_de_mark_sans_organisation_part_quand_meme_a_mark(monkeypatch):
     appels = _notifier_qui_note(monkeypatch)
     await EC.secours_par_defaut(None, "panne", "texte")  # portée « organisation » : journal
-    with EC.portee_du_secours(True):
+    with EC.portee_du_secours("mark"):
         await EC.secours_par_defaut(None, "panne", "texte")
-    assert appels == [(None, "tous")], appels  # une panne de .mark reste dite à .mark, même sans organisation
+    assert appels == [(None, "mark")], appels  # une panne de .mark reste dite à .mark, même sans organisation ; P3 ter (Q-N1) : portée « mark » écrite en clair, plus de « tous »
 
 
 @pytest.mark.asyncio
