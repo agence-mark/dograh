@@ -17,6 +17,9 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import asyncpg
+import pytest
+
 from api.db.bases_clients import connexion as schema
 from api.db.bases_clients.restauration_formulaire import faits_de_l_etablissement
 from api.schemas.restauration_ecran import LivraisonRendue, ReglagesRendus
@@ -56,6 +59,15 @@ async def test_moyen_l_ecran_livraison_lit_une_zone_hors_regle(db_session, secon
     etab = cas.sites_a[0]
     c = await schema.connecter(cas.base_a)
     try:
+        # décision R-EV7 (99-a-valider, lot 4, migration 077) : la base refuse désormais un délai hors règle ; vérification de remplacement : le refus, puis le décor
+        # d'une base d'avant la 077 (la contrainte retirée) pour que la LECTURE d'une zone déjà hors règle reste prouvée
+        with pytest.raises(asyncpg.CheckViolationError):
+            await c.execute("INSERT INTO mark.resto_zone (site_id, nom, forme, communes, delai) VALUES ($1, 'Refusee', 'communes', '{60057}', 33)", etab)
+        proprietaire = await schema.connecter_proprietaire(cas.base_a)
+        try:
+            await proprietaire.execute("ALTER TABLE mark.resto_zone DROP CONSTRAINT resto_zone_delai_regle")
+        finally:
+            await proprietaire.close()
         for nom, delai, frais in (("Trente-trois", 33, 200), ("Six cents", 600, 200), (LONG, 30, 150_000)):
             await c.execute("INSERT INTO mark.resto_zone (site_id, nom, forme, communes, delai, frais) VALUES ($1, $2, 'communes', '{60057}', $3, $4)", etab, nom, delai, frais)
     finally:
