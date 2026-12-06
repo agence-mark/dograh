@@ -2,7 +2,7 @@
 
 Le modèle rejoue deux fois une fiche VIDE (aucune case remplie) et rien n'est dû (aucune question n'attend, rien ne manque, aucune suite réglée) : la relance est ratée, mais la
 phrase du modèle est une bonne réponse (un remerciement). Elle est dite seule. Client « Ah merci. » / Avant : « Pardon, je n'ai pas bien saisi. Vous pouvez répéter ? » /
-Après : « Avec plaisir. ». Jamais quand la fiche porte une case (« finalement en livraison », rejouée) ni quand quelque chose est dû (la question qui attend : P3, ``test_cloture_b2_du``)."""
+Après : « Avec plaisir. ». Jamais quand la fiche porte une case (la case qui ne change rien, ``mode_de_retrait`` « emporter », rejouée) ni quand quelque chose est dû (la question qui attend : P3, ``test_cloture_b2_du``)."""
 
 from __future__ import annotations
 

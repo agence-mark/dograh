@@ -939,6 +939,18 @@ export const CATALOGUE = {
             },
         ],
     }),
+    commande_fois_avant_la_sortie: d({
+        type: "nombre",
+        pas: "1",
+        lecture: "entierPositif",
+        libelle: { en: "Repeats in an order before leaving a message", fr: "Répétitions dans une commande avant le message" },
+        aides: [
+            {
+                en: "How many times the same refusal or the same question comes back in an order before the agent offers to leave a message for the team. From 2 to 5.",
+                fr: "Combien de fois le même refus ou la même question revient dans une commande avant que l'agent propose de laisser un message à l'équipe. De 2 à 5.",
+            },
+        ],
+    }),
     commande_moities_prix: d({
         type: "choix",
         libelle: { en: "Price of a half-and-half item", fr: "Prix d'un article moitié-moitié" },
@@ -952,6 +964,30 @@ export const CATALOGUE = {
             { valeur: "plus_chere", libelle: { en: "The dearer half", fr: "La moitié la plus chère" } },
             { valeur: "moyenne", libelle: { en: "The average of the halves", fr: "La moyenne des moitiés" } },
             { valeur: "somme", libelle: { en: "The sum", fr: "La somme" } },
+        ],
+    }),
+    reservation_fois_avant_la_sortie: d({
+        type: "nombre",
+        pas: "1",
+        lecture: "entierPositif",
+        libelle: { en: "Misunderstandings in a reservation before leaving a message", fr: "Incompréhensions dans une réservation avant le message" },
+        aides: [
+            {
+                en: "How many times a choice not understood, or a search without result, comes back in a reservation before the agent offers to leave a message for the team. From 2 to 5.",
+                fr: "Combien de fois un choix non compris, ou une recherche sans résultat, revient dans une réservation avant que l'agent propose de laisser un message à l'équipe. De 2 à 5.",
+            },
+        ],
+    }),
+    reservation_boucle_fois_avant_la_sortie: d({
+        type: "nombre",
+        pas: "1",
+        lecture: "entierPositif",
+        libelle: { en: "Repeats in a reservation before leaving a message", fr: "Répétitions dans une réservation avant le message" },
+        aides: [
+            {
+                en: "How many times the same question or the same refusal comes back in a reservation, with nothing moving forward, before the agent offers to leave a message for the team. From 2 to 5.",
+                fr: "Combien de fois la même question ou le même refus revient dans une réservation, sans que rien n'avance, avant que l'agent propose de laisser un message à l'équipe. De 2 à 5.",
+            },
         ],
     }),
     garde_arguments_controles: d({

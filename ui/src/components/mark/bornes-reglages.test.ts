@@ -96,7 +96,8 @@ const CLES_GARDE = ["delai_garde_modele_s", "cerveau_plafond_prompt", "cerveau_p
 // RA-B R5: the longest a call may last (theme Rythme).
 const CLES_DUREE = ["max_call_duration"] as const;
 // Module Restauration (lot 13, M8): the closed-list search thresholds and the discount mentions.
-const CLES_RESTAURATION = ["recherche_liste_seuil_retenu", "recherche_liste_seuil_ambigu", "commande_mentions_de_remise"] as const;
+const CLES_RESTAURATION = ["recherche_liste_seuil_retenu", "recherche_liste_seuil_ambigu", "commande_mentions_de_remise",
+    "commande_fois_avant_la_sortie", "reservation_fois_avant_la_sortie", "reservation_boucle_fois_avant_la_sortie"] as const;
 
 describe("Les bornes affichees a l'ecran", () => {
     it("trouve bien le schema Python (sinon tout le reste est vide et vert pour rien)", () => {

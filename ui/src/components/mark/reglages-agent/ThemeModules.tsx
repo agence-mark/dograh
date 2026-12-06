@@ -218,13 +218,10 @@ export const ThemeModules = ({
                                 champ(module.interrupteur)
                             ) : (
                                 <p className="text-xs text-muted-foreground" data-allume-par-ses-outils={module.code}>
-                                    {t({
-                                        en: "Switched on by its tools: on as soon as a published step carries one of them (Tools, connector « Planner »). Its settings: organization settings, theme « Appointments ».",
-                                        fr: "Allumé par ses outils : dès qu'une étape publiée en porte un (Outils, connecteur « Planificateur »). Ses réglages : paramètres de l'organisation, thème « Rendez-vous ».",
-                                    })}
+                                    {module.allumage ? t(module.allumage) : null}
                                 </p>
                             )}
-                            {module.reglages.map((cle) => champ(cle, Boolean(module.interrupteur && valeur(module.interrupteur))))}
+                            {module.reglages.map((cle) => champ(cle, module.interrupteur ? Boolean(valeur(module.interrupteur)) : true))}
                             <Besoins module={serveur} />
                         </SousMenuModule>
                     );
