@@ -449,7 +449,7 @@ class CampaignCallDispatcher:
                 # campaign completes, pauses or stops.
                 logger.error(
                     f"Stale dispatch slot cleanup failed for run "
-                    f"{recovery['workflow_run_id']}; will retry"
+                    f"{recovery['workflow_run_id']}; will retry ({type(erreur).__name__})"
                 )
 
     async def apply_rate_limit(

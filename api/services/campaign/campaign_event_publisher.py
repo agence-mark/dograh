@@ -191,5 +191,5 @@ async def notify_campaign_call_completed(
     except Exception as erreur:
         logger.error(
             f"campaign_id: {campaign_id} - Could not publish call completion "
-            f"for run {workflow_run_id}; periodic completion check will recover"
+            f"for run {workflow_run_id}; periodic completion check will recover ({type(erreur).__name__})"
         )

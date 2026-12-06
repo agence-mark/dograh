@@ -201,7 +201,7 @@ class CallConcurrencyService:
         except Exception as erreur:
             logger.error(
                 "Failed to send concurrent-call-limit PostHog event for org "
-                f"{organization_id}"
+                f"{organization_id} ({type(erreur).__name__})"
             )
 
     async def bind_workflow_run(
