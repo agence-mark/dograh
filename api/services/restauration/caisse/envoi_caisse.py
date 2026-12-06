@@ -307,30 +307,34 @@ async def nom_du_restaurant(connexion, etablissement_id: int | None, organizatio
 
 
 class PanneAMark(NamedTuple):
-    """Ce que .mark apprend d'une panne : le type (``raison``, une clé de ``TYPES_DE_PANNE``), le restaurant et le numéro court de la commande. Jamais un texte libre (audit P3 du 06/12)."""
+    """Ce que .mark apprend d'une panne : des identifiants et un type, jamais un texte. ``raison`` : une clé de ``TYPES_DE_PANNE`` (liste fermée) ; ``etablissement_id`` : le site, dont ``envoyer_a_mark``
+    lit le nom ; ``commande`` : la commande, dont ``envoyer_a_mark`` tire le numéro court (``identite_de_la_commande``). Aucun champ de texte libre (réaudit P3 du 06/12, décision n° 1)."""
 
     raison: str
-    restaurant: str
-    numero: str | None = None
+    etablissement_id: int | None = None
+    commande: dict | None = None
     portail_en_echec: bool = False
 
 
-async def envoyer_a_mark(secours: Secours, organization_id: int | None, raison: str, restaurant: str, numero: str | None, quoi: str, *, portail_en_echec: bool = False) -> bool:
-    """LA porte des envois à .mark seul (portée ``mark``) : ni sujet ni texte en paramètre, ils sont composés ici par ``texte_pour_mark`` d'après le type de panne (``raison``, liste fermée),
-    le restaurant et le numéro court : .mark ne peut recevoir aucune donnée du client. Ne lève jamais ; ``False`` : rien n'est parti."""
+async def envoyer_a_mark(secours: Secours, connexion, organization_id: int | None, etablissement_id: int | None, raison: str, commande: dict | None, quoi: str, *, portail_en_echec: bool = False) -> bool:
+    """LA porte des envois à .mark seul (portée ``mark``), la seule fonction qui la pose (``test_proprete_p3quinquies_verrou_des_chemins_vers_mark``). Aucun texte libre en paramètre : l'appelant ne
+    passe que des identifiants (le site, la commande) et le type de panne (``raison``, liste fermée). Le nom du restaurant est lu ICI d'après le site (ou l'organisation), le numéro court est tiré ICI
+    de la commande (``identite_de_la_commande``) : .mark ne peut recevoir aucune donnée du client. ``quoi`` ne sert qu'au journal. Ne lève jamais ; ``False`` : rien n'est parti."""
+    restaurant = await nom_du_restaurant(connexion, etablissement_id, organization_id)
+    numero = identite_de_la_commande(commande)[0] if commande else None
     sujet, texte = texte_pour_mark(raison, restaurant, numero, portail_en_echec=portail_en_echec)
     with portee_du_secours("mark"):
         return await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), quoi)
 
 
-async def envoyer_au_restaurant_et_a_mark(secours: Secours, organization_id: int | None, sujet: str, texte: str, quoi: str, *, restaurant: bool, mark: PanneAMark | None) -> tuple[bool, bool]:
+async def envoyer_au_restaurant_et_a_mark(secours: Secours, connexion, organization_id: int | None, sujet: str, texte: str, quoi: str, *, restaurant: bool, mark: PanneAMark | None) -> tuple[bool, bool]:
     """Deux envois distincts : au restaurant (son texte complet, portée ``organisation``) si ``restaurant``, à .mark (son texte court, composé par ``envoyer_a_mark``) si ``mark`` est donné. Rend ``(dit, parti_restaurant)`` : ``dit`` est faux si le restaurant devait être prévenu et ne l'a pas été (le courriel court à .mark ne le prévient pas : la marque se défait, le
     rejeu alerte) ; sinon ce que .mark a reçu."""
     parti_restaurant = False
     if restaurant:
         with portee_du_secours("organisation"):
             parti_restaurant = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), quoi)
-    parti_mark = await envoyer_a_mark(secours, organization_id, mark.raison, mark.restaurant, mark.numero, quoi, portail_en_echec=mark.portail_en_echec) if mark is not None else False
+    parti_mark = await envoyer_a_mark(secours, connexion, organization_id, mark.etablissement_id, mark.raison, mark.commande, quoi, portail_en_echec=mark.portail_en_echec) if mark is not None else False
     return (parti_restaurant if restaurant else parti_mark), parti_restaurant
 
 
@@ -621,7 +625,7 @@ async def _prevenir_d_un_total_non_relu(connexion, organization_id: int | None, 
         texte += ligne_d_allergie(allergie)
         # table 03 § B : « total non relu » est une panne de .mark ; P14 : au restaurant s'il a allumé le courriel
         await courriel_de_l_alerte(connexion, etablissement_id, organization_id, secours, sujet, texte, alerte_id, panne=True, quoi=f"Order {numero}: the unchecked total message",
-                                    raison=RAISON_TOTAL_NON_RELU, numero=identite_de_la_commande(commande)[0])
+                                    raison=RAISON_TOTAL_NON_RELU, commande=commande)
 
 
 async def _prevenir_d_un_ecart_de_total(connexion, organization_id: int | None, etablissement_id: int, numero: str, secours: Secours, notre_total: int, total_caisse: int) -> None:
@@ -654,8 +658,8 @@ async def alerter_l_allergie_sans_base(organization_id: int | None, secours: Sec
     """10B-d (A1) : l'allergie dite sur une commande prête quand la base ne répond pas : le courriel part seul (sans SMS ni commande jointe), jamais perdu. Ne lève jamais."""
     sujet, texte = texte_du_secours(None, RAISON_ALLERGIE_NON_TRANSMISE, detail=allergie, telephone=telephone, court=court)
     # A-3 suite : une allergie que la base illisible a empêché de lire ou d'écrire est une panne de .mark : le restaurant (texte complet) ET .mark (P3 : texte court, sans l'allergie)
-    pour_mark = PanneAMark(RAISON_ALLERGIE_NON_TRANSMISE, await nom_du_restaurant(None, None, organization_id), court)
-    dit, parti_restaurant = await envoyer_au_restaurant_et_a_mark(secours, organization_id, sujet, texte, f"The allergy message of order {court}", restaurant=True, mark=pour_mark)
+    pour_mark = PanneAMark(RAISON_ALLERGIE_NON_TRANSMISE, commande={"numero": court, "numero_court": court})  # le seul numéro court : ni le téléphone ni le nom (``identite_de_la_commande`` le lit)
+    dit, parti_restaurant = await envoyer_au_restaurant_et_a_mark(secours, None, organization_id, sujet, texte, f"The allergy message of order {court}", restaurant=True, mark=pour_mark)
     return dit
 
 
@@ -685,8 +689,8 @@ async def alerter_sans_commande(
         courriel_parti = await courriel_de_l_alerte(connexion, etablissement_id, organization_id, secours, sujet, texte, alerte_id, panne=raison in RAISONS_DE_PANNE_DE_MARK,
                                                     quoi=f"The rescue message ({raison})", raison=raison)
     else:  # sans base ni site, le réglage est illisible : l'envoi d'avant est gardé (``canaux_du_restaurant``, question rendue au coordinateur)
-        pour_mark = PanneAMark(raison, await nom_du_restaurant(None, None, organization_id)) if raison in RAISONS_DE_PANNE_DE_MARK else None
-        dit, parti_restaurant = await envoyer_au_restaurant_et_a_mark(secours, organization_id, sujet, texte, f"The rescue message ({raison})", restaurant=True, mark=pour_mark)
+        pour_mark = PanneAMark(raison) if raison in RAISONS_DE_PANNE_DE_MARK else None
+        dit, parti_restaurant = await envoyer_au_restaurant_et_a_mark(secours, None, organization_id, sujet, texte, f"The rescue message ({raison})", restaurant=True, mark=pour_mark)
         courriel_parti = dit
         if connexion is not None:
             await noter_le_courriel(connexion, etablissement_id, alerte_id, courriel_parti)
@@ -763,22 +767,21 @@ async def noter_le_courriel(connexion, etablissement_id: int, alerte_id: int | N
 
 
 async def courriel_de_l_alerte(connexion, etablissement_id: int, organization_id: int | None, secours: Secours, sujet: str, texte: str, alerte_id: int | None, *,
-                               panne: bool, quoi: str, raison: str = "", numero: str | None = None) -> bool:
+                               panne: bool, quoi: str, raison: str = "", commande: dict | None = None) -> bool:
     """P14 (03 § A, INV-23 ; A-3) : le courriel d'une alerte. Au restaurant seulement si le site l'a allumé (``courriel_au_restaurant``, éteint par défaut) ; une panne de .mark
     part toujours à .mark. Rien à envoyer : ``False`` sans appeler le secours. L'état du courriel au portail ne dit que celui du restaurant. Ne lève jamais.
     Décision du coordinateur du 04/12 08 h 49 (P6, A-3, R-G 1 du 04/12 05 h 22) : ``alerte_id`` vide, l'alerte n'a pas pu être écrite au portail (tout appelant l'écrit juste
     avant, commande présente) : comme une base illisible, le courriel part au restaurant (l'envoi d'avant P14), et à .mark (une panne de notre code).
-    P3 (lot propreté, Q-N1) : .mark ne reçoit jamais le texte du restaurant : un envoi à part, ``texte_pour_mark`` (``raison`` : le type de panne, ``numero`` : la commande)."""
+    P3 (lot propreté, Q-N1) : .mark ne reçoit jamais le texte du restaurant : un envoi à part, ``envoyer_a_mark`` (``raison`` : le type de panne, ``commande`` : d'où il tire le numéro court)."""
     if alerte_id is None:
-        restaurant = await nom_du_restaurant(connexion, etablissement_id, organization_id)
-        pour_mark = PanneAMark(raison, restaurant, numero, portail_en_echec=True)
-        dit, parti_restaurant = await envoyer_au_restaurant_et_a_mark(secours, organization_id, sujet, texte + LIGNE_DU_PORTAIL_EN_ECHEC, quoi, restaurant=True, mark=pour_mark)
+        pour_mark = PanneAMark(raison, etablissement_id, commande, portail_en_echec=True)
+        dit, parti_restaurant = await envoyer_au_restaurant_et_a_mark(secours, connexion, organization_id, sujet, texte + LIGNE_DU_PORTAIL_EN_ECHEC, quoi, restaurant=True, mark=pour_mark)
         return dit
     au_restaurant = (await canaux_du_restaurant(connexion, etablissement_id))["courriel"]
     if not au_restaurant and not panne:
         return False
-    pour_mark = PanneAMark(raison, await nom_du_restaurant(connexion, etablissement_id, organization_id), numero) if panne else None
-    dit, parti_restaurant = await envoyer_au_restaurant_et_a_mark(secours, organization_id, sujet, texte, quoi, restaurant=au_restaurant, mark=pour_mark)
+    pour_mark = PanneAMark(raison, etablissement_id, commande) if panne else None
+    dit, parti_restaurant = await envoyer_au_restaurant_et_a_mark(secours, connexion, organization_id, sujet, texte, quoi, restaurant=au_restaurant, mark=pour_mark)
     if au_restaurant:
         await noter_le_courriel(connexion, etablissement_id, alerte_id, parti_restaurant)
     return dit
@@ -888,5 +891,5 @@ async def alerter(
     logger.info(f"[.mark] Order {numero}: rescue ladder {bilan}")
     courriel_parti = await courriel_de_l_alerte(connexion, etablissement_id, organization_id, secours, sujet, texte, alerte_id, panne=raison in RAISONS_DE_PANNE_DE_MARK,
                                                 quoi=f"Order {numero}: the rescue message", raison=raison,
-                                                numero=identite_de_la_commande(commande)[0])  # P14 : au restaurant s'il l'a allumé ; ses pannes à .mark toujours
+                                                commande=commande)  # P14 : au restaurant s'il l'a allumé ; ses pannes à .mark toujours
     return alerte_id is not None or courriel_parti or bilan["sms"] > 0 or bilan["ticket"] == "pose" or bilan.get("ticket_d_alerte") == "pose"
