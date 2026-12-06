@@ -10,7 +10,7 @@ détail disparaît ; rejouée, il ne reste rien à compter. Ne touche qu'aux tab
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import asyncpg
 
@@ -21,10 +21,11 @@ SANS_VENTE = "('annulee', 'refusee', 'echec')"
 # T29 : une commande ``retenue`` n'est jamais partie en caisse (la fin de l'appel ou le filet l'auraient envoyée) : comptée parmi les commandes, hors des ventes
 HORS_VENTE = "('annulee', 'refusee', 'echec', 'retenue')"
 MODULE = "restauration"
+CONSERVATION_VENTES_PROPOSEES = timedelta(days=90)  # Q-N27 : assez pour mesurer ce qui se vend en plus sur un trimestre ; aucune donnée personnelle
 
 
 async def purger(connexion: asyncpg.Connection, avant: datetime) -> dict:
-    """Le bilan : ``{alertes, commandes, reservations, messages, journal, clients, compteurs, recapitulatif}`` (lignes effacées ;
+    """Le bilan : ``{alertes, ventes_proposees, commandes, reservations, messages, journal, clients, compteurs, recapitulatif}`` (lignes effacées ;
     ``recapitulatif`` : lignes de récapitulatif écrites ou complétées)."""
     if avant.tzinfo is None:
         raise ValueError("``avant`` doit être aware.")
@@ -102,9 +103,7 @@ async def purger(connexion: asyncpg.Connection, avant: datetime) -> dict:
             """
             WITH d AS (
                 DELETE FROM mark.resto_client c
-                USING mark.site s
-                WHERE s.id = c.site_id
-                  AND coalesce(c.derniere_commande_le, c.cree_le)
+                WHERE coalesce(c.derniere_commande_le, c.cree_le)
                       + make_interval(months => coalesce((SELECT g.conservation_client_mois FROM mark.resto_reglage g WHERE g.site_id = c.site_id), 12))
                       < $1
                 RETURNING 1
@@ -112,6 +111,7 @@ async def purger(connexion: asyncpg.Connection, avant: datetime) -> dict:
             """,
             maintenant_,
         )
+        ventes_proposees = await _ventes_proposees(connexion, maintenant_)  # 4 bis. Q-N27 : les propositions de vente en plus, 90 jours
         # 5. Les compteurs du numéro court des jours passés.
         compteurs = await connexion.fetchval(
             "WITH d AS (DELETE FROM mark.resto_compteur_jour k USING mark.site s WHERE s.id = k.site_id "
@@ -120,14 +120,22 @@ async def purger(connexion: asyncpg.Connection, avant: datetime) -> dict:
         )
     return {
         "commandes": commandes, "reservations": reservations, "messages": messages, "journal": journal,
-        "clients": clients, "compteurs": compteurs, "alertes": alertes, "recapitulatif": int(recap_commandes.split()[-1]),
+        "clients": clients, "compteurs": compteurs, "alertes": alertes, "ventes_proposees": ventes_proposees, "recapitulatif": int(recap_commandes.split()[-1]),
     }
 
 
 async def _alertes_sans_commande(connexion: asyncpg.Connection, avant: datetime) -> int:
-    """Conservation de 30 jours : une alerte sans commande porte le téléphone du client et un détail ; elle part, site par site, comme le reste. Celles qui ont une commande partent avec elle."""
+    """Conservation de 30 jours : une alerte sans commande porte le téléphone du client et un détail ; elle part comme le reste. Celles qui ont une commande partent avec elle."""
     return await connexion.fetchval(
-        "WITH d AS (DELETE FROM mark.resto_alerte a USING mark.site s WHERE s.id = a.site_id AND a.numero IS NULL AND a.le < $1 RETURNING 1) SELECT count(*) FROM d", avant)
+        "WITH d AS (DELETE FROM mark.resto_alerte a WHERE a.numero IS NULL AND a.le < $1 RETURNING 1) SELECT count(*) FROM d", avant)
+
+
+async def _ventes_proposees(connexion: asyncpg.Connection, maintenant_: datetime) -> int:
+    """Q-N27 : les propositions de vente en plus (aucune donnée personnelle) partent 90 jours après leur question, d'après la source d'heure."""
+    return await connexion.fetchval(
+        "WITH d AS (DELETE FROM mark.resto_vente_proposee WHERE proposee_le < $1 RETURNING 1) SELECT count(*) FROM d",
+        maintenant_ - CONSERVATION_VENTES_PROPOSEES,
+    )
 
 
 async def agents_du_module(connexion: asyncpg.Connection) -> list[int]:
