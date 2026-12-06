@@ -209,6 +209,7 @@ async def offres_a_portee(
                 "ref": r["ref"] or str(r["id"]), "nom": r["nom"], "phrase": r["phrase"], "etat": etat, "manque": manque,
                 "offerts_a_prendre": a_prendre if etat == "atteinte" else y,
                 "proposition": propositions[0] if propositions else None, "choix": [p["nom"] for p in propositions[:combien]],
+                "propositions": propositions,  # Q-N24 : la porte écarte ceux que le client a refusés (``exclues``) et prend le suivant
                 # Q-N14 (R-G 3 de L4-7) : presque atteinte, ce qui la débloque (les articles achetés qui manquent), dans l'ordre de C4
                 "pour_l_atteindre": _candidats(carte, ruptures, mode, achats, gagnants)[:combien] if achats else [],
             }
@@ -479,8 +480,9 @@ async def _trou_offre(connexion: asyncpg.Connection, etablissement_id: int, pan:
     Jugée au moment de la commande (C29 : l'heure voulue si elle est planifiée)."""
     offres = await offres_a_portee(connexion, etablissement_id, pan.mode, pan.lignes, moment, pan.gagnants)
     for offre in offres:
-        if offre["etat"] == "atteinte" and offre["proposition"]:
-            idee = {**_idee(offre["proposition"]), "offerte": True, "prix": None}
+        permises = [c for c in offre.get("propositions") or [] if c["ref"] not in pan.exclues]  # Q-N24 : un article refusé n'est plus proposé offert non plus
+        if offre["etat"] == "atteinte" and permises:
+            idee = {**_idee(permises[0]), "offerte": True, "prix": None}
             trou = _trou(PROPOSER, "offre", quand, [idee])
             return {**trou, "offre": {"ref": offre["ref"], "nom": offre["nom"], "phrase": offre["phrase"]}, "choix": offre["choix"]}
     for offre in offres:

@@ -125,6 +125,13 @@ def _refuses_au_conseil(p: dict[str, Any]) -> set[str]:
     return {ref for ref in J.refs_du_conseil(p) if not _au_panier(p, ref)}
 
 
+def _refuses_a_la_vente(p: dict[str, Any]) -> set[str]:
+    """Q-N24 (99-a-valider) : les articles d'une question de vente à laquelle le client a répondu « non » (et qu'il n'a pas pris par ailleurs) ne sont plus jamais
+    reproposés de l'appel, quelle que soit la famille (boisson, offre, fin) ; une autre boisson reste possible."""
+    refs = {r for v in (p.get("ventes") or {}).values() if isinstance(v, dict) and v.get("reponse") == "non" for r in v.get("refs") or []}
+    return {r for r in refs if not _au_panier(p, r)}
+
+
 def _idees_permises(p: dict[str, Any], idees: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """C26, par prudence (une source qui ne les écarterait pas) : un plat refusé au conseil n'est jamais une idée."""
     refuses = _refuses_au_conseil(p)
@@ -176,7 +183,7 @@ async def proposer_un_article_en_plus(source: Source, p: dict[str, Any], regles:
         return None  # sous le minimum de la zone, on propose quand même (le minimum se juge à la fin, lot 17)
     lignes = chiffre.faits.get("lignes") or []
     trous = await source.trous_de_vente(p["mode"], lignes, ARTICLE if tot else FIN, servi_le=_servi_le(p), avec_offre=_peut_parler_d_offre(p, regles),
-                                       exclues=_refuses_au_conseil(p), faits_du_chiffre=chiffre.faits)  # L4-8 : le minimum, le manque de gratuité, la taille se lisent au chiffrage
+                                       exclues=_refuses_au_conseil(p) | _refuses_a_la_vente(p), faits_du_chiffre=chiffre.faits)  # L4-8 : le minimum, le manque de gratuité, la taille se lisent au chiffrage
     trou = _premier_trou(p, regles, trous)
     if trou is None:
         return None
@@ -201,7 +208,7 @@ async def idees_pour_combler(source: Source, p: dict[str, Any], regles: Reglages
     du minimum (emporter, ajouter, renoncer) reste celle de la porte. ``None`` : rien à proposer (vente éteinte, famille déjà posée, allergie, carte sans idée)."""
     if not famille_libre(p, regles, PROPOSER) or not P.lignes_pretes(p):
         return None
-    trous = await source.trous_de_vente(p["mode"], chiffre.faits.get("lignes") or [], FIN, servi_le=_servi_le(p), avec_offre=False, exclues=_refuses_au_conseil(p),
+    trous = await source.trous_de_vente(p["mode"], chiffre.faits.get("lignes") or [], FIN, servi_le=_servi_le(p), avec_offre=False, exclues=_refuses_au_conseil(p) | _refuses_a_la_vente(p),
                                        faits_du_chiffre=chiffre.faits)
     trou = _premier_trou(p, regles, [t for t in trous if t["geste"] == "minimum"])
     if trou is None:
