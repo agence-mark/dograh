@@ -72,6 +72,11 @@ def inscrire() -> None:
         voir_un_article=voir_un_article.voir_produit,
         conseiller=conseil.conseiller,
     )
+    # R-EV5 : les consignes au modèle qui nomment le restaurant (transfert d'un grand groupe, échec du transfert) sont données au mécanisme commun ici.
+    from api.services.actions_communes.consignes_du_metier import enregistrer_consignes
+    from api.services.restauration.consignes_des_appels import TEXTES
+
+    enregistrer_consignes(TEXTES)
     # Lot 8c-2 (106) : les sources du classeur (commande, réservation) s'inscrivent ici, au démarrage, et non plus à l'import d'un connecteur.
     for nom in ("source_commande", "source_reservation"):
         importlib.import_module(f"api.services.restauration.{nom}")

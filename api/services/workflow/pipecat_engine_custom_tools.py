@@ -46,13 +46,8 @@ from api.services.pipecat.audio_playback import play_audio_loop
 from api.services.pipecat.reponse_avalee import noter_un_outil_de_fiche, noter_un_outil_de_passation
 from api.services.pipecat.speech_playback import PlaybackOutcome, SpeechPlayback
 from api.services.telephony.call_transfer_manager import get_call_transfer_manager
-from api.services.actions_communes.transfert import (
-    CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE,
-    CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT,
-    CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE,
-    CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT,
-    sujet_du_renvoi_rate,
-)
+from api.services.actions_communes import consignes_du_metier as consignes
+from api.services.actions_communes.transfert import sujet_du_renvoi_rate
 from api.services.equipe.transferts_humains import (
     ETAPE_ISSUE,
     delai_d_attente,
@@ -1672,7 +1667,7 @@ class CustomToolManager:
             # un statut neutre et une consigne ; le message d'origine reste dans le journal.
             if result.get("message"):
                 logger.info(f"Transfer failed, provider message kept out of the result: {result['message']!r}")
-            echec = {"status": "transfer_failed", "reason": reason, "message": CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE if grand_groupe else (CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE if demande_notee else CONSIGNE_ECHEC_TRANSFERT)}
+            echec = {"status": "transfer_failed", "reason": reason, "message": consignes.consigne(consignes.ECHEC_TRANSFERT_GRAND_GROUPE) if grand_groupe else (consignes.consigne(consignes.ECHEC_TRANSFERT_DEMANDE_NOTEE) if demande_notee else CONSIGNE_ECHEC_TRANSFERT)}
             # [.mark] Fiabilite-orchestration, lot 4 bis : la règle « le transfert d'appel
             # échoue » (éteinte par défaut : le modèle le dit lui-même, comme avant).
             # correctifs-apres-banc-v4 (lot 4, 4.10) : le modèle reçoit un compte rendu en français
@@ -1693,7 +1688,7 @@ class CustomToolManager:
                 if self._renvoi_deja_echoue():
                     interdits.append("transférer")
                 if probleme.dit:
-                    echec.update(said_to_caller=probleme.dit, **({"message": CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT} if grand_groupe else ({"message": CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT} if demande_notee else {})))  # V-7 (3) : déjà dit, pas de « dis-le »
+                    echec.update(said_to_caller=probleme.dit, **({"message": consignes.consigne(consignes.ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT)} if grand_groupe else ({"message": consignes.consigne(consignes.ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT)} if demande_notee else {})))  # V-7 (3) : déjà dit, pas de « dis-le »
                 compte = compte_rendu(
                     MOTIFS[TRANSFERT_ECHOUE].fait_fr,
                     dit=probleme.dit,

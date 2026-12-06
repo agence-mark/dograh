@@ -1,7 +1,7 @@
 """[.mark] Mécanisme commun : le transfert vers une personne, tel que la porte d'un métier le dit au modèle (10B-d, X10 ; V-7).
 
 Une seule règle, celle de la liste des outils (``CustomToolManager._transfert_expose`` : numéro réglé, ouverture, un seul renvoi), jamais une seconde écrite ici : l'agent ne dit
-« je vous passe le restaurant » que devant un outil de transfert que le modèle voit vraiment (refus n° 16). Le réglage « un seul renvoi » se lit sur les réglages de l'agent de l'étape.
+le passage vers une personne que devant un outil de transfert que le modèle voit vraiment (refus n° 16). Le réglage « un seul renvoi » se lit sur les réglages de l'agent de l'étape.
 """
 
 from __future__ import annotations
@@ -40,20 +40,7 @@ def etat_du_transfert(ctx: Any) -> str:
         return "impossible"
 
 
-# V-7 (audit, 03/12 (a)) : ce que le modèle entend quand le transfert d'un grand groupe (réglage « passer d'abord par une personne ») n'a pas abouti : UNE consigne, jamais « prends la demande pour un rappel ».
-# Suites V-7 (deuxième reprise, coordinateur 03/12 13 h 02) : la reprise n'est donnée que si la réservation peut se prendre ; ici on ne le sait pas encore (vingt-cinq sans durée réglée, l'heure
-# prise…) : la consigne envoie à l'outil de réservation sans rien promettre ; c'est son retour qui dit la suite (relecture, heure libre, précision, rappel), comme pour toute demande
-# (troisième audit des suites V-7, 03/12 14 h 37 : plus de reprise annoncée à l'avance).
-CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE = (
-    "Le transfert n'a pas abouti : personne n'est disponible au restaurant. Dis-le à l'appelant, puis reprends sa demande avec l'outil de réservation, avec ce qu'il t'a déjà dit, "
-    "et suis sa consigne ; ne lui promets aucune réservation avant sa réponse."
-)
-
-# Second audit V-7 (3) : la phrase réglable « le transfert échoue » (allumée) a déjà dit l'échec à l'appelant : le modèle ne reçoit pas « dis-le » en plus, il reprend la demande.
-CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT = (
-    "Le transfert n'a pas abouti : personne n'est disponible au restaurant, et l'appelant en a déjà été informé. Ne le redis pas ; reprends sa demande avec l'outil de réservation, "
-    "avec ce qu'il t'a déjà dit, et suis sa consigne ; ne lui promets aucune réservation avant sa réponse."
-)
+# V-7 : les consignes d'un transfert raté (grand groupe, demande non réglée ; dite ou déjà dite) sont des textes du module du métier : ``actions_communes/consignes_du_metier`` (R-EV5).
 
 
 def l_echec_est_celui_d_un_grand_groupe(fiche: Any) -> bool:
@@ -70,16 +57,6 @@ def l_echec_est_celui_d_un_grand_groupe(fiche: Any) -> bool:
     except Exception as erreur:  # noqa: BLE001
         logger.warning(f"[.mark] Large-group transfer failure not read: {type(erreur).__name__}")
         return False
-
-
-# DS-4 (P7, comme R-3) : le renvoi qui n'a pas abouti pour une demande NON RÉGLÉE déjà notée dans la fiche (commande introuvable, commande prête, base en panne) : le restaurant est alerté
-# à la fin de l'appel ; ni demande à rappeler en plus (une seule alerte pour la même chose), ni promesse de rappel faite à l'appelant.
-CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE = (
-    "Le transfert n'a pas abouti : personne n'est disponible au restaurant. Dis-le à l'appelant ; sa demande est notée et le restaurant en sera prévenu ; ne promets rien de plus (ni heure, ni suite précise)."
-)
-CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT = (
-    "Le transfert n'a pas abouti : personne n'est disponible au restaurant, et l'appelant en a déjà été informé. Ne le redis pas ; sa demande est notée et le restaurant en sera prévenu ; ne promets rien de plus (ni heure, ni suite précise)."
-)
 
 
 def l_echec_laisse_une_demande_non_reglee(fiche: Any) -> bool:
