@@ -93,7 +93,7 @@ class AzureOpenAIEmbeddingService(BaseEmbeddingService):
             self._validate_embedding_dimensions(embeddings)
             return embeddings
         except Exception as e:
-            logger.error(f"Error generating Azure OpenAI embeddings: {e}")
+            logger.error(f"Error generating Azure OpenAI embeddings: {type(e).__name__}")
             raise
 
     def _validate_embedding_dimensions(self, embeddings: List[List[float]]) -> None:
