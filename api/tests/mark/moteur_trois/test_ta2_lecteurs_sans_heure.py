@@ -145,3 +145,14 @@ async def test_flux_commande_creee_marquee(essai_de, sorties):  # noqa: F811
     assert flux.verifier("commande.creee", creee)["heure_a_confirmer"] is True
     avec_heure = {"numero": str(uuid.uuid4()), "numero_court": "L1", "mode": "emporter", "heure_annoncee": VINGT_HEURES, "total": 1000}
     assert "heure_a_confirmer" not in flux.verifier("commande.creee", avec_heure)
+
+
+async def test_l_ecran_de_salle_lit_la_regle_commune_de_l_heure_a_confirmer(essai_de, sorties, monkeypatch):  # noqa: F811
+    """L4-5 (faible du rendu) : la condition « sans heure » n'a qu'une définition (``qui_prevenir.heure_a_confirmer``), lue par le flux, l'alerte ET l'écran de salle : si la règle
+    change, la ligne de l'appel la suit (pas de copie en couche base). Vu rouge quand l'écran garde sa propre copie."""
+    from api.services.restauration.caisse import qui_prevenir
+
+    e, _ = await AC.jusqu_a_la_confirmation(essai_de)
+    monkeypatch.setattr(qui_prevenir, "heure_a_confirmer", lambda commande: True)
+    (lue,) = await salle_db.commandes_de_l_appel(e.monde.c, e.monde.a, str(e.ctx.run_id))
+    assert lue["heure_annoncee"] is not None and lue["heure_a_confirmer"] is True, lue

@@ -146,8 +146,8 @@ def racines(texte: str) -> set[str]:
 
 
 def _meme_mot(nom: str) -> str:
-    """La forme comparée d'un nom de rubrique : sans espace ni casse, chaque mot sans son « s » ou « x » final (« Burgers » et « burger », « Tartes salées » et « tarte salée »)."""
-    return "".join(m[:-1] if len(m) > 3 and m[-1] in "sx" else m for m in nom.casefold().split())
+    """La forme comparée d'un nom de rubrique : sans espace, casse ni accent, chaque mot sans son « s » ou « x » final (« Burgers » et « burger », « Tartes salées » et « tarte salee », « Pâtes » et « pate »)."""
+    return "".join(m[:-1] if len(m) > 3 and m[-1] in "sx" else m for m in _sans_accent(nom).split())
 
 
 def rubriques_retenues(rubrique: str | None, noms: Iterable[Any]) -> tuple[list[str], bool]:

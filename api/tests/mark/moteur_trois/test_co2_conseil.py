@@ -171,7 +171,7 @@ async def test_refus_et_redite():
 
 @pytest.mark.parametrize("ecritures", [("Burgers", "burgers", "burger"), ("Burgers", " BURGERS ", "Burgers")])
 async def test_refus_compte_la_rubrique_retenue(ecritures):
-    """D8 (F14 ligne 4, audit L4-9) : la demande se compte sur la rubrique RETENUE, jamais sur le texte dit : « Burgers », « burgers », « burger » (hors liste : toute la carte, qui n'a qu'une rubrique) font la même demande."""
+    """D8 (F14 ligne 4, audit L4-9) : la demande se compte sur la rubrique RETENUE, jamais sur le texte dit : « Burgers », « burgers », « burger » (le même mot au singulier, coordinateur 05/12 20 h 44 : la rubrique Burgers) font la même demande."""
     articles = [art(str(i), f"Plat {i}") for i in range(5)]
     p = P.nouveau()
     un = noms(await conseil(articles, p, rubrique=ecritures[0]))

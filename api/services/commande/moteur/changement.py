@@ -13,6 +13,7 @@ from loguru import logger
 
 from api.db.bases_clients.restauration_commun import PANNES_DE_BASE
 from api.services.actions_communes import conversation as CONV
+from api.services.actions_communes import du as DU
 from api.services.commande import contrat
 from api.services.commande import etape as ETAPE
 from api.services.commande.etape import CLE_ALLERGIE_DE_LA_REPRISE
@@ -457,7 +458,7 @@ def _faits_de_la_nouvelle_version(
         faits["adresse"] = P.voie_de_l_adresse(p["adresse"])  # E-2 : le modèle dit la nouvelle adresse (exigée de sa phrase)
     if commande.get("quand_dit") and faits.get("quand_dit") != commande["quand_dit"]:
         # Q-N13 (coordinateur 05/12 07 h 20) : l'heure que le changement remplace est un fait : « de dix-neuf heures à dix-neuf heures trente » ne contredit pas l'heure exigée
-        faits["avant_le_changement"] = {"quand_dit": commande["quand_dit"]}
+        faits[DU.CLE_AVANT_LE_CHANGEMENT] = {"quand_dit": commande["quand_dit"]}
     return faits
 
 

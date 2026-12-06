@@ -183,6 +183,10 @@ async def test_m106_m107_rappel_sans_rien_de_nouveau_ne_redit_rien_puis_oui_enre
 async def test_m106_une_vraie_correction_relit_toujours_ce_qui_change(commerce):
     a = await Appel(commerce, vente_en_plus=False).pret()
     await a.jusqu_a_la_relecture()
+    # décor, Q-N21 (06/12 02 h 00) : rien ne part à la voix ici ; la relecture d'avant est ENTENDUE à la main, sinon la suivante est entière (c'est la règle)
+    from api.services.actions_communes import parole as PAROLE
+
+    PAROLE.noter_le_total_dit(a.p, PAROLE.EtatDuTour(tour=1, total_a_dire={"jeton": a.p["relecture"]["jeton"], "texte": "Cela fait un total."}), "Cela fait un total.")
     await F.ajouter(a.source, a.p, a.regles, "tiramisu")  # lot 4 (D49) : par la case ``ajouter`` de la fiche
     await F.repondre(a.source, a.p, a.regles, "classic")  # le parfum est une question du code : sa réponse
     r = await a.finaliser()

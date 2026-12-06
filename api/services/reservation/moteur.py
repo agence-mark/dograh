@@ -14,6 +14,7 @@ Chaque geste prend la SOURCE (la capacité vraie), l'état de la réservation en
 from __future__ import annotations
 
 from api.services.actions_communes import conversation as CONV
+from api.services.actions_communes import du as DU
 import hashlib
 import json
 import uuid
@@ -673,7 +674,7 @@ async def modifier(
         etat["lecture_modification"] = {"empreinte": empreinte, "jeton": uuid.uuid4().hex}
         # Q-N13 (coordinateur 05/12 07 h 20) : ce que le changement remplace est un fait (« de quatre à six personnes » : quatre ne contredit pas la relecture exigée)
         avant = {k: v for k, v in (("heure", r.get("heure_dite")), ("personnes", r.get("personnes"))) if k in ce_qui_change and v not in (None, "")}
-        return _r("INCOMPLETE", {"a_confirmer": True, "reservation": r["numero"], "ce_qui_change": ce_qui_change, **({"avant_le_changement": avant} if avant else {})}, "relecture")
+        return _r("INCOMPLETE", {"a_confirmer": True, "reservation": r["numero"], "ce_qui_change": ce_qui_change, **({DU.CLE_AVANT_LE_CHANGEMENT: avant} if avant else {})}, "relecture")
     ecrit = _suite_du_grand_groupe(etat, grand, await source.modifier(r["numero"], changements))
     if ecrit.statut in ("OK", "DEJA_FAIT"):
         etat.pop("lecture_modification", None)

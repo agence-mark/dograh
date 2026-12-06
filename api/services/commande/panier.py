@@ -280,6 +280,8 @@ def quantites(p: dict[str, Any]) -> dict[str, int]:
 def lignes_prises_depuis(p: dict[str, Any], avant: dict[str, int]) -> list[dict[str, Any]]:
     """Les lignes où un article est entré depuis ``avant`` (``quantites``) : une ligne neuve, ou une ligne déjà là dont la quantité a monté (l'article identique s'y ajoute,
     ``_fusionner``) ; jamais jugé par les seuls numéros de ligne."""
+    if isinstance(avant, list):  # un appel ouvert avant le déploiement garde l'ancien format (les numéros des lignes d'alors) : ces lignes sont « déjà là », telles quelles
+        avant = {str(l.get("n")): int(l.get("quantite") or 0) for l in p.get("lignes") or [] if l.get("n") in avant}
     return [l for l in p.get("lignes") or [] if int(l.get("quantite") or 0) > int(avant.get(str(l.get("n")), 0))]
 
 

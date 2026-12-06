@@ -125,6 +125,13 @@ def _refuses_au_conseil(p: dict[str, Any]) -> set[str]:
     return {ref for ref in J.refs_du_conseil(p) if not _au_panier(p, ref)}
 
 
+def _refuses_a_la_vente(p: dict[str, Any]) -> set[str]:
+    """Q-N24 (99-a-valider) : les articles d'une question de vente à laquelle le client a répondu « non » (et qu'il n'a pas pris par ailleurs) ne sont plus jamais
+    reproposés de l'appel, quelle que soit la famille (boisson, offre, fin) ; une autre boisson reste possible."""
+    refs = {r for v in (p.get("ventes") or {}).values() if isinstance(v, dict) and v.get("reponse") == "non" for r in v.get("refs") or []}
+    return {r for r in refs if not _au_panier(p, r)}
+
+
 def _idees_permises(p: dict[str, Any], idees: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """C26, par prudence (une source qui ne les écarterait pas) : un plat refusé au conseil n'est jamais une idée."""
     refuses = _refuses_au_conseil(p)
@@ -176,7 +183,7 @@ async def proposer_un_article_en_plus(source: Source, p: dict[str, Any], regles:
         return None  # sous le minimum de la zone, on propose quand même (le minimum se juge à la fin, lot 17)
     lignes = chiffre.faits.get("lignes") or []
     trous = await source.trous_de_vente(p["mode"], lignes, ARTICLE if tot else FIN, servi_le=_servi_le(p), avec_offre=_peut_parler_d_offre(p, regles),
-                                       exclues=_refuses_au_conseil(p), faits_du_chiffre=chiffre.faits)  # L4-8 : le minimum, le manque de gratuité, la taille se lisent au chiffrage
+                                       exclues=_refuses_au_conseil(p) | _refuses_a_la_vente(p), faits_du_chiffre=chiffre.faits)  # L4-8 : le minimum, le manque de gratuité, la taille se lisent au chiffrage
     trou = _premier_trou(p, regles, trous)
     if trou is None:
         return None
@@ -201,7 +208,7 @@ async def idees_pour_combler(source: Source, p: dict[str, Any], regles: Reglages
     du minimum (emporter, ajouter, renoncer) reste celle de la porte. ``None`` : rien à proposer (vente éteinte, famille déjà posée, allergie, carte sans idée)."""
     if not famille_libre(p, regles, PROPOSER) or not P.lignes_pretes(p):
         return None
-    trous = await source.trous_de_vente(p["mode"], chiffre.faits.get("lignes") or [], FIN, servi_le=_servi_le(p), avec_offre=False, exclues=_refuses_au_conseil(p),
+    trous = await source.trous_de_vente(p["mode"], chiffre.faits.get("lignes") or [], FIN, servi_le=_servi_le(p), avec_offre=False, exclues=_refuses_au_conseil(p) | _refuses_a_la_vente(p),
                                        faits_du_chiffre=chiffre.faits)
     trou = _premier_trou(p, regles, [t for t in trous if t["geste"] == "minimum"])
     if trou is None:
@@ -315,6 +322,7 @@ def _ligne_nee_de_la_taille(p: dict[str, Any], avant: dict[str, int], prise: dic
         return None
     neuve = copy.deepcopy(prise)
     neuve["n"], neuve["quantite"] = 0, posee
+    neuve.pop("offerte_dite", None)  # la part née de la taille n'est pas offerte : seule la ligne d'avant l'était
     prise["quantite"] = int(avant[str(prise["n"])])
     p["lignes"].append(neuve)
     P.numeroter_les_lignes(p)
@@ -354,7 +362,7 @@ async def _faire(source: Source, p: dict[str, Any], regles: Reglages, proposee: 
 def _question_a_garder(r: Resultat) -> bool:
     """La réponse n'a rien pris et demande de préciser (une idée parmi plusieurs, une ligne parmi plusieurs) : la question reste posée."""
     faits = r.faits or {}
-    return r.statut == "OK" and bool(faits.get("rien_ajoute")) and ("idees" in faits or "lignes_possibles" in faits)
+    return r.statut == "OK" and bool(faits.get("rien_ajoute")) and ("a_preciser" in faits or "lignes_possibles" in faits)
 
 
 async def _accepter(source: Source, p: dict[str, Any], regles: Reglages, proposee: dict[str, Any], mots: list[str], appel_id: str | None) -> Resultat:
@@ -371,7 +379,7 @@ async def _accepter(source: Source, p: dict[str, Any], regles: Reglages, propose
     if idee is None and len(idees) == 1:
         idee = idees[0]
     if idee is None:
-        return _r("OK", {"rien_ajoute": True, "idees": [i["nom"] for i in idees]})  # C13 : « oui » seul à plusieurs idées : la question reste, le modèle demande laquelle
+        return _r("OK", {"rien_ajoute": True, "a_preciser": True})  # Q-N22 (les idées restent dans la question posée, jamais dans les faits) ; C13 : « oui » seul à plusieurs idées : la question reste, le modèle demande laquelle
     deja = {l.get("n") for l in p["lignes"]}
     r = await _faire(source, p, regles, proposee, idee, mots)
     if _question_a_garder(r):

@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-from api.db.bases_clients import restauration_en_plus as EN_PLUS
 from api.services.commande.etat_pour_le_modele import texte as etat_du_modele
 from api.services.mots_dits import montant_en_lettres
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
@@ -77,3 +76,27 @@ async def test_minimum_sans_boisson_a_la_carte_donne_deux_desserts(essai_de):
     trou = _geste(await _trous_de_la_fin(e, {"minimum": 2500, "sous_total": 1090}), "minimum")
     assert trou is not None and len(trou["idees"]) == 2, trou
     assert len({i["ref"] for i in trou["idees"]}) == 2, trou
+
+
+async def test_taille_acceptee_ne_recopie_pas_l_offerte_de_la_mega_d_avant(essai_de):
+    """Faible L4-8 (audit 2) : Client « Trois margheritas, une Mega (offerte). C'est tout. » / Agent « En Mega, six euros de plus par pizza ? » / Client « Oui. » : la
+    part née de la taille n'est pas une pizza offerte, seule la Mega d'avant l'est encore (une ligne, une pièce)."""
+    e = await _fin(essai_de, [{**PIZZA, "quantite": 3}, MEGA_NATURE], carte=_carte(taille=True))
+    e.ctx.configurations = {}
+    for l in e.p["lignes"]:
+        if l["nom"] == "Margherita Mega":
+            l["offerte_dite"] = True
+    await e.tour("non c'est tout", c_est_tout=True)
+    q = AC.question_posee(e)
+    await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
+    assert sum(int(l["quantite"]) for l in e.p["lignes"] if l.get("offerte_dite")) == 1, [(l["nom"], l["quantite"], l.get("offerte_dite")) for l in e.p["lignes"]]
+
+
+def test_la_consigne_de_l_ecart_s_accorde_pour_un_seul_article():
+    """Faible L4-8 (audit 2) : la consigne au modèle dit « pour 1 article » et non « pour 1 articles » (accord ; aucune phrase au client, Q-N4 intacte). Lue sur la
+    question telle que la porte la range (``ecart_par_article``, ``quantite``), la carte d'essai ne proposant la taille qu'à plusieurs pizzas."""
+    from api.services.commande.etat_pour_le_modele import _question
+
+    q = {"id": "Q-1", "type": "proposition", "article_propose": "Margherita Mega", "ecart_par_article": 600, "quantite": 1}
+    assert "pour 1 article," in _question(q) and "1 articles" not in _question(q), _question(q)
+    assert "pour 3 articles," in _question({**q, "quantite": 3})

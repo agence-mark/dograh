@@ -209,7 +209,12 @@ def poser_la_relecture(source: Source, p: dict[str, Any], chiffre: Resultat) -> 
     if tombees:
         faits["remise_ne_s_applique_plus"] = tombees
     # L4-rouges-3 : une relecture entière pas encore entendue (posée plus tôt dans la même fiche : « non merci » à la question de fin, puis « c'est tout ») se repose entière
-    jamais_entendue = (p.get("relecture") or {}).get("motif_du_total") == TOTAL_RELECTURE and not relecture_entendue(p)
+    # Q-N21 (06/12 02 h 00, appliquée en attendant Evan) : même chose pour une relecture d'écart pas entendue : tant que la précédente n'a pas été entendue, la suivante est entière
+    # (un changement du panier efface ``p["relecture"]`` : le jeton de la dernière relecture posée se garde à part, ``derniere_lecture_jeton``)
+    if p.get("derniere_lecture_jeton"):
+        jamais_entendue = not PAROLE.a_ete_dit(p, p["derniere_lecture_jeton"])
+    else:  # un appel ouvert avant le déploiement n'a pas le jeton : l'ancienne condition (relecture entière posée et pas entendue)
+        jamais_entendue = (p.get("relecture") or {}).get("motif_du_total") == TOTAL_RELECTURE and not relecture_entendue(p)
     if avant and p.get("derniere_lecture_mode") == p["mode"] and not jamais_entendue:
         changes = _ce_qui_a_change(avant, maintenant)
         if p.get("heure_voulue_dite") and p.get("heure_voulue_dite") != p.get("derniere_lecture_heure"):
@@ -242,6 +247,7 @@ def poser_la_relecture(source: Source, p: dict[str, Any], chiffre: Resultat) -> 
         **({"frais_inconnus": True} if chiffre.faits.get("frais_inconnus") else {}),  # DC-1 : le code dit la variante « hors frais » du total
     })
     p["derniere_lecture"], p["derniere_lecture_mode"], p["derniere_lecture_heure"] = maintenant, p["mode"], p.get("heure_voulue_dite")
+    p["derniere_lecture_jeton"] = p["relecture"]["jeton"]
     return avec_le_panier(_r("INCOMPLETE", faits, "", "relecture"), p, total=total)
 
 

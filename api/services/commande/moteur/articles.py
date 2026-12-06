@@ -483,7 +483,8 @@ def _fusionner(p: dict[str, Any], ligne: dict[str, Any]) -> bool:
     if ligne.get("attente"):
         return False
     for autre in P.lignes_pretes(p):
-        if (autre["code"], autre["choix"], sorted(autre["retires"]), autre.get("note"), autre.get("poids_g")) == (ligne["code"], ligne["choix"], sorted(ligne["retires"]), ligne.get("note"), ligne.get("poids_g")):
+        if (autre["code"], autre["choix"], sorted(autre["retires"]), autre.get("note"), autre.get("poids_g"), bool(autre.get("offerte_dite"))) == (
+                ligne["code"], ligne["choix"], sorted(ligne["retires"]), ligne.get("note"), ligne.get("poids_g"), bool(ligne.get("offerte_dite"))):
             autre["quantite"] += ligne["quantite"]
             return True
     return False
@@ -761,9 +762,9 @@ def _avec_les_supplements(essai: dict[str, Any], chiffre: Resultat, ligne: dict[
     prets, calculees = P.lignes_pretes(essai), (chiffre.faits or {}).get("lignes") or []
     if not au_poids or len(prets) != len(calculees):
         return essai
-    cle = (ligne["code"], ligne["choix"], sorted(ligne["retires"]), ligne.get("note"), ligne.get("poids_g"))
+    cle = (ligne["code"], ligne["choix"], sorted(ligne["retires"]), ligne.get("note"), ligne.get("poids_g"), bool(ligne.get("offerte_dite")))  # même clé que ``_fusionner``
     for prete, chiffree in zip(prets, calculees):
-        if prete is ligne or (prete["code"], prete["choix"], sorted(prete["retires"]), prete.get("note"), prete.get("poids_g")) == cle:
+        if prete is ligne or (prete["code"], prete["choix"], sorted(prete["retires"]), prete.get("note"), prete.get("poids_g"), bool(prete.get("offerte_dite"))) == cle:
             portion = int(chiffree["prix_unitaire"])
             prete["prix_du_poids"] = au_poids["prix"] = portion
             break
@@ -1041,6 +1042,9 @@ async def _travailler_une_ligne(
 # --------------------------------------------------------------------------- #
 
 
+MOTS_D_UNE_LIGNE_OFFERTE = frozenset({"offert", "offerte", "offerts", "offertes", "gratuit", "gratuite", "gratuits", "gratuites", "cadeau"})
+
+
 async def _trouver_la_ligne(p: dict[str, Any], dit: str | None) -> tuple[dict | None, Resultat | None]:
     """La ligne que l'appelant désigne : son numéro (« la deuxième »), sinon son nom parmi les lignes du panier. ``(ligne, None)`` ou ``(None, refus)``."""
     if not p["lignes"]:
@@ -1060,12 +1064,24 @@ async def _trouver_la_ligne(p: dict[str, Any], dit: str | None) -> tuple[dict | 
         return None, _r("INCOMPLETE", {}, "", "ligne")
     # SA-52 (appel 2604) : « X deux couleurs » désigne la ligne « X 2 couleurs » (les nombres lus des deux côtés).
     voulus = {m for m in norme_de_recherche(texte).split() if m not in RENVOI_A_UNE_LIGNE}
-    correspond = [
-        l for l in p["lignes"]
-        if voulus and voulus <= set(norme_de_recherche(l["nom"] + " " + " ".join(c.get("nom", "") for c in l["choix"])).split())
-    ]
+    # Q-N26 (coordinateur, 06/12) : « offert », « gratuit », « cadeau » dans le nom dit désignent la ligne OFFERTE de ce nom ; sans eux, la règle de la reprise A (la payée) reste.
+    # Une ligne correspond si les mots dits sont dans son nom tels quels (« menu cadeau » vise le « Menu cadeau ») ; sinon (aucune ligne ainsi), sans le mot d'offre, parmi les lignes offertes.
+    sans_offre = voulus - MOTS_D_UNE_LIGNE_OFFERTE
+    offerte_voulue = sans_offre != voulus
+
+    def _mots_de(l: dict) -> set[str]:
+        return set(norme_de_recherche(l["nom"] + " " + " ".join(c.get("nom", "") for c in l["choix"])).split())
+
+    correspond = [l for l in p["lignes"] if voulus and voulus <= _mots_de(l)]
+    if not correspond and offerte_voulue and sans_offre:
+        correspond = [l for l in p["lignes"] if bool(l.get("offerte_dite")) and sans_offre <= _mots_de(l)]
     if len(correspond) == 1:
         return correspond[0], None
+    if len(correspond) > 1 and len({l["nom"] for l in correspond}) == 1:
+        # Décision du coordinateur (06/12) : à nom égal, UNE seule ligne payée : « enlevez le Coca » vise la payée ; l'offert reste (le numéro dit reste permis)
+        payees = [l for l in correspond if not l.get("offerte_dite")]
+        if len(payees) == 1:
+            return payees[0], None
     noms = [l["nom"] for l in (correspond or p["lignes"])]
     if len(correspond) > 1:
         faits = {"candidats": noms, "lignes": [l["n"] for l in correspond]}

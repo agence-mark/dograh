@@ -157,6 +157,17 @@ A_FAIRE_DE_LA_CONFIRMATION_SANS_HEURE = (
     "dis-lui avec tes mots que sa commande est enregistrée, sans prix, sans numéro de téléphone et sans question : "
     "le code dit le numéro noté s'il y en a un, le rendu de monnaie et la question juste après ta phrase"
 )
+# Faible L4-5 (audit 2) : une commande changée vers un mode sans chiffre, sans question « c'est bon ? » née dans ce tour : elle est CHANGÉE, pas « enregistrée » (la consigne de la première confirmation)
+A_FAIRE_DU_CHANGEMENT_SANS_HEURE = (
+    "dis-lui avec tes mots que sa commande est changée, sans prix, sans numéro de téléphone et sans question : "
+    "le code dit le numéro noté s'il y en a un, le rendu de monnaie et la question juste après ta phrase"
+)
+# Décision du coordinateur 06/12 (point 3) : une commande changée AVEC heure, sans question née dans ce tour, est CHANGÉE aussi (comme sans heure) ; l'heure reste dite
+A_FAIRE_DE_L_HEURE_CHANGEE = (
+    "dis-lui avec tes mots que sa commande est changée et quand elle sera prête ou livrée (l'heure quand_dit et le délai delai_minutes du résultat, avec « environ » quand le délai "
+    "est donné : une estimation, jamais une promesse), sans prix, sans numéro de téléphone et sans question : "
+    "le code dit le numéro noté s'il y en a un, le rendu de monnaie et la question juste après ta phrase"
+)
 A_FAIRE_DU_CHANGEMENT = (  # C6 n° 6 : le modèle dit que la commande enregistrée est changée ; le nouveau total et la question sont dits par le code juste après sa phrase
     "dis-lui avec tes mots que sa commande est changée, sans prix et sans question : le code dit le nouveau total et la question juste après ta phrase"
 )
@@ -352,6 +363,8 @@ def textes_du_code(p: dict[str, Any], dernier: Resultat | None, nee: dict[str, A
             # Faible 3 (famille, V-6) : la nouvelle heure est vide (mode sans chiffre) : la question « c'est bon ? » se pose sans demander l'heure
             textes_du_changement = _a_relire(_textes_de_la_confirmation(p, dernier, question_apres, None if relu else phrase_du_rendu, phrase_du_numero, phrase_de_confirmation), relu,
                                              A_FAIRE_DE_L_HEURE_CHANGEE_A_RELIRE if (dernier.faits or {}).get("quand_dit") else A_FAIRE_DU_CHANGEMENT_A_RELIRE)
+            if not relu:
+                textes_du_changement = {**textes_du_changement, "a_faire": A_FAIRE_DE_L_HEURE_CHANGEE if (dernier.faits or {}).get("quand_dit") else A_FAIRE_DU_CHANGEMENT_SANS_HEURE}  # la commande est changée, pas « enregistrée »
         return _avec_l_adresse(_avec_le_nouveau_numero(textes_du_changement, phrase_du_numero_de_commande), dernier)
     if enregistree and not deja_enregistree:
         return _textes_de_la_confirmation(p, dernier, question_apres, phrase_du_rendu, phrase_du_numero, phrase_de_confirmation)
@@ -2237,7 +2250,7 @@ def _garder_l_heure_d_avant(entendue: dict[str, Any], quand_d_avant: str | None)
     """Q-N14 (R-G 4 de L4-7 ; Q-N13) : la question d'un changement d'heure garde l'heure d'avant, un fait que le modèle peut dire (« de … à … ») quand il la repose."""
     quand = entendue["exiges"].get("quand")
     if quand and quand_d_avant and quand_d_avant != quand:
-        entendue["avant_le_changement"] = {"quand_dit": quand_d_avant}
+        entendue[DU.CLE_AVANT_LE_CHANGEMENT] = {"quand_dit": quand_d_avant}
 
 
 def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[int, str]]:
@@ -2382,8 +2395,8 @@ def _changement_a_confirmer(p: dict[str, Any], nee: dict[str, Any] | None) -> di
         return {"total": p["enregistree"]["total"]}
     if not exiges.get("quand"):
         return None
-    if entendue.get("avant_le_changement"):
-        return {"quand_dit": exiges["quand"], "avant_le_changement": dict(entendue["avant_le_changement"])}
+    if entendue.get(DU.CLE_AVANT_LE_CHANGEMENT):
+        return {"quand_dit": exiges["quand"], DU.CLE_AVANT_LE_CHANGEMENT: dict(entendue[DU.CLE_AVANT_LE_CHANGEMENT])}
     return {"quand_dit": exiges["quand"]}
 
 
@@ -2416,6 +2429,8 @@ def _enveloppe_de_la_fiche(p, resultats, executees, refus, ecartees, dernier, ne
     statut = "PARTIEL" if refus or bloquant or refusants else ("ENREGISTREE" if dernier is not None and dernier.statut in STATUTS_ENREGISTRES else ("ANNULEE" if p.get("annulee") else "FAIT"))
     if question is not None and statut == "FAIT" and q.get("type") in ("variante", "ambiguite", formule_a_etapes.TYPE_DE_LA_QUESTION, contrat.TYPE_QUELLE_COMMANDE):
         statut = "A_PRECISER"
+    if question is not None and statut == "FAIT" and q.get("type") == "proposition" and (getattr(dernier, "faits", None) or {}).get("a_preciser"):
+        statut = "A_PRECISER"  # Q-N22 : « oui » seul à plusieurs idées, rien n'est pris : le code dit « à préciser », jamais « fait »
     plus: dict[str, Any] = {"fiche_appliquee": bool(executees), "cases_executees": executees}
     if refus:
         plus["refus"] = refus

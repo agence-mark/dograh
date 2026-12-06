@@ -59,7 +59,10 @@ def test_lecteur_barriere_de_la_parole_elle_l_a_dit_en_argent():
 
 def test_lecteur_heure_et_nombre_de_personnes():
     assert forme.valeur_dite_par_elle(4, "nombre", ["pour quatre personnes"])
-    assert forme.valeur_dite_par_elle(20, "nombre", ["vers vingt heures trente"])
+    # Attendu changé par décision Q-N23 (99-a-valider.md) : une heure n'est jamais une quantité, « vingt heures trente » ne dit pas le nombre 20 ;
+    # la vérification qui remplace l'ancienne : l'heure ne vaut pas 20, un nombre de personnes vraiment dit (« pour vingt personnes ») reste vrai
+    assert not forme.valeur_dite_par_elle(20, "nombre", ["vers vingt heures trente"])
+    assert forme.valeur_dite_par_elle(20, "nombre", ["pour vingt personnes"])
     assert forme.valeurs("vingt heures trente") == [("20", "nombre"), ("30", "nombre")]
     assert porte_les_chiffres("Pour quatre personnes, vingt heures trente.", {"personnes": "4", "heure": "vingt heures trente"})
     assert not porte_les_chiffres("Pour quatre personnes, vingt heures.", {"personnes": "4", "heure": "vingt heures trente"})

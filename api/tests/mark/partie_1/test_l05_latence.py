@@ -140,6 +140,26 @@ async def test_fiche_sans_enregistrement_une_requete_au_plus(faire_monde, monkey
         assert sites == [a.monde.a] * len(a.p.get("ventes") or {}), (sites, a.monde.a, a.p.get("ventes"))  # la trace de l'établissement de l'appel, une ligne par question
 
 
+async def test_fiche_qui_pose_une_question_de_vente_une_requete_et_une_trace(faire_monde, monkeypatch):
+    """L4-6 (e), L05-02 : le test ci-dessus ne passe par aucune question de vente sur une carte sur quatre ; ici, sur Casa Italia, la fiche « ajouter » POSE une question de
+    vente (Client « Une margherita mega. » / Agent « Une boisson avec ça ? ») : une lecture au plus, plus UNE écriture de la trace (``INSERT`` de ``resto_vente_proposee``),
+    de l'établissement de l'appel ; la réponse « non » en ajoute une autre (``UPDATE``), et rien d'autre."""
+    a, trace = await appel_trace(faire_monde, monkeypatch, "casa-italia")
+    await a.charger()
+    nom, variante = premier_article(a.monde)
+    await a.tour("à emporter", mode_de_retrait="emporter")
+    trace.remettre()
+    await a.tour(f"une {nom}", ajouter=[{"article": nom, "quantite": 1, "variante": variante}])
+    ventes = a.p.get("ventes") or {}
+    assert len(ventes) == 1 and (CONV.question_de(a.p) or {}).get("type") == "proposition", ventes
+    assert not _ecarts_de_la_fiche("ajouter", trace, True, False), (trace.textes, trace.requetes)
+    q = CONV.question_de(a.p)
+    trace.remettre()
+    await a.tour("non merci", reponse={"question_id": q["id"], "sens": "refuse"})
+    assert not _ecarts_de_la_fiche("reponse", trace, False, True), (trace.textes, trace.requetes)
+    assert [r["site_id"] for r in await a.monde.c.fetch("SELECT site_id FROM mark.resto_vente_proposee")] == [a.monde.a]
+
+
 @pytest.mark.latence
 @pytest.mark.parametrize("slug", CARTES)
 async def test_fiche_cinquante_ms(faire_monde, monkeypatch, slug):

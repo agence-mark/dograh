@@ -200,7 +200,7 @@ def _ferme(q: dict[str, Any], sens: str | None, r: Any, valeurs: list[str] | Non
         return sens in ("accepte", "refuse")
     if t == "proposition":
         faits = r.faits or {}
-        return not (faits.get("rien_ajoute") and ("idees" in faits or "lignes_possibles" in faits))  # L4-7 (C13, C15) : rien de nommé parmi plusieurs : elle reste
+        return not (faits.get("rien_ajoute") and ("a_preciser" in faits or "lignes_possibles" in faits))  # L4-7 (C13, C15) : rien de nommé parmi plusieurs : elle reste
     if t == "heure_proposee":
         return not (sens == "autre" and not any(str(v).strip() for v in valeurs or []))  # le texte nettoyé, comme la réponse à l'heure (R5)
     if t == "ambiguite" and isinstance(q.get(CLE_ARTICLE_DIT), dict):
