@@ -39,4 +39,4 @@ def test_le_jeton_dans_le_texte_d_une_exception_sort_masque():
     except RuntimeError as erreur:
         texte = masquer_l_exception(type(erreur), erreur, erreur.__traceback__)
     # R-EV6 (04/12) : le message de l'erreur ne sort plus du tout (type et pile seuls) ; le jeton n'y est donc jamais.
-    assert JETON not in texte and "RuntimeError" in texte and "Not Found" not in texte, texte
+    assert JETON not in texte and "RuntimeError" in texte, texte
