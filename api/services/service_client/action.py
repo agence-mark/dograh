@@ -216,6 +216,6 @@ async def executer(action: Any, arguments: dict[str, Any], ctx: Any, delai_s: fl
         if action.nom == "passage_de_main":
             return await passage_de_main(arguments, ctx)
     except Exception as erreur:  # noqa: BLE001 -- R1 : au journal, l'outil dit « indisponible », l'appel continue
-        logger.error(f"[.mark] Service tool {action.nom} failed: {erreur!r}")
+        logger.error(f"[.mark] Service tool {action.nom} failed: {type(erreur).__name__}")
         return _retour("INDISPONIBLE", {}, "")
     raise ValueError(f"Geste de service inconnu : {action.nom!r}")
