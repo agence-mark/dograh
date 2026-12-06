@@ -77,3 +77,17 @@ async def test_minimum_sans_boisson_a_la_carte_donne_deux_desserts(essai_de):
     trou = _geste(await _trous_de_la_fin(e, {"minimum": 2500, "sous_total": 1090}), "minimum")
     assert trou is not None and len(trou["idees"]) == 2, trou
     assert len({i["ref"] for i in trou["idees"]}) == 2, trou
+
+
+async def test_taille_acceptee_ne_recopie_pas_l_offerte_de_la_mega_d_avant(essai_de):
+    """Faible L4-8 (audit 2) : Client « Trois margheritas, une Mega (offerte). C'est tout. » / Agent « En Mega, six euros de plus par pizza ? » / Client « Oui. » : la
+    part née de la taille n'est pas une pizza offerte, seule la Mega d'avant l'est encore (une ligne, une pièce)."""
+    e = await _fin(essai_de, [{**PIZZA, "quantite": 3}, MEGA_NATURE], carte=_carte(taille=True))
+    e.ctx.configurations = {}
+    for l in e.p["lignes"]:
+        if l["nom"] == "Margherita Mega":
+            l["offerte_dite"] = True
+    await e.tour("non c'est tout", c_est_tout=True)
+    q = AC.question_posee(e)
+    await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
+    assert sum(int(l["quantite"]) for l in e.p["lignes"] if l.get("offerte_dite")) == 1, [(l["nom"], l["quantite"], l.get("offerte_dite")) for l in e.p["lignes"]]
