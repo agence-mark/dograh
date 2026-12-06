@@ -438,6 +438,21 @@ _APPROXIMATIONS = frozenset({"dizaine", "quinzaine", "vingtaine", "trentaine", "
 _LIENS_D_UNE_FOURCHETTE = (["a"], ["ou"], ["voire"], ["jusqu", "a"])
 
 
+_MOTS_AVANT_UN_COMPTE = frozenset({"vos", "les", "des", "mes", "ces", "pour", "de", "d"})
+_MOTS_QUI_NE_NOMMENT_PAS = frozenset({
+    "le", "la", "l", "les", "un", "une", "du", "au", "aux", "en", "et", "ou", "voire", "sinon", "mais", "donc", "puis", "a", "ca", "c", "je", "vous", "on", "il", "ils",
+    "elle", "elles", "nous", "si", "quand", "s", "environ", "peut", "etre", "mettons", "meme", "jusqu", "dans", "vers", "avec", "sans", "par", "sur", "chez", "apres", "avant", "des", "grand", "maximum", "max", "maxi", "minimum", "pire", "parfois", "souvent", "plutot", "bien", "plus", "moins", "tout", "pile", "tres", "presque", "seulement", "aussi", "maintenant", "alors", "enfin", "peutetre",
+})
+
+
+def _compte_nomme(mots: list[str], debut: int, fin: int, apres_la_virgule: bool, apres: int) -> bool:
+    """Faibles agent 15 : la règle (3) ne vise que le nombre NU. Un compte d'articles (« vos deux pizzas », « pour deux pizzas », « deux pizzas ») est précédé d'un déterminant
+    ou d'une préposition, ou suivi d'un nom (un mot qui n'est ni une unité, ni une condition, ni un mot de liaison, et sans virgule entre les deux)."""
+    if debut > 0 and mots[debut - 1] in _MOTS_AVANT_UN_COMPTE:
+        return True
+    return not apres_la_virgule and mots[apres].isalpha() and mots[apres] not in _MOTS_QUI_NE_NOMMENT_PAS and mots[apres] not in _UNITES_D_UNE_DUREE
+
+
 def borne_de_fourchette_hors_des_faits(texte: str, sources: Iterable[str] = ()) -> bool:
     """L4-1 (faibles, audits 5 et 6) : « Comptez vingt à trente minutes. » avec un fait à trente : la borne basse, dans aucun fait, est lue comme une quantité et passait.
     Un nombre hors des faits et des paroles, suivi de « à », « ou », « voire » ou « jusqu'à » puis d'un nombre avec une unité de durée, est une durée que le code ne dit pas : retenu.
@@ -453,7 +468,7 @@ def borne_de_fourchette_hors_des_faits(texte: str, sources: Iterable[str] = ()) 
             continue
         apres_la_virgule = mots[fin + 1:fin + 2] == [SEPARATEUR]  # la virgule est une respiration : « vingt, si ça va vite » comme « vingt si ça va vite »
         apres = fin + 1 + apres_la_virgule
-        if mots[apres:apres + 1] and mots[apres] not in _UNITES_D_UNE_DUREE and _une_duree_precede(mots, fins, debut):
+        if mots[apres:apres + 1] and mots[apres] not in _UNITES_D_UNE_DUREE and not _compte_nomme(mots, debut, fin, apres_la_virgule, apres) and _une_duree_precede(mots, fins, debut):
             return True  # Faibles agent 14 (3) : après une durée dite (sans nouveau sujet entre), un nombre hors des faits est suspect quel que soit le mot suivant (« quarante quand ça bouchonne »)
         if _condition_suit(mots, apres) and _une_duree_suit(mots, fins, fin):
             return True  # Faibles agent 14 (4) : « Quarante si ça bouchonne, sinon trente minutes. »
