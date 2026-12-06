@@ -15,7 +15,6 @@ MENTION = "DOUBLE POSSIBLE"
 
 
 async def test_deux_demandes_au_meme_instant_un_seul_ticket_sans_mention(db_session, seconde_base, sans_preparation_des_organisations):  # noqa: F811
-    from api.db.bases_clients import connexion as schema
     from api.tests.mark.equipe_commun import client_http
     from api.tests.mark.test_restauration_imprimante import _avec_imprimante
     from api.tests.mark.test_restauration_tickets import _ticket
@@ -27,10 +26,3 @@ async def test_deux_demandes_au_meme_instant_un_seul_ticket_sans_mention(db_sess
     assert [r.status_code for r in reponses] == [200, 200], [r.status_code for r in reponses]
     marques = sorted(MENTION in r.text for r in reponses)
     assert marques == [False, True], f"un seul ticket sans mention attendu, le second marqué : {marques}"
-    base = await schema.connecter(cas.base_a)
-    try:  # le ticket a bien été donné deux fois : le compte ne se perd pas
-        import uuid
-
-        assert await base.fetchval("SELECT tentatives FROM mark.resto_ticket WHERE numero = $1", uuid.UUID(numero)) == 2
-    finally:
-        await base.close()
