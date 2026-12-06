@@ -54,8 +54,8 @@ async def retrouver(jeton: str):
         return None
     try:
         connexion = await base_client.connecter(nom_base)
-    except Exception:  # noqa: BLE001 -- une base injoignable : l'imprimante réessaiera à sa prochaine interrogation
-        logger.exception("[.mark] Printer poll: the client database is unreachable")
+    except Exception as erreur:  # noqa: BLE001 -- une base injoignable : l'imprimante réessaiera à sa prochaine interrogation
+        logger.error(f"[.mark] Printer poll: the client database is unreachable ({type(erreur).__name__})")
         return None
     imprimante = await liaison_db.imprimante_par_jeton(connexion, jeton)
     if imprimante is None:
