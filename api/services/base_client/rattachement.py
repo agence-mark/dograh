@@ -52,7 +52,7 @@ async def lire_rattachement(organization_id: int | None) -> RattachementBaseClie
         return RattachementBaseClient.model_validate(ligne.value)
     except Exception as erreur:  # noqa: BLE001
         logger.warning(
-            f"[.mark] Client database attachment of organization {organization_id} unreadable: {erreur!r}"
+            f"[.mark] Client database attachment of organization {organization_id} unreadable: {type(erreur).__name__}"
         )
         return RattachementBaseClient()
 
