@@ -189,7 +189,8 @@ def valeurs_des_faits(faits: Any) -> list[str]:
         # Faibles 2 du lot 4 : un fait se juge avec la même norme que la phrase (``_lu`` : « vingt<U+00A0>minutes » porte 20)
         return [faits] if any(c.isdigit() for c in faits) or any(valeurs_et_places(_lu(faits, i))[0] for i in _LECTURES_DES_INVISIBLES) else []
     if isinstance(faits, dict):
-        return [v for x in faits.values() for v in valeurs_des_faits(x)]
+        # Clôture du lot 4 (audit n° 17) : le délai d'un outil est une DURÉE (« N minutes »), jamais un montant ni un nombre nu ; ``_delai_des_faits`` le lit toujours en entier.
+        return [v for k, x in faits.items() for v in ([f"{x} minutes"] if k == "delai_minutes" and isinstance(x, int) and not isinstance(x, bool) and x >= 0 else valeurs_des_faits(x))]
     if isinstance(faits, (list, tuple)):
         return [v for x in faits for v in valeurs_des_faits(x)]
     return []
