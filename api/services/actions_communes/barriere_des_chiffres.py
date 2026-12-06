@@ -307,7 +307,20 @@ def heure_hors_des_sources(texte: str, sources: list[str]) -> bool:
     return any(dite and not dite & connues for lu in _lectures(texte) for dite in _heures_dites_une_par_une(lu))
 
 
+def _sans_la_demi_heure_redite(texte: str, sources: list[str]) -> str:
+    """P1 (l'agent 11, 06/12) : « une demi-heure, trente minutes » avec un délai de trente : deux façons de dire la même durée, toutes deux égales au fait."""
+    mots = norm(texte).split()
+    if "30" not in sources:
+        return texte
+    for i in range(len(mots) - 3):
+        if mots[i:i + 2] == ["demi", "heure"] and mots[i + 2] in ("30", "trente") and mots[i + 3] in _UNITES_D_UNE_DUREE:
+            debut = i - 1 if mots[i - 1:i] == ["une"] else i
+            return " ".join(mots[:debut] + mots[i + 2:])
+    return texte
+
+
 def _retenue(texte: str, fiches: list, sources: list[str]) -> bool:
+    texte = _sans_la_demi_heure_redite(texte, sources)
     if heure_hors_des_sources(texte, sources):
         return True
     reste = sans_valeurs_dites(texte, sources)
@@ -324,10 +337,17 @@ _UNITES_D_UNE_DUREE = frozenset({"minute", "minutes", "heure", "heures", "h"}) |
 _BORNES_HAUTES = (["au", "plus"], ["maximum"], ["max"], ["maxi"])
 
 
-def _nu(mots: list[str], fin: int) -> bool:
-    """Rien ne suit le nombre dans sa proposition, hors une borne haute (« trente-cinq au plus », « quarante maximum ») : elle ne le fait pas une quantité."""
+def _nu(mots: list[str], fin: int, debut: int | None = None) -> bool:
+    """Rien ne suit le nombre dans sa proposition, hors une borne haute (« trente-cinq au plus », « quarante maximum ») : elle ne le fait pas une quantité,
+    seulement si le nombre suit directement une durée dite (« trente minutes, trente-cinq au plus ») ; « je vous en mets deux au plus » : deux est une quantité."""
     suite = mots[fin + 1:]
-    return suite[:1] in ([], [SEPARATEUR]) or any(suite[:len(b)] == b and suite[len(b):len(b) + 1] in ([], [SEPARATEUR]) for b in _BORNES_HAUTES)
+    if suite[:1] in ([], [SEPARATEUR]):
+        return True
+    avant = mots[:debut] if debut is not None else []
+    if avant[-1:] == [SEPARATEUR]:
+        avant = avant[:-1]
+    apres_une_duree = debut is None or avant[-1:] and avant[-1] in _UNITES_D_UNE_DUREE
+    return bool(apres_une_duree) and any(suite[:len(b)] == b and suite[len(b):len(b) + 1] in ([], [SEPARATEUR]) for b in _BORNES_HAUTES)
 
 
 _VERBES_D_UNE_DUREE = frozenset({"comptez", "compter", "prevoyez", "prevoir", "attendez", "attendre", "patientez", "patienter", "delai"})
@@ -353,7 +373,7 @@ def nombre_nu_apres_une_duree(texte: str, sources: Iterable[str] = ()) -> bool:
     fins = _mots_de_valeur(texte, fins_de_phrase=True)
     heures_du_texte = places_d_une_heure(places, mots)
     for r, (debut, fin, valeur, genre) in enumerate(places):
-        if genre != "nombre" or not _nu(mots, fin) or valeur_dite_par_elle(valeur, CASE_D_UN_NOMBRE, sources, heure=r in heures_du_texte):
+        if genre != "nombre" or not _nu(mots, fin, debut) or valeur_dite_par_elle(valeur, CASE_D_UN_NOMBRE, sources, heure=r in heures_du_texte):
             continue
         k = debut - 1
         while k >= 0 and fins[k] != FIN_DE_PHRASE:
