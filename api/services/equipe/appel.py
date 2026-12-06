@@ -103,7 +103,7 @@ def injecter_equipe(
             )
         return enrichi, estampille
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.error(f"[.mark] Team not injected, the call goes on without it: {erreur!r}")
+        logger.error(f"[.mark] Team not injected, the call goes on without it: {type(erreur).__name__}")
         return contexte, {"personnes": 0, "erreur": type(erreur).__name__}
 
 

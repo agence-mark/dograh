@@ -45,7 +45,7 @@ async def lire_mentions(organization_id: int, appel_id: int | None) -> tuple[lis
         finally:
             await connexion.close()
     except Exception as erreur:  # noqa: BLE001 -- the section shows the rest
-        logger.warning(f"[.mark] Mentions of call {appel_id} unreadable: {erreur!r}")
+        logger.warning(f"[.mark] Mentions of call {appel_id} unreadable: {type(erreur).__name__}")
         return [], noms, True
     return [
         MentionDuRun(personne=noms.get(r["cle"], r["cle"]), source=r["source"], certitude=r["certitude"], extrait=r["extrait"])
