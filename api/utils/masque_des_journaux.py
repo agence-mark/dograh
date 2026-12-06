@@ -96,7 +96,7 @@ def _vider_les_cadres(pile: object) -> None:
                 cadre.pop("vars", None)
 
 
-_TYPE_D_ERREUR_EN_TETE = re.compile(r"^([\w.]*(?:Error|Exception|Exit|Interrupt|Warning|Group))")
+_TYPE_D_ERREUR_EN_TETE = re.compile(r"^([\w.]*(?:Error|Exception|Exit|Interrupt|Warning|Group))\b")
 _ENCHAINEMENT = ("The above exception was the direct cause", "During handling of the above exception", "Traceback (most recent call last):")
 
 
