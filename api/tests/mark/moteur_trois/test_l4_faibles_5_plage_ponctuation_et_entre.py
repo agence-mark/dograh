@@ -37,3 +37,9 @@ def test_entre_deux_nombres_donne_deux_valeurs(texte):
 def test_vingt_et_un_reste_un_seul_nombre(texte, attendu):
     places, _ = valeurs_et_places(texte)
     assert [v for _, _, v, _ in places] == [attendu]
+
+
+def test_un_et_sans_entre_entre_deux_heures_reste_une_plage_d_heures():
+    """Audit P2 : fait « Services à 19 et 21 h », réservation pour 6 à 20 h. Agent : « six personnes à vingt heures, dix-neuf personnes » : refusée (le 19 est une heure)."""
+    assert not porte_les_chiffres("C'est noté pour six personnes à vingt heures, nous pouvons accueillir dix-neuf personnes.", ATTENDUS, ["Services à 19 et 21 h"])
+    assert not porte_les_chiffres("C'est noté pour six personnes à vingt heures, nous pouvons accueillir dix-neuf personnes.", ATTENDUS, ["Deux services, à 19 et 21 h"])
