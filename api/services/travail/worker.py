@@ -70,7 +70,7 @@ class ObservateurDuFond(BaseObserver):
                     self._appels_vus.add(frame.tool_call_id)
                     self._outil(frame.function_name)
         except Exception as erreur:  # noqa: BLE001 -- une mesure ne coûte jamais le travail
-            logger.warning(f"[travail] mesure du fond non lue : {erreur!r}")
+            logger.warning(f"[travail] mesure du fond non lue : {type(erreur).__name__}")
 
 
 class WorkerDeFond(BackendLLMWorker):

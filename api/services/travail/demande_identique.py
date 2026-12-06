@@ -144,7 +144,7 @@ def demandes_deja_faites(moteur: Any, demande: Any, etape: Any) -> list[dict]:
             and cle_de_la_demande(t.get("demande")) == cle
         ]
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[travail] demandes identiques illisibles : {erreur!r}")
+        logger.warning(f"[travail] demandes identiques illisibles : {type(erreur).__name__}")
         return []
 
 
@@ -203,7 +203,7 @@ def verdict_avant_de_confier(moteur: Any, demande: Any, etape: Any) -> Verdict:
             return Verdict(DEJA_ESSAYE, echecs[-1])
         return Verdict()
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[travail] demande identique non jugée : {erreur!r}")
+        logger.warning(f"[travail] demande identique non jugée : {type(erreur).__name__}")
         return Verdict()
 
 

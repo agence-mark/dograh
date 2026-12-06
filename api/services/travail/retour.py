@@ -135,7 +135,7 @@ def question_en_suspens(messages: Any) -> bool:
                 return "?" in texte
         return False
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[travail] conversation illisible : {erreur!r}")
+        logger.warning(f"[travail] conversation illisible : {type(erreur).__name__}")
         return False
 
 
@@ -241,5 +241,5 @@ async def remettre_le_resultat(moteur: Any, message: str) -> bool:
     except asyncio.CancelledError:
         raise
     except Exception as erreur:  # noqa: BLE001 -- jamais l'appel
-        logger.error(f"[travail] résultat non remis : {erreur!r}")
+        logger.error(f"[travail] résultat non remis : {type(erreur).__name__}")
         return False
