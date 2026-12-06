@@ -188,8 +188,8 @@ async def notify_campaign_call_completed(
         async with asyncio.timeout(CALL_COMPLETION_EVENT_TIMEOUT_SECONDS):
             publisher = await get_campaign_event_publisher()
             await publisher.publish_call_completed(campaign_id, workflow_run_id)
-    except Exception:
-        logger.exception(
+    except Exception as erreur:
+        logger.error(
             f"campaign_id: {campaign_id} - Could not publish call completion "
             f"for run {workflow_run_id}; periodic completion check will recover"
         )

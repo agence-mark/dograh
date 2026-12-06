@@ -73,7 +73,7 @@ class CampaignOrchestrator:
             logger.info("Campaign Orchestrator cancelled")
             raise
         except Exception as e:
-            logger.error(f"Campaign Orchestrator error: {e}")
+            logger.error(f"Campaign Orchestrator error: {type(e).__name__}")
             raise
         finally:
             await self.shutdown()
@@ -98,7 +98,7 @@ class CampaignOrchestrator:
                             f"Failed to parse campaign event: {message['data']}"
                         )
                 except Exception as e:
-                    logger.error(f"Error handling campaign event: {e}")
+                    logger.error(f"Error handling campaign event: {type(e).__name__}")
 
     async def _handle_event(self, event):
         """Handle campaign events including retry events."""
@@ -362,7 +362,7 @@ class CampaignOrchestrator:
 
         except Exception as e:
             self._batch_in_progress.pop(campaign_id, None)
-            logger.error(f"campaign_id: {campaign_id} - Error scheduling batch: {e}")
+            logger.error(f"campaign_id: {campaign_id} - Error scheduling batch: {type(e).__name__}")
         finally:
             # The in-progress flag prevents duplicate batches. A time-based
             # lock would discard completion events for batches finishing in <5s.
@@ -382,7 +382,7 @@ class CampaignOrchestrator:
             try:
                 await self._check_stale_campaigns()
             except Exception as e:
-                logger.error(f"Completion monitoring failed: {e}")
+                logger.error(f"Completion monitoring failed: {type(e).__name__}")
 
             await asyncio.sleep(self.completion_check_interval)
 
@@ -459,7 +459,7 @@ class CampaignOrchestrator:
                 await self._complete_campaign(campaign)
             except Exception as e:
                 logger.error(
-                    f"campaign_id: {campaign.id} - Completion check failed: {e}"
+                    f"campaign_id: {campaign.id} - Completion check failed: {type(e).__name__}"
                 )
 
     async def _complete_campaign(self, campaign: CampaignModel):
@@ -497,7 +497,7 @@ class CampaignOrchestrator:
 
         except Exception as e:
             logger.error(
-                f"campaign_id: {campaign_id} - Failed to complete campaign: {e}"
+                f"campaign_id: {campaign_id} - Failed to complete campaign: {type(e).__name__}"
             )
 
     async def shutdown(self):
@@ -510,7 +510,7 @@ class CampaignOrchestrator:
                 await self._pubsub.unsubscribe(RedisChannel.CAMPAIGN_EVENTS.value)
                 await self._pubsub.aclose()
             except Exception as e:
-                logger.error(f"Error closing pubsub: {e}")
+                logger.error(f"Error closing pubsub: {type(e).__name__}")
 
         logger.info("Campaign Orchestrator shutdown complete")
 
