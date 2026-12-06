@@ -762,9 +762,9 @@ def _avec_les_supplements(essai: dict[str, Any], chiffre: Resultat, ligne: dict[
     prets, calculees = P.lignes_pretes(essai), (chiffre.faits or {}).get("lignes") or []
     if not au_poids or len(prets) != len(calculees):
         return essai
-    cle = (ligne["code"], ligne["choix"], sorted(ligne["retires"]), ligne.get("note"), ligne.get("poids_g"))
+    cle = (ligne["code"], ligne["choix"], sorted(ligne["retires"]), ligne.get("note"), ligne.get("poids_g"), bool(ligne.get("offerte_dite")))  # même clé que ``_fusionner``
     for prete, chiffree in zip(prets, calculees):
-        if prete is ligne or (prete["code"], prete["choix"], sorted(prete["retires"]), prete.get("note"), prete.get("poids_g")) == cle:
+        if prete is ligne or (prete["code"], prete["choix"], sorted(prete["retires"]), prete.get("note"), prete.get("poids_g"), bool(prete.get("offerte_dite"))) == cle:
             portion = int(chiffree["prix_unitaire"])
             prete["prix_du_poids"] = au_poids["prix"] = portion
             break
@@ -1067,6 +1067,11 @@ async def _trouver_la_ligne(p: dict[str, Any], dit: str | None) -> tuple[dict | 
     ]
     if len(correspond) == 1:
         return correspond[0], None
+    if len(correspond) > 1 and len({l["nom"] for l in correspond}) == 1:
+        # Décision du coordinateur (06/12) : à nom égal, UNE seule ligne payée : « enlevez le Coca » vise la payée ; l'offert reste (le numéro dit reste permis)
+        payees = [l for l in correspond if not l.get("offerte_dite")]
+        if len(payees) == 1:
+            return payees[0], None
     noms = [l["nom"] for l in (correspond or p["lignes"])]
     if len(correspond) > 1:
         faits = {"candidats": noms, "lignes": [l["n"] for l in correspond]}
