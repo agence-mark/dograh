@@ -85,7 +85,7 @@ async def _noter_dite(source: Source, ref: str, appel_id: str | None) -> None:
     try:
         await source.noter_une_offre_dite(ref, appel_id)
     except Exception as erreur:  # noqa: BLE001 -- un compteur d'écran ne défait jamais la réponse à l'appelant
-        logger.warning(f"[.mark] Offer said not counted: {erreur!r}")
+        logger.warning(f"[.mark] Offer said not counted: {type(erreur).__name__}")
 
 
 async def remises_disponibles(

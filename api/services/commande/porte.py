@@ -285,8 +285,8 @@ def poser_le_minimum(ctx: Any, p: dict[str, Any], retour: dict[str, Any]) -> DU.
             return DU.Du(consignes=(_consigne_du_journal(etape),))
         retour["faits"]["minimum_de_la_commande"] = faits
         return DU.Du(consignes=((C.REFUS_A_DIRE, A_FAIRE_DU_MINIMUM),))
-    except Exception:  # noqa: BLE001
-        logger.exception("[.mark] commande : les faits du minimum n'ont pas pu être posés")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[.mark] commande : les faits du minimum n'ont pas pu être posés ({type(erreur).__name__})")
     return None
 
 
@@ -853,8 +853,8 @@ def poser_le_prix_du_poids(resultats: list[dict[str, Any]], retour: dict[str, An
             return None
         retour["faits"]["prix_au_poids"] = a_dire
         return DU.Du(consignes=((C.REFUS_A_DIRE, A_FAIRE_DU_PRIX_AU_POIDS),))
-    except Exception:  # noqa: BLE001
-        logger.exception("[.mark] commande : le prix du poids n'a pas pu être posé")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[.mark] commande : le prix du poids n'a pas pu être posé ({type(erreur).__name__})")
     return None
 
 
@@ -875,8 +875,8 @@ async def poser_la_remise_du_code(ctx: Any, source: Any, p: dict[str, Any], regl
             return None
         retour["faits"]["remises_a_dire"] = [moteur.remise_dite(r) for r in nouvelles]  # mineur de l'audit C7 : la forme de la remise lue, montant en lettres compris
         return DU.Du(consignes=((C.REFUS_A_DIRE, A_FAIRE_DE_LA_REMISE),))
-    except Exception:  # noqa: BLE001
-        logger.exception("[.mark] commande : la remise du code n'a pas pu être posée")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[.mark] commande : la remise du code n'a pas pu être posée ({type(erreur).__name__})")
     return None
 
 
@@ -890,8 +890,8 @@ def poser_les_regles_de_l_article(resultats: list[dict[str, Any]], retour: dict[
             return None
         retour["faits"]["regles_a_dire"] = nouvelles
         return DU.Du(consignes=((C.REFUS_A_DIRE, A_FAIRE_DE_LA_REGLE),))
-    except Exception:  # noqa: BLE001
-        logger.exception("[.mark] commande : la règle de l'article n'a pas pu être posée")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[.mark] commande : la règle de l'article n'a pas pu être posée ({type(erreur).__name__})")
     return None
 
 
@@ -906,8 +906,8 @@ def poser_la_regle_de_la_ligne(resultats: list[dict[str, Any]], retour: dict[str
                 retour["faits"]["regle_de_la_ligne"] = ligne_de_formule_limitee.fait_de_la_regle(formule, str(faits.get("etape") or ""), int(faits["regle_prix_max"]))
                 faits.pop("regle_prix_max", None)
                 return DU.Du(consignes=((C.REFUS_A_DIRE, A_FAIRE_DE_LA_REGLE),))
-    except Exception:  # noqa: BLE001
-        logger.exception("[.mark] commande : la règle de la ligne n'a pas pu être posée")
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[.mark] commande : la règle de la ligne n'a pas pu être posée ({type(erreur).__name__})")
     return None
 
 
@@ -2537,7 +2537,7 @@ async def _dire_au_flux(source: Any, avant: int, p: dict[str, Any], enregistreme
         else:
             await hook("fiche", avant, p, Resultat("OK", {}, ""), ctx)
     except Exception as erreur:  # noqa: BLE001 -- R1 : au journal ; un flux qui ne part pas ne casse jamais l'appel, le portail relit la base
-        logger.error(f"[.mark] commande : flux du direct non écrit : {erreur!r}")
+        logger.error(f"[.mark] commande : flux du direct non écrit : {type(erreur).__name__}")
 
 
 def _mesurer(fiche_de_l_appel: Any, retour: dict[str, Any], mode: str | None) -> None:
@@ -2649,7 +2649,7 @@ def _noter_le_temps_du_code(ctx: Any, outil: str, debut: float) -> None:
                 {"tour": ctx.fiche.get(CLE_TOUR), "outil": outil, "ms": round((time.perf_counter() - debut) * 1000, 1)}
             )  # ``tour_appelant`` : le numéro de tour du pipeline, celui des événements du direct que ``mesure_du_tour`` lit
     except Exception as erreur:  # noqa: BLE001
-        logger.debug(f"[.mark] commande : temps du code non noté : {erreur!r}")
+        logger.debug(f"[.mark] commande : temps du code non noté : {type(erreur).__name__}")
 
 
 def contexte_appelant_affiche(ctx: Any) -> str | None:
@@ -2717,7 +2717,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
         _poser_l_issue_de_la_coupure(action.nom, p, ctx)
         raise
     except Exception as erreur:  # noqa: BLE001 -- R1 : au journal, l'appel continue, la commande en cours part à l'équipe (A35)
-        logger.error(f"[.mark] commande {action.nom} en échec : {erreur!r}")
+        logger.error(f"[.mark] commande {action.nom} en échec : {type(erreur).__name__}")
         if action.nom == "fiche" and ETAPE.enregistree(p):
             # A2 : l'erreur est tombée APRÈS l'écriture : la commande de cet appel est enregistrée (constat sur l'état), jamais redite « pas enregistrée » ni jointe en double au message de l'équipe ;
             # une commande d'un autre appel seulement reprise (point 14) est déjà chez la caisse ; un panier que la base n'a pas reçu (point 5) n'est pas « enregistré » : la panne est dite
