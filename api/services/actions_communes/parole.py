@@ -97,7 +97,14 @@ def noter_le_total_dit(p: Any, etat: EtatDuTour, dit: str | None) -> None:
     attendu = etat.total_a_dire if isinstance(etat.total_a_dire, dict) else None
     if attendu and isinstance(p, dict) and dit and _relecture_entendue_dans(attendu, dit, etat.faits_du_refus):  # Q-N13 (coordinateur 05/12 07 h 20) : les faits du tour
         J.poser(p, CLE_TOTAL_DIT, etat.tour, jeton=attendu.get("jeton"))
+        if attendu.get("jeton"):
+            J.poser(p, f"{CLE_TOTAL_DIT}:{attendu['jeton']}", etat.tour)  # Q-N21 : l'entrée ci-dessus ne garde que la dernière phrase dite ; celle-ci garde que CETTE relecture l'a été
         etat.total_a_dire = None
+
+
+def a_ete_dit(p: Any, jeton: Any) -> bool:
+    """Q-N21 : la phrase du total de la relecture de ce ``jeton`` a été dite un jour (même si une autre phrase réglée l'a suivie au journal)."""
+    return bool(jeton) and J.entree(p, f"{CLE_TOTAL_DIT}:{jeton}") is not None
 
 
 def total_dit(p: Any, jeton: Any) -> bool:

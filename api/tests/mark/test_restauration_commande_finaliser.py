@@ -185,6 +185,10 @@ async def test_le_oui_apres_la_relecture_enregistre_avec_le_total_de_la_carte(co
 async def test_apres_une_correction_seul_ce_qui_change_est_relu(commerce):
     a = await Appel(commerce).pret()
     premiere = await a.jusqu_a_la_relecture()
+    # décor, Q-N21 (06/12 02 h 00) : rien ne part à la voix ici ; la relecture d'avant est ENTENDUE à la main, sinon la suivante est entière (c'est la règle)
+    from api.services.actions_communes import parole as PAROLE
+
+    PAROLE.noter_le_total_dit(a.p, PAROLE.EtatDuTour(tour=1, total_a_dire={"jeton": a.p["relecture"]["jeton"], "texte": "T."}), "T.")
     await a.ajouter(A("tiramisu", supplements=["classic"]))
     r = await a.confirmer()  # le « oui » ne vaut plus : la commande a changé
     assert r.manque == "relecture" and await a.commandes() == []

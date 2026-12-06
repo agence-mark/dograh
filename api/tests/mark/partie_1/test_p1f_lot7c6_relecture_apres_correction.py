@@ -8,6 +8,7 @@ Après : modèle « Quatre Margherita alors. » + code « Ça fait maintenant qu
 from __future__ import annotations
 
 from api.services.actions_communes import conversation as CONV
+from api.services.actions_communes import parole as PAROLE
 from api.services.commande import porte as PORTE
 from api.services.commande.moteur import reglement as R
 from api.services.mots_dits import montant_en_lettres
@@ -39,6 +40,8 @@ def test_sans_numero_de_ligne_la_comparaison_par_contenu_rend_les_memes_faits():
 
 async def test_la_relecture_apres_une_correction_donne_ce_qui_a_change_et_le_code_dit_le_nouveau_total(essai_de):
     e, _ = await trois_margherita_jusqu_a_la_relecture(essai_de)
+    # décor, Q-N21 (06/12 02 h 00) : ``voix`` éteinte, rien ne part à la voix ; la relecture d'avant est donc ENTENDUE ici à la main, sinon la suivante est entière (c'est la règle)
+    PAROLE.noter_le_total_dit(e.p, PAROLE.EtatDuTour(tour=1, total_a_dire={"jeton": e.p["relecture"]["jeton"], "texte": "Cela fait un total."}), "Cela fait un total.")
     q = CONV.question_de(e.p)
     await e.dit("non, mettez-en une de plus").fiche(ajouter=[{"article": "regina", "quantite": 1, "variante": "Normale"}], reponse={"question_id": q["id"], "sens": "refuse"})
     r = None

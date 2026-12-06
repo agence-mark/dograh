@@ -220,6 +220,10 @@ async def test_tous_les_types_eteints_garde_la_liste_d_origine(commerce):
 async def test_la_relecture_apres_une_correction_ne_dit_que_ce_qui_change_meme_apres_un_aller_retour_json(commerce):
     a = await Appel(commerce, vente_en_plus=False).pret()
     await a.jusqu_a_la_relecture()
+    # décor, Q-N21 (06/12 02 h 00) : rien ne part à la voix ici ; la relecture d'avant est ENTENDUE à la main, sinon la suivante est entière (c'est la règle)
+    from api.services.actions_communes import parole as PAROLE
+
+    PAROLE.noter_le_total_dit(a.p, PAROLE.EtatDuTour(tour=1, total_a_dire={"jeton": a.p["relecture"]["jeton"], "texte": "T."}), "T.")
     a.p.update(json.loads(json.dumps(a.p)))  # la fiche s'écrit entre deux tours : tuples devenus listes
     await moteur.modifier(a.source, a.p, a.regles, ligne="coca", quantite=2)
     r = await a.finaliser()

@@ -601,6 +601,10 @@ async def test_la_relecture_entiere_puis_apres_changement_rendent_des_faits(appe
     r = reglement.poser_la_relecture(appel.source, appel.p, await prealables.chiffrer_le_panier(appel.source, appel.p, appel.regles))
     assert r.suggestion == "" and r.faits["heure"] == "demain à vingt heures" and r.faits["mode_dit"], r
     assert [(l["nom"], l["quantite"]) for l in r.faits["lignes"]] == [("Coca-Cola", 1)] and appel.p["relecture"]["motif_du_total"] == TOTAL_RELECTURE, r
+    # décor, Q-N21 (06/12 02 h 00) : rien ne part à la voix ici ; la relecture d'avant est ENTENDUE à la main, sinon la suivante est entière (c'est la règle)
+    from api.services.actions_communes import parole as PAROLE
+
+    PAROLE.noter_le_total_dit(appel.p, PAROLE.EtatDuTour(tour=1, total_a_dire={"jeton": appel.p["relecture"]["jeton"], "texte": "T."}), "T.")
     await appel.ajouter("coca")
     r = reglement.poser_la_relecture(appel.source, appel.p, await prealables.chiffrer_le_panier(appel.source, appel.p, appel.regles))
     assert r.suggestion == "" and r.faits["ce_qui_a_change"] == [{"geste": reglement.QUANTITE, "nom": "Coca-Cola", "quantite": 2}], r
