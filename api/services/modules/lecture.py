@@ -160,6 +160,6 @@ async def synchroniser_modules(organization_id: int | None, vue: ModulesOrganisa
         return True
     except Exception as erreur:  # noqa: BLE001 -- never a reason to fail a publication or a screen
         logger.warning(
-            f"[.mark] Modules of organization {organization_id} not written ({type(erreur).__name__}): {erreur}"
+            f"[.mark] Modules of organization {organization_id} not written ({type(erreur).__name__})"
         )
         return False

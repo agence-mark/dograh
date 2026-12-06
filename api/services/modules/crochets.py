@@ -105,16 +105,16 @@ def crochets_portes(nom: str, reglages: Mapping | None, outils: Iterable[Any] | 
 async def _jouer(nom: str, argument: Any, run_configs: Mapping | None) -> None:
     try:
         crochets = crochets_resolus(nom, run_configs)
-    except Exception:
-        logging.exception(f"[.mark] Hook {nom}: a module hook could not be loaded")  # le journal standard : l'erreur y est écrite avec sa pile ; un crochet qui ne se résout pas ne coupe pas l'appel
+    except Exception as erreur:
+        logging.error(f"[.mark] Hook {nom}: a module hook could not be loaded ({type(erreur).__name__})")  # le journal standard : l'erreur y est écrite avec sa pile ; un crochet qui ne se résout pas ne coupe pas l'appel
         return
     for module, fonction in crochets:
         try:
             resultat = fonction(argument)
             if inspect.isawaitable(resultat):
                 await resultat
-        except Exception:  # ⛔ un crochet ne coupe jamais l'appel
-            logging.exception(f"[.mark] Hook {nom} of module {module.code} failed, the call goes on")
+        except Exception as erreur:  # ⛔ un crochet ne coupe jamais l'appel
+            logging.error(f"[.mark] Hook {nom} of module {module.code} failed, the call goes on ({type(erreur).__name__})")
 
 
 def au_demarrage() -> None:
