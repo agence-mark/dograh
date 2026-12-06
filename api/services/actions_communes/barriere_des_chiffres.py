@@ -353,15 +353,19 @@ def _nu(mots: list[str], fin: int, debut: int | None = None) -> bool:
 _VERBES_D_UNE_DUREE = frozenset({"comptez", "compter", "prevoyez", "prevoir", "attendez", "attendre", "patientez", "patienter", "delai"})
 
 
+_PETITS_MOTS_AVANT_UN_NOMBRE = frozenset({"environ", "plutot", "bien", "peut", "etre", "au", "moins", "a", "peu", "pres", "facilement"})
+
+
 def _une_duree_precede(mots: list[str], fins: list[str], debut: int) -> bool:
-    """Vrai si, avant la place ``debut`` et dans la même phrase, un mot d'unité de durée (« minutes ») ou un verbe qui annonce une durée (« Comptez »,
-    « Prévoyez », « Patientez ») précède : « Comptez vingt si ça va vite » ; « Je vous en mets deux si vous voulez » n'annonce aucune durée."""
+    """Vrai si la durée précède JUSTE avant la place ``debut`` : un verbe qui annonce une durée (« Comptez vingt si », « Comptez environ vingt si ») ou un mot d'unité
+    (« trente minutes, quarante si »), la virgule seule entre les deux. Un nouveau verbe ou sujet entre la durée et le nombre la coupe : « Comptez trente minutes, je vous
+    en mets deux si vous voulez » n'annonce aucune durée avant « deux »."""
     k = debut - 1
-    while k >= 0 and fins[k] != FIN_DE_PHRASE:
-        if mots[k] in _UNITES_D_UNE_DUREE or mots[k] in _VERBES_D_UNE_DUREE:
-            return True
+    while k >= 0 and fins[k] != FIN_DE_PHRASE and mots[k] in _PETITS_MOTS_AVANT_UN_NOMBRE:
         k -= 1
-    return False
+    if k >= 0 and mots[k] == SEPARATEUR and fins[k] != FIN_DE_PHRASE:
+        k -= 1
+    return k >= 0 and fins[k] != FIN_DE_PHRASE and (mots[k] in _UNITES_D_UNE_DUREE or mots[k] in _VERBES_D_UNE_DUREE)
 
 
 def nombre_nu_apres_une_duree(texte: str, sources: Iterable[str] = ()) -> bool:
