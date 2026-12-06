@@ -29,7 +29,7 @@ async def get_conservation_des_appels(user: UserModel = Depends(get_user_with_se
     try:
         return await service.vue_de_l_ecran(user.selected_organization_id)
     except (ValidationError, ValueError) as erreur:
-        logger.warning(f"[.mark] Retention settings unreadable for the screen: {erreur!r}")
+        logger.warning(f"[.mark] Retention settings unreadable for the screen: {type(erreur).__name__}")
         raise HTTPException(
             status_code=500,
             detail=(

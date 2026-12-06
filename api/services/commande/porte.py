@@ -2537,7 +2537,7 @@ async def _dire_au_flux(source: Any, avant: int, p: dict[str, Any], enregistreme
         else:
             await hook("fiche", avant, p, Resultat("OK", {}, ""), ctx)
     except Exception as erreur:  # noqa: BLE001 -- R1 : au journal ; un flux qui ne part pas ne casse jamais l'appel, le portail relit la base
-        logger.error(f"[.mark] commande : flux du direct non écrit : {erreur!r}")
+        logger.error(f"[.mark] commande : flux du direct non écrit : {type(erreur).__name__}")
 
 
 def _mesurer(fiche_de_l_appel: Any, retour: dict[str, Any], mode: str | None) -> None:
@@ -2649,7 +2649,7 @@ def _noter_le_temps_du_code(ctx: Any, outil: str, debut: float) -> None:
                 {"tour": ctx.fiche.get(CLE_TOUR), "outil": outil, "ms": round((time.perf_counter() - debut) * 1000, 1)}
             )  # ``tour_appelant`` : le numéro de tour du pipeline, celui des événements du direct que ``mesure_du_tour`` lit
     except Exception as erreur:  # noqa: BLE001
-        logger.debug(f"[.mark] commande : temps du code non noté : {erreur!r}")
+        logger.debug(f"[.mark] commande : temps du code non noté : {type(erreur).__name__}")
 
 
 def contexte_appelant_affiche(ctx: Any) -> str | None:
@@ -2717,7 +2717,7 @@ async def _executer(action: Any, arguments: dict[str, Any], ctx: Any) -> dict[st
         _poser_l_issue_de_la_coupure(action.nom, p, ctx)
         raise
     except Exception as erreur:  # noqa: BLE001 -- R1 : au journal, l'appel continue, la commande en cours part à l'équipe (A35)
-        logger.error(f"[.mark] commande {action.nom} en échec : {erreur!r}")
+        logger.error(f"[.mark] commande {action.nom} en échec : {type(erreur).__name__}")
         if action.nom == "fiche" and ETAPE.enregistree(p):
             # A2 : l'erreur est tombée APRÈS l'écriture : la commande de cet appel est enregistrée (constat sur l'état), jamais redite « pas enregistrée » ni jointe en double au message de l'équipe ;
             # une commande d'un autre appel seulement reprise (point 14) est déjà chez la caisse ; un panier que la base n'a pas reçu (point 5) n'est pas « enregistré » : la panne est dite

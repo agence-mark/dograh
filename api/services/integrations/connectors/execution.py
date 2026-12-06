@@ -259,7 +259,7 @@ async def executer(
             )
         except Exception as erreur:  # noqa: BLE001 -- R1: logged, never swallowed in silence
             logger.error(
-                f"[.mark] Connector action {connecteur.nom}.{action.nom} failed: {erreur!r}"
+                f"[.mark] Connector action {connecteur.nom}.{action.nom} failed: {type(erreur).__name__}"
             )
             message = f"{type(erreur).__name__}"
         return Resultat("repli", {}, int((time.monotonic() - debut) * 1000), message)
@@ -316,7 +316,7 @@ def noter_au_hub(
     try:
         entree = action.au_hub(donnees, arguments, ctx)
     except Exception as erreur:  # noqa: BLE001 -- R1: logged
-        logger.error(f"[.mark] Hub note of {action.nom} not made: {erreur!r}")
+        logger.error(f"[.mark] Hub note of {action.nom} not made: {type(erreur).__name__}")
         return
     if isinstance(entree, dict):
         fiche.setdefault(CLE_HUB, []).append(entree)

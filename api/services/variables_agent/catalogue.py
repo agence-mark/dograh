@@ -173,7 +173,7 @@ async def _objets(organization_id: int) -> list[dict[str, Any]]:
             finally:
                 await connexion.close()
     except Exception as erreur:  # noqa: BLE001 -- une source illisible est une source vide
-        logger.warning(f"[.mark] Catalogue des variables : objets de {organization_id} illisibles ({erreur!r})")
+        logger.warning(f"[.mark] Catalogue des variables : objets de {organization_id} illisibles ({type(erreur).__name__})")
     return [{"nom": n, "libelle": n, "exemple": ""} for n in await stockage.lire_noms(organization_id)]
 
 
@@ -187,7 +187,7 @@ async def _phrases(organization_id: int) -> list[str]:
             noms += list((e.phrases or {}).keys())
         return sorted(set(noms))
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Catalogue des variables : phrases de {organization_id} illisibles ({erreur!r})")
+        logger.warning(f"[.mark] Catalogue des variables : phrases de {organization_id} illisibles ({type(erreur).__name__})")
         return []
 
 

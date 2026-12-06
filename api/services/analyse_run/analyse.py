@@ -880,7 +880,7 @@ def _bloc(nom: str, calcul: Callable[[], dict], run_id: Any) -> dict:
         return calcul()
     except Exception as erreur:  # noqa: BLE001 — R1 : un bloc en échec se VOIT à l'écran
         logger.warning(
-            f"[analyse du run {run_id}] bloc {nom} indisponible : {erreur!r}"
+            f"[analyse du run {run_id}] bloc {nom} indisponible : {type(erreur).__name__}"
         )
         return {"status": INDISPONIBLE, "reason": type(erreur).__name__}
 

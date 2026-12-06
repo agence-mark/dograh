@@ -43,10 +43,10 @@ async def synchroniser_agent_site(
             await connexion.close()
     except BaseClientIndisponible as erreur:
         logger.warning(
-            f"[.mark] agent_site of agent {workflow_id} not written: {erreur}"
+            f"[.mark] agent_site of agent {workflow_id} not written: {type(erreur).__name__}"
         )
     except Exception as erreur:  # noqa: BLE001 -- jamais une raison de rater une publication
         logger.warning(
-            f"[.mark] agent_site of agent {workflow_id} not written ({type(erreur).__name__}): {erreur}"
+            f"[.mark] agent_site of agent {workflow_id} not written ({type(erreur).__name__})"
         )
     return False

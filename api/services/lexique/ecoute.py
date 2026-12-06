@@ -266,5 +266,5 @@ def injecter_lexique_propose(contexte: dict, termes: list[str]) -> dict:
             resultat[cle] = valeur
         return resultat
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.error(f"[.mark] Offered names not injected, the call goes on: {erreur!r}")
+        logger.error(f"[.mark] Offered names not injected, the call goes on: {type(erreur).__name__}")
         return contexte

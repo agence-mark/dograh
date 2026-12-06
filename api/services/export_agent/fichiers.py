@@ -451,7 +451,7 @@ async def importer(user: Any, organisation: int, workflow_id: int, fichiers: dic
             await stockage_tests.ecrire(organisation, workflow_id, test)
             ecrits += 1
         except stockage_tests.ErreurTest as erreur:
-            logger.warning(f"export_agent.fichiers: a test was not written ({erreur})")
+            logger.warning(f"export_agent.fichiers: a test was not written ({type(erreur).__name__})")
             plan.avertissements.append({"code": "test_refuse", "nom": test.get("slug")})
     posees = {o["uuid"]: o["version"] for o in await _outils_epingles(organisation, workflow_id)}
     for uuid_, version in plan.epingles.items():

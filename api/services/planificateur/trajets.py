@@ -81,7 +81,7 @@ async def geocoder(texte: str | None, code_insee: str | None = None) -> dict | N
             raise RuntimeError(f"HTTP {reponse.status_code}")
         caracteristiques = (reponse.json() or {}).get("features") or []
     except Exception as erreur:  # noqa: BLE001 -- never raises during a call: stamped and logged
-        logger.warning(f"[.mark] Base Adresse Nationale unreachable, journeys not counted: {erreur!r}")
+        logger.warning(f"[.mark] Base Adresse Nationale unreachable, journeys not counted: {type(erreur).__name__}")
         return None  # not remembered: the next call tries again
     resultat = None
     if caracteristiques:

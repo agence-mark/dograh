@@ -33,7 +33,7 @@ def noms(run_configs: dict | None, type_: str) -> tuple[str, ...]:
     try:
         return decouper_variables_commune((run_configs or {}).get(cle), defaut)
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.warning(f"[.mark] {cle} unreadable, default used ({defaut}): {erreur!r}")
+        logger.warning(f"[.mark] {cle} unreadable, default used ({defaut}): {type(erreur).__name__}")
         return decouper_variables_commune(defaut, defaut)
 
 

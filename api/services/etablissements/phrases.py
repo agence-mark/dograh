@@ -80,7 +80,7 @@ def remplir_une_fois(contenu: str, contexte: dict) -> str:
     try:
         return re.sub(TEMPLATE_VAR_PATTERN, _remplacer, contenu)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Sentence variables not filled, the sentence goes as written: {erreur!r}")
+        logger.warning(f"[.mark] Sentence variables not filled, the sentence goes as written: {type(erreur).__name__}")
         return contenu
 
 
@@ -95,7 +95,7 @@ def injecter_phrases(contexte: dict, catalogue: CataloguePhrases | None, etablis
                 enrichi[variable] = remplir_une_fois(contenu, contexte)
         return enrichi
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.error(f"[.mark] Sentences not injected, the call goes on without them: {erreur!r}")
+        logger.error(f"[.mark] Sentences not injected, the call goes on without them: {type(erreur).__name__}")
         return contexte
 
 
@@ -118,7 +118,7 @@ def lexique_avec_etablissement(lexique, etablissement):
             return lexique
         return lexique.model_copy(update={"termes": [*lexique.termes, *ajoutes]})
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Establishment's terms not added, the organization's vocabulary is used: {erreur!r}")
+        logger.warning(f"[.mark] Establishment's terms not added, the organization's vocabulary is used: {type(erreur).__name__}")
         return lexique
 
 
@@ -144,5 +144,5 @@ async def lexique_de_lappel_avec_etablissement(run_configs, organization_id, wor
             return lexique
         return lexique_avec_etablissement(lexique, lecture.servi.etablissement)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Establishment's terms not re-read for the end-of-call pass: {erreur!r}")
+        logger.warning(f"[.mark] Establishment's terms not re-read for the end-of-call pass: {type(erreur).__name__}")
         return lexique

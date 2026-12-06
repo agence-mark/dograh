@@ -32,7 +32,7 @@ async def lire_lexique(organization_id: int | None) -> LexiqueMetier:
     except Exception as erreur:  # noqa: BLE001 -- a vocabulary problem never costs a call
         logger.warning(
             f"[.mark] Trade vocabulary of organization {organization_id} unreadable, "
-            f"used as empty: {erreur!r}"
+            f"used as empty: {type(erreur).__name__}"
         )
         return LexiqueMetier()
 

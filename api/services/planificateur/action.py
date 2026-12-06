@@ -348,7 +348,7 @@ async def etapes_des_agendas(
                 ctx.organization_id, systeme, agenda, debut, fin, delai=delai
             )
         except Exception as erreur:  # noqa: BLE001 -- never raises during a call: stamped and logged
-            logger.warning(f"[.mark] Agenda events not read, journeys from the establishment: {erreur!r}")
+            logger.warning(f"[.mark] Agenda events not read, journeys from the establishment: {type(erreur).__name__}")
             return agenda, None
 
     lus = dict(await asyncio.gather(*(lire_un(a) for a in agendas)))
@@ -576,7 +576,7 @@ async def proposer(arguments: dict, ctx, delai_s: float) -> dict:
     try:
         ranges = ouvertures(plages, premier, horizon)
     except Exception as erreur:  # noqa: BLE001 -- never raises during a call: stamped and logged
-        logger.warning(f"[.mark] Planner ranges unreadable, default ranges used: {erreur!r}")
+        logger.warning(f"[.mark] Planner ranges unreadable, default ranges used: {type(erreur).__name__}")
         ranges = ouvertures(None, premier, horizon)
         estampille["plages"] = "default (unreadable)"
 
@@ -588,7 +588,7 @@ async def proposer(arguments: dict, ctx, delai_s: float) -> dict:
             present - timedelta(days=1), horizon + timedelta(days=1), delai=reste,
         )
     except Exception as erreur:  # noqa: BLE001 -- never raises during a call: stamped and logged
-        logger.warning(f"[.mark] Agendas not read, planner fallback: {erreur!r}")
+        logger.warning(f"[.mark] Agendas not read, planner fallback: {type(erreur).__name__}")
         return repli(ctx, reglages, f"agendas unreadable ({type(erreur).__name__})", souhait,
                      lecture.personnes, estampille, choisi.code)
 
@@ -606,7 +606,7 @@ async def proposer(arguments: dict, ctx, delai_s: float) -> dict:
                 timeout=reste_lieux + 1.0,
             )
         except Exception as erreur:  # noqa: BLE001 -- never raises during a call: stamped and logged
-            logger.warning(f"[.mark] Appointment places not read, journeys from the establishment: {erreur!r}")
+            logger.warning(f"[.mark] Appointment places not read, journeys from the establishment: {type(erreur).__name__}")
             etapes, bilan = {}, {"agendas_lus": 0, "erreur": type(erreur).__name__}
         estampille["lieux_des_agendas"] = bilan
 
@@ -759,7 +759,7 @@ async def _deja_pose(ctx, delai_s: float, debut: datetime, creneau: dict, estamp
     try:
         etat = await etat_pose.lire(ctx.organization_id, ctx.run_id)
     except Exception as erreur:  # fail closed: no second event on a doubt
-        logger.error(f"[.mark] Booking state unreadable, nothing booked: {erreur!r}")
+        logger.error(f"[.mark] Booking state unreadable, nothing booked: {type(erreur).__name__}")
         raise Indisponible("booking state unreadable") from erreur
     pose = etat.get("pose")
     if pose:
@@ -800,7 +800,7 @@ async def _deja_pose(ctx, delai_s: float, debut: datetime, creneau: dict, estamp
         trouve = next((e for e in existants
                        if e["debut"] == debut_cree and e["fin"] == fin and e.get("marque")), None)
     except Exception as erreur:  # noqa: BLE001 -- unknown: no second event on a doubt
-        logger.warning(f"[.mark] Booking of the previous try not checked: {erreur!r}")
+        logger.warning(f"[.mark] Booking of the previous try not checked: {type(erreur).__name__}")
     if trouve is None:
         return {
             "status": "booking_uncertain",
@@ -944,7 +944,7 @@ async def _poser(ctx, delai_s: float, debut_calcul: float, debut: datetime, cren
         if not id_externe:
             raise Indisponible("the software gave no identifier")
     except Exception as erreur:  # noqa: BLE001 -- never raises during a call: stamped and logged
-        logger.warning(f"[.mark] Appointment not booked, planner fallback: {erreur!r}")
+        logger.warning(f"[.mark] Appointment not booked, planner fallback: {type(erreur).__name__}")
         return repli(ctx, reglages, f"booking failed ({type(erreur).__name__})", None,
                      lecture.personnes, estampille, choisi.code, creneau["debut"])
     estampille["id_externe"] = id_externe

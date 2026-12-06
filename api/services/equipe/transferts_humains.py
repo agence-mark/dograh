@@ -102,7 +102,7 @@ def noter(fiche, cible: str, issue: str) -> None:
             {"le": datetime.now(UTC).isoformat(), "cible": cible, "issue": issue if issue in ISSUES else "echec"}
         )
     except Exception as erreur:  # noqa: BLE001 -- une trace n'est jamais une raison de couper l'appel
-        logger.warning(f"[.mark] Transfer outcome not written to the call's record: {erreur!r}")
+        logger.warning(f"[.mark] Transfer outcome not written to the call's record: {type(erreur).__name__}")
 
 
 def un_renvoi_a_echoue(fiche: dict | None) -> bool:

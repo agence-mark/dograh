@@ -150,7 +150,7 @@ async def verifier(arguments: dict, ctx, delai_s: float) -> dict:
     try:
         reglages, run = await _contexte(ctx)
     except Indisponible as raison:
-        logger.info(f"[.mark] Caller verification unavailable: {raison}")
+        logger.info(f"[.mark] Caller verification unavailable: {type(raison).__name__}")
         return dict(INDISPONIBLE)
     org, run_id = ctx.organization_id, ctx.run_id
     # Pipecat runs the tool calls of a turn in parallel: read, compare, write is ONE step per
@@ -231,7 +231,7 @@ async def _verifier(arguments: dict, ctx, delai_s: float, debut: float, reglages
     try:
         await _garder(org, run_id, etat)
     except Exception as erreur:  # noqa: BLE001 -- fail closed: nothing is readable
-        logger.error(f"[.mark] Verification state not kept, nothing readable: {erreur!r}")
+        logger.error(f"[.mark] Verification state not kept, nothing readable: {type(erreur).__name__}")
         return dict(INDISPONIBLE)
 
     if envoi_demande and reglages.code_sms and "code_sms" not in etat.reussis and not etat.bloque:
@@ -240,7 +240,7 @@ async def _verifier(arguments: dict, ctx, delai_s: float, debut: float, reglages
             try:
                 envoye = await _envoyer_code(ctx, run, dossier, etat, reste(), reglages)
             except Exception as erreur:  # noqa: BLE001 -- never raises during a call: logged
-                logger.warning(f"[.mark] Verification code not sent: {erreur!r}")
+                logger.warning(f"[.mark] Verification code not sent: {type(erreur).__name__}")
         resultat_code = (
             {"code": "sent", "instruction": "Ask the caller for the code he just received by SMS, then call again with « code »."}
             if envoye else {"code": "not_sent"}
@@ -249,7 +249,7 @@ async def _verifier(arguments: dict, ctx, delai_s: float, debut: float, reglages
             try:
                 await _garder(org, run_id, etat)  # the digest of the code just sent
             except Exception as erreur:  # noqa: BLE001 -- fail closed: no code is expected
-                logger.error(f"[.mark] Verification state not kept after the send: {erreur!r}")
+                logger.error(f"[.mark] Verification state not kept after the send: {type(erreur).__name__}")
                 return dict(INDISPONIBLE)
 
     peut_lire = lisibles(reglages, etat)

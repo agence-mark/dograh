@@ -595,7 +595,7 @@ async def recopier_dans_les_specialises(
             await _enregistrer(specialise, organization_id, reglages=neuf)
             ecrits.append(sid)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning("groupe : recopie des réglages du principal {} : {}", principal_id, erreur)
+        logger.warning("groupe : recopie des réglages du principal {} : {}", principal_id, type(erreur).__name__)
     return ecrits
 
 
@@ -861,7 +861,7 @@ async def preparer_l_archivage(workflow_id: int, organization_id: int) -> None:
             reglages.pop(CLE_CERVEAU_PROPRE, None)
             await _enregistrer(specialise, organization_id, reglages=reglages)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning("groupe : préparation de l'archivage de {} : {}", workflow_id, erreur)
+        logger.warning("groupe : préparation de l'archivage de {} : {}", workflow_id, type(erreur).__name__)
 
 
 async def liens_des_groupes(organization_id: int) -> list[dict]:

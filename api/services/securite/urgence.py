@@ -121,7 +121,7 @@ async def surveiller(moteur: Any, context: Any) -> str | None:
                 dite = parole is not None
         return notice(reglages.numero, dite=dite)
     except Exception as erreur:  # noqa: BLE001 -- jamais à la place du tour
-        logger.warning(f"[urgence] garde-fou en échec : {erreur!r}")
+        logger.warning(f"[urgence] garde-fou en échec : {type(erreur).__name__}")
         return None
 
 
@@ -137,5 +137,5 @@ def contexte_avec_la_notice(context: Any, texte: str) -> Any | None:
             return None
         return LLMContext(messages=nouveaux, tools=context.tools, tool_choice=context.tool_choice)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[urgence] notice non posée : {erreur!r}")
+        logger.warning(f"[urgence] notice non posée : {type(erreur).__name__}")
         return None

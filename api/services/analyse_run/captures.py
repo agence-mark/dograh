@@ -37,7 +37,7 @@ def estampiller_la_version(runtime_configuration: dict, definition: Any) -> dict
             "definition_status": _statut(definition),
         }
     except Exception as erreur:  # noqa: BLE001 — une mesure n'emporte pas l'appel
-        logger.warning(f"[captures] version non estampillée : {erreur!r}")
+        logger.warning(f"[captures] version non estampillée : {type(erreur).__name__}")
     return runtime_configuration
 
 

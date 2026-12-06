@@ -54,7 +54,7 @@ async def dire_la_phrase(moteur: Any, config: dict[str, Any], *, attendre: bool)
             await lecture.wait()
         return True
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[outils] phrase avant l'outil non dite : {erreur!r}")
+        logger.warning(f"[outils] phrase avant l'outil non dite : {type(erreur).__name__}")
         return False
 
 
@@ -87,7 +87,7 @@ class Attente:
             if self._son:
                 await self._moteur.queue_speech(recording_pk=int(self._son), mute_user=self._muet)
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[outils] attente non dite : {erreur!r}")
+            logger.warning(f"[outils] attente non dite : {type(erreur).__name__}")
 
     def arreter(self) -> None:
         if self._tache is not None and not self._tache.done():
@@ -157,7 +157,7 @@ def _prendre_le_verrou(moteur: Any, config: dict[str, Any], nom: str):
         pris.add(cle)
         return cle
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[outils] verrou non posé : {erreur!r}")
+        logger.warning(f"[outils] verrou non posé : {type(erreur).__name__}")
         return None
 
 
@@ -221,7 +221,7 @@ async def _executer(
             await moteur.queue_text_message(repli, mute_user=not bool(config.get("interruption_appelant")))
             resultat = {**resultat, "said_to_caller": repli}
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[outils] phrase de repli non dite : {erreur!r}")
+            logger.warning(f"[outils] phrase de repli non dite : {type(erreur).__name__}")
     # [.mark] lot R (C4) : tout échec dit au modèle quoi répondre au client, en mots de voix.
     return pour_la_voix.echec_pour_la_voix(resultat, config)
 

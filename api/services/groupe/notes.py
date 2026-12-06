@@ -103,7 +103,7 @@ def noms_des_champs_remplis(reglages: Any, gathered: Mapping[str, Any] | None) -
         champs = tuple(getattr(reglages, "champs", None) or ())
         return [c.nom for c in champs if not _vide((gathered or {}).get(c.nom))]
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[notes] champs remplis illisibles : {erreur!r}")
+        logger.warning(f"[notes] champs remplis illisibles : {type(erreur).__name__}")
         return []
 
 
@@ -129,7 +129,7 @@ def ligne_deja_connu(
         noms = [n for n in base if _traite(par_nom.get(n), (gathered or {}).get(n)) or n in lus]
         return f"{LIBELLE_CONNU}{_liste(noms)}." if noms else None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[notes] ligne « déjà connu » illisible : {erreur!r}")
+        logger.warning(f"[notes] ligne « déjà connu » illisible : {type(erreur).__name__}")
         return None
 
 
@@ -155,7 +155,7 @@ def champs_attendus(
             and n not in lus
         ]
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[notes] champs attendus illisibles : {erreur!r}")
+        logger.warning(f"[notes] champs attendus illisibles : {type(erreur).__name__}")
         return []
 
 
@@ -182,7 +182,7 @@ def noter_les_champs_de_l_agent(gathered: dict, agent_id: Any, reglages_agent: A
         if noms:
             gathered.setdefault(CLE_CHAMPS_DES_AGENTS, {})[str(agent_id)] = noms
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[notes] champs de l'agent non notés : {erreur!r}")
+        logger.warning(f"[notes] champs de l'agent non notés : {type(erreur).__name__}")
 
 
 def _passations_du_collegue(gathered: Mapping[str, Any], collegue_id: Any) -> list[dict]:
@@ -294,7 +294,7 @@ def note_de_retour(
             ]
         )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[notes] note de retour non écrite : {erreur!r}")
+        logger.warning(f"[notes] note de retour non écrite : {type(erreur).__name__}")
         return None
 
 
@@ -333,7 +333,7 @@ def note_d_aller(
             ]
         )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[notes] note d'aller non écrite : {erreur!r}")
+        logger.warning(f"[notes] note d'aller non écrite : {type(erreur).__name__}")
         return None
 
 

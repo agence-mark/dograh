@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from loguru import logger
 
+from api.logging_config import enrich_log_record
 from api.services.gabarits import installation as I
 from api.services.groupe import notes as N
 from api.services.groupe import passations as P
@@ -60,10 +61,12 @@ def test_les_visites_d_un_collegue_se_comptent_en_une_lecture_a_comportement_ega
 def _journal(ecrire) -> str:
     lignes: list[str] = []
     sortie = logger.add(lambda m: lignes.append(str(m)), level="DEBUG")
+    logger.configure(patcher=enrich_log_record)  # le filtre de la production (R-EV6) : la pile, jamais le texte de l'erreur
     try:
         ecrire()
     finally:
         logger.remove(sortie)
+        logger.configure(patcher=lambda r: None)
     return "\n".join(lignes)
 
 
@@ -73,13 +76,15 @@ def test_une_erreur_de_lecture_de_la_passation_est_ecrite_au_journal_avec_sa_pil
         sortie = {}
         texte = _journal(lambda: sortie.update(rendue=P.porteur_de_l_action_ouverte({"x": 1}), porteur=P.porteur_de_l_action_ouverte({"x": 1})))
     assert sortie == {"rendue": None, "porteur": None}
-    assert "catalogue illisible" in texte and "RuntimeError" in texte
+    # R-EV6 (04/12) : la pile et le type au journal, jamais le texte de l'erreur (hors la ligne de code d'un cadre)
+    assert "RuntimeError" in texte and "Traceback" in texte and "catalogue illisible" not in texte.replace('side_effect=RuntimeError("catalogue illisible")', "")
 
     def noter_sans_dict():
         P.noter_le_porteur(object(), "commande", 3)  # ne lève pas : l'agent n'a pas de fiche
         N.visites_du_collegue(SimpleNamespace(get=lambda *_a: (_ for _ in ()).throw(ValueError("fiche cassée"))), 1)
 
-    assert "fiche cassée" in _journal(noter_sans_dict)
+    journal = _journal(noter_sans_dict)  # R-EV6 : la pile et le type, jamais le texte de l'erreur
+    assert "ValueError" in journal and "Traceback" in journal and 'ValueError("fiche cassée")' not in journal.split("ValueError")[-1]
 
 
 def test_la_nature_d_un_message_est_publique_et_une_erreur_de_lecture_des_messages_se_dit():

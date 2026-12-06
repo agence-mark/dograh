@@ -157,7 +157,7 @@ async def _copier_les_tests(source: int, cible: int, ancien: int, nouveau: int, 
         try:
             await stockage_tests.ecrire(cible, nouveau, propre)
         except stockage_tests.ErreurTest as erreur:
-            logger.warning(f"export_agent: a test was not copied ({erreur})")
+            logger.warning(f"export_agent: a test was not copied ({type(erreur).__name__})")
             continue
         journal.tests.append((nouveau, propre["slug"]))
         nombre += 1

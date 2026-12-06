@@ -162,5 +162,5 @@ async def prechauffer_les_cibles(
         )
         return precharge
     except Exception as e:  # noqa: BLE001 -- un préchauffage ne coûte jamais l'appel
-        logger.warning(f"[prechauffage] abandonné, la passation construira normalement : {e!r}")
+        logger.warning(f"[prechauffage] abandonné, la passation construira normalement : {type(e).__name__}")
         return None

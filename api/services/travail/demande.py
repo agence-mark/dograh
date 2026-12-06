@@ -85,7 +85,7 @@ def valeurs_de_la_fiche(
             sortie.append((champ.nom, _texte(valeur)))
         return sortie
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[travail] valeurs de la fiche illisibles : {erreur!r}")
+        logger.warning(f"[travail] valeurs de la fiche illisibles : {type(erreur).__name__}")
         return []
 
 
@@ -103,7 +103,7 @@ def joindre_la_fiche(
         lignes = "\n".join(f"- {nom} : {valeur}" for nom, valeur in valeurs)
         return f"{demande.rstrip()}\n\n{ENTETE_DES_VALEURS}\n{lignes}"
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[travail] demande sans les valeurs de la fiche : {erreur!r}")
+        logger.warning(f"[travail] demande sans les valeurs de la fiche : {type(erreur).__name__}")
         return demande
 
 
@@ -123,7 +123,7 @@ def actions_qui_tiennent(moteur: Any) -> list[str]:
         )
         return [f"- {vue.nom} : {_texte(vue.resultat)}" for vue in tenues]
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[travail] actions de l'appel illisibles : {erreur!r}")
+        logger.warning(f"[travail] actions de l'appel illisibles : {type(erreur).__name__}")
         return []
 
 
@@ -143,5 +143,5 @@ def demande_avec_la_fiche(moteur: Any, demande: Any, noeud: Any = None) -> Any:
             return avec_la_fiche
         return f"{avec_la_fiche.rstrip()}\n\n{ENTETE_DES_ACTIONS}\n" + "\n".join(actions)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[travail] fiche de l'appel illisible pour la demande : {erreur!r}")
+        logger.warning(f"[travail] fiche de l'appel illisible pour la demande : {type(erreur).__name__}")
         return demande

@@ -100,7 +100,7 @@ class Postes:
                 return True
             return False
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[prechauffage] poste non partagé : {erreur!r}")
+            logger.warning(f"[prechauffage] poste non partagé : {type(erreur).__name__}")
             return False
 
 

@@ -39,7 +39,7 @@ async def cles_inconnues_du_brouillon(workflow: Any, brouillon: Any, organizatio
             sortie.append({"cle": c.cle, "champ": c.champ, "etape": c.etape})
         return sortie
     except Exception as erreur:  # noqa: BLE001 -- jamais une raison de rater une publication
-        logger.warning(f"[.mark] Garde des variables : calcul impossible ({erreur!r})")
+        logger.warning(f"[.mark] Garde des variables : calcul impossible ({type(erreur).__name__})")
         return []
 
 

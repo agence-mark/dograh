@@ -53,7 +53,7 @@ async def _ecrire(journal: Any, evenement: dict) -> None:
         await journal.append(evenement)
     except Exception as erreur:  # noqa: BLE001 — une mesure n'emporte pas l'appel
         logger.warning(
-            f"[captures] événement {evenement.get('type')} non noté : {erreur!r}"
+            f"[captures] événement {evenement.get('type')} non noté : {type(erreur).__name__}"
         )
 
 

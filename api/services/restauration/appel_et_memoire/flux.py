@@ -193,7 +193,7 @@ async def _ecrire(organisation_id: int, etablissement_id: int, type_: str, donne
         resultat = await asyncio.wait_for(transaction.execute(), DELAI_ECRITURE_S)
         return str(resultat[0])
     except Exception as erreur:  # noqa: BLE001 -- R1 : un flux en panne ne casse jamais l'appelant ; il se voit ici, le portail relit la base
-        logger.error(f"[.mark] Live feed {type_} for organization {organisation_id} establishment {etablissement_id} not written: {erreur!r}")
+        logger.error(f"[.mark] Live feed {type_} for organization {organisation_id} establishment {etablissement_id} not written: {type(erreur).__name__}")
         return None
 
 
@@ -250,7 +250,7 @@ async def poser_le_panier(organisation_id: int, etablissement_id: int, appel_id:
         redis = await _client()
         await asyncio.wait_for(redis.set(cle_du_panier(organisation_id, etablissement_id, appel_id), json.dumps(corps, ensure_ascii=False, separators=(",", ":")), ex=DUREE_DU_PANIER_S), DELAI_ECRITURE_S)
     except Exception as erreur:  # noqa: BLE001 -- R1
-        logger.error(f"[.mark] Live cart for organization {organisation_id} establishment {etablissement_id} not written: {erreur!r}")
+        logger.error(f"[.mark] Live cart for organization {organisation_id} establishment {etablissement_id} not written: {type(erreur).__name__}")
 
 
 async def lire_le_panier(organisation_id: int, etablissement_id: int, appel_id: str | int) -> dict[str, Any] | None:
@@ -261,7 +261,7 @@ async def lire_le_panier(organisation_id: int, etablissement_id: int, appel_id: 
     except EvenementRefuse:
         return None
     except Exception as erreur:  # noqa: BLE001 -- R1
-        logger.error(f"[.mark] Live cart for organization {organisation_id} establishment {etablissement_id} not read: {erreur!r}")
+        logger.error(f"[.mark] Live cart for organization {organisation_id} establishment {etablissement_id} not read: {type(erreur).__name__}")
         return None
     return json.loads(brut) if brut else None
 
@@ -381,7 +381,7 @@ async def ecouter(
             try:
                 recu = await redis.xread({cle: curseurs[etab] for etab, cle in cles.items()}, block=BLOCAGE_LECTURE_MS)
             except Exception as erreur:  # noqa: BLE001 -- R1 : une lecture en panne se voit, le client se reconnecte et relit la base
-                logger.error(f"[.mark] Live feed read failed for organization {organisation_id}: {erreur!r}")
+                logger.error(f"[.mark] Live feed read failed for organization {organisation_id}: {type(erreur).__name__}")
                 yield f"event: flux.erreur\ndata: {json.dumps({'erreur': 'indisponible'})}\n\n"
                 return
             if not recu:

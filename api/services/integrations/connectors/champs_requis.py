@@ -102,7 +102,7 @@ async def resoudre(engine: Any, config: dict) -> tuple[dict[str, str], list[str]
             restants = _manquants(resolution, fiche, complements)
         return complements, restants
     except Exception as erreur:  # noqa: BLE001 -- R1 : dit au journal, l'outil continue
-        logger.error(f"[.mark] Required fields not resolved: {erreur!r}")
+        logger.error(f"[.mark] Required fields not resolved: {type(erreur).__name__}")
         return {}, list(resolution.champs)
 
 

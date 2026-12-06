@@ -26,7 +26,7 @@ async def get_reglages_fenetre_du_run(
     try:
         return await lire_reglages_fenetre_stricte(user.selected_organization_id)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Price table unreadable for the screen: {erreur!r}")
+        logger.warning(f"[.mark] Price table unreadable for the screen: {type(erreur).__name__}")
         raise HTTPException(
             status_code=500,
             detail=(

@@ -53,7 +53,7 @@ async def charger(organization_id: int, run_id: int) -> Etat:
     try:
         brut = await (await _redis()).get(cle(organization_id, run_id))
     except Exception as erreur:  # noqa: BLE001 -- fail closed: nothing verified
-        logger.error(f"[.mark] Verification state unreadable, nothing verified: {erreur!r}")
+        logger.error(f"[.mark] Verification state unreadable, nothing verified: {type(erreur).__name__}")
         return Etat()
     if not brut:
         return Etat()

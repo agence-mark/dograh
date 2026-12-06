@@ -29,7 +29,7 @@ async def lire_choix(organization_id: int | None) -> ChoixTraducteurs:
         return ChoixTraducteurs.model_validate(ligne.value)
     except Exception as erreur:  # noqa: BLE001 -- never raises during a call: stamped and logged
         logger.error(
-            f"[.mark] Translators of organization {organization_id} unreadable, none used: {erreur!r}"
+            f"[.mark] Translators of organization {organization_id} unreadable, none used: {type(erreur).__name__}"
         )
         return ChoixTraducteurs()
 

@@ -89,14 +89,14 @@ def brancher_le_journal_des_requetes(llm: Any, journal: Any) -> bool:
                     }
                 )
             except Exception as erreur:  # noqa: BLE001 — une mesure n'emporte pas l'appel
-                logger.warning(f"[captures] refus du modèle non noté : {erreur!r}")
+                logger.warning(f"[captures] refus du modèle non noté : {type(erreur).__name__}")
 
         http.event_hooks["request"].append(a_la_requete)
         http.event_hooks["response"].append(a_la_reponse)
         return True
     except Exception as erreur:  # noqa: BLE001
         logger.warning(
-            f"[captures] crochet des requêtes du modèle non posé : {erreur!r}"
+            f"[captures] crochet des requêtes du modèle non posé : {type(erreur).__name__}"
         )
         return False
 
@@ -130,5 +130,5 @@ def noter_les_departs_de_requete(llm: Any, rappel: Any) -> bool:
         http.event_hooks["request"].append(au_depart)
         return True
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[captures] départ des requêtes du modèle non daté : {erreur!r}")
+        logger.warning(f"[captures] départ des requêtes du modèle non daté : {type(erreur).__name__}")
         return False

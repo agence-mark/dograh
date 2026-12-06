@@ -221,7 +221,7 @@ def refus_de_passation(
                 return "meme_agent"
         return None
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[groupe] règle de passation illisible : {e!r}")
+        logger.warning(f"[groupe] règle de passation illisible : {type(e).__name__}")
         return None
 
 
@@ -232,7 +232,7 @@ def tracer_passation(gathered: dict, **entree: Any) -> dict | None:
         gathered.setdefault(TRACE_PASSATIONS, []).append(ligne)
         return ligne
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[groupe] trace de passation non écrite : {e!r}")
+        logger.warning(f"[groupe] trace de passation non écrite : {type(e).__name__}")
         return None
 
 
@@ -297,7 +297,7 @@ def etape_de_retour_du_graphe(graphe: Any) -> Any:
                 return noeud
         return None
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[groupe] étape de retour de l'accueil illisible : {e!r}")
+        logger.warning(f"[groupe] étape de retour de l'accueil illisible : {type(e).__name__}")
         return None
 
 
@@ -342,7 +342,7 @@ def condition_tenue(champ: Any, vaut: Any, gathered: Mapping[str, Any] | None) -
             return not _vide(valeur)
         return not _vide(valeur) and _egal(valeur, vaut)
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[groupe] condition illisible : {e!r}")
+        logger.warning(f"[groupe] condition illisible : {type(e).__name__}")
         return False
 
 
@@ -365,7 +365,7 @@ def choisir_la_fin(
                 return phrase
         return None
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[groupe] phrases de fin illisibles : {e!r}")
+        logger.warning(f"[groupe] phrases de fin illisibles : {type(e).__name__}")
         return None
 
 
@@ -471,7 +471,7 @@ def porte_reecrite_vers_le_retour(graphe: Any, node: Any, nom: str) -> Any:
             None,
         )
     except Exception as e:  # noqa: BLE001
-        logger.error(f"[porte] réécriture vers le retour illisible : {e!r}")
+        logger.error(f"[porte] réécriture vers le retour illisible : {type(e).__name__}")
         return None
 
 

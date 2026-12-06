@@ -170,9 +170,9 @@ async def appel_simule_websocket(
         # Fin de l'appel : le simulateur l'apprend même si le transport n'a pas fermé.
         await _fermer(websocket, 1000, "Call ended")
     except WebSocketDisconnect as e:
-        logger.info(f"[appel simulé] déconnecté : code={e.code} reason={e.reason}")
+        logger.info(f"[appel simulé] déconnecté : code={e.code}")
     except Exception as e:
-        logger.error(f"[appel simulé] erreur sur le run {run.id} : {e}", exc_info=True)
+        logger.exception(f"[appel simulé] erreur sur le run {run.id}")
         await _fermer(websocket, 1011, "Internal server error")
     finally:
         try:
@@ -185,7 +185,7 @@ async def appel_simule_websocket(
 
 
 def _illisible(quoi: str, erreur: Exception) -> HTTPException:
-    logger.warning(f"[.mark] {quoi} unreadable for the screen: {erreur!r}")
+    logger.warning(f"[.mark] {quoi} unreadable for the screen: {type(erreur).__name__}")
     return HTTPException(
         status_code=500,
         detail=f"The {quoi} saved for this organization cannot be read. Nothing was changed; saving now would replace it.",
@@ -394,7 +394,7 @@ async def direct_appel_simule(
     except Exception as erreur:  # noqa: BLE001
         # R1 : l'appel continue ; seul le direct manque, et l'écran le dit.
         logger.warning(
-            f"[.mark] Live view of run {workflow_run_id} unreadable: {erreur!r}"
+            f"[.mark] Live view of run {workflow_run_id} unreadable: {type(erreur).__name__}"
         )
         raise HTTPException(
             status_code=503,

@@ -54,7 +54,7 @@ async def _signaler_le_repli(engine: Any, propre: Any, nom_de_fonction: str | No
             texte=propre if isinstance(propre, str) else None,
         )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[phrases] échec du connecteur non signalé : {erreur!r}")
+        logger.warning(f"[phrases] échec du connecteur non signalé : {type(erreur).__name__}")
         return None
 
 
@@ -313,7 +313,7 @@ def creer_gestionnaire(manager: Any, tool: Any, nom_de_fonction: str):
             )
         except Exception as erreur:  # noqa: BLE001 -- R1: stamped, spoken, never silent
             logger.error(
-                f"[.mark] Integration tool '{nom_de_fonction}' failed: {erreur!r}"
+                f"[.mark] Integration tool '{nom_de_fonction}' failed: {type(erreur).__name__}"
             )
             resultat = None
         finally:

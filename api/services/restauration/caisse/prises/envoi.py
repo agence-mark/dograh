@@ -88,12 +88,12 @@ async def envoyer_une_commande(connexion: Connexion, etablissement_id: int, pris
     try:
         resultat = await prise.envoyer_commande(commande)
     except json.JSONDecodeError as erreur:  # une réponse illisible de la caisse est une panne de la caisse, pas une erreur de notre code
-        logger.error(f"[.mark] Order {numero_s}: the {prise.nom} socket sent an unreadable answer: {erreur!r}")
+        logger.error(f"[.mark] Order {numero_s}: the {prise.nom} socket sent an unreadable answer: {type(erreur).__name__}")
         return EnvoiApplique("a_reprendre", "envoyee", None, ResultatEnvoi("INDISPONIBLE", raison="caisse_injoignable"))
     except ERREURS_DE_NOTRE_CODE as erreur:
         return await _echec_de_notre_code(connexion, etablissement_id, numero_s, prise, erreur)
     except Exception as erreur:  # noqa: BLE001 -- une prise qui lève est une panne : on le voit, on reprend
-        logger.error(f"[.mark] Order {numero_s}: sending to the {prise.nom} socket failed: {erreur!r}")
+        logger.error(f"[.mark] Order {numero_s}: sending to the {prise.nom} socket failed: {type(erreur).__name__}")
         return EnvoiApplique("a_reprendre", "envoyee", None, ResultatEnvoi("INDISPONIBLE", raison="caisse_injoignable"))
     applique = await _appliquer(connexion, etablissement_id, prise, numero_s, "envoyee", resultat, False)
     return _avec_l_ecart_de_total(applique, commande["total"], resultat)
@@ -171,6 +171,6 @@ def declencheur_vers_la_prise(connexion: Connexion, etablissement_id: int, prise
         try:
             await envoyer_une_commande(connexion, etablissement_id, prise, numero)
         except Exception as erreur:  # noqa: BLE001
-            logger.error(f"[.mark] Order {numero}: the send trigger failed: {erreur!r}")
+            logger.error(f"[.mark] Order {numero}: the send trigger failed: {type(erreur).__name__}")
 
     return declencher
