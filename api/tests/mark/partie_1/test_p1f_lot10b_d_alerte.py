@@ -154,7 +154,10 @@ async def test_secours_egal_a_la_base(monkeypatch, raison):
     """Un envoi raté (la commande n'est pas en caisse : « saisir à la main » est vrai) : sujet, corps, SMS, clé et ticket sont ceux d'avant la tranche, à l'octet."""  # D1-24 : seul le SMS change (le numéro du client en tête), texte attendu mis à jour
     vu = _echelle(monkeypatch, commande_d_essai())
     await _alerter(vu, raison)
-    assert vu["courriels"] == [("Commande L12 non transmise à la caisse / not sent to the till", _corps_de_base(raison))], vu
+    base = ("Commande L12 non transmise à la caisse / not sent to the till", _corps_de_base(raison))
+    # P3 (note du 04/12 § 2a, décision d'Evan du 05/12) : une panne de .mark part aussi à .mark, par un second envoi court (jamais le texte du restaurant) ; le premier est celui d'avant, à l'octet
+    assert vu["courriels"][:1] == [base] and len(vu["courriels"]) == (2 if raison in EC.RAISONS_DE_PANNE_DE_MARK else 1), vu
+    assert all(sujet.startswith("Panne :") and "+33611111111" not in texte for sujet, texte in vu["courriels"][1:]), vu
     assert vu["tickets"] == [commande_d_essai()["numero"]], vu
     assert vu["sms"] == [("Client {{telephone}} : commande {{numero_court}} NON transmise a la caisse ({{raison}}) : {{resume}}.",
                           {"numero_court": "L12", "resume": "1 Margherita, 2 Tiramisu", "telephone": "+33611111111", "raison": raison}, f"secours:3:{commande_d_essai()['numero']}")], vu

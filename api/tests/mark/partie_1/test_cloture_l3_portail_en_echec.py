@@ -43,7 +43,7 @@ ORGANISATION = 7
 
 
 class _Canaux:
-    """Ce qui part par SMS au restaurant et par courriel (portée : ``organisation`` = restaurant seul, ``tous`` = restaurant et .mark, ``mark`` = .mark seul)."""
+    """Ce qui part par SMS au restaurant et par courriel (portée : ``organisation`` = restaurant seul, ``mark`` = .mark seul ; P3 : le restaurant ET .mark = deux envois, jamais ``tous``, le texte du restaurant ne part pas à .mark)."""
 
     def __init__(self, monkeypatch):
         self.sms: list[str] = []
@@ -83,7 +83,7 @@ async def test_portail_en_echec_le_restaurant_et_mark_sont_prevenus(essai_de, mo
     _portail_qui_leve(monkeypatch, erreur)
     assert await EC.alerter(e.monde.c, ORGANISATION, e.monde.a, numero, canaux.secours, "prete_annulee") is True
     assert len(canaux.sms) == 1, canaux.sms
-    assert canaux.portees() == ["tous"], canaux.courriels
+    assert canaux.portees() == ["organisation", "mark"], canaux.courriels
     assert "portail" in canaux.courriels[0][1], canaux.courriels[0][1]
 
 
@@ -92,7 +92,7 @@ async def test_portail_en_echec_sans_commande(essai_de, monkeypatch):
     canaux = _Canaux(monkeypatch)
     _portail_qui_leve(monkeypatch, RuntimeError("bogue de .mark"))
     assert await EC.alerter_sans_commande(e.monde.c, ORGANISATION, e.monde.a, "introuvable", canaux.secours, telephone="+33611111111", cle="portail-introuvable")
-    assert len(canaux.sms) == 1 and canaux.portees() == ["tous"], (canaux.sms, canaux.courriels)
+    assert len(canaux.sms) == 1 and canaux.portees() == ["organisation", "mark"], (canaux.sms, canaux.courriels)
 
 
 @pytest.mark.parametrize("quoi", ["ticket_non_imprime", "annulation_perdue", "ecart_de_total", "total_non_relu"])
@@ -109,7 +109,7 @@ async def test_portail_en_echec_les_alertes_au_texte_propre(essai_de, monkeypatc
         await EC._prevenir_d_un_ecart_de_total(e.monde.c, ORGANISATION, e.monde.a, numero, canaux.secours, 1250, 1300)
     else:
         await EC._prevenir_d_un_total_non_relu(e.monde.c, ORGANISATION, e.monde.a, numero, canaux.secours)
-    assert canaux.portees() == ["tous"], canaux.courriels
+    assert canaux.portees() == ["organisation", "mark"], canaux.courriels
 
 
 async def test_portail_en_echec_ticket_non_imprime_une_seule_fois(db_session, seconde_base, sans_preparation_des_organisations, monkeypatch):  # noqa: F811
@@ -131,9 +131,9 @@ async def test_portail_en_echec_ticket_non_imprime_une_seule_fois(db_session, se
         return ["destinataire"]
 
     bilan = await TK.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=secours)
-    assert bilan[str(cas.a)]["alertes"] == 1 and portees == ["tous"], (bilan, portees)
+    assert bilan[str(cas.a)]["alertes"] == 1 and portees == ["organisation", "mark"], (bilan, portees)
     await TK.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=secours)
-    assert portees == ["tous"], portees
+    assert portees == ["organisation", "mark"], portees
 
 
 async def test_base_illisible_l_envoi_d_avant_part(essai_de, monkeypatch):

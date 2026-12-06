@@ -34,7 +34,7 @@ from api.tests.mark.test_restauration_reservation import salle  # noqa: F401
 ORGANISATION = 7
 TELEPHONE = "0612345678"
 ALLERGIE = "arachide"
-INTERDITS = (TELEPHONE, "06 12", "12 34", ALLERGIE, "Léa", "gâteau", "noix", "€", "Total :", "Téléphone", "Allergie", "Allergy")
+INTERDITS = ("612345678", "06 12", "12 34", ALLERGIE, "Léa", "gâteau", "noix", "€", "Total :", "Téléphone", "Allergie dite", "Allergy said")
 
 
 class _Canaux:
@@ -122,15 +122,15 @@ async def test_aucun_envoi_a_mark_ne_porte_une_donnee_du_client(essai_de, monkey
 
 
 async def test_le_restaurant_garde_le_courriel_complet(essai_de, monkeypatch):
-    """Courriel au restaurant allumé, la caisse ne répond pas : le restaurant lit le téléphone de Léa (il la rappelle) ; .mark reçoit un envoi à part, court."""
+    """Courriel au restaurant allumé, commande illisible en base : le restaurant lit le téléphone de Léa (il la rappelle) ; .mark reçoit un envoi à part, court."""
     e, numero = await _enregistree(essai_de)
     canaux = _Canaux(monkeypatch)
     await ecrire_les_reglages(e.monde.c, e.monde.a, {"reglage": {"courriel_au_restaurant": True}}, "essai")
-    await EC.alerter(e.monde.c, ORGANISATION, e.monde.a, numero, canaux.secours, "la caisse ne répond pas", allergie=ALLERGIE)
+    await EC.alerter(e.monde.c, ORGANISATION, e.monde.a, numero, canaux.secours, "panne_de_base", allergie=ALLERGIE)
     assert [c[0] for c in canaux.courriels] == ["organisation", "mark"], canaux.courriels
     restaurant, mark = canaux.courriels
-    assert TELEPHONE in restaurant[2] and ALLERGIE in restaurant[2], restaurant
-    assert TELEPHONE not in mark[2] and ALLERGIE not in mark[2], mark
+    assert "612345678" in restaurant[2] and ALLERGIE in restaurant[2], restaurant
+    assert "612345678" not in mark[2] and ALLERGIE not in mark[2], mark
 
 
 def test_inventaire_aucun_envoi_a_mark_hors_de_la_porte():

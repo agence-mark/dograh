@@ -56,7 +56,7 @@ async def test_allergie_sans_base_est_une_panne_de_mark():
         return ["x@essai.test"]
 
     assert await EC.alerter_l_allergie_sans_base(7, secours, court="L12", allergie="noix", telephone="+33611111111")
-    assert vues == ["tous"], vues  # le restaurant ET .mark
+    assert vues == ["organisation", "mark"], vues  # le restaurant ET .mark ; P3 (lot propreté, note du 04/12 § 2a, Q-N1 ; décision d'Evan du 05/12) : le restaurant lit son courriel complet (portée « organisation »), .mark reçoit un envoi court à part (portée « mark »)
 
 
 @pytest.mark.asyncio
@@ -71,7 +71,7 @@ async def test_fin_d_appel_allergie_base_illisible_part_au_restaurant_et_a_mark(
     monkeypatch.setattr(DNR, "_se_connecter", pas_de_base)
     fiche = {DNR.contrat.CLE_PRETE_RETROUVEE: {"numero": "n-1", "numero_court": "L12", "telephone": "+33611111111", "etablissement_id": 1}, "allergie": "noix"}
     await DNR.alerter_la_demande_non_reglee(7, "appel-1", fiche)
-    assert appels == [(7, "tous")], appels
+    assert appels == [(7, "organisation"), (7, "mark")], appels  # P3 (lot propreté, note du 04/12 § 2a, Q-N1 ; décision d'Evan du 05/12) : le restaurant lit son courriel complet (portée « organisation »), .mark reçoit un envoi court à part (portée « mark »)
 
 
 @pytest.mark.asyncio
