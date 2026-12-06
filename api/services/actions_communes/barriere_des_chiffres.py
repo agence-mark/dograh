@@ -545,8 +545,18 @@ def _heures_connues(connues: Iterable[str]) -> set[tuple[int, int]]:
 def _comptes_d_un_fait(fait: str) -> set[str]:
     """Final c (agent 21) : les nombres d'un fait écrit en texte qui ne sont pas une heure (« 20 h », « vingt heures trente ») ; le reste du fait (« 8 personnes ») compte."""
     places, mots = valeurs_et_places(fait)
-    return {valeur for deb, fin, valeur, genre in places
-            if _genre_lu(mots, fin, genre) != "duree" and not (deb > 0 and mots[deb - 1] in {"heure", "heures", "h"})}
+    heures_dites = {"heure", "heures", "h"}
+
+    def debut_d_une_plage_d_heures(r: int) -> bool:
+        """Final d (agent 22) : « de 19 à 22 h », « entre 19 et 22 h », « de dix-neuf à vingt-deux heures » : le premier nombre est une heure quand la fin de la plage en est une."""
+        if r + 1 >= len(places):
+            return False
+        suivant = places[r + 1]
+        lien = [m for m in mots[places[r][1] + 1:suivant[0]] if m != SEPARATEUR]
+        return lien in (*_LIENS_D_UNE_FOURCHETTE, ["et"]) and mots[suivant[1] + 1:suivant[1] + 2] != [] and mots[suivant[1] + 1] in heures_dites
+
+    return {valeur for r, (deb, fin, valeur, genre) in enumerate(places)
+            if _genre_lu(mots, fin, genre) != "duree" and not (deb > 0 and mots[deb - 1] in heures_dites) and not debut_d_une_plage_d_heures(r)}
 
 
 def _contredit(phrase: str, attendus: Mapping[str, Any], connues: Iterable[str] = ()) -> bool:
