@@ -44,7 +44,7 @@ def _phrase_de_silence(engine: "PipecatEngine"):
         phrases = getattr(engine, "phrases", None)
         return phrases.phrase(APPELANT_SE_TAIT) if phrases is not None else None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[phrases] phrase de silence illisible : {erreur!r}")
+        logger.warning(f"[phrases] phrase de silence illisible : {type(erreur).__name__}")
         return None
 
 
@@ -56,7 +56,7 @@ def _phrase_d_attente(engine: "PipecatEngine"):
         phrases = getattr(engine, "phrases", None)
         return phrases.phrase(ATTENTE_ACCORDEE) if phrases is not None else None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[phrases] phrase d'attente illisible : {erreur!r}")
+        logger.warning(f"[phrases] phrase d'attente illisible : {type(erreur).__name__}")
         return None
 
 
@@ -129,7 +129,7 @@ async def _relance_douce(engine: "PipecatEngine", attempt: int) -> None:
         tracer(engine, "relance_douce_dite" if dite else "attente_finie_sans_phrase")
         moniteur.relance_douce_dite(dite=True)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[parole] relance douce en échec : {erreur!r}")
+        logger.warning(f"[parole] relance douce en échec : {type(erreur).__name__}")
         moniteur.relance_douce_dite(dite=True)
 
 

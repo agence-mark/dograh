@@ -1276,7 +1276,7 @@ async def transfer_twiml(transfer_id: str, request: Request):
             )
         )
     except Exception as e:  # noqa: BLE001
-        logger.error(f"Error publishing the transfer outcome {transfer_id}: {e}")
+        logger.error(f"Error publishing the transfer outcome {transfer_id}: {type(e).__name__}")
     if machine:
         return Response(TWIML_RACCROCHER, media_type="application/xml")
     return Response(

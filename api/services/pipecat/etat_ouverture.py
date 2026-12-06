@@ -536,7 +536,7 @@ def rafraichir_annonce(
         enrichi[CLE_ANNONCE] = a_jour
         return enrichi
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.error(f"[etat_ouverture] announcement not refreshed, call goes on: {erreur}")
+        logger.error(f"[etat_ouverture] announcement not refreshed, call goes on: {type(erreur).__name__}")
         return contexte
 
 
@@ -574,7 +574,7 @@ def forcage_actif(
             return None  # expired by itself: back to the hours, with nobody's help
         return etat, fin
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.error(f"[etat_ouverture] forced state not read, the hours decide: {erreur}")
+        logger.error(f"[etat_ouverture] forced state not read, the hours decide: {type(erreur).__name__}")
         return None
 
 
@@ -612,7 +612,7 @@ def reouverture_du_forcage(
         return _phrase_reouverture(instant, ouverture, commentaire)
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
         logger.warning(
-            f"[etat_ouverture] reopening of the forced state read from its end date: {erreur}"
+            f"[etat_ouverture] reopening of the forced state read from its end date: {type(erreur).__name__}"
         )
         return _phrase_reouverture(instant, fin, "") if fin else ""
 
@@ -699,7 +699,7 @@ def injecter_etat_ouverture(
         return enrichi
     except Exception as erreur:  # noqa: BLE001 -- D9: the call must go on
         logger.error(
-            f"[etat_ouverture] opening state not injected, the call goes on without it: {erreur}"
+            f"[etat_ouverture] opening state not injected, the call goes on without it: {type(erreur).__name__}"
         )
         return contexte
 
@@ -735,7 +735,7 @@ def etat_de_la_caisse_au_decroche(
         enrichi[CLE_ANNONCE] = phrase_annonce(etat, reouverture, reglages, direction)
         return enrichi
     except Exception as erreur:  # noqa: BLE001 -- D9: the call must go on
-        logger.error(f"[etat_ouverture] till state not applied at pick-up, the call goes on: {erreur}")
+        logger.error(f"[etat_ouverture] till state not applied at pick-up, the call goes on: {type(erreur).__name__}")
         return contexte
 
 
@@ -776,6 +776,6 @@ def injecter_date_heure_appel(contexte: dict, maintenant: datetime | None = None
         return enrichi
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
         logger.error(
-            f"[etat_ouverture] date and time of the call not injected, the call goes on without them: {erreur}"
+            f"[etat_ouverture] date and time of the call not injected, the call goes on without them: {type(erreur).__name__}"
         )
         return contexte

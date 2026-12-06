@@ -20,6 +20,6 @@ async def courriels_en_mots(texte: str, _type: str = "*") -> str:
         return courriels_pour_la_voix(texte)
     except Exception as erreur:  # noqa: BLE001 -- the voice must go on
         logger.warning(
-            f"[.mark] Address not written in words for the voice: {erreur!r}"
+            f"[.mark] Address not written in words for the voice: {type(erreur).__name__}"
         )
         return texte

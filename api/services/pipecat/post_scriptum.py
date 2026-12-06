@@ -306,7 +306,7 @@ class PostScriptumProcessor(FrameProcessor):
             await self._traiter(frame, direction)
         except Exception as erreur:  # noqa: BLE001 -- le post-scriptum ne coûte jamais l'appel
             logger.error(
-                f"[fiche] post-scriptum en échec, frame transmise : {erreur!r}"
+                f"[fiche] post-scriptum en échec, frame transmise : {type(erreur).__name__}"
             )
             self._oublier()
             await self.push_frame(frame, direction)
@@ -328,7 +328,7 @@ class PostScriptumProcessor(FrameProcessor):
                 self._lus = list(self._messages())
             except Exception as erreur:  # noqa: BLE001
                 logger.warning(
-                    f"[fiche] post-scriptum : conversation illisible ({erreur!r})"
+                    f"[fiche] post-scriptum : conversation illisible ({type(erreur).__name__})"
                 )
                 self._lus = []
             # Plan porte-parlee (D7) : la réponse se retrouve à la sortie par cet identifiant.
@@ -714,7 +714,7 @@ class PostScriptumProcessor(FrameProcessor):
             fiche.setdefault(TRACE_POST_SCRIPTUM, []).append(trace)
             return trace
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[fiche] trace du post-scriptum non écrite : {erreur!r}")
+            logger.warning(f"[fiche] trace du post-scriptum non écrite : {type(erreur).__name__}")
             return None
 
     # --- Plan porte-parlee (lot 4) : la porte écrite dans la réponse -------------
@@ -985,7 +985,7 @@ class PostScriptumProcessor(FrameProcessor):
                     source=MODE_POST_SCRIPTUM,
                 )
             except Exception as erreur:  # noqa: BLE001 -- une note ne coûte jamais l'appel
-                logger.error(f"[fiche] note du post-scriptum en échec : {erreur!r}")
+                logger.error(f"[fiche] note du post-scriptum en échec : {type(erreur).__name__}")
                 note = None
             if self._notices is not None:
                 self._notices.retenir(note)

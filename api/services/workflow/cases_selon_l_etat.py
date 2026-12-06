@@ -139,7 +139,7 @@ def outils_selon_l_etat(moteur: Any, outils: Any) -> tuple[Any, dict[str, list[s
             forme = c.forme_selon_l_etat(fiche, version) if c.forme_selon_l_etat is not None else {}
         except Exception as erreur:
             etat = sorted(k for k in fiche if not str(k).startswith("_"))[:20]
-            logger.error(f"[cases] cases de l'outil {nom!r} (connecteur {c.nom}) illisibles : {erreur!r} ; clés de la fiche : {etat}")
+            logger.error(f"[cases] cases de l'outil {nom!r} (connecteur {c.nom}) illisibles : {type(erreur).__name__} ; clés de la fiche : {etat}")
             raise CasesIllisibles(f"cases de l'outil {nom!r} illisibles") from erreur
         proprietes, requis = schema_selon_l_etat(dict(outil.properties or {}), list(outil.required or []), visibles, forme)
         gardes.append(FunctionSchema(name=nom, description=outil.description, properties=proprietes, required=requis))

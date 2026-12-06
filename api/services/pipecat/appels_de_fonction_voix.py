@@ -104,7 +104,7 @@ async def retirer_appels_de_fonction(texte: str, _type: str = "*") -> str:
     try:
         return retirer_les_appels(texte)
     except Exception as erreur:  # noqa: BLE001 -- la voix doit continuer
-        logger.warning(f"[.mark] appels de fonction non retirés : {erreur!r}")
+        logger.warning(f"[.mark] appels de fonction non retirés : {type(erreur).__name__}")
         return texte
 
 
@@ -128,7 +128,7 @@ class PhraseQuiNEstQuUnAppel(BaseTextFilter):
                 )
                 return ""
         except Exception as erreur:  # noqa: BLE001 -- la voix doit continuer
-            logger.warning(f"[.mark] appels de fonction non retirés : {erreur!r}")
+            logger.warning(f"[.mark] appels de fonction non retirés : {type(erreur).__name__}")
         return text
 
     async def handle_interruption(self):

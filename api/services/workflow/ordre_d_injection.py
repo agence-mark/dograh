@@ -91,5 +91,5 @@ def fusionner_la_lecture(
             fusionne["runtime_configuration"] = runtime
         return fusionne, trace
     except Exception as erreur:  # noqa: BLE001 -- la lecture ne coûte jamais l'appel
-        logger.error(f"[injection] trace de la lecture avant l'appel impossible : {erreur!r}")
+        logger.error(f"[injection] trace de la lecture avant l'appel impossible : {type(erreur).__name__}")
         return merge_external_initial_context(contexte, lecture), []

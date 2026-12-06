@@ -32,7 +32,7 @@ async def lire_reglages(organization_id: int) -> ReglagesApresAppel:
         return ReglagesApresAppel.model_validate(ligne.value)
     except Exception as erreur:  # noqa: BLE001
         logger.error(
-            f"[.mark] After-call settings of organization {organization_id} unreadable: {erreur!r}"
+            f"[.mark] After-call settings of organization {organization_id} unreadable: {type(erreur).__name__}"
         )
         return ReglagesApresAppel()
 
@@ -55,7 +55,7 @@ def reglages_de_lagent(workflow_configurations: dict | None) -> ApresAppelAgent:
         return ApresAppelAgent.model_validate(brut)
     except Exception as erreur:  # noqa: BLE001
         logger.error(
-            f"[.mark] After-call settings of an agent unreadable, read as off: {erreur!r}"
+            f"[.mark] After-call settings of an agent unreadable, read as off: {type(erreur).__name__}"
         )
         return ApresAppelAgent()
 
@@ -71,7 +71,7 @@ async def adresses_de_lorganisation(organization_id: int) -> list[str]:
         return verifier_adresses(list(valeurs))
     except Exception as erreur:  # noqa: BLE001
         logger.error(
-            f"[.mark] Notification addresses of organization {organization_id} unreadable: {erreur!r}"
+            f"[.mark] Notification addresses of organization {organization_id} unreadable: {type(erreur).__name__}"
         )
         return []
 

@@ -299,7 +299,7 @@ class ArbitreDuPassage:
             self._tache.add_done_callback(self._engine.notes_en_cours.discard)
             return True
         except Exception as erreur:  # noqa: BLE001 -- l'arbitre ne coûte jamais l'appel
-            logger.warning(f"[arbitre] non lancé : {erreur!r}")
+            logger.warning(f"[arbitre] non lancé : {type(erreur).__name__}")
             return False
 
     async def _demander(
@@ -362,7 +362,7 @@ class ArbitreDuPassage:
                 jetons.get("jetons_entree"), jetons.get("jetons_sortie")
             )
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[arbitre] coût non versé : {erreur!r}")
+            logger.warning(f"[arbitre] coût non versé : {type(erreur).__name__}")
 
     async def resultat(self, jeton: tuple) -> Decision | None:
         """La décision née sous ``jeton`` (attendue si elle est en route, au plus son délai), ou ``None`` : aucune
@@ -385,7 +385,7 @@ class ArbitreDuPassage:
         except asyncio.CancelledError:
             raise
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[arbitre] décision illisible : {erreur!r}")
+            logger.warning(f"[arbitre] décision illisible : {type(erreur).__name__}")
             return None
 
     async def attendre(self, jeton: tuple, delai: float) -> tuple[Decision | None, bool]:
@@ -406,7 +406,7 @@ class ArbitreDuPassage:
         except asyncio.CancelledError:
             raise
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[arbitre] décision illisible : {erreur!r}")
+            logger.warning(f"[arbitre] décision illisible : {type(erreur).__name__}")
             return None, False
 
     def oublier(self) -> None:
@@ -420,7 +420,7 @@ def tracer(moteur: Any, **entree: Any) -> None:
         if isinstance(fiche, dict):
             fiche.setdefault(CLE_ARBITRE, []).append({"tour": fiche.get(CLE_TOUR), **entree})
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[arbitre] trace non écrite : {erreur!r}")
+        logger.warning(f"[arbitre] trace non écrite : {type(erreur).__name__}")
 
 
 def tracer_un_desaccord(moteur: Any, **entree: Any) -> None:
@@ -430,7 +430,7 @@ def tracer_un_desaccord(moteur: Any, **entree: Any) -> None:
         if isinstance(fiche, dict):
             fiche.setdefault(CLE_DESACCORDS, []).append({"tour": fiche.get(CLE_TOUR), **entree})
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[arbitre] désaccord non écrit : {erreur!r}")
+        logger.warning(f"[arbitre] désaccord non écrit : {type(erreur).__name__}")
 
 
 # ---------------------------------------------------------------------------------------------------------

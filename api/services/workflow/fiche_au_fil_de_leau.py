@@ -304,11 +304,11 @@ class ReglagesFiche:
             try:
                 champs.append(ChampFiche.model_validate(brut))
             except Exception as erreur:  # noqa: BLE001 -- un champ illisible ne coûte pas l'appel
-                logger.warning(f"[fiche] champ illisible ignoré : {brut!r} ({erreur})")
+                logger.warning(f"[fiche] champ illisible ignoré : {brut!r} ({type(erreur).__name__})")
         try:
             verifier_champs(champs)
         except ValueError as erreur:
-            logger.warning(f"[fiche] fiche refusée, outil non proposé : {erreur}")
+            logger.warning(f"[fiche] fiche refusée, outil non proposé : {type(erreur).__name__}")
             return None
         if not champs:
             logger.warning(
@@ -443,7 +443,7 @@ def _termes(lexique: Any) -> dict[str, str]:
                 if forme and (cle := normaliser_terme(forme)):
                     termes.setdefault(cle, terme.terme)
     except Exception as erreur:  # noqa: BLE001 -- le lexique ne coûte jamais l'appel
-        logger.warning(f"[fiche] lexique illisible pour la fiche : {erreur!r}")
+        logger.warning(f"[fiche] lexique illisible pour la fiche : {type(erreur).__name__}")
     return termes
 
 
@@ -698,7 +698,7 @@ def _chiffres_comme_lus(texte: str) -> str:
     try:
         return reecrire(texte, lire_nombres(texte))
     except Exception as erreur:  # noqa: BLE001 -- un contrôle ne coûte jamais l'appel
-        logger.warning(f"[fiche] nombres de la date non convertis : {erreur!r}")
+        logger.warning(f"[fiche] nombres de la date non convertis : {type(erreur).__name__}")
         return texte
 
 
@@ -1102,7 +1102,7 @@ def commune_recoupee_au_code_postal(
             "codes_postaux": list(commune.cps),
         }
     except Exception as erreur:  # noqa: BLE001 -- une lecture ne coûte jamais l'appel
-        logger.warning(f"[fiche] recoupement de la commune impossible : {erreur!r}")
+        logger.warning(f"[fiche] recoupement de la commune impossible : {type(erreur).__name__}")
         return None
 
 
@@ -2059,7 +2059,7 @@ def chiffres_dits(valeur: Any, paroles: Iterable[str]) -> bool:
             formes.update((voulus[1:], "33" + voulus[1:]))
         return any(forme and forme in flux for forme in formes)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fiche] chiffres dits non comparés : {erreur!r}")
+        logger.warning(f"[fiche] chiffres dits non comparés : {type(erreur).__name__}")
         return True
 
 
@@ -2621,7 +2621,7 @@ def analyser_les_rues(rues: list[RueARelire]) -> list[tuple[RueARelire, str]]:
                 rue.texte, base_voies.voies_de(rue.insee), rue.commune
             )
         except Exception as erreur:  # noqa: BLE001 -- une relecture ne coûte jamais l'appel
-            logger.warning(f"[fiche] rue non relue : {erreur!r}")
+            logger.warning(f"[fiche] rue non relue : {type(erreur).__name__}")
             continue
         if detection.statut != VOIE_SURE or not detection.retenue:
             continue
@@ -3118,7 +3118,7 @@ def _motifs_des_types(run_configs: dict | None) -> dict:
 
         motifs = dict(tous_les_noms(run_configs))
     except Exception as erreur:  # noqa: BLE001 -- la fiche passe avant
-        logger.warning(f"[fiche] reconnaissance des champs illisible : {erreur!r}")
+        logger.warning(f"[fiche] reconnaissance des champs illisible : {type(erreur).__name__}")
         return {}
     # Lot D de greffier-conversation (C3) : les références (« References », réglage
     # ``variables_reference`` de l'agent), pour les confirmations critiques.
@@ -3132,7 +3132,7 @@ def _motifs_des_types(run_configs: dict | None) -> dict:
             (run_configs or {}).get("variables_reference"), DEFAULT_VARIABLES_REFERENCE
         )
     except Exception as erreur:  # noqa: BLE001 -- la fiche passe avant
-        logger.warning(f"[fiche] noms des références illisibles : {erreur!r}")
+        logger.warning(f"[fiche] noms des références illisibles : {type(erreur).__name__}")
     return motifs
 
 
@@ -3157,7 +3157,7 @@ def _forme_lisible(reglages: ReglagesFiche, champ: ChampFiche, valeur: Any) -> A
         if isinstance(valeur, str) and correspond(champ.nom, motifs):
             return telephone_par_paires(valeur) or valeur
     except Exception as erreur:  # noqa: BLE001 -- l'état ne coûte jamais l'appel
-        logger.warning(f"[fiche] forme lisible non calculée : {erreur!r}")
+        logger.warning(f"[fiche] forme lisible non calculée : {type(erreur).__name__}")
     return valeur
 
 
@@ -3763,7 +3763,7 @@ def creer_gestionnaire(
             )
             resultat = reponse_de_l_outil(note)
         except Exception as erreur:  # noqa: BLE001 -- une note ne coûte jamais l'appel
-            logger.error(f"[fiche] {NOM_OUTIL} a échoué : {erreur}")
+            logger.error(f"[fiche] {NOM_OUTIL} a échoué : {type(erreur).__name__}")
             resultat = {"statut": "erreur"}
         # Une seule relance par tour : voir l'en-tête du module.
         relance = suivi.relance(params.tool_call_id) if suivi else None
@@ -4352,7 +4352,7 @@ def en_forme_courte(texte: str | None) -> str | None:
             texte = texte.replace(long, ENTETE_INDICES_COURT)
         return texte
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fiche] forme courte non appliquée : {erreur!r}")
+        logger.warning(f"[fiche] forme courte non appliquée : {type(erreur).__name__}")
         return texte
 
 
@@ -4510,7 +4510,7 @@ def montrer_la_fiche(
                 if texte:
                     params[cle] = inserer_l_etat(list(params[cle]), texte)
             except Exception as erreur:  # noqa: BLE001 -- l'état ne coûte jamais l'appel
-                logger.error(f"[fiche] état non montré : {erreur}")
+                logger.error(f"[fiche] état non montré : {type(erreur).__name__}")
         return params
 
     llm.get_chat_completions = get_chat_completions

@@ -130,7 +130,7 @@ async def rattraper(organization_id: int, maintenant: datetime | None = None) ->
                         perdus.append(appel)
     except Exception as erreur:  # noqa: BLE001
         logger.error(
-            f"[.mark] Catch-up of lost calls failed (org {organization_id}): {erreur!r}"
+            f"[.mark] Catch-up of lost calls failed (org {organization_id}): {type(erreur).__name__}"
         )
         bilan["erreurs"].append(repr(erreur))
         return bilan

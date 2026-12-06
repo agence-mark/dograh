@@ -107,4 +107,4 @@ def brancher_la_relance(engine: Any, llm: Any, run_configs: dict | None) -> None
         llm.mark_reflexion_de_relance = reflexion
         setattr(engine, ATTRIBUT_RELANCE, llm)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[filet] réflexion de relance non branchée : {erreur!r}")
+        logger.warning(f"[filet] réflexion de relance non branchée : {type(erreur).__name__}")

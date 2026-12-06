@@ -63,7 +63,7 @@ def _codes_postaux():
 
 def _signaler_echec(tache: asyncio.Task) -> None:
     if not tache.cancelled() and tache.exception() is not None:
-        logger.warning(f"[.mark] List of communes not read for the voice: {tache.exception()!r}")
+        logger.warning(f"[.mark] List of communes not read for the voice: {type(tache.exception()).__name__}")
 
 
 async def nombres_en_mots(texte: str, _type: str = "*") -> str:
@@ -71,5 +71,5 @@ async def nombres_en_mots(texte: str, _type: str = "*") -> str:
     try:
         return ecrire_pour_la_voix(texte, _codes_postaux())
     except Exception as erreur:  # noqa: BLE001 -- the voice must go on
-        logger.warning(f"[.mark] Numbers not written in words for the voice: {erreur!r}")
+        logger.warning(f"[.mark] Numbers not written in words for the voice: {type(erreur).__name__}")
         return texte

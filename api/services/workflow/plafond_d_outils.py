@@ -57,7 +57,7 @@ def compter_un_appel(moteur: Any, agent: Any) -> dict | None:
         etat["appels"] += 1
         return None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[plafond] appels d'outil non comptés : {erreur!r}")
+        logger.warning(f"[plafond] appels d'outil non comptés : {type(erreur).__name__}")
         return None
 
 
@@ -71,5 +71,5 @@ def appels_du_tour(moteur: Any) -> int:
         if isinstance(tour, int) and isinstance(etat, dict) and etat.get("tour") == tour:
             return int(etat.get("appels") or 0)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[plafond] appels du tour illisibles : {erreur!r}")
+        logger.warning(f"[plafond] appels du tour illisibles : {type(erreur).__name__}")
     return 0

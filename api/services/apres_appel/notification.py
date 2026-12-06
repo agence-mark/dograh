@@ -88,6 +88,6 @@ async def notifier(organization_id: int | None, sujet: str, texte: str, *, porte
         return []
     except Exception as erreur:  # noqa: BLE001
         logger.error(
-            f"[.mark] Alert not mailed ({type(erreur).__name__}: {erreur}): {sujet}"
+            f"[.mark] Alert not mailed ({type(erreur).__name__}): {sujet}"
         )
         return []

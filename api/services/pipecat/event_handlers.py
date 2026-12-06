@@ -254,7 +254,7 @@ def register_event_handlers(
                 if lancer is not None:
                     lancer()
             except Exception as erreur:  # noqa: BLE001
-                logger.warning(f"[groupe] préchauffage non lancé : {erreur!r}")
+                logger.warning(f"[groupe] préchauffage non lancé : {type(erreur).__name__}")
             if answer_supervisor is not None:
                 await engine.handle_answer_supervision()
                 return
@@ -420,7 +420,7 @@ def register_event_handlers(
                 envoyer_le_mail_de_l_appel(engine, workflow_run_id, await engine._get_organization_id()), timeout=20
             )
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"[alertes] mail de l'appel non envoyé : {exc!r}")
+            logger.warning(f"[alertes] mail de l'appel non envoyé : {type(exc).__name__}")
         gathered_context = await engine.get_gathered_context()
 
         # Store disposition code in workflow for dynamic filtering
@@ -538,7 +538,7 @@ def register_event_handlers(
                             run_id=workflow_run_id, annotations={"latence": latence}
                         )
                 except Exception as e:
-                    logger.error(f"Error saving the latency by phase: {e}", exc_info=True)
+                    logger.exception(f"Error saving the latency by phase: {type(e).__name__}")
             except Exception as e:
                 logger.error(f"Error saving realtime feedback logs: {e}", exc_info=True)
         else:

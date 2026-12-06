@@ -2133,7 +2133,7 @@ def poser_les_balises_du_cerveau(llm, tts_config, run_configs: dict | None):
     try:
         llm.balises_du_cerveau = balises_du_cerveau(tts_config, run_configs)
     except Exception as erreur:  # noqa: BLE001 -- l'appel doit continuer, balises retirées comme avant
-        logger.warning(f"[.mark] Balises du cerveau non posées : {erreur!r}")
+        logger.warning(f"[.mark] Balises du cerveau non posées : {type(erreur).__name__}")
     return llm
 
 

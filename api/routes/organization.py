@@ -860,7 +860,7 @@ async def get_lexique(
     try:
         return await lire_lexique_strict(user.selected_organization_id)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Trade vocabulary unreadable for the screen: {erreur!r}")
+        logger.warning(f"[.mark] Trade vocabulary unreadable for the screen: {type(erreur).__name__}")
         raise HTTPException(
             status_code=500,
             detail=(
@@ -908,7 +908,7 @@ async def import_lexique(
         # serait REMPLACÉ par les seuls termes du modèle (relecture du 17/09).
         existant = await lire_lexique_strict(organization_id)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Trade vocabulary unreadable, import refused: {erreur!r}")
+        logger.warning(f"[.mark] Trade vocabulary unreadable, import refused: {type(erreur).__name__}")
         raise HTTPException(
             status_code=500,
             detail=(
@@ -940,7 +940,7 @@ async def get_annonce_ouverture(
     try:
         return await lire_annonce_ouverture_strict(user.selected_organization_id)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Announcement settings unreadable for the screen: {erreur!r}")
+        logger.warning(f"[.mark] Announcement settings unreadable for the screen: {type(erreur).__name__}")
         raise HTTPException(
             status_code=500,
             detail=(

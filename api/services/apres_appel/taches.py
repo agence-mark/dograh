@@ -44,7 +44,7 @@ async def nuit_d_une_base(organization_id: int, nom_base: str) -> dict:
             else f"{type(erreur).__name__}: {erreur}"
         )
         logger.error(
-            f"[.mark] Night task of organization {organization_id} failed: {message}"
+            f"[.mark] Night task of organization {organization_id} failed: {type(erreur).__name__}"
         )
         # Q-N1 (P3 ter) : une panne de notre infrastructure part au restaurant (texte complet) ET à .mark (texte court, sans donnée du client)
         await notifier(

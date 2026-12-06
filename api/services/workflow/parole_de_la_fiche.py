@@ -152,7 +152,7 @@ class VerificateurDeLaFiche:
                 tracer_une_retenue(self.moteur, retenue.raison, detail=retenue.detail)
             return retenue
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[parole] réplique non contrôlée : {erreur!r}")
+            logger.warning(f"[parole] réplique non contrôlée : {type(erreur).__name__}")
             return None
 
     def controler_la_relance(self, texte: str, messages: Any = None) -> Retenue | None:
@@ -167,7 +167,7 @@ class VerificateurDeLaFiche:
                 return retenue
             return None
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[parole] relance non contrôlée : {erreur!r}")
+            logger.warning(f"[parole] relance non contrôlée : {type(erreur).__name__}")
             return None
 
     def controler_le_silence(self, messages: Any = None, sans_relance: bool = False) -> Retenue | None:
@@ -199,7 +199,7 @@ class VerificateurDeLaFiche:
             tracer_une_retenue(self.moteur, PAROLE.SILENCE, detail="suite réglée")
             return Retenue(PAROLE.SILENCE, "", "", a_dire=a_dire)
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[parole] silence non contrôlé : {erreur!r}")
+            logger.warning(f"[parole] silence non contrôlé : {type(erreur).__name__}")
             # T1 : sur la fiche, jamais un tour muet : la retenue vide fait dire la phrase réglée (``RepliqueVerifiee._rien_a_relancer``)
             return Retenue(PAROLE.SILENCE, "", "") if fiche_portee else None
 
@@ -342,7 +342,7 @@ def decider_apres_la_fiche(fiche_de_l_appel: Any, retour: Any, arguments: Any, c
         PAROLE.garder(fiche_de_l_appel, etat)
         return decision
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[parole] retour de la fiche non jugé : {erreur!r}")
+        logger.warning(f"[parole] retour de la fiche non jugé : {type(erreur).__name__}")
         return PAROLE.Decision(PAROLE.SECOND_PASSAGE, motif="erreur")
 
 

@@ -51,7 +51,7 @@ def codes_reserves(outils: Iterable[Any]) -> set[str]:
             if isinstance(code, str) and code.strip():
                 codes.add(code.strip().casefold())
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[issue] issues réservées illisibles : {erreur!r}")
+        logger.warning(f"[issue] issues réservées illisibles : {type(erreur).__name__}")
     return codes
 
 
@@ -76,7 +76,7 @@ async def issues_reservees(
             return set()
         return codes_reserves(await lire(liste, organization_id))
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[issue] outils de transfert non lus : {erreur!r}")
+        logger.warning(f"[issue] outils de transfert non lus : {type(erreur).__name__}")
         return set()
 
 
@@ -144,7 +144,7 @@ async def uuids_des_outils_du_groupe(
                 uuids += _uuids_d_une_definition(await lire(workflow))
         return list(dict.fromkeys(uuids))
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[issue] outils du groupe non lus : {erreur!r}")
+        logger.warning(f"[issue] outils du groupe non lus : {type(erreur).__name__}")
         return []
 
 

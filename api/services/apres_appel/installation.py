@@ -58,7 +58,7 @@ async def lire_installation() -> tuple[int | None, ReglagesInstallation]:
             porteur["value"]
         )
     except Exception as erreur:  # noqa: BLE001
-        logger.error(f"[.mark] Installation settings unreadable: {erreur!r}")
+        logger.error(f"[.mark] Installation settings unreadable: {type(erreur).__name__}")
         return None, ReglagesInstallation()
 
 

@@ -187,7 +187,7 @@ class CorrectifsVoixSonioxMixin:
                     await self._websocket.send(json.dumps({"keep_alive": True}))
                     logger.trace(f"{self}: sent Soniox keepalive")
             except Exception as e:  # noqa: BLE001 -- la boucle ne doit jamais s'arrêter
-                logger.warning(f"{self} keepalive error: {e}")
+                logger.warning(f"{self} keepalive error: {type(e).__name__}")
 
     # --- PR #6008 : flux configuré avant son premier texte ----------------------------------------
 
@@ -232,14 +232,14 @@ class CorrectifsVoixSonioxMixin:
         try:
             await super().on_audio_context_interrupted(context_id)
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"{self} on_audio_context_interrupted failed for {context_id}: {e}")
+            logger.warning(f"{self} on_audio_context_interrupted failed for {context_id}: {type(e).__name__}")
 
     async def on_audio_context_completed(self, context_id: str):
         """PR #6008 : un crochet qui échoue ne met plus fin à la lecture de l'appel."""
         try:
             await super().on_audio_context_completed(context_id)
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"{self} on_audio_context_completed failed for {context_id}: {e}")
+            logger.warning(f"{self} on_audio_context_completed failed for {context_id}: {type(e).__name__}")
 
     # --- Fabrique des sons : une seule connexion par appel -----------------------------------------
 

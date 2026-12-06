@@ -47,7 +47,7 @@ def delai_de_garde(run_configs: dict | None) -> float:
         if isinstance(valeur, (int, float)) and not isinstance(valeur, bool) and valeur > 0:
             return float(valeur)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[garde] délai de garde illisible : {erreur!r}")
+        logger.warning(f"[garde] délai de garde illisible : {type(erreur).__name__}")
     return DELAI_PAR_DEFAUT_S
 
 
@@ -152,7 +152,7 @@ class GardeDuModele:
             self.llm.event_handler("on_reponse_modele_commencee")(self._commencee)
             return True
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[garde] délai de garde non armé : {erreur!r}")
+            logger.warning(f"[garde] délai de garde non armé : {type(erreur).__name__}")
             return False
 
     async def _commencee(self, _service) -> None:
@@ -180,7 +180,7 @@ class GardeDuModele:
                     }
                 )
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[garde] dépassement non journalisé : {erreur!r}")
+            logger.warning(f"[garde] dépassement non journalisé : {type(erreur).__name__}")
 
     async def _depasse(self, _service, depassement: DelaiModeleDepasse) -> None:
         self.compteur += 1
@@ -223,7 +223,7 @@ class GardeDuModele:
             else:
                 logger.warning("[garde] modèle toujours lent : la main reste à l'appelant")
         except Exception as erreur:  # noqa: BLE001 -- une garde ne coûte jamais l'appel
-            logger.error(f"[garde] réponse au dépassement en échec : {erreur!r}")
+            logger.error(f"[garde] réponse au dépassement en échec : {type(erreur).__name__}")
 
 
 def poser_la_reponse_perdue(moteur: Any, agent: Any, llm: Any) -> None:
@@ -277,7 +277,7 @@ async def garder_l_agent(
         llm._mark_garde = garde
         return garde
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[garde] agent non gardé : {erreur!r}")
+        logger.warning(f"[garde] agent non gardé : {type(erreur).__name__}")
         return None
 
 
@@ -313,4 +313,4 @@ async def garder_le_fond(moteur: Any, agent: Any, service: Any, contexte: Callab
         if garde.brancher(delai_de_garde(reglages)):
             service._mark_garde = garde
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[garde] fond non gardé : {erreur!r}")
+        logger.warning(f"[garde] fond non gardé : {type(erreur).__name__}")

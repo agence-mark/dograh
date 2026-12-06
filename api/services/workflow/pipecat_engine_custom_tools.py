@@ -738,7 +738,7 @@ class CustomToolManager:
                 # [.mark] lot R (C6) : la consigne de parole du résultat, éteinte par défaut.
                 await function_call_params.result_callback(avec_restitution(avec_consigne_de_parole(result, config), config))
             except Exception as e:
-                logger.error(f"MCP tool '{function_name}' failed: {e}")
+                logger.error(f"MCP tool '{function_name}' failed: {type(e).__name__}")
                 await function_call_params.result_callback(
                     echec_pour_la_voix({"status": "error", "error": str(e)}, config)
                 )
@@ -1432,7 +1432,7 @@ class CustomToolManager:
                     "[.mark] Transfer number not on this Twilio account, the default caller ID is used"
                 )
         except Exception as erreur:  # noqa: BLE001 -- a transfer is never lost for a caller ID
-            logger.warning(f"[.mark] Transfer number not read, the default caller ID is used: {erreur!r}")
+            logger.warning(f"[.mark] Transfer number not read, the default caller ID is used: {type(erreur).__name__}")
         return options
 
     async def _simuler_le_renvoi(
@@ -1527,7 +1527,7 @@ class CustomToolManager:
             )
             return True
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[transfert] demande de rappel non écrite : {e!r}")
+            logger.warning(f"[transfert] demande de rappel non écrite : {type(e).__name__}")
             return False
 
     def _renvoi_deja_echoue(self) -> bool:
@@ -1586,7 +1586,7 @@ class CustomToolManager:
                 return None
             return await diseur.signaler_un_probleme(TRANSFERT_ECHOUE)
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[transfert] phrase d'échec non dite : {e!r}")
+            logger.warning(f"[transfert] phrase d'échec non dite : {type(e).__name__}")
             return None
 
     async def _handle_transfer_result(

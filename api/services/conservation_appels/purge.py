@@ -90,7 +90,7 @@ class _Stockages:
             try:
                 self._ouverts[backend] = get_storage_for_backend(backend)
             except Exception as erreur:  # noqa: BLE001 -- a backend that is not configured here
-                logger.error(f"[.mark] Retention: storage {backend!r} unavailable: {erreur!r}")
+                logger.error(f"[.mark] Retention: storage {backend!r} unavailable: {type(erreur).__name__}")
                 self._ouverts[backend] = None
         return self._ouverts[backend]
 
@@ -107,7 +107,7 @@ async def _supprimer(stockages: _Stockages, run: dict[str, Any], adresses: list[
             if not await stockage.adelete_file(adresse):
                 return False
         except Exception as erreur:  # noqa: BLE001
-            logger.error(f"[.mark] Retention: {adresse} of run {run['id']} not deleted: {erreur!r}")
+            logger.error(f"[.mark] Retention: {adresse} of run {run['id']} not deleted: {type(erreur).__name__}")
             return False
     return True
 
@@ -207,7 +207,7 @@ async def conservation_de_nuit(_ctx=None) -> dict[int, dict]:
             )
         except Exception as erreur:  # noqa: BLE001
             message = f"{type(erreur).__name__}: {erreur}"
-            logger.error(f"[.mark] Retention of organization {organization_id} failed: {message}")
+            logger.error(f"[.mark] Retention of organization {organization_id} failed: {type(erreur).__name__}")
             sortie[organization_id] = {"statut": "echec", "erreur": message}
             try:
                 from api.services.apres_appel.notification import notifier, texte_court_de_panne
@@ -236,5 +236,5 @@ async def conservation_de_nuit(_ctx=None) -> dict[int, dict]:
         if effacees:
             logger.info(f"[.mark] Widget sessions past their retention: {effacees} deleted")
     except Exception as erreur:  # noqa: BLE001 -- a failed purge is replayed the next night
-        logger.error(f"[.mark] Widget sessions purge failed: {type(erreur).__name__}: {erreur}")
+        logger.error(f"[.mark] Widget sessions purge failed: {type(erreur).__name__}")
     return sortie

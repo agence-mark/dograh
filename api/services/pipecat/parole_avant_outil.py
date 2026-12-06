@@ -84,5 +84,5 @@ def suivre_la_parole(llm: Any) -> SuiviDeLaParole | None:
         setattr(llm, _MARQUE, suivi)
         return suivi
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[outil] suivi de la parole non branché : {erreur!r}")
+        logger.warning(f"[outil] suivi de la parole non branché : {type(erreur).__name__}")
         return None

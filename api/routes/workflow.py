@@ -1762,7 +1762,7 @@ async def duplicate_workflow_endpoint(
         except Exception as e:  # noqa: BLE001
             # [.mark] Revue du 16/10 : une copie à moitié recâblée passerait la main aux
             # spécialisés de l'autre groupe ; elle est archivée et l'écran le dit.
-            logger.error(f"Error duplicating the group of workflow {workflow_id}: {e}")
+            logger.error(f"Error duplicating the group of workflow {workflow_id}: {type(e).__name__}")
             try:
                 await db_client.update_workflow_status(
                     workflow_id=workflow.id,
@@ -1770,7 +1770,7 @@ async def duplicate_workflow_endpoint(
                     organization_id=user.selected_organization_id,
                 )
             except Exception as erreur:  # noqa: BLE001
-                logger.error(f"Half-duplicated group copy {workflow.id} not archived: {erreur}")
+                logger.error(f"Half-duplicated group copy {workflow.id} not archived: {type(erreur).__name__}")
             raise HTTPException(
                 status_code=500,
                 detail="The group could not be duplicated; the incomplete copy was archived.",

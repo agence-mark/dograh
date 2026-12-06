@@ -201,11 +201,11 @@ class GardienPanne:
                 echec = await self._donner_la_consigne(twiml) if twiml else None
                 if echec:
                     logger.error(
-                        f"[.mark] Outage fallback not given to Twilio: {echec}"
+                        f"[.mark] Outage fallback not given to Twilio (the failure is on the record)"
                     )
                     decision = "echec_twilio"
             except Exception as erreur:  # noqa: BLE001 -- the record and the alert still go
-                logger.error(f"[.mark] Outage fallback failed: {erreur!r}")
+                logger.error(f"[.mark] Outage fallback failed: {type(erreur).__name__}")
                 decision, numero, etat, echec = "echec", None, None, repr(erreur)
             self.decision = decision
             await self._noter(raison, brique, detail, decision, numero, etat, echec)
@@ -253,7 +253,7 @@ class GardienPanne:
                 deja_notifiee=True,
             )
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[.mark] Outage not written on the run: {erreur!r}")
+            logger.warning(f"[.mark] Outage not written on the run: {type(erreur).__name__}")
         try:
             from api.services.analyse_run.incidents_appel import ATTRIBUT_JOURNAL
 
@@ -261,7 +261,7 @@ class GardienPanne:
             if journal is not None:
                 await journal.append({"type": TYPE_EVENEMENT, "payload": trace})
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[.mark] Outage event not logged: {erreur!r}")
+            logger.warning(f"[.mark] Outage event not logged: {type(erreur).__name__}")
         asyncio.get_running_loop().create_task(self._alerter(trace))
 
     async def _alerter(self, trace: dict) -> None:
