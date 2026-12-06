@@ -72,7 +72,7 @@ async def charger_gabarit() -> str:
 
         element = await service.element_ou_none(FAMILLE_CONSIGNE, SLUG_CONSIGNE)
     except Exception as erreur:  # noqa: BLE001 -- la synthèse ne s'arrête jamais pour une bibliothèque absente
-        logger.warning(f"[.mark] Consigne de synthèse : bibliothèque illisible, texte de secours ({erreur!r})")
+        logger.warning(f"[.mark] Consigne de synthèse : bibliothèque illisible, texte de secours ({type(erreur).__name__})")
         return CONSIGNE_GENERIQUE
     texte = str(element.courante.contenu.get("texte") or "").strip() if element else ""
     if texte and gabarit_utilisable(texte):

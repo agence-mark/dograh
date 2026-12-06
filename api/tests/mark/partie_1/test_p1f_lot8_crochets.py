@@ -123,12 +123,17 @@ async def test_sans_configuration_connue_aucun_module_n_est_ecarte(faux_modules)
     assert faux_modules == ["b"]
 
 
-async def test_un_echec_est_journalise_avec_le_module_et_le_crochet(faux_modules, caplog):
-    with caplog.at_level("ERROR"):
+async def test_un_echec_est_journalise_avec_le_module_et_le_crochet(faux_modules):
+    from loguru import logger  # R-EV6 : le journal est celui de loguru (la pile y passe par le filtre central, sans le message)
+
+    recus: list[dict] = []
+    jeton = logger.add(lambda message: recus.append(message.record), level="ERROR")
+    try:
         await crochets.au_decroche(_decroche(ALLUMEE))
-    messages = [r.getMessage() for r in caplog.records]
-    assert messages == ["[.mark] Hook au_decroche of module un failed, the call goes on"]  # notre message ne porte aucune valeur d'appel
-    assert caplog.records[0].exc_info is not None  # la pile est au journal
+    finally:
+        logger.remove(jeton)
+    assert [r["message"] for r in recus] == ["[.mark] Hook au_decroche of module un failed, the call goes on"]  # notre message ne porte aucune valeur d'appel
+    assert recus[0]["exception"] is not None  # la pile est au journal
 
 
 def test_la_restauration_se_joue_avec_l_interrupteur_de_la_commande():

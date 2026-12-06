@@ -424,7 +424,7 @@ async def poser_les_faits_de_l_allergie(ctx: Any, source: Source, p: dict[str, A
             return None
         retour["faits"] = {**(retour.get("faits") or {}), "allergie": faits}
         return Du(faits_au_modele=(FAITS_A_DIRE_PAR_LE_MODELE,), consignes=((ALLERGIE_RANG, A_FAIRE_DE_L_ALLERGIE),))  # lot 20 (conv4) : la phrase écrite avant ce retour ne les connaissait pas : le modèle repasse et les dit
-    except Exception as erreur:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         # La panne se voit : le préalable bloquant (``allergie_sans_reponse``) tient l'enregistrement, mais personne n'aurait su pourquoi la personne n'entendait rien de son allergie.
         logger.exception("allergie : les faits de l'allergie n'ont pas pu être lus ni donnés au modèle")
     return None

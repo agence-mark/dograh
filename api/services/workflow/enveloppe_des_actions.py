@@ -218,7 +218,7 @@ def remplir_par_l_action(
                 ecrits.append(champ.nom)
             logger.info(f"[fiche] {champ.nom} par {nom_outil} : {verdict.statut} ({verdict.raison})")
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fiche] résultat de {nom_outil} non lu pour la fiche : {erreur!r}")
+        logger.warning(f"[fiche] résultat de {nom_outil} non lu pour la fiche : {type(erreur).__name__}")
     return ecrits
 
 
@@ -253,7 +253,7 @@ def _tenu_par_une_autre_ecriture(moteur: Any, champ: Any, nom_outil: str, argume
         cible = _normaliser(getattr(champ, "rempli_par_outil", None) or "")
         return any(_normaliser(v.nom) == cible for v in ecritures_tenues(moteur, en_plus=cette))
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fiche] écritures tenues illisibles : {erreur!r}")
+        logger.warning(f"[fiche] écritures tenues illisibles : {type(erreur).__name__}")
         return False
 
 
@@ -289,7 +289,7 @@ def avec_l_issue_d_annulation(resultat: Any, ecrits: list[str]) -> Any:
         ajoute = {**lu, "issue": issue, "consigne": CONSIGNE_ANNULATION[issue]}
         return json.dumps(ajoute, ensure_ascii=False, default=str) if en_texte else ajoute
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fiche] issue d'annulation non écrite : {erreur!r}")
+        logger.warning(f"[fiche] issue d'annulation non écrite : {type(erreur).__name__}")
         return resultat
 
 
@@ -344,7 +344,7 @@ def garde_du_noeud(moteur: Any, noeud: Any, arguments: Any = None) -> dict | Non
             return None
         return {"statut": STATUT_INCOMPLET, "manque": [nom_lisible(n) for n in manque]}
     except Exception as erreur:  # noqa: BLE001 -- dans le doute, l'outil s'exécute comme avant
-        logger.warning(f"[fiche] garde de l'étape illisible : {erreur!r}")
+        logger.warning(f"[fiche] garde de l'étape illisible : {type(erreur).__name__}")
         return None
 
 
@@ -386,7 +386,7 @@ async def garde_du_noeud_apres_les_notes(
             if refus is None:
                 return None
     except Exception as erreur:  # noqa: BLE001 -- dans le doute, la garde garde son verdict
-        logger.warning(f"[fiche] passes en cours non attendues par la garde : {erreur!r}")
+        logger.warning(f"[fiche] passes en cours non attendues par la garde : {type(erreur).__name__}")
         return refus
     # Lot C (C3, point 3 ; run 1522, revue D10) : la garde s'apprête à répondre « incomplet ». La passe du greffier
     # qui lit le DERNIER tour (adresse dite au tour même) part en même temps que la requête : elle est attendue (ou
@@ -400,7 +400,7 @@ async def garde_du_noeud_apres_les_notes(
     try:
         await greffier.rattraper(DELAI_DE_LA_PASSE_DU_DERNIER_TOUR)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fiche] passe du dernier tour non attendue par la garde : {erreur!r}")
+        logger.warning(f"[fiche] passe du dernier tour non attendue par la garde : {type(erreur).__name__}")
         return refus
     return garde_du_noeud(moteur, noeud, arguments)
 
@@ -508,7 +508,7 @@ def envelopper_l_action(
                         etape=etape_de_l_action(agent),
                     )
                 except Exception as erreur:  # noqa: BLE001 -- le journal ne coûte jamais l'action
-                    logger.debug(f"[verite] journal des actions : {erreur!r}")
+                    logger.debug(f"[verite] journal des actions : {type(erreur).__name__}")
                 _fin_du_en_cours()
                 resultat, kwargs, issue = await _signaler_la_panne(
                     moteur, nom_outil, agent, params, resultat, kwargs
@@ -537,7 +537,7 @@ def envelopper_l_action(
         try:
             params.result_callback = result_callback
         except Exception as erreur:  # noqa: BLE001 -- paramètres figés : l'action passe telle quelle
-            logger.debug(f"[fiche] résultat de {nom_outil} non lu : {erreur!r}")
+            logger.debug(f"[fiche] résultat de {nom_outil} non lu : {type(erreur).__name__}")
         try:
             await gestionnaire(params)
         finally:
@@ -590,7 +590,7 @@ def _veiller_l_outil(
             phrase=phrase,
         )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[phrases] veille de l'outil illisible : {erreur!r}")
+        logger.warning(f"[phrases] veille de l'outil illisible : {type(erreur).__name__}")
         return None
 
 
@@ -663,5 +663,5 @@ async def _signaler_la_panne(
             kwargs = {**kwargs, "properties": FunctionCallResultProperties(run_llm=False)}
         return resultat, kwargs, issue
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[phrases] panne de {nom_outil} non signalée : {erreur!r}")
+        logger.warning(f"[phrases] panne de {nom_outil} non signalée : {type(erreur).__name__}")
     return resultat, kwargs, None

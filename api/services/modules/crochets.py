@@ -21,11 +21,11 @@ from __future__ import annotations
 
 import importlib
 import inspect
-import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from loguru import logger
 from api.services.modules.etat import actif_sur, interrupteur_allume
 from api.services.modules.registre import MODULES, PAR_CODE, Module
 
@@ -106,7 +106,7 @@ async def _jouer(nom: str, argument: Any, run_configs: Mapping | None) -> None:
     try:
         crochets = crochets_resolus(nom, run_configs)
     except Exception:
-        logging.exception(f"[.mark] Hook {nom}: a module hook could not be loaded")  # le journal standard : l'erreur y est écrite avec sa pile ; un crochet qui ne se résout pas ne coupe pas l'appel
+        logger.exception(f"[.mark] Hook {nom}: a module hook could not be loaded")  # la pile sort, jamais le message (R-EV6) ; un crochet qui ne se résout pas ne coupe pas l'appel
         return
     for module, fonction in crochets:
         try:
@@ -114,7 +114,7 @@ async def _jouer(nom: str, argument: Any, run_configs: Mapping | None) -> None:
             if inspect.isawaitable(resultat):
                 await resultat
         except Exception:  # ⛔ un crochet ne coupe jamais l'appel
-            logging.exception(f"[.mark] Hook {nom} of module {module.code} failed, the call goes on")
+            logger.exception(f"[.mark] Hook {nom} of module {module.code} failed, the call goes on")
 
 
 def au_demarrage() -> None:

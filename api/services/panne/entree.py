@@ -54,6 +54,6 @@ async def apres_le_flux(workflow_run_id: int | None) -> str:
         return consigne.redirection_de_secours(adresse, numero)
     except Exception as erreur:  # noqa: BLE001 -- the call must be answered
         logger.warning(
-            f"[.mark] Emergency instruction not built, the 40 s pause stays: {erreur!r}"
+            f"[.mark] Emergency instruction not built, the 40 s pause stays: {type(erreur).__name__}"
         )
         return PAUSE

@@ -189,7 +189,7 @@ def noter_un_signe(moteur: Any, nature: str) -> int:
             logger.info(f"[impasse] {nature} : {n} signes, temps {cible}")
         return n
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[impasse] signe non compté : {erreur!r}")
+        logger.warning(f"[impasse] signe non compté : {type(erreur).__name__}")
         return 0
 
 
@@ -215,7 +215,7 @@ def entrer_dans_l_etape(moteur: Any, agent: Any, noeud: Any) -> None:
         if not getattr(noeud, "is_end", False) and visites[cle] >= ENTREES_POUR_LE_SIGNE_4:
             noter_un_signe(moteur, SIGNE_ETAPE_REVISITEE)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[impasse] entrée dans l'étape non notée : {erreur!r}")
+        logger.warning(f"[impasse] entrée dans l'étape non notée : {type(erreur).__name__}")
 
 
 def compter_la_demande(moteur: Any, agent: Any, demande: Any) -> None:
@@ -229,7 +229,7 @@ def compter_la_demande(moteur: Any, agent: Any, demande: Any) -> None:
         if demandes_deja_faites(moteur, demande, identifiant_de_l_etape(getattr(agent, "current_node", None), agent)):
             noter_un_signe(moteur, SIGNE_DEMANDE)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[impasse] demande identique non comptée : {erreur!r}")
+        logger.warning(f"[impasse] demande identique non comptée : {type(erreur).__name__}")
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -284,7 +284,7 @@ def _noms_d_outils_et_de_sorties(moteur: Any, noeud: Any) -> list[str]:
             if isinstance(nom, str):
                 noms.append(nom)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[impasse] noms d'outils illisibles : {erreur!r}")
+        logger.warning(f"[impasse] noms d'outils illisibles : {type(erreur).__name__}")
     return list(dict.fromkeys(noms))
 
 
@@ -319,7 +319,7 @@ def _signature_des_champs(moteur: Any, noeud: Any) -> list | None:
             return None
         return [list(manque), [str(fiche.get(c)) for c in champs]]
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[impasse] champs de l'étape illisibles : {erreur!r}")
+        logger.warning(f"[impasse] champs de l'étape illisibles : {type(erreur).__name__}")
         return None
 
 
@@ -456,7 +456,7 @@ async def fin_de_la_replique(moteur: Any, texte: str, depart: tuple | None, *, s
             return await sortir(moteur)
         return False
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[impasse] fin de réplique non traitée : {erreur!r}")
+        logger.warning(f"[impasse] fin de réplique non traitée : {type(erreur).__name__}")
         return False
 
 
@@ -515,7 +515,7 @@ async def sortir(moteur: Any) -> bool:
         lancer_apres(moteur, probleme.issue)
         return probleme.issue.prise_en_main
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[impasse] sortie non lancée : {erreur!r}")
+        logger.warning(f"[impasse] sortie non lancée : {type(erreur).__name__}")
         try:
             from api.services.pipecat.main_passee import rendre_la_parole
 
@@ -544,7 +544,7 @@ def notice_a_montrer(moteur: Any) -> str | None:
             return None
         return etat["notice"]
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[impasse] notice illisible : {erreur!r}")
+        logger.warning(f"[impasse] notice illisible : {type(erreur).__name__}")
         return None
 
 
@@ -580,7 +580,7 @@ def montrer_l_impasse(moteur: Any, llm: Any) -> bool:
                         cle = "messages" if "messages" in params else "input"
                         params[cle] = inserer_l_etat(list(params[cle]), notice)
                 except Exception as erreur:  # noqa: BLE001
-                    logger.error(f"[impasse] notice non montrée : {erreur!r}")
+                    logger.error(f"[impasse] notice non montrée : {type(erreur).__name__}")
             return params
 
         llm.get_chat_completions = get_chat_completions
@@ -591,7 +591,7 @@ def montrer_l_impasse(moteur: Any, llm: Any) -> bool:
         setattr(llm, _MARQUE, True)
         return True
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[impasse] notice non branchée : {erreur!r}")
+        logger.warning(f"[impasse] notice non branchée : {type(erreur).__name__}")
         return False
 
 
@@ -613,7 +613,7 @@ def brancher_la_sortie_d_impasse(engine: Any, assistant_aggregator: Any) -> None
             try:
                 await fin_de_la_replique(engine, getattr(message, "content", None) or "", depart.pop("etat", None))
             except Exception as erreur:  # noqa: BLE001
-                logger.warning(f"[impasse] réplique non traitée : {erreur!r}")
+                logger.warning(f"[impasse] réplique non traitée : {type(erreur).__name__}")
 
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[impasse] non branché : {erreur!r}")
+        logger.warning(f"[impasse] non branché : {type(erreur).__name__}")

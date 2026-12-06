@@ -150,7 +150,7 @@ def variables_reference(run_configs: dict | None) -> tuple[str, ...]:
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
         logger.warning(
             f"[.mark] Reference variable names unreadable, default used "
-            f"({DEFAULT_VARIABLES_REFERENCE}): {erreur!r}"
+            f"({DEFAULT_VARIABLES_REFERENCE}): {type(erreur).__name__}"
         )
         return VARIABLES_REFERENCE_PAR_DEFAUT
 
@@ -382,7 +382,7 @@ def _lire_voie(
         # as before this module existed.
         logger.warning(f"[.mark] No street base for {insee}, street not checked")
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.warning(f"[.mark] Street check failed, message kept as is: {erreur!r}")
+        logger.warning(f"[.mark] Street check failed, message kept as is: {type(erreur).__name__}")
     return None
 
 
@@ -453,7 +453,7 @@ def _lire(
         # Without the list of communes (or its analysis), the numbers are still
         # written as digits: the fix of 2026-09-15 does not depend on the towns.
         logger.warning(
-            f"[.mark] Town analysis failed, numbers read without it: {erreur!r}"
+            f"[.mark] Town analysis failed, numbers read without it: {type(erreur).__name__}"
         )
         base = None
         lecture = LectureMessage(
@@ -661,7 +661,7 @@ async def _lire_texte_de_lappelant(
         try:
             tour = nouveau_tour(message)
         except Exception as erreur:  # noqa: BLE001 -- a record never costs a call
-            logger.warning(f"[.mark] Caller turn not counted: {erreur!r}")
+            logger.warning(f"[.mark] Caller turn not counted: {type(erreur).__name__}")
     try:
         if (
             not texte
@@ -756,10 +756,10 @@ async def _lire_texte_de_lappelant(
                         entree["tour"] = tour
                     consigner(entree, cle)
                 except Exception as erreur:  # noqa: BLE001
-                    logger.warning(f"[.mark] Caller reading not recorded: {erreur!r}")
+                    logger.warning(f"[.mark] Caller reading not recorded: {type(erreur).__name__}")
         return lu
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.warning(f"[.mark] Caller reading failed, message kept as is: {erreur!r}")
+        logger.warning(f"[.mark] Caller reading failed, message kept as is: {type(erreur).__name__}")
         return texte
 
 
@@ -850,7 +850,7 @@ class LectureAppelantProcessor(FrameProcessor):
                 # production where no caller ever names a known street.
                 await asyncio.to_thread(base_voies.journaliser_etat)
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[.mark] List of communes not preloaded: {erreur!r}")
+            logger.warning(f"[.mark] List of communes not preloaded: {type(erreur).__name__}")
 
     async def _lire_contexte(self, frame: LLMContextFrame):
         messages = frame.context.messages
@@ -915,7 +915,7 @@ class LectureAppelantProcessor(FrameProcessor):
                 await self._lire_contexte(frame)
             except Exception as erreur:  # noqa: BLE001 -- the call must go on
                 logger.warning(
-                    f"[.mark] Caller reading failed, context kept as is: {erreur!r}"
+                    f"[.mark] Caller reading failed, context kept as is: {type(erreur).__name__}"
                 )
         await self.push_frame(frame, direction)
 
@@ -1001,6 +1001,6 @@ async def lire_message_tape(
         )
     except Exception as erreur:  # noqa: BLE001
         logger.warning(
-            f"[.mark] Caller reading failed on the keyboard, message kept: {erreur!r}"
+            f"[.mark] Caller reading failed on the keyboard, message kept: {type(erreur).__name__}"
         )
         return texte

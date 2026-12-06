@@ -217,7 +217,7 @@ def avec_le_choix_d_outil(params: dict, context: Any) -> dict:
         if choix is not None and isinstance(params, dict):
             params["tool_choice"] = choix
     except Exception as erreur:  # noqa: BLE001 -- jamais à la place de la requête
-        logger.warning(f"[cerveau] choix d'outil non posé : {erreur!r}")
+        logger.warning(f"[cerveau] choix d'outil non posé : {type(erreur).__name__}")
     return params
 
 
@@ -253,13 +253,13 @@ class RepliqueVerifieeResponses:
                 if inspect.isawaitable(retenue):
                     retenue = await retenue
             except Exception as erreur:  # noqa: BLE001
-                logger.warning(f"[cerveau] réplique non contrôlée : {erreur!r}")
+                logger.warning(f"[cerveau] réplique non contrôlée : {type(erreur).__name__}")
         if retenue is not None:
             reprise = None
             try:
                 reprise = await self._relancer(retenue)
             except Exception as erreur:  # noqa: BLE001
-                logger.warning(f"[cerveau] relance de la réplique retenue en échec : {erreur!r}")
+                logger.warning(f"[cerveau] relance de la réplique retenue en échec : {type(erreur).__name__}")
             if reprise is not None:
                 evenements = evenements_de_reponse(reprise)
                 if any(porte_quelque_chose(e) for e in evenements):
@@ -451,7 +451,7 @@ class TexteDuCerveauResponsesMixin:
                 outil_ecrit=getattr(self, ATTRIBUT_OUTIL_ECRIT, False) is True,
             )
         except Exception as erreur:  # noqa: BLE001 -- jamais à la place du service
-            logger.warning(f"[cerveau] nettoyage du texte non posé : {erreur!r}")
+            logger.warning(f"[cerveau] nettoyage du texte non posé : {type(erreur).__name__}")
             return flux
 
 
@@ -495,7 +495,7 @@ class FluxReprisResponses:
             if quelque_chose:
                 raise
             erreur_du_flux = erreur
-            logger.warning(f"[cerveau] flux en erreur avant le premier événement : {erreur!r}")
+            logger.warning(f"[cerveau] flux en erreur avant le premier événement : {type(erreur).__name__}")
         if quelque_chose:
             return
         if erreur_du_flux is None and jetons <= 0 and not self._attend():
@@ -506,7 +506,7 @@ class FluxReprisResponses:
         try:
             reprise = await self._relancer()
         except Exception as erreur:  # noqa: BLE001 -- jamais à la place du service
-            logger.warning(f"[cerveau] relance sans flux en échec : {erreur!r}")
+            logger.warning(f"[cerveau] relance sans flux en échec : {type(erreur).__name__}")
         if reprise is not None:
             evenements = evenements_de_reponse(reprise)
             if any(porte_quelque_chose(e) for e in evenements):
@@ -562,7 +562,7 @@ class RepriseSansFluxResponsesMixin:
             # fiabilite-de-la-conversation : la requête refusée à l'ouverture, comme ``RepriseSansFluxMixin``.
             if isinstance(erreur, DelaiModeleDepasse):
                 raise
-            logger.warning(f"[cerveau] requête refusée à l'ouverture du flux : {erreur!r}")
+            logger.warning(f"[cerveau] requête refusée à l'ouverture du flux : {type(erreur).__name__}")
             flux = FluxEnErreur(erreur)
 
         async def relancer():

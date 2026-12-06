@@ -303,7 +303,7 @@ def retirer_nom_et_civilite(
         # suivante, qui commence sans espace, se collait : « Je note Marc.Est-ce que… » (runs 143, 148).
         return recousue + texte[len(texte.rstrip()) :] if recousue else recousue
     except Exception as erreur:  # noqa: BLE001 -- l'appel doit continuer
-        logger.warning(f"[.mark] Name filter failed, sentence kept as is: {erreur!r}")
+        logger.warning(f"[.mark] Name filter failed, sentence kept as is: {type(erreur).__name__}")
         return texte
 
 
@@ -350,7 +350,7 @@ def retirer_vocatif(texte: str, noms: list[str]) -> str:
             sortie = en_fin.sub(lambda m: m.group("fin") if _majuscule(m) else m.group(0), sortie)
         return sortie
     except Exception as erreur:  # noqa: BLE001 -- l'appel doit continuer
-        logger.warning(f"[.mark] Vocative filter failed, sentence kept as is: {erreur!r}")
+        logger.warning(f"[.mark] Vocative filter failed, sentence kept as is: {type(erreur).__name__}")
         return texte
 
 
@@ -478,7 +478,7 @@ class FiltreNomCiviliteProcessor(FrameProcessor):
                 )
             return None
         except Exception as erreur:  # noqa: BLE001 -- l'appel doit continuer
-            logger.warning(f"[.mark] Caller name unreadable: {erreur!r}")
+            logger.warning(f"[.mark] Caller name unreadable: {type(erreur).__name__}")
             return None
 
     def _prenom_de_lappelant(self) -> str | None:
@@ -488,7 +488,7 @@ class FiltreNomCiviliteProcessor(FrameProcessor):
             prenom = str(valeur).strip() if valeur else ""
             return prenom if len(prenom) >= 2 else None
         except Exception as erreur:  # noqa: BLE001 -- l'appel doit continuer
-            logger.warning(f"[.mark] Caller first name unreadable: {erreur!r}")
+            logger.warning(f"[.mark] Caller first name unreadable: {type(erreur).__name__}")
             return None
 
     def _noms_donnes_aux_outils(self) -> list[str]:
@@ -513,7 +513,7 @@ class FiltreNomCiviliteProcessor(FrameProcessor):
                         noms.append(valeur)
             return noms
         except Exception as erreur:  # noqa: BLE001 -- l'appel doit continuer
-            logger.warning(f"[.mark] Names given to tools unreadable: {erreur!r}")
+            logger.warning(f"[.mark] Names given to tools unreadable: {type(erreur).__name__}")
             return []
 
     def _garde_de_securite(self, texte: str) -> str:
@@ -534,7 +534,7 @@ class FiltreNomCiviliteProcessor(FrameProcessor):
                     marques.noter(appel, couche=marques.COUCHE_SORTIE, nom=d["garde"], detail=d["detail"], extrait=d["extrait"])
             return resultat.texte
         except Exception as erreur:  # noqa: BLE001 -- l'appel doit continuer
-            logger.warning(f"[.mark] Safety guard failed, sentence kept as is: {erreur!r}")
+            logger.warning(f"[.mark] Safety guard failed, sentence kept as is: {type(erreur).__name__}")
             return texte
 
     def _filtrer(self, texte: str, modele: bool = True) -> str:

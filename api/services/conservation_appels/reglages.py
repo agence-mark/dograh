@@ -45,7 +45,7 @@ async def lire_reglages(organization_id: int | None) -> ReglagesConservationAppe
         return ReglagesConservationAppels.model_validate(ligne.value)
     except Exception as erreur:  # noqa: BLE001 -- a retention setting is never worth a call
         logger.warning(
-            f"[.mark] Retention settings of organization {organization_id} unreadable, defaults used: {erreur!r}"
+            f"[.mark] Retention settings of organization {organization_id} unreadable, defaults used: {type(erreur).__name__}"
         )
         return ReglagesConservationAppels()
 
@@ -73,7 +73,7 @@ async def lire_bilan(organization_id: int) -> BilanDuPassage | None:
             return None
         return BilanDuPassage.model_validate(ligne.value)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Retention result of organization {organization_id} unreadable: {erreur!r}")
+        logger.warning(f"[.mark] Retention result of organization {organization_id} unreadable: {type(erreur).__name__}")
         return None
 
 

@@ -11,9 +11,9 @@ L4-6 (fiche de la vente additionnelle, lot 1, geste 7 ; F13, V-1, P15, P2) : l'�
 from __future__ import annotations
 
 import copy
-import logging
 from typing import Any
 
+from loguru import logger
 from api.db.bases_clients import recherche_liste
 from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
@@ -74,7 +74,7 @@ async def tracer_la_proposition(source: Source, appel_id: str | None, famille: s
     try:
         await source.noter_une_vente_proposee(appel_id, famille, geste, proposee, sous_total)
     except Exception:  # une trace de mesure ne défait jamais la réponse à l'appelant, mais elle se voit
-        logging.exception("[.mark] Upsell proposal not traced")
+        logger.exception("[.mark] Upsell proposal not traced")
 
 
 async def tracer_la_reponse(source: Source, appel_id: str | None, famille: str | None, reponse: str, montant: int) -> None:
@@ -84,7 +84,7 @@ async def tracer_la_reponse(source: Source, appel_id: str | None, famille: str |
     try:
         await source.noter_la_reponse_a_la_vente(appel_id, famille, reponse, montant)
     except Exception:  # une trace de mesure ne défait jamais la réponse à l'appelant, mais elle se voit
-        logging.exception("[.mark] Upsell answer not traced")
+        logger.exception("[.mark] Upsell answer not traced")
 
 
 async def repondre_non(source: Source, p: dict[str, Any], famille: str | None, appel_id: str | None) -> None:

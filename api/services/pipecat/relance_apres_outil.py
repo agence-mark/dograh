@@ -168,7 +168,7 @@ def relance_allumee(run_configs: dict | None) -> bool:
         ).relance_apres_outil
     except Exception as erreur:  # noqa: BLE001 -- l'appel doit continuer
         logger.warning(
-            f"[.mark] Interrupteur de relance après outil illisible, éteint : {erreur!r}"
+            f"[.mark] Interrupteur de relance après outil illisible, éteint : {type(erreur).__name__}"
         )
         return False
 

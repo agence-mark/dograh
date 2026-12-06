@@ -238,7 +238,7 @@ class AgentTransferCoordinator:
                                     "historique rendu sans résumé"
                                 )
                     except Exception as e:  # noqa: BLE001 -- jamais une raison de rater la passation
-                        logger.warning(f"[transfer] décompte des messages illisible : {e!r}")
+                        logger.warning(f"[transfer] décompte des messages illisible : {type(e).__name__}")
                     async with asyncio.TaskGroup() as group:
                         group.create_task(prepare())
                         compact = group.create_task(
@@ -470,7 +470,7 @@ class AgentTransferCoordinator:
                             if destination.worker is not None and destination.worker.active:
                                 await engine.deactivate_agent(destination)
                         except Exception as e:  # noqa: BLE001
-                            logger.warning(f"[transfer] principal chaud non remis en attente : {e!r}")
+                            logger.warning(f"[transfer] principal chaud non remis en attente : {type(e).__name__}")
                         finally:
                             engine.discard_pending_agent(destination)
                     else:
@@ -565,7 +565,7 @@ class AgentTransferCoordinator:
                 if mesure.request_id == request.request_id:
                     mesure.annonce_finie()
             except Exception as e:  # noqa: BLE001 -- une mesure ne coûte jamais l'appel
-                logger.debug(f"[transfer] fin d'annonce non datée : {e!r}")
+                logger.debug(f"[transfer] fin d'annonce non datée : {type(e).__name__}")
 
         try:
             self._suivi_annonce = asyncio.create_task(
@@ -581,7 +581,7 @@ class AgentTransferCoordinator:
                 with suppress(TimeoutError):
                     await asyncio.wait_for(speech.wait(), timeout=ATTENTE_FIN_ANNONCE_S)
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[transfer] fin de l'annonce non attendue : {e!r}")
+            logger.warning(f"[transfer] fin de l'annonce non attendue : {type(e).__name__}")
 
     @staticmethod
     async def _arreter_la_preparation(preparation) -> None:
@@ -627,7 +627,7 @@ class AgentTransferCoordinator:
         try:
             pont = diseur.phrase(PASSATION_TARDE, source)
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[transfer] phrase pont illisible : {e!r}")
+            logger.warning(f"[transfer] phrase pont illisible : {type(e).__name__}")
             return None
         return pont if pont is not None and pont.dite else None
 
@@ -685,7 +685,7 @@ class AgentTransferCoordinator:
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001 -- un filet ne fait jamais rater la passation
-            logger.warning(f"[transfer] {request.request_id}: phrase pont non dite : {e!r}")
+            logger.warning(f"[transfer] {request.request_id}: phrase pont non dite : {type(e).__name__}")
         finally:
             # Quoi qu'il arrive (échec, annulation, voix absente), le son d'attente reprend si la
             # passation dure encore : l'appelant n'attend jamais en silence à cause d'un filet.

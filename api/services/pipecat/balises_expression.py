@@ -97,7 +97,7 @@ def retirer_balises_pour_la_voix(
         try:
             retire = retirer_balises(texte, gardees)
         except Exception as erreur:  # noqa: BLE001 -- la voix doit continuer
-            logger.warning(f"[.mark] Balises d'expression non retirées pour la voix : {erreur!r}")
+            logger.warning(f"[.mark] Balises d'expression non retirées pour la voix : {type(erreur).__name__}")
             return texte
         if retire != texte:
             # ⛔ Jamais le texte (données personnelles) : seulement les balises retirées et leur nombre.

@@ -1,0 +1,492 @@
+{
+ "routes/agent_stream.py": [
+  "logger.error(f\"agent-stream error for run {workflow_run.id}: {e}\")",
+  "logger.info(f\"agent-stream disconnected: code={e.code} reason={e.reason}\")",
+  "logger.warning(f\"agent-stream provider {provider_name} not supported: {e}\")"
+ ],
+ "routes/knowledge_base.py": [
+  "logger.error(f\"Error deleting document: {exc}\")",
+  "logger.error(f\"Error generating upload URL: {exc}\")",
+  "logger.error(f\"Error getting document: {exc}\")",
+  "logger.error(f\"Error listing documents: {exc}\")",
+  "logger.error(f\"Error processing document: {exc}\")",
+  "logger.error(f\"Error reading content of document {document_uuid}: {exc}\")",
+  "logger.error(f\"Error searching chunks: {exc}\")",
+  "logger.error(f\"Error updating content of document {document_uuid}: {exc}\")"
+ ],
+ "routes/main.py": [
+  "logger.error(f\"Fleet active-call count unavailable: {e}\")"
+ ],
+ "routes/organization.py": [
+  "logger.error( \"Failed to initialize MPS billing account for organization {}: {}\", organization_id, exc, )",
+  "logger.error( f\"Provider configure_inbound raised for config {config_id} \" f\"address {address}: {e}\" )",
+  "logger.error(f\"Failed to load telephony provider for config {config_id}: {e}\")"
+ ],
+ "routes/organization_usage.py": [
+  "logger.error(f\"Failed to create MPS credit purchase URL: {exc}\")",
+  "logger.error(f\"Failed to fetch billing credits: {exc}\")"
+ ],
+ "routes/public_agent.py": [
+  "logger.warning( f\"Call initiated for workflow run {workflow_run.id}, but failed to \" f\"persist call metadata and telephony context: {e}\" )",
+  "logger.warning( f\"Failed to initiate call for workflow run {workflow_run.id}: {e}\" )"
+ ],
+ "routes/public_download.py": [
+  "logger.error(f\"Failed to generate signed URL: {e}\")"
+ ],
+ "routes/public_embed.py": [
+  "logger.error(f\"Embed chat greeting failed for run {workflow_run.id}: {e}\")",
+  "logger.error(f\"Failed to create embed session: {e}\")",
+  "logger.error(f\"Failed to create workflow run: {e}\")",
+  "logger.error(f\"Failed to generate TURN credentials for embed session: {e}\")"
+ ],
+ "routes/s3_signed_url.py": [
+  "logger.error(f\"Error generating presigned upload URL: {exc}\")",
+  "logger.error(f\"Error generating signed URL: {exc}\")",
+  "logger.error(f\"Error getting file metadata: {exc}\")"
+ ],
+ "routes/service_keys.py": [
+  "logger.error(f\"Failed to archive service key: {e}\")",
+  "logger.error(f\"Failed to create service key: {e}\")",
+  "logger.error(f\"Failed to get service keys: {e}\")"
+ ],
+ "routes/telephony.py": [
+  "logger.error( f\"Error verifying phone number {phone_number} for organization \" f\"{organization_id} / config {telephony_configuration_id}: {e}\" )",
+  "logger.error(f\"/inbound/run request parsing error: {e}\")",
+  "logger.error(f\"/inbound/run unexpected error: {e}\")",
+  "logger.error(f\"Error completing transfer {transfer_id}: {e}\")",
+  "logger.error(f\"Error in WebSocket connection: {e}\")",
+  "logger.error(f\"Error processing inbound call: {e}\")",
+  "logger.error(f\"Exception during account validation: {e}\")",
+  "logger.error(f\"Request parsing error: {e}\")",
+  "logger.info(f\"WebSocket disconnected: code={e.code}, reason={e.reason}\")",
+  "logger.warning(f\"WebSocket connection ended on a reported failure: {e}\")"
+ ],
+ "routes/turn_credentials.py": [
+  "logger.error(f\"Failed to generate TURN credentials: {e}\")"
+ ],
+ "routes/webrtc_signaling.py": [
+  "logger.debug( f\"Failed to disconnect peer connection {pc_id}: {e}\" )",
+  "logger.debug(f\"Failed to close signaling WebSocket: {e}\")",
+  "logger.debug(f\"Failed to disconnect failed offer pc: {e}\")",
+  "logger.debug(f\"Failed to send signaling WebSocket message: {e}\")",
+  "logger.error(f\"Failed to add ICE candidate: {e}\")",
+  "logger.error(f\"Failed to generate TURN credentials: {e}\")",
+  "logger.error(f\"WebSocket error for {connection_id}: {e}\")",
+  "logger.info( f\"[run {workflow_run_id}] WebRTC pipeline rejected: {exc.detail}\" )",
+  "logger.warning( f\"[run {workflow_run_id}] WebRTC pipeline ended on a reported failure: {exc}\" )"
+ ],
+ "routes/workflow.py": [
+  "logger.error(f\"Error duplicating workflow {workflow_id}: {e}\")"
+ ],
+ "routes/workflow_recording.py": [
+  "logger.error(f\"Error creating recordings: {exc}\")",
+  "logger.error(f\"Error deleting recording: {exc}\")",
+  "logger.error(f\"Error generating recording upload URLs: {exc}\")",
+  "logger.error(f\"Error listing recordings: {exc}\")",
+  "logger.error(f\"Error transcribing audio: {exc}\")",
+  "logger.error(f\"Error updating recording: {exc}\")"
+ ],
+ "services/call_concurrency/rate_limiter.py": [
+  "logger.error(f\"Concurrent limiter error: {e}\")",
+  "logger.error(f\"Error deleting workflow slot mapping: {e}\")",
+  "logger.error(f\"Error getting concurrent count: {e}\")",
+  "logger.error(f\"Error getting workflow slot mapping: {e}\")",
+  "logger.error(f\"Error releasing concurrent slot: {e}\")",
+  "logger.error(f\"Error storing workflow slot mapping if absent: {e}\")",
+  "logger.error(f\"Error storing workflow slot mapping: {e}\")",
+  "logger.error(f\"Rate limiter error: {e}\")",
+  "logger.error(f\"Rate limiter get_next_available_slot error: {e}\")",
+  "logger.warning( f\"Caller-ID rotation unavailable for config {telephony_configuration_id}: {exc}\" )"
+ ],
+ "services/call_concurrency/service.py": [
+  "logger.warning( f\"Error getting concurrent limit for org {organization_id}: {e}\" )",
+  "logger.warning( f\"Failed to release concurrent call slot for workflow run \" f\"{workflow_run_id}: {e}\" )"
+ ],
+ "services/campaign/campaign_call_dispatcher.py": [
+  "logger.error( f\"Failed to return claimed queued runs; reason={reason}; \" f\"queued_run_ids={queued_run_ids}; error={revert_error}\" )",
+  "logger.warning( f\"Error processing queued run {queued_run.id}: {exc}\" )"
+ ],
+ "services/campaign/campaign_event_protocol.py": [
+  "logger.error(f\"Failed to parse campaign event: {e}, data: {data}\")"
+ ],
+ "services/campaign/campaign_orchestrator.py": [
+  "logger.error( f\"campaign_id: {campaign.id} - Completion check failed: {e}\" )",
+  "logger.error( f\"campaign_id: {campaign_id} - Failed to complete campaign: {e}\" )",
+  "logger.error(f\"Campaign Orchestrator error: {e}\")",
+  "logger.error(f\"Completion monitoring failed: {e}\")",
+  "logger.error(f\"Error closing pubsub: {e}\")",
+  "logger.error(f\"Error handling campaign event: {e}\")",
+  "logger.error(f\"campaign_id: {campaign_id} - Error scheduling batch: {e}\")"
+ ],
+ "services/campaign/circuit_breaker.py": [
+  "logger.error( f\"Error resetting circuit breaker for campaign {campaign_id}: {e}\" )",
+  "logger.error( f\"Failed to read recent failures for campaign {campaign_id}: {e}\" )",
+  "logger.error( f\"Failed to record recent failure for campaign {campaign_id}: {e}\" )",
+  "logger.error(f\"Circuit breaker check error for campaign {campaign_id}: {e}\")",
+  "logger.error(f\"Circuit breaker error for campaign {campaign_id}: {e}\")",
+  "logger.error(f\"Error in circuit breaker for campaign {campaign_id}: {e}\")"
+ ],
+ "services/campaign/sources/csv.py": [
+  "logger.error(f\"Failed to download CSV file: {e} for url: {signed_url}\")",
+  "logger.error(f\"Failed to parse CSV: {e}\")"
+ ],
+ "services/configuration/ai_model_configuration.py": [
+  "logger.warning( \"Invalid org AI model configuration v2 for organization \" f\"{organization_id}: {exc}. Falling back to legacy configuration.\" )"
+ ],
+ "services/filesystem/minio.py": [
+  "logger.debug(f\"Bucket setup note: {e}\")",
+  "logger.error(f\"Error generating MinIO URL: {e}\")",
+  "logger.error(f\"Error generating MinIO upload URL: {e}\")"
+ ],
+ "services/gen_ai/embedding/azure_openai_service.py": [
+  "logger.error(f\"Error generating Azure OpenAI embeddings: {e}\")"
+ ],
+ "services/gen_ai/embedding/factory.py": [
+  "logger.warning( \"Could not resolve MPS correlation id for managed embeddings; \" \"sending without it: {}\", e, )"
+ ],
+ "services/gen_ai/embedding/openai_service.py": [
+  "logger.error(f\"Error generating OpenAI embeddings: {e}\")"
+ ],
+ "services/gender/build_model.py": [
+  "print(f\"\\n✗ Error building model: {e}\")"
+ ],
+ "services/gender/gender_service.py": [
+  "logger.error( f\"GenderAPI unexpected error for '{first_name}': {str(e)} \" f\"(took {elapsed_time:.2f}ms)\" )",
+  "logger.error(f\"Error loading gender prediction model: {e}\")",
+  "logger.error(f\"Failed to clear Redis cache: {e}\")",
+  "logger.warning(f\"Failed to cache result in Redis: {e}\")",
+  "logger.warning(f\"Failed to get Redis stats: {e}\")",
+  "logger.warning(f\"Redis cache check failed: {e}\")"
+ ],
+ "services/integrations/noveum/collector.py": [
+  "logger.warning( f\"Noveum audio sink failed to store {kind} segment {audio_uuid}: {exc}\" )",
+  "logger.warning(f\"Noveum envelope sanitization failed: {exc}\")"
+ ],
+ "services/integrations/noveum/completion.py": [
+  "logger.error(f\"Noveum export failed for node '{noveum_data.name}': {exc}\")",
+  "logger.warning( f\"Noveum completion failed to upload audio {audio_uuid}: {exc}\" )",
+  "logger.warning(f\"Noveum client shutdown failed: {exc}\")",
+  "logger.warning(f\"Noveum completion failed to read {storage_key}: {exc}\")",
+  "logger.warning(f\"Noveum node #{node_id} failed validation, skipping: {exc}\")"
+ ],
+ "services/integrations/noveum/runtime.py": [
+  "logger.error( f\"Noveum integration disabled for run {context.workflow_run_id}: \" f\"observer construction failed: {exc}\" )",
+  "logger.warning(f\"Noveum observer finish at call end failed: {exc}\")"
+ ],
+ "services/integrations/paygent/collector.py": [
+  "logger.warning( \"[paygent] Failed to accumulate TTS characters (val={!r}): {}\", val, exc )",
+  "logger.warning( \"[paygent] Unexpected error processing frame {!r} in collector: {}\", type(data.frame).__name__, exc, exc_info=True, )"
+ ],
+ "services/integrations/paygent/completion.py": [
+  "logger.warning( \"[paygent] Failed to apply usage_info fallback for run {}: {}\", context.workflow_run_id, exc, )"
+ ],
+ "services/integrations/tuner/completion.py": [
+  "logger.error(f\"Tuner export failed for node '{tuner_data.name}': {exc}\")",
+  "logger.warning(f\"Tuner node #{node_id} failed validation, skipping: {exc}\")"
+ ],
+ "services/observability/call_events/recorder.py": [
+  "logger.debug(f\"Diagnostics watchdog {name} not started: {e}\")",
+  "logger.debug(message)",
+  "logger.warning(message)"
+ ],
+ "services/observability/loop_exceptions.py": [
+  "logger.opt(exception=context.get(\"exception\"))"
+ ],
+ "services/organization_bootstrap.py": [
+  "logger.error( \"Failed to provision managed Cloudonix SIP connectivity for \" \"organization {}\", organization_id, exc_info=True, )",
+  "logger.warning( \"Failed to bootstrap organization {}; will retry on a later request\", organization_id, exc_info=True, )",
+  "logger.warning( \"Failed to initialize hosted MPS billing account for organization {}\", organization_id, exc_info=True, )"
+ ],
+ "services/organization_preferences.py": [
+  "logger.warning( \"Invalid organization preferences for organization \" f\"{organization_id}: {exc}. Returning defaults.\" )"
+ ],
+ "services/pipecat/audio_playback.py": [
+  "logger.error(f\"Audio loop error: {e}\")",
+  "logger.error(f\"Exception: {e}\")",
+  "logger.error(f\"Failed to load audio file {file_path}: {e}\")"
+ ],
+ "services/pipecat/event_handlers.py": [
+  "logger.error( f\"Error finalizing integration runtime session '{runtime_session.name}': {e}\", exc_info=True, )",
+  "logger.error( f\"Error storing disposition code in workflow: {e}\", exc_info=True, )",
+  "logger.error(f\"Error recording circuit breaker failure: {e}\", exc_info=True)",
+  "logger.error(f\"Error saving realtime feedback logs: {e}\", exc_info=True)",
+  "logger.error(f\"Error saving workflow run logs: {e}\", exc_info=True)",
+  "logger.error(f\"Error uploading call artifacts: {e}\", exc_info=True)",
+  "logger.error(f\"Failed to persist pre-call fetch context: {e}\")",
+  "logger.error(f\"Mixed audio buffer full: {e}\")",
+  "logger.error(f\"Pipeline error for workflow run {workflow_run_id}: {error}\")",
+  "logger.error(f\"Track audio buffer full: {e}\")",
+  "logger.warning(f\"Failed to close Smart-Turn analyzer gracefully: {exc}\")"
+ ],
+ "services/pipecat/realtime/grok_realtime.py": [
+  "logger.error(f\"Failed to process function call arguments: {e}\")"
+ ],
+ "services/pipecat/realtime/openai_realtime.py": [
+  "logger.error(f\"Failed to process function call arguments: {e}\")"
+ ],
+ "services/pipecat/realtime/ultravox_realtime.py": [
+  "logger.debug(f\"{self}: Ultravox websocket closed: {e}\")",
+  "logger.error( f\"{self}: Ultravox call creation/join failed \" f\"for tools={tool_names}: {e}\" )"
+ ],
+ "services/pipecat/realtime_feedback_observer.py": [
+  "logger.debug(f\"Failed to send real-time feedback message: {e}\")",
+  "logger.error(f\"Failed to append to logs buffer: {e}\")",
+  "logger.error(f\"Failed to coordinate assistant turn transcript: {e}\")",
+  "logger.error(f\"Failed to coordinate user turn transcript: {e}\")"
+ ],
+ "services/pipecat/run_pipeline.py": [
+  "logger.debug(f\"Failed to send latency via WebSocket: {e}\")",
+  "logger.debug(f\"Failed to send node transition via WebSocket: {e}\")",
+  "logger.error( f\"[run {workflow_run_id}] Error in {provider_name} pipeline: {e}\", exc_info=True, )",
+  "logger.error(f\"Failed to append latency to logs buffer: {e}\")",
+  "logger.error(f\"Failed to append node transition to logs buffer: {e}\")"
+ ],
+ "services/pipecat/termination_funnel_processor.py": [
+  "logger.error(f\"Engine failed to dispose of the call: {exc}\", exc_info=True)"
+ ],
+ "services/pipecat/tracing_config.py": [
+  "logger.warning( f\"Failed to build remote parent context for trace {trace_id}: {e}\" )"
+ ],
+ "services/telephony/ari_manager.py": [
+  "logger.error( f\"[ARI Manager] Failed to mark config {row.id} \" f\"(org {row.organization_id}) inactive: {e}\" )",
+  "logger.error( f\"[ARI Transfer org={self.organization_id}] Error handling transfer answer: {e}\" )",
+  "logger.error( f\"[ARI org={self.organization_id}] Error cleaning up StasisEnd \" f\"for channel {channel_id}: {e}\" )",
+  "logger.error( f\"[ARI org={self.organization_id}] Error completing bridge for \" f\"caller {caller_channel_id} / ext {ext_channel_id}: {e}\" )",
+  "logger.error( f\"[ARI org={self.organization_id}] Error getting transfer ID for channel {channel_id}: {e}\" )",
+  "logger.error( f\"[ARI org={self.organization_id}] Error handling StasisStart \" f\"for channel {channel_id}: {e}\" )",
+  "logger.error( f\"[ARI org={self.organization_id}] Error handling inbound StasisStart \" f\"for channel {channel_id}: {e}\" )",
+  "logger.error( f\"[ARI org={self.organization_id}] Failed to delete bridge {bridge_id}: \" f\"{delete_status} {delete_error}\" )",
+  "logger.error( f\"[ARI org={self.organization_id}] Failed to mark config \" f\"{self.telephony_configuration_id} inactive: {e}\" )",
+  "logger.error(f\"Failed to load ARI configurations: {e}\")",
+  "logger.error(f\"[ARI Transfer] Error handling transfer failure: {e}\")",
+  "logger.warning( f\"[ARI org={self.organization_id}] Could not finalize destroyed \" f\"channel {channel_id}: {e}\" )"
+ ],
+ "services/telephony/call_transfer_manager.py": [
+  "logger.error( f\"[Transfer Manager] Error storing transfer channel mapping: {e}\" )",
+  "logger.error(f\"Error closing pubsub connection: {e}\")",
+  "logger.error(f\"Error during transfer coordinator cleanup: {e}\")",
+  "logger.error(f\"Error waiting for transfer completion: {e}\")",
+  "logger.error(f\"Failed to get transfer context: {e}\")",
+  "logger.error(f\"Failed to parse transfer event: {e}\")",
+  "logger.error(f\"Failed to publish transfer event: {e}\")",
+  "logger.error(f\"Failed to remove transfer context: {e}\")",
+  "logger.error(f\"Failed to store transfer context: {e}\")",
+  "logger.error(f\"[ARI Transfer] Error finding transfer context: {e}\")"
+ ],
+ "services/telephony/external_pbx_writeback.py": [
+  "logger.error( f\"[External PBX] lead write-back failed for run {workflow_run_id}: {exc}\" )",
+  "logger.warning( f\"[External PBX] unusable adapter config on telephony \" f\"configuration {configuration.id}: {exc}\" )"
+ ],
+ "services/telephony/providers/ari/channel_registry.py": [
+  "logger.warning( f\"[ARI] Could not register channel {channel_id} for workflow run \" f\"{workflow_run_id}: {e}. Cleanup falls back to the stale sweep.\" )",
+  "logger.warning( f\"[ARI] Could not unregister channel {channel_id}: {e}. \" \"The mapping will expire.\" )"
+ ],
+ "services/telephony/providers/ari/provider.py": [
+  "logger.error( f\"[ARI Transfer] Failed to originate call transfer destination channel: {e}\" )",
+  "logger.error( f\"[ARI] Failed to answer channel {channel_id}: {error}\" )",
+  "logger.error( f\"[ARI] Failed to hangup channel {channel_id}: {error}\" )",
+  "logger.error(f\"[ARI] Exception answering channel {channel_id}: {e}\")",
+  "logger.error(f\"[ARI] Exception hanging up channel {channel_id}: {e}\")"
+ ],
+ "services/telephony/providers/ari/strategies.py": [
+  "logger.error(f\"[ARI Hangup] external PBX terminate check failed: {e}\")",
+  "logger.exception(f\"Failed to execute ARI transfer: {e}\")",
+  "logger.exception(f\"Failed to hang up Asterisk channel: {e}\")",
+  "logger.warning( f\"[ARI Hangup] Failed to poll channel {channel_id} while waiting \" f\"for the external PBX BYE: {e}\" )",
+  "logger.warning(f\"[ARI Hangup] failed to close Redis client: {e}\")"
+ ],
+ "services/telephony/providers/cloudonix/__init__.py": [
+  "logger.error( f\"[Cloudonix] domainGet returned invalid JSON for {domain_id}: {e}\" )",
+  "logger.error(f\"[Cloudonix] applicationCreate transport error: {e}\")",
+  "logger.error(f\"[Cloudonix] domainGet transport error for {domain_id}: {e}\")",
+  "logger.error(f\"[Cloudonix] outbound trunk transport error on delete: {e}\")",
+  "logger.error(f\"[Cloudonix] outbound trunk transport error: {e}\")",
+  "logger.error(f\"[Cloudonix] trunksList returned invalid JSON: {e}\")"
+ ],
+ "services/telephony/providers/cloudonix/provider.py": [
+  "logger.error( f\"Cloudonix session validation error for domain_id={domain_id} \" f\"call_id={call_session}: {e}\" )",
+  "logger.error( f\"Exception provisioning Cloudonix DNID {expected} on domain \" f\"{self.domain_id}: {e}\" )",
+  "logger.error( f\"Exception updating Cloudonix Voice Application \" f\"{self.application_name}: {e}\" )",
+  "logger.error(f\"Error in Cloudonix WebSocket handler: {e}\")",
+  "logger.error(f\"Error in Cloudonix agent-stream handler: {e}\")",
+  "logger.error(f\"Exception fetching Cloudonix DNIDs: {e}\")"
+ ],
+ "services/telephony/providers/cloudonix/routes.py": [
+  "logger.error(f\"Failed to parse Cloudonix CDR JSON: {e}\")"
+ ],
+ "services/telephony/providers/cloudonix/strategies.py": [
+  "logger.error( f\"Error terminating Cloudonix call \" f\"{context.get('call_sid') or context.get('call_id')}: {e}\", exc_info=True, )",
+  "logger.error( f\"[Cloudonix Transfer] Error cleaning up transfer context: {e}\" )",
+  "logger.error(f\"[Cloudonix Transfer] Error finding transfer context: {e}\")",
+  "logger.error(f\"[Cloudonix Transfer] Failed to transfer call: {e}\")"
+ ],
+ "services/telephony/providers/exotel/provider.py": [
+  "logger.error(f\"Error in Exotel WebSocket handler: {e}\")",
+  "logger.error(f\"Exception fetching Exotel call cost: {e}\")",
+  "logger.warning(f\"Exotel inbound Basic Auth decode failed: {e}\")"
+ ],
+ "services/telephony/providers/exotel/routes.py": [
+  "logger.warning(f\"Exotel status callback body parse failed: {e}\")"
+ ],
+ "services/telephony/providers/plivo/__init__.py": [
+  "logger.error(f\"[Plivo] applicationCreate transport error: {e}\")"
+ ],
+ "services/telephony/providers/plivo/provider.py": [
+  "logger.error( f\"Exception updating Plivo application {self.application_id}: {e}\" )",
+  "logger.error( f\"Failed to parse Plivo transfer response JSON: {e}\" )",
+  "logger.error(f\"Error initiating Plivo transfer call: {e}\")",
+  "logger.error(f\"Exception fetching Plivo call cost: {e}\")"
+ ],
+ "services/telephony/providers/plivo/strategies.py": [
+  "logger.error(f\"[Plivo Transfer] Failed to redirect caller: {exc}\")",
+  "logger.exception(f\"Failed to hang up Plivo call: {exc}\")"
+ ],
+ "services/telephony/providers/telnyx/__init__.py": [
+  "logger.error(f\"[Telnyx] callControlApplicationCreate transport error: {e}\")",
+  "logger.error(f\"[Telnyx] outboundVoiceProfileList malformed JSON body: {e}\")",
+  "logger.error(f\"[Telnyx] outboundVoiceProfileList transport error: {e}\")"
+ ],
+ "services/telephony/providers/telnyx/provider.py": [
+  "logger.error( f\"Exception fetching Telnyx Call Control Application \" f\"{self.connection_id}: {e}\" )",
+  "logger.error( f\"Exception updating Telnyx Call Control Application \" f\"{self.connection_id}: {e}\" )",
+  "logger.error(f\"Error in Telnyx WebSocket handler: {e}\")",
+  "logger.error(f\"Exception during Telnyx create_conference: {e}\")",
+  "logger.error(f\"Exception during Telnyx transfer dial: {e}\")",
+  "logger.error(f\"Failed to answer Telnyx inbound call: {e}\")",
+  "logger.error(f\"Telnyx webhook_public_key not valid base64: {e}\")",
+  "logger.info( f\"[run {workflow_run_id}] Telnyx WebSocket closed before stream start \" f\"(call ended pre-answer): code={e.code}, reason={e.reason!r}\" )",
+  "logger.warning(f\"Telnyx webhook signature not valid base64: {e}\")"
+ ],
+ "services/telephony/providers/telnyx/strategies.py": [
+  "logger.error( f\"[Telnyx Transfer] Failed to join caller into conference: {e}\" )",
+  "logger.error(f\"[Telnyx Transfer] Error cleaning up transfer context: {e}\")",
+  "logger.error(f\"[Telnyx Transfer] Error finding transfer context: {e}\")",
+  "logger.exception(f\"Failed to hang up Telnyx call: {e}\")"
+ ],
+ "services/telephony/providers/twilio/provider.py": [
+  "logger.error( f\"Failed to parse Twilio transfer response JSON: {e}\" )",
+  "logger.error(f\"Error in Twilio WebSocket handler: {e}\")",
+  "logger.error(f\"Exception during Twilio transfer call: {e}\")",
+  "logger.error(f\"Exception fetching Twilio call cost: {e}\")",
+  "logger.error(f\"Exception updating Twilio VoiceUrl for {e164}: {e}\")",
+  "logger.error(f\"Failed to look up Twilio number {e164}: {e}\")"
+ ],
+ "services/telephony/providers/twilio/strategies.py": [
+  "logger.error(f\"Failed to transfer Twilio call: {e}\")",
+  "logger.error(f\"[Twilio Transfer] Error cleaning up transfer context: {e}\")",
+  "logger.error(f\"[Twilio Transfer] Error finding transfer context: {e}\")"
+ ],
+ "services/telephony/providers/vobiz/__init__.py": [
+  "logger.error(f\"[Vobiz] applicationCreate transport error: {e}\")"
+ ],
+ "services/telephony/providers/vobiz/provider.py": [
+  "logger.error( f\"Exception syncing Vobiz application {self.application_id} \" f\"for {address}: {e}\" )",
+  "logger.error(f\"Exception fetching Vobiz call cost: {e}\")"
+ ],
+ "services/telephony/providers/vobiz/routes.py": [
+  "logger.error( f\"[run {workflow_run_id}] Error processing Vobiz hangup callback: {e}\" )",
+  "logger.error( f\"[workflow {workflow_id}] Error finding workflow run for call {call_uuid}: {e}\" )"
+ ],
+ "services/telephony/providers/vonage/provider.py": [
+  "logger.error(f\"Error in Vonage WebSocket handler: {e}\")",
+  "logger.error(f\"Exception fetching Vonage application: {e}\")",
+  "logger.error(f\"Exception fetching Vonage call cost: {e}\")",
+  "logger.error(f\"Exception updating Vonage application: {e}\")",
+  "logger.warning(f\"Invalid Vonage signed webhook JWT: {exc}\")"
+ ],
+ "services/tool_management.py": [
+  "logger.warning(f\"MCP discovery failed; caching empty list: {e}\")",
+  "logger.warning(f\"MCP refresh discovery failed: {e}\")",
+  "logger.warning(f\"Tool credential fetch failed: {e}\")"
+ ],
+ "services/user_onboarding.py": [
+  "logger.warning( f\"Invalid onboarding state for user {user_id}: {exc}. Returning defaults.\" )"
+ ],
+ "services/worker_sync/protocol.py": [
+  "logger.error(f\"Failed to parse worker sync event: {e}, data: {data}\")"
+ ],
+ "services/workflow/agent_handoff_context.py": [
+  "logger.warning( f\"Handoff compaction {request_id} failed ({e}); handing over \" \"conversation history instead\" )"
+ ],
+ "services/workflow/agent_runtime.py": [
+  "logger.warning(f\"Agent visit {self.visit_id} never became ready: {e}\")"
+ ],
+ "services/workflow/agent_transfer.py": [
+  "logger.opt(exception=error).warning( f\"[transfer] {request.request_id}: {outcome}\" )",
+  "logger.opt(exception=task.exception())"
+ ],
+ "services/workflow/duplicate.py": [
+  "logger.error(f\"Error copying ambient noise file: {e}\")"
+ ],
+ "services/workflow/embed_text_chat_service.py": [
+  "logger.error(f\"Embed chat turn failed for run {workflow_run.id}: {e}\")"
+ ],
+ "services/workflow/mcp_tool_session.py": [
+  "logger.warning( f\"MCP session unavailable for tool '{self._tool_name}' \" f\"({self._tool_uuid}) at {self._url}: {e!r}. \" f\"Call proceeds without these tools.\" )",
+  "logger.warning(f\"Error closing MCP session {self._tool_uuid}: {e}\")"
+ ],
+ "services/workflow/pipecat_engine.py": [
+  "logger.debug(f\"Failed to send agent transition event: {error}\")",
+  "logger.debug(f\"Failed to send node transition event: {e}\")",
+  "logger.error(f\"Error in transition function {name}: {str(e)}\")",
+  "logger.error(f\"Error initializing {self.__class__.__name__}: {e}\")",
+  "logger.error(f\"Error loading the organization disposition mapping: {e}\")",
+  "logger.error(f\"Knowledge base retrieval failed: {e}\")",
+  "logger.warning( f\"Failed to open MCP sessions; call proceeds without MCP tools: {e}\", exc_info=True, )",
+  "logger.warning( f\"MCP tool '{tool.name}': credential fetch failed: {e}\" )",
+  "logger.warning( f\"Skipping MCP tool '{tool.name}' ({tool.tool_uuid}): \" f\"invalid definition: {e}\" )"
+ ],
+ "services/workflow/pipecat_engine_context_summarizer.py": [
+  "logger.error(f\"Background context summarization failed: {e}\")"
+ ],
+ "services/workflow/pipecat_engine_custom_tools.py": [
+  "logger.error( f\"Transfer call tool '{function_name}' execution failed: {e}\" )",
+  "logger.error(f\"End call tool '{function_name}' execution failed: {e}\")",
+  "logger.error(f\"Error during transfer wait: {e}\")",
+  "logger.error(f\"Failed to fetch custom tools: {e}\")",
+  "logger.error(f\"Failed to register custom tool handlers: {e}\")",
+  "logger.error(f\"HTTP tool '{function_name}' execution failed: {e}\")",
+  "logger.error(f\"MCP tool '{function_name}' failed: {e}\")",
+  "logger.error(f\"Transfer provider failed: {e}\")"
+ ],
+ "services/workflow/qa/analysis.py": [
+  "logger.warning( f\"Failed to generate conversation summary before {node_name}: {e}\" )",
+  "logger.warning( f\"QA analysis degraded for node '{node_name}' on run {workflow_run_id}: {e}\" )",
+  "logger.warning(f\"QA analysis degraded for run {workflow_run_id}: {e}\")"
+ ],
+ "services/workflow/qa/node_summary.py": [
+  "logger.warning(f\"Failed to fetch tools for node summaries: {e}\")",
+  "logger.warning(f\"Failed to generate summary for node {node_id}: {e}\")",
+  "logger.warning(f\"Failed to persist node summaries: {e}\")"
+ ],
+ "services/workflow/qa/tracing.py": [
+  "logger.warning(f\"Failed to create node summary trace for '{node_name}': {e}\")",
+  "logger.warning(f\"Failed to trace span '{span_name}' to Langfuse: {e}\")"
+ ],
+ "services/workflow/text_chat_runner.py": [
+  "logger.error( f\"Final text-chat variable extraction failed for run {workflow_run_id}: {e}\" )"
+ ],
+ "services/workflow/text_chat_session_service.py": [
+  "logger.error(f\"Failed to upload text-chat transcript for run {run_id}: {e}\")"
+ ],
+ "services/workflow/tools/custom_tool.py": [
+  "logger.error(f\"Custom tool '{tool.name}' URL template render failed: {e}\")",
+  "logger.error(f\"Custom tool '{tool.name}' URL validation failed: {e}\")"
+ ],
+ "services/workflow/tools/knowledge_base.py": [
+  "logger.debug(f\"Failed to setup tracing context: {e}\")",
+  "logger.error(f\"Error in traced retrieval: {e}\")",
+  "logger.error(f\"Error retrieving from knowledge base: {e}\")"
+ ],
+ "services/workflow_run_artifacts.py": [
+  "logger.error(f\"Error uploading {label} for workflow {workflow_run_id}: {e}\")"
+ ],
+ "services/workflow_run_billing.py": [
+  "logger.error( \"Failed to report platform usage for workflow run {}: {}\", workflow_run.id, e, )",
+  "logger.warning( \"Failed to report platform usage for workflow run {}: {}\", workflow_run.id, e, )"
+ ],
+ "services/workflow_run_failure.py": [
+  "logger.error( f\"Failed to enqueue integrations for failed workflow run \" f\"{workflow_run_id}: {e}\" )",
+  "logger.error(f\"Failed to record failure on workflow run {workflow_run_id}: {e}\")"
+ ]
+}

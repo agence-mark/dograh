@@ -196,7 +196,7 @@ async def _chauffer_les_collegues_du_clavier(engine, graphe_du_principal, id_du_
         )
         await chauffer_les_collegues(engine, collegues)
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[prechauffage] cache du clavier abandonné : {e!r}")
+        logger.warning(f"[prechauffage] cache du clavier abandonné : {type(e).__name__}")
 
 
 def agent_a_cerveaux_neufs(
@@ -242,7 +242,7 @@ async def _attendre_le_groupe(engine, *, capture_processor, response_window, run
                 activity_marker=marqueur,
             )
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[passation] clavier : attente de fin de tour en échec : {e!r}")
+        logger.warning(f"[passation] clavier : attente de fin de tour en échec : {type(e).__name__}")
 
 
 def _pipecat_type_tag(type_: type) -> str:
@@ -1084,7 +1084,7 @@ async def _executer_le_tour(
                 config=config,
             )
         except Exception as e:  # noqa: BLE001 -- le clavier reprend le premier agent
-            logger.error(f"[passation] clavier : agent actif illisible ({actif}) : {e!r}")
+            logger.error(f"[passation] clavier : agent actif illisible ({actif}) : {type(e).__name__}")
             return None
 
     async def jouer_un_passage(
@@ -1702,7 +1702,7 @@ async def extract_text_chat_final_disposition(
             )
         return issue_finale(options, retenue, a_parle=True)
     except Exception as e:  # noqa: BLE001 -- best effort: a chat always completes
-        logger.error(f"Final text-chat disposition failed for run {workflow_run_id}: {e}")
+        logger.error(f"Final text-chat disposition failed for run {workflow_run_id}: {type(e).__name__}")
         return None
 
 

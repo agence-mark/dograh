@@ -64,7 +64,7 @@ async def sur_erreur_terminale(engine: Any, erreur: Any) -> None:
             getattr(erreur, "error", None) or str(erreur),
         )
     except Exception as e:  # noqa: BLE001
-        logger.error(f"[.mark] Outage fallback on a terminal error failed: {e!r}")
+        logger.error(f"[.mark] Outage fallback on a terminal error failed: {type(e).__name__}")
 
 
 class ObservateurVoixLente(BaseObserver):
@@ -130,6 +130,6 @@ def brancher(
         return gardien
     except Exception as erreur:  # noqa: BLE001 -- the call goes on as before
         logger.error(
-            f"[.mark] Outage fallback not plugged, the call goes on without it: {erreur!r}"
+            f"[.mark] Outage fallback not plugged, the call goes on without it: {type(erreur).__name__}"
         )
         return None

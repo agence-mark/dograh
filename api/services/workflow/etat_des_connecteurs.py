@@ -58,7 +58,7 @@ def inscrire_l_outil(moteur: Any, nom_fonction: str, outil: Any) -> None:
             table.pop(nom, None)
             actions.pop(nom, None)
     except Exception as erreur:  # noqa: BLE001
-        logger.debug(f"[etat] outil non inscrit : {erreur!r}")
+        logger.debug(f"[etat] outil non inscrit : {type(erreur).__name__}")
 
 
 def _noms_des_outils(outils: Any) -> list[str]:
@@ -103,7 +103,7 @@ def etat_de_l_appel(fiche: Any) -> str | None:
                 lignes.append(ligne.strip())
         return "\n".join([ENTETE_DE_L_APPEL, *lignes]) if lignes else None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[etat] état de l'appel non calculé : {erreur!r}")
+        logger.warning(f"[etat] état de l'appel non calculé : {type(erreur).__name__}")
         return None
 
 
@@ -130,13 +130,13 @@ def texte_de_l_etat(moteur: Any, outils: Any) -> str | None:
             try:
                 t = c.etat_pour_le_modele(fiche if isinstance(fiche, dict) else {}, appel if isinstance(appel, dict) else {})
             except Exception as erreur:  # noqa: BLE001
-                logger.warning(f"[etat] état illisible ({nom}) : {erreur!r}")
+                logger.warning(f"[etat] état illisible ({nom}) : {type(erreur).__name__}")
                 continue
             if isinstance(t, str) and t.strip():
                 textes.append(t.strip())
         return "\n\n".join(textes) or None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[etat] état des connecteurs non calculé : {erreur!r}")
+        logger.warning(f"[etat] état des connecteurs non calculé : {type(erreur).__name__}")
         return None
 
 
@@ -151,5 +151,5 @@ def placer_l_etat(moteur: Any, llm: Any, outils: Any) -> bool:
             return False
         return ranger_un_bloc(llm, REPERE, texte)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[etat] état non rangé : {erreur!r}")
+        logger.warning(f"[etat] état non rangé : {type(erreur).__name__}")
         return False

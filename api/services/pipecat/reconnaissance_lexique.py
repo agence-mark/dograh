@@ -99,7 +99,7 @@ def construire_index(lexique: LexiqueMetier, avec_sons: bool = True) -> Index | 
         base = base_si_chargee()
         return Index.construire(lexique, base.par_nom if base is not None else None, avec_sons=avec_sons)
     except Exception as erreur:  # noqa: BLE001 -- the call goes on without the vocabulary
-        logger.warning(f"[.mark] Trade vocabulary not prepared, names left as heard: {erreur!r}")
+        logger.warning(f"[.mark] Trade vocabulary not prepared, names left as heard: {type(erreur).__name__}")
         return None
 
 
@@ -170,11 +170,11 @@ async def corriger_texte(
                         entree["provisoire"] = True
                     consigner(entree, CLE_TRACE)
                 except Exception as erreur:  # noqa: BLE001
-                    logger.warning(f"[.mark] Trade name not recorded: {erreur!r}")
+                    logger.warning(f"[.mark] Trade name not recorded: {type(erreur).__name__}")
         # The notes of the other readers are glued back, untouched (T17).
         return " ".join(m for m in [corrige, notes, *notes_du_lexique] if m)
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.warning(f"[.mark] Trade vocabulary failed, message kept as is: {erreur!r}")
+        logger.warning(f"[.mark] Trade vocabulary failed, message kept as is: {type(erreur).__name__}")
         return texte
 
 
@@ -216,7 +216,7 @@ class ReconnaissanceLexiqueProcessor(FrameProcessor):
                     CLE_TRACE_LEXIQUE,
                 )
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[.mark] Trade vocabulary not prepared: {erreur!r}")
+            logger.warning(f"[.mark] Trade vocabulary not prepared: {type(erreur).__name__}")
 
     def _nom_etape(self) -> str | None:
         try:
@@ -267,7 +267,7 @@ class ReconnaissanceLexiqueProcessor(FrameProcessor):
             try:
                 await self._lire_contexte(frame)
             except Exception as erreur:  # noqa: BLE001 -- the call must go on
-                logger.warning(f"[.mark] Trade vocabulary failed, context kept as is: {erreur!r}")
+                logger.warning(f"[.mark] Trade vocabulary failed, context kept as is: {type(erreur).__name__}")
         await self.push_frame(frame, direction)
 
 
@@ -313,5 +313,5 @@ async def annoter_message_tape(
             avec_sons=avec_sons,
         )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Trade vocabulary failed on the keyboard, message kept: {erreur!r}")
+        logger.warning(f"[.mark] Trade vocabulary failed on the keyboard, message kept: {type(erreur).__name__}")
         return texte

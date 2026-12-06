@@ -739,7 +739,7 @@ class Greffier:
         except (TimeoutError, asyncio.TimeoutError):
             return False
         except Exception as erreur:  # noqa: BLE001 -- jamais l'appel
-            logger.warning(f"[fiche] rattrapage du greffier en échec : {erreur!r}")
+            logger.warning(f"[fiche] rattrapage du greffier en échec : {type(erreur).__name__}")
             return False
 
     async def _tourner(self) -> None:
@@ -811,7 +811,7 @@ class Greffier:
                     source=MODE_GREFFIER,
                 )
         except Exception as erreur:  # noqa: BLE001 -- une note ne coûte jamais l'appel
-            logger.error(f"[fiche] note du greffier en échec : {erreur!r}")
+            logger.error(f"[fiche] note du greffier en échec : {type(erreur).__name__}")
             self._tracer(
                 ECHEC,
                 sorted(a_noter),
@@ -864,7 +864,7 @@ class Greffier:
                 jetons.get("jetons_entree"), jetons.get("jetons_sortie")
             )
         except Exception as erreur:  # noqa: BLE001 -- le coût ne coûte jamais l'appel
-            logger.warning(f"[fiche] jetons du greffier non versés : {erreur!r}")
+            logger.warning(f"[fiche] jetons du greffier non versés : {type(erreur).__name__}")
 
     def _tracer(self, etat: str, champs: list[str], debut: float, **detail) -> None:
         try:
@@ -880,7 +880,7 @@ class Greffier:
                 }
             )
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[fiche] trace du greffier non écrite : {erreur!r}")
+            logger.warning(f"[fiche] trace du greffier non écrite : {type(erreur).__name__}")
 
 
 def _derniere_replique(messages: Iterable[dict]) -> tuple | None:
@@ -920,7 +920,7 @@ def declencher_a_la_conversation(context: Any, greffier: Greffier) -> bool:
             ):
                 greffier.nouvelle_replique(context.get_messages())
         except Exception as erreur:  # noqa: BLE001 -- jamais l'appel
-            logger.error(f"[fiche] greffier non déclenché : {erreur!r}")
+            logger.error(f"[fiche] greffier non déclenché : {type(erreur).__name__}")
 
     def add_message(message, *args, **kwargs):
         resultat = ajouter(message, *args, **kwargs)
@@ -953,7 +953,7 @@ class DeclencheurDuGreffier(FrameProcessor):
             try:
                 self._greffier.declencher()
             except Exception as erreur:  # noqa: BLE001 -- jamais l'appel
-                logger.error(f"[fiche] greffier non déclenché : {erreur!r}")
+                logger.error(f"[fiche] greffier non déclenché : {type(erreur).__name__}")
 
 
 # --- Le service ---------------------------------------------------------------

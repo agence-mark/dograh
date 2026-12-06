@@ -134,7 +134,7 @@ def heures_des_sources(texte: Any) -> set[tuple[int, int]]:
             trouvees.add((12 if m.group(1).casefold() == "midi" else 0, mn))
         return trouvees
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[chiffres] heures des sources illisibles : {erreur!r}")
+        logger.warning(f"[chiffres] heures des sources illisibles : {type(erreur).__name__}")
         return set()
 
 
@@ -151,7 +151,7 @@ def montants_des_sources(texte: Any, nombres_seuls: bool = True) -> set[int]:
             trouves.add(int(m.group(1)) * 100 + int(m.group(2)))
         return trouves
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[chiffres] montants des sources illisibles : {erreur!r}")
+        logger.warning(f"[chiffres] montants des sources illisibles : {type(erreur).__name__}")
         return set()
 
 
@@ -175,7 +175,7 @@ def montants_dits(texte: Any) -> set[int]:
             trouves.add(euros * 100 + cents)
         return trouves
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[chiffres] montants illisibles : {erreur!r}")
+        logger.warning(f"[chiffres] montants illisibles : {type(erreur).__name__}")
         return set()
 
 
@@ -203,7 +203,7 @@ def heures_dites(texte: Any) -> set[tuple[int, int]]:
             trouvees.add((int(m.group(4)), int(m.group(5))))
         return trouvees
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[chiffres] heures illisibles : {erreur!r}")
+        logger.warning(f"[chiffres] heures illisibles : {type(erreur).__name__}")
         return set()
 
 
@@ -222,7 +222,7 @@ def quantites_dites(texte: Any) -> dict[int, str]:
         texte = _sans_montants_ni_heures(_UN_EURO.sub("1 euro", _en_chiffres(texte)))
         return {int(m.group(1)): m.group(2) for m in _QUANTITE.finditer(texte) if int(m.group(1)) >= 2}
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[chiffres] quantités illisibles : {erreur!r}")
+        logger.warning(f"[chiffres] quantités illisibles : {type(erreur).__name__}")
         return {}
 
 

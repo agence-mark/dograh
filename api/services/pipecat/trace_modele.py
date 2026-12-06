@@ -136,7 +136,7 @@ class TraceDuModele:
                 self._derniere = entree
             return entree
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[trace] requête du modèle non tracée : {erreur!r}")
+            logger.warning(f"[trace] requête du modèle non tracée : {type(erreur).__name__}")
             return None
 
     def parametres(self, entree: dict | None, params: dict) -> None:
@@ -145,7 +145,7 @@ class TraceDuModele:
         try:
             entree["parametres"] = _en_clair(params)
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[trace] paramètres du modèle non tracés : {erreur!r}")
+            logger.warning(f"[trace] paramètres du modèle non tracés : {type(erreur).__name__}")
 
     def finir(self, entree: dict | None, fin: str, envoi: float | None = None) -> None:
         if entree is not None and entree.get("fin") is None:
@@ -197,7 +197,7 @@ class TraceDuModele:
                 entree.setdefault("premier_texte_ms", note["depuis_l_envoi_ms"])
             entree["morceaux"].append(note)
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[trace] morceau du modèle non tracé : {erreur!r}")
+            logger.warning(f"[trace] morceau du modèle non tracé : {type(erreur).__name__}")
 
     @staticmethod
     def _evenement_responses(entree: dict, note: dict, evenement: Any) -> None:
@@ -347,7 +347,7 @@ def remettre_la_trace_en_dernier(llm: Any) -> bool:
         llm.build_chat_completion_params = build_chat_completion_params
         return True
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[trace] trace non remise en dernier : {erreur!r}")
+        logger.warning(f"[trace] trace non remise en dernier : {type(erreur).__name__}")
         return False
 
 
@@ -402,5 +402,5 @@ def brancher_la_trace(
         setattr(engine, ATTRIBUT_TRACE, trace)
         return trace
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[trace] trace du modèle non branchée : {erreur!r}")
+        logger.warning(f"[trace] trace du modèle non branchée : {type(erreur).__name__}")
         return None

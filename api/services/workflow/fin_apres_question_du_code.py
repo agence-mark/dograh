@@ -41,7 +41,7 @@ async def attendre_les_autres_appels(params: Any, delai_s: float = ATTENTE_MAX_S
         if autres:
             await asyncio.wait(autres, timeout=delai_s)
     except Exception as erreur:  # noqa: BLE001
-        logger.debug(f"[fin] autres appels non attendus : {erreur!r}")
+        logger.debug(f"[fin] autres appels non attendus : {type(erreur).__name__}")
 
 
 async def refus_de_fin_si_question_en_attente(moteur: Any, params: Any) -> dict | None:
@@ -55,5 +55,5 @@ async def refus_de_fin_si_question_en_attente(moteur: Any, params: Any) -> dict 
         logger.info("[fin] fin refusée : le code vient de poser une question, la personne n'a pas encore répondu")
         return {"status": STATUT_REFUS, "message": MESSAGE_REFUS}
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fin] fin non contrôlée (question du code) : {erreur!r}")
+        logger.warning(f"[fin] fin non contrôlée (question du code) : {type(erreur).__name__}")
         return None

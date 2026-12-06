@@ -41,5 +41,5 @@ def champs_actifs(noeud: Any, fiche: Mapping[str, Any] | None) -> tuple[str, ...
             )
         )
     except Exception as erreur:  # noqa: BLE001 -- dans le doute, tout est attendu
-        logger.warning(f"[fiche] conditions des champs de l'étape illisibles : {erreur!r}")
+        logger.warning(f"[fiche] conditions des champs de l'étape illisibles : {type(erreur).__name__}")
         return champs

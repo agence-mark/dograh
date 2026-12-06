@@ -9,6 +9,7 @@ from api.constants import (
     SENTRY_DSN,
 )
 from api.logging_config import ENVIRONMENT, setup_logging
+from api.utils.masque_des_journaux import avant_envoi_sentry
 
 # Set up logging and get the listener for cleanup
 setup_logging()
@@ -20,6 +21,8 @@ if SENTRY_DSN and (
     sentry_sdk.init(
         dsn=SENTRY_DSN,
         send_default_pii=True,
+        include_local_variables=False,  # [.mark] R-EV6 : ni variables locales
+        before_send=avant_envoi_sentry,  # [.mark] R-EV6 : type et cadres seuls
         environment=ENVIRONMENT,
     )
     print(f"Sentry initialized in environment: {ENVIRONMENT}")

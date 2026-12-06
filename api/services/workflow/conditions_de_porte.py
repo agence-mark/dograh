@@ -116,7 +116,7 @@ def lecture_de(condition: Any) -> dict | None:
         combien = _texte(_attr(condition, "combien")) or TOUTES
         return {"type": T_REGLES, "combien": combien if combien in COMBIEN else TOUTES, "regles": ancien + regles}
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[porte] condition illisible : {erreur!r}")
+        logger.warning(f"[porte] condition illisible : {type(erreur).__name__}")
         return {"type": T_REGLES, "combien": TOUTES, "regles": [], "illisible": True}
 
 
@@ -327,7 +327,7 @@ def regle_vraie(moteur: Any, noeud: Any, regle: Mapping[str, Any]) -> bool:
             return _regle_outil(moteur, champ, comparaison)
         return False
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[porte] règle illisible, fausse : {erreur!r}")
+        logger.warning(f"[porte] règle illisible, fausse : {type(erreur).__name__}")
         return False
 
 
@@ -355,5 +355,5 @@ def condition_vraie(moteur: Any, noeud: Any, lecture: Mapping[str, Any]) -> bool
             return all(regle_vraie(moteur, noeud, r) for r in regles)
         return False
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[porte] condition illisible, fausse : {erreur!r}")
+        logger.warning(f"[porte] condition illisible, fausse : {type(erreur).__name__}")
         return False
