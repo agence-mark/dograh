@@ -108,5 +108,5 @@ def brancher_les_interventions(llm: Any, run_configs: Mapping[str, Any] | None) 
             setattr(llm, ATTRIBUT, eteintes)
         return eteintes
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[interventions] interrupteurs non posés sur le service : {erreur!r}")
+        logger.warning(f"[interventions] interrupteurs non posés sur le service : {type(erreur).__name__}")
         return frozenset()
