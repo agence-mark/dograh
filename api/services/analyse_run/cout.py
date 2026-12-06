@@ -35,7 +35,7 @@ async def lire_reglages_fenetre(
         return ReglagesFenetreDuRun.model_validate(ligne.value)
     except Exception as erreur:  # noqa: BLE001
         logger.warning(
-            f"[.mark] Price table of organization {organization_id} unreadable: {erreur!r}"
+            f"[.mark] Price table of organization {organization_id} unreadable: {type(erreur).__name__}"
         )
         return None
 
