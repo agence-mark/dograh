@@ -31,6 +31,15 @@ def _transport(code: int) -> httpx.MockTransport:
     return httpx.MockTransport(lambda r: httpx.Response(code, json={}))
 
 
+async def _au_portail(base: str, numero: str) -> list[str]:
+    """Ce que le portail dit au restaurant : les raisons des lignes de ``resto_alerte`` écrites pour cette commande."""
+    c = await schema.connecter(base)
+    try:
+        return [r["raison"] for r in await c.fetch("SELECT raison FROM mark.resto_alerte WHERE numero = $1::uuid ORDER BY raison", uuid.UUID(numero))]
+    finally:
+        await c.close()
+
+
 @pytest.mark.parametrize("code", [401, 403, 404])
 async def test_un_refus_definitif_de_hubrise_previent_le_restaurant_au_premier_essai(code, db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab = await _etablissement_branche(db_session, seconde_base)
@@ -39,6 +48,7 @@ async def test_un_refus_definitif_de_hubrise_previent_le_restaurant_au_premier_e
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=_transport(code), secours=secours)
     assert (await _etat(cas.base_a, numero))["statut"] == "echec"  # avant : « envoyee », réessayée cinq fois
     assert len(secours.messages) == 1 and "Commande C7." in secours.messages[0][2]  # P3 (§ 2a, Q-N1) : courriel de .mark seul, court : le numéro est dans le texte, plus dans le sujet
+    assert await _au_portail(cas.base_a, numero) == ["acces_refuse"]  # le restaurant est prévenu par la ligne du portail, au même instant
 
 
 async def test_une_panne_de_hubrise_reste_une_panne_reessayee_sans_deranger_personne(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
@@ -78,6 +88,7 @@ async def test_un_acces_retire_entre_le_premier_envoi_et_le_renvoi_previent_tout
     await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=_transport(code), secours=secours)
     assert (await _etat(cas.base_a, numero))["statut"] == "echec"
     assert len(secours.messages) == 1 and "Commande C7." in secours.messages[0][2]  # P3 (§ 2a, Q-N1) : courriel de .mark seul, court : le numéro est dans le texte, plus dans le sujet
+    assert await _au_portail(cas.base_a, numero) == ["acces_refuse"]  # le restaurant est prévenu par la ligne du portail, au même instant
 
 
 async def test_un_404_sur_une_commande_precise_ne_rompt_pas_la_liaison(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):

@@ -35,6 +35,15 @@ async def _promettre(base: str, numero: str, heure: datetime) -> None:
         await c.close()
 
 
+async def _au_portail(base: str, numero: str) -> list[str]:
+    """Ce que le portail dit au restaurant : les raisons des lignes de ``resto_alerte`` écrites pour cette commande."""
+    c = await schema.connecter(base)
+    try:
+        return [r["raison"] for r in await c.fetch("SELECT raison FROM mark.resto_alerte WHERE numero = $1::uuid ORDER BY raison", uuid.UUID(numero))]
+    finally:
+        await c.close()
+
+
 async def test_une_heure_promise_proche_et_une_caisse_muette_previennent_le_restaurant_tout_de_suite(db_session, seconde_base, sans_preparation_des_organisations, application_configuree):
     cas, etab = await _etablissement_branche(db_session, seconde_base)
     numero = await commande_en_base(cas.base_a, etab)
@@ -44,6 +53,7 @@ async def test_une_heure_promise_proche_et_une_caisse_muette_previennent_le_rest
         await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse.transport, secours=secours)
     assert (await _etat(cas.base_a, numero))["statut"] == "echec"  # avant : encore « envoyee », personne prévenu avant le cinquième essai
     assert len(secours.messages) == 1 and "Commande C7." in secours.messages[0][2]  # P3 (§ 2a, Q-N1) : courriel de .mark seul, court : le numéro est dans le texte, plus dans le sujet
+    assert await _au_portail(cas.base_a, numero) == ["caisse_muette"]  # le restaurant, lui, est prévenu par la ligne du portail, au même instant
     with remplacer(cas.base_a, MIDI + timedelta(minutes=3)):  # rejoué : plus d'envoi, plus d'alerte
         await ec.envoyer_la_commande(cas.a, cas.base_a, etab, numero, transport=caisse.transport, secours=secours)
     assert len(secours.messages) == 1
