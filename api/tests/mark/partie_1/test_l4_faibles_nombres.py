@@ -45,3 +45,40 @@ def test_temoin_une_quantite_dite_avec_une_heure_reste_dite():
     assert valeur_dite_par_elle(2, CASE_D_UN_NOMBRE, paroles[:1])
     assert not valeur_dite_par_elle(20, CASE_D_UN_NOMBRE, paroles[:1])
     assert valeur_dite_par_elle(20, CASE_D_UN_NOMBRE, paroles[1:])
+
+
+def test_une_quantite_en_chiffres_dite_en_lettres_par_la_personne_reste_dite():
+    """Faible (audit, 06/12) : la version qui prouve de « une quantité dite reste une quantité » : « 20 pizzas » en chiffres face à « vingt pizzas » dit en lettres
+    par la personne passe ; la même phrase sans cette parole, ou face à une autre quantité, est retenue (un chiffre hors des paroles). Vue rouge par mutation de la lecture des lettres."""
+    assert valeur_dite_par_elle(20, CASE_D_UN_NOMBRE, ["je voudrais vingt pizzas"])
+    assert not chiffre_dans_la_phrase("Je note 20 pizzas.", paroles=["je voudrais vingt pizzas"])
+    assert chiffre_dans_la_phrase("Je note 20 pizzas.", paroles=[])
+    assert chiffre_dans_la_phrase("Je note 20 pizzas.", paroles=["je voudrais deux pizzas"])
+
+
+FAITS_30 = {"delai_minutes": 30}
+
+
+@pytest.mark.parametrize("phrase", [
+    "Je vous en mets deux si vous voulez.",
+    "Il vous en faut trois si vous êtes trois ?",
+    "Deux pizzas si possible, c'est noté.",
+    "Deux pizzas, trente minutes.",
+    "Comptez trente minutes.",
+])
+def test_temoin_une_phrase_juste_n_est_pas_retenue(phrase):
+    """Moyen 1 (audit, 06/12) : un nombre hors des faits suivi de « si » n'est une durée que si une durée précède dans la phrase (Q-N25 : « Comptez vingt si ça va vite »)."""
+    assert not chiffre_dans_la_phrase(phrase, faits=FAITS_30), phrase
+
+
+@pytest.mark.parametrize("phrase", [
+    "Comptez vingt si ça va vite.",
+    "Comptez vingt, si ça va vite.",
+    "Comptez vingt, trente minutes.",
+    "Comptez trente minutes, trente-cinq au plus.",
+    "Comptez trente minutes, quarante maximum.",
+    "Comptez une petite heure.",
+])
+def test_une_duree_que_le_code_ne_dit_pas_reste_retenue_malgre_la_virgule(phrase):
+    """Moyen 2 (audit, 06/12) : la virgule est une respiration ; avec un délai réel de 30, ces durées ne sont dans aucun fait."""
+    assert chiffre_dans_la_phrase(phrase, faits=FAITS_30), phrase
