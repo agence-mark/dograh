@@ -25,8 +25,8 @@ def shutdown_posthog() -> None:
         return
     try:
         client.shutdown()
-    except Exception:
-        logger.exception("Failed to shut down PostHog client")
+    except Exception as erreur:
+        logger.error(f"Failed to shut down PostHog client ({type(erreur).__name__})")
 
 
 def flush_posthog() -> None:
@@ -36,8 +36,8 @@ def flush_posthog() -> None:
         return
     try:
         client.flush()
-    except Exception:
-        logger.exception("Failed to flush PostHog client")
+    except Exception as erreur:
+        logger.error(f"Failed to flush PostHog client ({type(erreur).__name__})")
 
 
 def capture_event(
@@ -59,8 +59,8 @@ def capture_event(
         if groups:
             kwargs["groups"] = groups
         client.capture(**kwargs)
-    except Exception:
-        logger.exception(f"Failed to send PostHog event '{event}'")
+    except Exception as erreur:
+        logger.error(f"Failed to send PostHog event '{event}' ({type(erreur).__name__})")
 
 
 def group_identify(
@@ -81,8 +81,8 @@ def group_identify(
             properties,
             distinct_id=distinct_id or POSTHOG_SERVER_GROUP_IDENTIFY_DISTINCT_ID,
         )
-    except Exception:
-        logger.exception("Failed to identify PostHog group")
+    except Exception as erreur:
+        logger.error(f"Failed to identify PostHog group ({type(erreur).__name__})")
 
 
 def set_person_properties(distinct_id: str, properties: dict[str, Any]) -> None:
@@ -92,5 +92,5 @@ def set_person_properties(distinct_id: str, properties: dict[str, Any]) -> None:
         return
     try:
         client.set(distinct_id=distinct_id, properties=properties)
-    except Exception:
-        logger.exception("Failed to set PostHog person properties")
+    except Exception as erreur:
+        logger.error(f"Failed to set PostHog person properties ({type(erreur).__name__})")
