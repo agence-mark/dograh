@@ -36,8 +36,26 @@ def masquer_les_numeros(texte: str) -> str:
 
 
 def masquer_l_exception(type_: object, valeur: object, pile: object) -> str:
-    """L'exception d'une ligne de journal, formatée comme le journal l'aurait fait, ses numéros et ses jetons masqués (le ``DETAIL`` d'une erreur de base de données cite la ligne en cause)."""
-    return masquer_jeton_du_flux(masquer_les_numeros("".join(traceback.format_exception(type_, valeur, pile))))
+    """L'exception d'une ligne de journal (R-EV6) : la PILE (fichier, ligne, fonction, code de chaque cadre) et le TYPE seul de chaque exception, jamais le message ni les arguments.
+
+    Le message d'une erreur peut citer ce qu'un client a dicté (le ``DETAIL`` d'asyncpg cite la ligne en cause) : il ne sort donc pas. La chaîne (``__cause__``, ``__context__``)
+    est suivie, type seul et cadres pour chacune ; les numéros et jetons que le code d'un cadre citerait restent masqués.
+    """
+    maillons: list[tuple[object, object]] = []  # du plus ancien au plus récent
+    vus: set[int] = set()
+    courant, tb = valeur, pile
+    while courant is not None and id(courant) not in vus:
+        vus.add(id(courant))
+        maillons.append((type(courant), tb))
+        courant, tb = (courant.__cause__ or courant.__context__), getattr(courant.__cause__ or courant.__context__, "__traceback__", None)
+    if not maillons:
+        maillons.append((type_, pile))
+    morceaux = []
+    for genre, trace in reversed(maillons):
+        cadres = "".join(traceback.format_tb(trace)) if trace is not None else ""
+        entete = "Traceback (most recent call last):\n" + cadres if cadres else ""
+        morceaux.append(entete + getattr(genre, "__name__", str(genre)) + "\n")
+    return masquer_jeton_du_flux(masquer_les_numeros("\n".join(morceaux)))
 
 
 def masquer_jeton_du_flux(texte: str) -> str:

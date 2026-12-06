@@ -38,4 +38,5 @@ def test_le_jeton_dans_le_texte_d_une_exception_sort_masque():
         raise RuntimeError(f"404 Not Found for url: https://exemple.fr/api/v1/restauration/imprimante/{JETON}?type=text%2Fplain")
     except RuntimeError as erreur:
         texte = masquer_l_exception(type(erreur), erreur, erreur.__traceback__)
-    assert JETON not in texte and "/restauration/imprimante/***" in texte, texte
+    # R-EV6 (04/12) : le message de l'erreur ne sort plus du tout (type et pile seuls) ; le jeton n'y est donc jamais.
+    assert JETON not in texte and "RuntimeError" in texte and "Not Found" not in texte, texte
