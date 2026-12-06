@@ -25,7 +25,7 @@ async def lire_reglages(organization_id: int) -> ReglagesMoteurPlanificateur:
             return ReglagesMoteurPlanificateur()
         return ReglagesMoteurPlanificateur.model_validate(ligne.value)
     except Exception as erreur:  # noqa: BLE001 -- the values of before, never a crash during a call
-        logger.error(f"[.mark] Planner engine settings of organization {organization_id} unreadable, defaults used: {erreur!r}")
+        logger.error(f"[.mark] Planner engine settings of organization {organization_id} unreadable, defaults used: {type(erreur).__name__}")
         return ReglagesMoteurPlanificateur()
 
 
