@@ -88,3 +88,46 @@ def test_une_exception_non_attrapee_part_sans_message(transport):
 def test_app_branche_le_filtre_et_coupe_les_variables_locales():
     source = (Path(__file__).resolve().parents[2] / "app.py").read_text(encoding="utf-8")
     assert "include_local_variables=False" in source and "before_send=avant_envoi_sentry" in source
+
+
+# --- Une erreur loguru n'arrive à Sentry que par son texte (déjà masqué par le filtre central) : type, cadres et ligne [.mark] doivent y rester ---
+
+@pytest.fixture
+def loguru_branche(monkeypatch):
+    """La vraie ``setup_logging`` (filtre central), hors environnement de test ; l'état de loguru et du journal standard est rendu après."""
+    import loguru
+
+    from api import logging_config
+
+    racine = logging.getLogger()
+    anciens = (list(racine.handlers), racine.level)
+    deja = set(loguru.logger._core.handlers)  # dont celui de Sentry, posé une seule fois par processus : il reste
+    monkeypatch.setattr(logging_config, "ENVIRONMENT", "local")
+    monkeypatch.setattr(logging_config, "_logging_initialized", False)
+    logging_config.setup_logging()
+    yield loguru.logger
+    for numero in set(loguru.logger._core.handlers) - deja:
+        loguru.logger.remove(numero)
+    racine.handlers[:], racine.level = anciens[0], anciens[1]
+
+
+def test_une_erreur_loguru_arrive_avec_son_type_sa_fonction_et_sa_ligne_mark_sans_donnee(transport, loguru_branche):
+    from loguru import logger
+
+    try:
+        _echoue()
+    except ValueError:
+        logger.exception("[.mark] Hook x failed")
+    texte = _texte(transport)
+    assert not any(mot in texte for mot in INTERDITS), texte
+    assert "ValueError" in texte and "_echoue" in texte and "[.mark] Hook x failed" in texte, texte
+
+
+def test_une_ligne_loguru_sans_marque_mark_arrive_sans_son_texte(transport, loguru_branche):
+    from loguru import logger
+
+    adresse = PRIVE
+    logger.error(f"amont en echec pour {adresse}")
+    texte = _texte(transport)
+    assert not any(mot in texte for mot in INTERDITS), texte
+    assert "amont en echec" not in texte, texte
