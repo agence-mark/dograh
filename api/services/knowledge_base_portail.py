@@ -79,7 +79,7 @@ async def remplacer_fichier(document, s3_key: str, organization_id: int, created
             retrieval_mode=claimed.retrieval_mode,
         )
     except Exception as erreur:  # noqa: BLE001 -- l'ancienne version reste servie
-        logger.error(f"[knowledge_base] Remplacement non mis en file pour {claimed.document_uuid}: {erreur!r}")
+        logger.error(f"[knowledge_base] Remplacement non mis en file pour {claimed.document_uuid}: {type(erreur).__name__}")
         await db_client.restore_document_after_failed_replacement(claimed.id, organization_id, previous)
         raise RemplacementRefuse(500, "Failed to queue the new file.") from None
     return claimed
