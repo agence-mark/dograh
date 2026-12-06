@@ -76,8 +76,12 @@ async def _index_sur_proposee_le(c):
 async def test_un_index_sur_proposee_le_sert_la_purge_des_ventes_proposees(resto):
     assert await _index_sur_proposee_le(resto.c) == 1
     descente = Path(schema.__file__).parent / "migrations" / "descentes" / "078-descente.sql"
-    await resto.c.execute(descente.read_text(encoding="utf-8"))
-    assert await _index_sur_proposee_le(resto.c) == 0
-    assert await resto.c.fetchval("SELECT count(*) FROM mark.schema_version WHERE version = 78") == 0
-    assert 78 in await schema.appliquer_migrations(resto.c)
-    assert await _index_sur_proposee_le(resto.c) == 1
+    p = await schema.connecter_proprietaire(resto.base)  # le propriétaire seul descend et monte (l'index lui appartient)
+    try:
+        await p.execute(descente.read_text(encoding="utf-8"))
+        assert await _index_sur_proposee_le(resto.c) == 0
+        assert await p.fetchval("SELECT count(*) FROM mark.schema_version WHERE version = 78") == 0
+        assert 78 in await schema.appliquer_migrations(p)
+        assert await _index_sur_proposee_le(resto.c) == 1
+    finally:
+        await p.close()
