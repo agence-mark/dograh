@@ -763,7 +763,7 @@ class CallEventRecorder:
 
     def _log_internal_error(self, where: str, error: Exception) -> None:
         """Report the first failure loudly, the rest quietly."""
-        message = f"Diagnostics {where} failed: {type(error).__name__}: {error}"
+        message = f"Diagnostics {where} failed: {type(error).__name__}"
         if self._internal_error_logged:
             logger.debug(message)
             return

@@ -165,7 +165,7 @@ async def run_completion(
             logger.warning(
                 "[paygent] Failed to apply usage_info fallback for run {}: {}",
                 context.workflow_run_id,
-                exc,
+                type(exc).__name__,
             )
 
         try:

@@ -432,7 +432,7 @@ class TelnyxProvider(TelephonyProvider):
             # socket abruptly — surface this as an expected end-of-call.
             logger.info(
                 f"[run {workflow_run_id}] Telnyx WebSocket closed before stream start "
-                f"(call ended pre-answer): code={e.code}, reason={e.reason!r}"
+                f"(call ended pre-answer): code={e.code}"
             )
         except Exception as e:
             logger.error(f"Error in Telnyx WebSocket handler: {type(e).__name__}")

@@ -48,7 +48,7 @@ async def resolve_embedding_correlation_id(
         logger.warning(
             "Could not resolve MPS correlation id for managed embeddings; "
             "sending without it: {}",
-            e,
+            type(e).__name__,
         )
         return None
 

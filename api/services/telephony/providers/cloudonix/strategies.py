@@ -189,6 +189,5 @@ class CloudonixHangupStrategy(HangupStrategy):
             logger.error(
                 f"Error terminating Cloudonix call "
                 f"{context.get('call_sid') or context.get('call_id')}: {type(e).__name__}",
-                exc_info=True,
             )
             return False

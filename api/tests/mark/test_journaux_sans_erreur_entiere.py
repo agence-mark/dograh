@@ -23,7 +23,9 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parents[2] / "services"
 
 # fichier (chemin relatif à api/services, avec /) -> raison. Vide tant qu'aucune exception n'est justifiée.
-EXCEPTIONS_JUSTIFIEES: dict[str, str] = {}
+EXCEPTIONS_JUSTIFIEES: dict[str, str] = {
+    "resume_appel/generation.py": "BudgetDuRole.message est un texte écrit par .mark (nom du rôle et plafond), jamais le texte d une erreur de base ou de fournisseur",
+}
 
 # Préfixes (dossier ou fichier) laissés à P6b : zone de P3 (fusion en cours) et amont trop vaste.
 A_TRAITER_EN_P6B: dict[str, str] = {
@@ -74,9 +76,26 @@ def _utilise(n: ast.AST, noms: set[str]) -> bool:
         return False
     if isinstance(n, ast.Name):
         return n.id in noms
-    if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in noms and n.attr in _ATTRIBUTS_SANS_RISQUE:
-        return False
+    if isinstance(n, ast.Attribute) and n.attr in _ATTRIBUTS_SANS_RISQUE:
+        racine = n.value
+        while isinstance(racine, ast.Attribute):
+            racine = racine.value
+        if isinstance(racine, ast.Name) and racine.id in noms:
+            return False
     return any(_utilise(c, noms) for c in ast.iter_child_nodes(n))
+
+
+def _derive(v: ast.AST, noms: set[str]) -> bool:
+    """Une valeur qui porte le texte de l'erreur (str(e), f"{e}", e.args[0]...), pas n'importe quelle expression qui la croise."""
+    if isinstance(v, (ast.Name, ast.Attribute, ast.Subscript, ast.JoinedStr, ast.BinOp)):
+        return _utilise(v, noms)
+    if isinstance(v, ast.IfExp):
+        return _derive(v.body, noms) or _derive(v.orelse, noms)
+    if isinstance(v, ast.Call):
+        f = v.func
+        texte = (isinstance(f, ast.Name) and f.id in {"str", "repr", "format"}) or (isinstance(f, ast.Attribute) and f.attr in {"format", "join"})
+        return texte and any(_utilise(a, noms) for a in v.args)
+    return False
 
 
 def _noms_de_la_fonction(fonction: ast.AST) -> set[str]:
@@ -91,7 +110,7 @@ def _noms_de_la_fonction(fonction: ast.AST) -> set[str]:
             noms.add(n.id)
     for _ in range(3):  # variables dérivées : msg = str(e)
         for n in ast.walk(fonction):
-            if isinstance(n, ast.Assign) and _utilise(n.value, noms):
+            if isinstance(n, ast.Assign) and _derive(n.value, noms):
                 for cible in n.targets:
                     if isinstance(cible, ast.Name):
                         noms.add(cible.id)

@@ -127,8 +127,8 @@ async def test_un_echec_est_journalise_avec_le_module_et_le_crochet(faux_modules
     with caplog.at_level("ERROR"):
         await crochets.au_decroche(_decroche(ALLUMEE))
     messages = [r.getMessage() for r in caplog.records]
-    assert messages == ["[.mark] Hook au_decroche of module un failed, the call goes on"]  # notre message ne porte aucune valeur d'appel
-    assert caplog.records[0].exc_info is not None  # la pile est au journal
+    assert messages == ["[.mark] Hook au_decroche of module un failed, the call goes on (RuntimeError)"]  # R-EV6 : le type seul, aucune valeur d'appel
+    assert caplog.records[0].exc_info is None  # ni pile ni texte de l'erreur au journal
 
 
 def test_la_restauration_se_joue_avec_l_interrupteur_de_la_commande():
