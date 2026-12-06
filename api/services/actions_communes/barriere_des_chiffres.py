@@ -100,7 +100,7 @@ def a_un_chiffre(texte: Any) -> bool:
 # Faibles 2 du lot 4 (05/12) : « min », « mins », « mn » sont des minutes (« Comptez trente min. » passait, même avec une espace normale).
 _ABREVIATIONS_DES_MINUTES = frozenset({"min", "mins", "mn"})
 UNITES_QUE_LE_CODE_DIT = frozenset({"heure", "heures", "h", "minute", "minutes", "seconde", "secondes"}) | _ABREVIATIONS_DES_MINUTES
-_DUREE_EN_MOTS = re.compile(r"(?<![a-z0-9])(?:(?:un|le|trois)\s+quarts?\s+d\s*heure|demi\s*heure|une?\s+(?:heure|minute|seconde)s?|(?:bonne|petite)\s+heure|plusieurs\s+(?:heure|minute)s)(?![a-z0-9])")
+_DUREE_EN_MOTS = re.compile(r"(?<![a-z0-9])(?:quarts?\s+d\s*heure|demie?\s*heure|une?\s+(?:heure|minute|seconde)s?|(?:bonne|petite)\s+heure|plusieurs\s+(?:heure|minute)s)(?![a-z0-9])")
 # R-G (2) appliquée en attendant Pierre (coordinateur, 05/12 03 h ; simplification L4-1) : « une bonne heure », « plusieurs heures » sont des durées sans nombre, retenues.
 _POURCENTAGE = re.compile(r"(?<!\w)pour\s*cent(?!\w)|%", re.I)
 
