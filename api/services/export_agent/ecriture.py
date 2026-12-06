@@ -157,7 +157,7 @@ async def _copier_les_tests(source: int, cible: int, ancien: int, nouveau: int, 
         try:
             await stockage_tests.ecrire(cible, nouveau, propre)
         except stockage_tests.ErreurTest as erreur:
-            logger.warning(f"export_agent: a test was not copied ({erreur})")
+            logger.warning(f"export_agent: a test was not copied ({type(erreur).__name__})")
             continue
         journal.tests.append((nouveau, propre["slug"]))
         nombre += 1
@@ -209,35 +209,35 @@ async def _defaire(journal: _Journal, cible: int) -> None:
     for workflow_id, slug in journal.tests:
         try:
             await stockage_tests.supprimer(cible, workflow_id, slug)
-        except Exception:  # noqa: BLE001
-            logger.exception("export_agent: rollback of a test failed")
+        except Exception as erreur:  # noqa: BLE001
+            logger.error(f"export_agent: rollback of a test failed ({type(erreur).__name__})")
     for workflow_id in journal.agents:
         try:
             await db_client.update_workflow_status(
                 workflow_id=workflow_id, status=WorkflowStatus.ARCHIVED.value, organization_id=cible
             )
-        except Exception:  # noqa: BLE001
-            logger.exception("export_agent: rollback of an agent failed")
+        except Exception as erreur:  # noqa: BLE001
+            logger.error(f"export_agent: rollback of an agent failed ({type(erreur).__name__})")
     for u in journal.outils:
         try:
             await db_client.archive_tool(u, cible)
-        except Exception:  # noqa: BLE001
-            logger.exception("export_agent: rollback of a tool failed")
+        except Exception as erreur:  # noqa: BLE001
+            logger.error(f"export_agent: rollback of a tool failed ({type(erreur).__name__})")
     for u in journal.documents:
         try:
             await db_client.delete_document(u, cible)
-        except Exception:  # noqa: BLE001
-            logger.exception("export_agent: rollback of a document failed")
+        except Exception as erreur:  # noqa: BLE001
+            logger.error(f"export_agent: rollback of a document failed ({type(erreur).__name__})")
     for rid in journal.enregistrements:
         try:
             await db_client.delete_recording(rid, cible)
-        except Exception:  # noqa: BLE001
-            logger.exception("export_agent: rollback of a recording failed")
+        except Exception as erreur:  # noqa: BLE001
+            logger.error(f"export_agent: rollback of a recording failed ({type(erreur).__name__})")
     if journal.etablissements:
         try:
             await _retirer_les_fiches_copiees(journal, cible)
-        except Exception:  # noqa: BLE001
-            logger.exception("export_agent: rollback of an establishment failed")
+        except Exception as erreur:  # noqa: BLE001
+            logger.error(f"export_agent: rollback of an establishment failed ({type(erreur).__name__})")
 
 
 async def copier(
