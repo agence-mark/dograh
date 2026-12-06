@@ -65,7 +65,7 @@ def _decor(monkeypatch) -> list[tuple[Any, str, str]]:
     appels: list[tuple[Any, str, str]] = []
     prises: set[str] = set()
 
-    async def notifier(organisation, sujet, _texte, *, portee: str = "tous"):
+    async def notifier(organisation, sujet, _texte, *, portee: str):
         appels.append((organisation, portee, sujet))
         return ["quelqu-un@essai.test"]
 

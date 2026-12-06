@@ -70,7 +70,7 @@ def _enregistreurs(monkeypatch) -> tuple[list[tuple[str, str]], list[str]]:
     async def oublier_une_fois(cle):
         deja.discard(cle)
 
-    async def notifier(_organisation, sujet, texte, *, portee: str = "tous"):  # A-3 : le secours dit sa portée (décor)
+    async def notifier(_organisation, sujet, texte, *, portee: str):  # A-3 : le secours dit sa portée (décor)
         courriels.append((sujet, texte))
 
     async def numeros(_connexion, _etablissement):
@@ -178,7 +178,9 @@ async def test_introuvable_et_panne_alertent(essai_de, monkeypatch):
 
     e.monkeypatch.setattr(base_client, "connecter", base_coupee)
     await e.finir_l_appel()
-    assert (len(courriels), len(textos)) == (2, 1), (courriels, textos)
+    # Q-N1 (99-a-valider ; note du 04/12 § 2a) : une base qui ne répond pas est une panne de notre infrastructure : le restaurant (texte complet) ET .mark (texte court, sans téléphone) : 2 courriels de plus, plus un seul.
+    assert (len(courriels), len(textos)) == (3, 1), (courriels, textos)
+    assert e.ctx.appel["caller_number"] not in courriels[2][1], courriels
 
 
 async def test_prete_et_allergie_dite_part_dans_l_alerte(essai_de, monkeypatch):
