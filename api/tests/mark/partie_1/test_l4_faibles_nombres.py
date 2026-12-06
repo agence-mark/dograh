@@ -82,3 +82,24 @@ def test_temoin_une_phrase_juste_n_est_pas_retenue(phrase):
 def test_une_duree_que_le_code_ne_dit_pas_reste_retenue_malgre_la_virgule(phrase):
     """Moyen 2 (audit, 06/12) : la virgule est une respiration ; avec un délai réel de 30, ces durées ne sont dans aucun fait."""
     assert chiffre_dans_la_phrase(phrase, faits=FAITS_30), phrase
+
+
+@pytest.mark.parametrize("phrase", [
+    "Comptez trente minutes, je vous en mets deux au plus.",
+    "Comptez une demi-heure, trente minutes.",
+])
+def test_une_phrase_juste_n_est_pas_retenue_borne_et_redite(phrase):
+    """P1 (l'agent 11, 06/12) : « au plus » ne rend un nombre nu suspect que juste après une durée dite ; une demi-heure redite « trente minutes » est la même durée que le délai."""
+    assert not chiffre_dans_la_phrase(phrase, faits=FAITS_30), phrase
+
+
+@pytest.mark.parametrize("phrase", [
+    "Comptez une demi-heure, quarante minutes.",
+    "Comptez trente minutes, trente-cinq au plus.",
+    "Comptez trente minutes, quarante maximum.",
+    "Comptez vingt, trente minutes.",
+    "Comptez une petite heure.",
+    "Comptez vingt, si ça va vite.",
+])
+def test_une_fausse_duree_reste_retenue_apres_la_borne_et_la_redite(phrase):
+    assert chiffre_dans_la_phrase(phrase, faits=FAITS_30), phrase
