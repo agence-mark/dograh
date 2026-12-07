@@ -84,7 +84,7 @@ def test_une_erreur_de_lecture_de_la_passation_est_ecrite_au_journal_avec_sa_pil
         N.visites_du_collegue(SimpleNamespace(get=lambda *_a: (_ for _ in ()).throw(ValueError("fiche cassée"))), 1)
 
     journal = _journal(noter_sans_dict)  # R-EV6 : la pile et le type, jamais le texte de l'erreur
-    assert "ValueError" in journal and "Traceback" in journal and 'ValueError("fiche cassée")' not in journal.split("ValueError")[-1]
+    assert "ValueError" in journal and "Traceback" in journal and "fiche cassée" not in journal.split("ValueError")[-1]
 
 
 def test_la_nature_d_un_message_est_publique_et_une_erreur_de_lecture_des_messages_se_dit():
