@@ -208,6 +208,18 @@ class _FaitsDuModele(dict):
         cle = self._DU_METIER.get(fait)
         return CM.consigne(cle) if cle else super().__getitem__(fait)
 
+    def get(self, fait: str, defaut: Any = None) -> Any:
+        return self[fait] if fait in self else defaut
+
+    def values(self):  # noqa: D102 -- les lectures en bloc passent aussi par ``__getitem__`` : jamais le neutre rangé
+        return [self[fait] for fait in self]
+
+    def items(self):  # noqa: D102
+        return [(fait, self[fait]) for fait in self]
+
+    def __iter__(self):  # force ``dict(...)`` à passer par ``keys()`` et ``__getitem__`` (sinon CPython copie le stockage brut)
+        return super().__iter__()
+
 
 A_FAIRE_DES_FAITS = _FaitsDuModele({  # second audit de Pierre (point 14) : un fait de 10B-c que le modèle dit avec ses mots ; le code ne dit rien lui-même
     "annulation_retiree": "dis-lui avec tes mots que sa commande est gardée : l'annulation est retirée",
