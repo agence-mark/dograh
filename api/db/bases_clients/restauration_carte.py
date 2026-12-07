@@ -153,6 +153,13 @@ def _surcouche(surcouches: dict, objet: str, ref: str) -> dict:
     }
 
 
+def _role_et_inclus_de_la_surcouche(surcouches: dict, c: Any) -> dict:
+    """Le rôle et le « servi avec » d'une catégorie : ceux de la surcouche s'ils sont dits, sinon ceux de la ligne."""
+    s = surcouches.get(("categorie", c["ref"]))
+    s = dict(s) if s is not None else {}
+    return {"role": s.get("role") or c["role"], "inclus": list(s["inclus"] if s.get("inclus") is not None else (c.get("inclus") or []))}
+
+
 def _options_par_groupe(options: dict, surcouches: dict, local: datetime) -> dict[str, list]:
     """Les options de chaque groupe (ordre, prix, plage, allergènes, synonymes)."""
     options_par_groupe: dict[str, list] = {}
@@ -247,7 +254,8 @@ def _assembler_la_carte(tables: dict[str, Any], moment: datetime, local: datetim
             {"id": c["ref"], "nom": c["nom"], "parent_id": c["parent_ref"], "ordre": c["ordre"], "portee": c["portee"], "role": c["role"],
              "inclus": list(c.get("inclus") or []),  # lot 11 (FOR13) : ce qui est servi avec chaque produit de la rubrique
              "disponibilite": json_lu(c["disponibilite"]),  # lot 12 (PRX1) : la plage de la rubrique
-             **_surcouche(surcouches, "categorie", c["ref"])}
+             **_surcouche(surcouches, "categorie", c["ref"]),
+             **_role_et_inclus_de_la_surcouche(surcouches, c)}  # 078 : la surcouche passe devant la colonne (elle survit à une suppression par la caisse)
             for c in sorted(categories.values(), key=lambda r: (r["ordre"], r["id"]))
         ],
         "produits": carte_produits,
@@ -617,12 +625,12 @@ async def importer_carte(connexion: asyncpg.Connection, etablissement_id: int, c
     """Écrit la carte d'un établissement d'après le format commun. IDEMPOTENT : le même fichier rejoué ne change rien.
     N'écrase JAMAIS une surcouche (synonymes, étoile, lexique, phrase : table à part) ni une ligne qu'une personne a
     écrite (source portail, mark ou agent). Une ligne de la même source absente du fichier est retirée. Une transaction :
-    un fichier invalide n'écrit rien. Rend le bilan ``{ajoutes, changes, retires, conserves, sans_code_caisse}``."""
+    un fichier invalide n'écrit rien. Rend le bilan ``{ajoutes, changes, retires, conserves, sans_code_caisse, sans_role}``."""
     if source not in SOURCES:
         raise ValueError(f"Source inconnue : {source!r}")
     voulues = _lignes_de_la_carte(carte_commune, source)
     maintenant_ = await maintenant(connexion)
-    bilan = {"ajoutes": 0, "changes": 0, "retires": 0, "conserves": 0, "sans_code_caisse": []}
+    bilan = {"ajoutes": 0, "changes": 0, "retires": 0, "conserves": 0, "sans_code_caisse": [], "sans_role": []}
     ecrasables = {source, "import"}
     async with connexion.transaction():
         await fuseau_de(connexion, etablissement_id)  # l'établissement existe
@@ -652,6 +660,8 @@ async def importer_carte(connexion: asyncpg.Connection, etablissement_id: int, c
                         etablissement_id, ref, source, maintenant_, *valeurs,
                     )
                     bilan["ajoutes"] += 1
+                    if source == "caisse" and table == "resto_categorie" and colonnes.get("role") is None:
+                        bilan["sans_role"].append(ref)
                     continue
                 if avant["source"] not in ecrasables:
                     bilan["conserves"] += 1  # écrit par une personne : jamais écrasé
@@ -676,6 +686,23 @@ async def importer_carte(connexion: asyncpg.Connection, etablissement_id: int, c
                     f"DELETE FROM mark.{table} WHERE site_id = $1 AND ref = ANY($2::text[])", etablissement_id, a_retirer
                 )
                 bilan["retires"] += len(a_retirer)
+        # 078 : le rôle et le « servi avec » d'une catégorie du fichier (à nous : il les remplace) vont aussi en surcouche, que l'import ne supprime jamais.
+        if source != "caisse":
+            for c in carte_commune.get("categories", []):
+                role, inclus = c.get("role"), [str(x) for x in c.get("inclus") or []]
+                if role is not None or inclus:
+                    await connexion.execute(
+                        "INSERT INTO mark.resto_surcouche (site_id, objet, ref, role, inclus, maj_le) VALUES ($1, 'categorie', $2, $3, $4, $5) "
+                        "ON CONFLICT (site_id, objet, ref) DO UPDATE SET role = coalesce(EXCLUDED.role, mark.resto_surcouche.role), "
+                        "inclus = coalesce(EXCLUDED.inclus, mark.resto_surcouche.inclus), maj_le = EXCLUDED.maj_le",
+                        etablissement_id, c["id"], role, inclus or None, maintenant_,
+                    )
+        if bilan["sans_role"]:  # un rôle déjà en surcouche (catégorie remise après une suppression) n'est pas un manque
+            dits = await connexion.fetch(
+                "SELECT ref FROM mark.resto_surcouche WHERE site_id = $1 AND objet = 'categorie' AND role IS NOT NULL AND ref = ANY($2::text[])",
+                etablissement_id, bilan["sans_role"],
+            )
+            bilan["sans_role"] = [r for r in bilan["sans_role"] if r not in {d["ref"] for d in dits}]
         # L'étoile d'un produit du fichier ne devient une surcouche que si rien n'existe : jamais écrasée.
         for p in carte_commune.get("produits", []):
             if p.get("etoile"):

@@ -207,6 +207,7 @@ INVENTAIRE: dict[str, dict[str, tuple[str, str]]] = {
         "synonymes": (C, "carte.details"), "synonymes_a_relire": (C, "carte.details"), "etoile": (C, "offres"), "phrase": (C, "carte.details"),
         "ingredients": (C, "carte.details"), "allergenes_ecrits": (B, "allergenes"), "allergenes": (B, "allergenes"), "alcool": (C, "titres_et_alcool"),
         "genre": (C, "carte.details"), "nom_commun": (C, "carte.details"), "du_moment": (C, "offres"), "texte_du_jour": (C, "offres"),
+        "role": (C, "offres"), "inclus": (C, "carte.details"),
     },
     "resto_remise": {
         "id": ID, "site_id": ID, "maj_le": DATE, "source": GENERE, "ref": (C, "offres"), "nom": (C, "offres"), "mecanisme": (C, "offres"),

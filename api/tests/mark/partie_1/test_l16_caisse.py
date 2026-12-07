@@ -458,3 +458,20 @@ async def test_frais_jamais_doubles(essai_de):
     corps = ht.commande_vers_hubrise(_commande_du_format_commun(mode="livraison", frais=300, adresse={"voie": "1 rue", "code_postal": "60000", "commune": "Beauvais"}, total=1550))
     assert corps["charges"] == [{"name": "Livraison", "price": "3.00 EUR"}]
     assert demo._calculer(corps)["total"] == 1550  # 12,50 + 3,00 de la zone, rien de plus
+
+
+async def test_migration_078_montee_descente(base_prete):
+    """078 : le rôle et le « servi avec » d'une catégorie en surcouche apparaissent à la montée et disparaissent à la descente."""
+    async def presentes(c) -> list[bool]:
+        return [bool(await c.fetchval("SELECT 1 FROM information_schema.columns WHERE table_schema='mark' AND table_name='resto_surcouche' AND column_name=$1", x)) for x in ("role", "inclus")]
+
+    c = await schema.connecter_proprietaire(base_prete)
+    try:
+        assert all(await presentes(c))
+        for _ in range(2):
+            await descendre_jusqu_a(c, 78)
+            assert not any(await presentes(c)) and 78 not in [r["version"] for r in await c.fetch("SELECT version FROM mark.schema_version")]
+            assert 78 in await schema.appliquer_migrations(c)
+            assert all(await presentes(c))
+    finally:
+        await c.close()

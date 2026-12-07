@@ -118,6 +118,7 @@ class ImportRendu(BaseModel):
     retires: int = 0
     conserves: int = 0
     sans_code_caisse: int = 0
+    sans_role: int = 0
     synonymes_proposes: int = 0
 
 

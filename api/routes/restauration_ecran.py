@@ -227,7 +227,7 @@ async def post_import(etablissement_id: int, corps: ImportDemande, user: UserMod
         propose = await proposer_les_synonymes(connexion, etablissement_id, auteur=rattachement.auteur_de(user))
     return ImportRendu(
         ajoutes=bilan["ajoutes"], changes=bilan["changes"], retires=bilan["retires"], conserves=bilan["conserves"],
-        sans_code_caisse=len(bilan["sans_code_caisse"]), synonymes_proposes=propose["proposes"],
+        sans_code_caisse=len(bilan["sans_code_caisse"]), sans_role=len(bilan.get("sans_role", [])), synonymes_proposes=propose["proposes"],
     )
 
 

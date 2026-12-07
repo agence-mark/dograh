@@ -393,3 +393,34 @@ async def test_la_caisse_n_efface_jamais_le_role_d_une_categorie(resto):
     assert ligne["role"] == "dessert" and list(ligne["inclus"]) == ["cafe"]
     rejoue = await importer_carte(c, resto.a, sans_role, "caisse")  # une 2e recopie identique ne change rien
     assert rejoue["changes"] == 0
+
+
+async def test_le_role_et_l_inclus_survivent_a_une_suppression_par_la_caisse(resto):
+    """078 : une catégorie retirée par la caisse puis remise avec le même ref retrouve son rôle et son « servi avec » (surcouche, jamais supprimée)."""
+    c = resto.c
+    fichier = _carte()
+    ref = fichier["categories"][0]["id"]
+    fichier["categories"][0]["role"] = "dessert"
+    fichier["categories"][0]["inclus"] = ["cafe"]
+    await importer_carte(c, resto.a, fichier, "import")
+    sans = _carte()
+    sans["categories"] = [x for x in sans["categories"] if x["id"] != ref]
+    sans["produits"] = [p for p in sans["produits"] if p.get("categorie_id") != ref]
+    await importer_carte(c, resto.a, sans, "caisse")
+    assert await c.fetchval("SELECT count(*) FROM mark.resto_categorie WHERE site_id = $1 AND ref = $2", resto.a, ref) == 0
+    remise = _carte()
+    remise["categories"][0].pop("role", None)
+    remise["categories"][0].pop("inclus", None)
+    bilan = await importer_carte(c, resto.a, remise, "caisse")
+    assert ref not in bilan["sans_role"]  # la surcouche dit déjà le rôle : pas un manque
+    lue = next(x for x in (await carte_du_restaurant(c, resto.a))["categories"] if x["id"] == ref)
+    assert lue["role"] == "dessert" and lue["inclus"] == ["cafe"]
+
+
+async def test_une_categorie_nouvelle_de_la_caisse_sans_role_est_signalee(resto):
+    c = resto.c
+    carte = _carte()
+    for x in carte["categories"]:
+        x.pop("role", None)
+    bilan = await importer_carte(c, resto.a, carte, "caisse")
+    assert set(bilan["sans_role"]) == {x["id"] for x in carte["categories"]}
