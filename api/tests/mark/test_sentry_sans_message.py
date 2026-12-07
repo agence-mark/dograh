@@ -139,14 +139,14 @@ def test_l_evenement_ressort_sans_entete_d_authentification_ni_adresse_ip():
     evenement = {
         "request": {
             "url": "http://x/api",
-            "headers": {"X-API-Key": "cle-secrete-1", "Authorization": "Bearer jeton-2", "cOOkie": "session=3", "Accept": "json", "X-Forwarded-For": "1.2.3.4"},
+            "headers": {"X-API-Key": "cle-secrete-1", "Authorization": "Bearer jeton-2", "cOOkie": "session=3", "Accept": "json", "X-Forwarded-For": "1.2.3.4", "X-Access-Token": "jeton-caisse-9"},
             "env": {"REMOTE_ADDR": "1.2.3.4"},
         },
         "user": {"ip_address": "1.2.3.4", "id": "7"},
     }
     sortie = _avant_envoi()(evenement)
     texte = repr(sortie)
-    assert not any(mot in texte for mot in ("cle-secrete-1", "jeton-2", "session=3", "1.2.3.4")), texte
+    assert not any(mot in texte for mot in ("cle-secrete-1", "jeton-2", "jeton-caisse-9", "session=3", "1.2.3.4")), texte
     assert sortie["request"]["headers"]["Accept"] == "json"
 
 
