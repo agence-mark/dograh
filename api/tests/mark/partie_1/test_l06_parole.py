@@ -1201,7 +1201,9 @@ async def test_commande_sans_caisse_jouee_pour_de_vrai_au_labo_seulement(monkeyp
     assert await C._sans_tiers(SimpleNamespace(organization_id=1)) is True
     assert await C._sans_tiers(SimpleNamespace(organization_id=2)) is False
     prise["valeur"] = PriseHubrise(ClientHubrise("jeton", labo=False))
-    assert await C._sans_tiers(SimpleNamespace(organization_id=1)) is False
+    # Evan, 07/12 (appel d'essai 664) : au Labo, toute caisse est un compte d'essai, même un vrai HubRise : jouée pour de vrai ; chez un client, simulée
+    assert await C._sans_tiers(SimpleNamespace(organization_id=1)) is True
+    assert await C._sans_tiers(SimpleNamespace(organization_id=2)) is False
 
 
 def test_allergie_en_tete_de_la_note_jamais_coupee():
