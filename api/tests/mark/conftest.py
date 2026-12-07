@@ -115,15 +115,24 @@ def ecarter_les_connexions_en_boucle_morte() -> None:
 
 @pytest.fixture
 def journal_de_production():
-    """Le filtre de production de loguru (``enrich_log_record``, R-EV6) posé pour le test, et REMIS en sortie : un test de journal ne le laisse jamais débranché
-    aux suivants (avant, ``logger.configure(patcher=lambda r: None)`` en fin de test)."""
+    """Le filtre de production de loguru (``enrich_log_record``, R-EV6) posé pour le test, puis le réglage d'AVANT remis tel quel en sortie.
+    Hors production il n'est jamais posé (``setup_logging`` s'arrête en test) : le remettre à la sortie le ferait fuir aux tests suivants
+    (il vide ``record["exception"]``). Le patcher de loguru n'a pas de lecture publique : ``logger._core.patcher``, sinon avertissement et patcher neutre."""
     from loguru import logger
 
     from api.logging_config import enrich_log_record
 
+    try:
+        avant = logger._core.patcher
+    except AttributeError as erreur:
+        warnings.warn(f"loguru n'a plus de ``logger._core.patcher`` ({erreur}) : le réglage d'avant ne peut pas être rendu, patcher neutre remis en sortie", stacklevel=2)
+        avant = NOTSET
     logger.configure(patcher=enrich_log_record)
     yield
-    logger.configure(patcher=enrich_log_record)
+    if avant is NOTSET:
+        logger.configure(patcher=lambda r: None)
+    else:
+        logger._core.patcher = avant
 
 
 @pytest.fixture(autouse=True)
