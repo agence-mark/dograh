@@ -115,7 +115,11 @@ async def test_aucun_envoi_a_mark_ne_porte_une_donnee_du_client(essai_de, monkey
         lu = sujet + "\n" + texte
         trouves = [m for m in INTERDITS if m.lower() in lu.lower()]
         assert not trouves, (trouves, lu)
-        assert "Panne" in texte and "Détail au portail" in texte, texte
+        assert "Panne" in texte, texte
+        if chemin == "portail_en_echec":  # rien au portail : ni renvoi à un détail, ni courriel que .mark ne reçoit pas
+            assert "Détail au portail" not in texte and "Rien n'a pu être écrit au portail." in texte, texte
+        else:
+            assert "Détail au portail" in texte, texte
         if chemin not in ("panne_de_base_sans_commande", "sans_base_ni_site"):
             assert court in texte, (court, texte)
         if chemin not in ("allergie_sans_base", "sans_base_ni_site"):

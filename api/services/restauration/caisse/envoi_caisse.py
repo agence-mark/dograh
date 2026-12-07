@@ -33,6 +33,7 @@ from api.db.bases_clients.restauration_commande import OU_EN_EST, commande_compl
 from api.db.bases_clients.restauration_commun import PANNES_DE_BASE, STATUTS_MORTS, Connexion, fuseau_de, maintenant
 from api.services.actions_communes.euros import en_euros
 from api.services.base_client.rattachement import organisations_rattachees
+from api.services.apres_appel.reglages import lire_les_adresses_de_lorganisation
 from api.services.commande.note import reunir_les_allergies, separer_l_allergie
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.heure_caisse import prevenir_l_appelant
@@ -291,7 +292,8 @@ def texte_pour_mark(raison: str, restaurant: str, numero: str | None = None, *, 
     if portail_en_echec:
         type_de_panne += " (écriture au portail impossible)"
     commande = f" Commande {numero}." if numero else ""
-    return f"Panne : {type_de_panne} ({restaurant})", f"Panne : {type_de_panne}. Restaurant : {restaurant}.{commande} Détail au portail.\n"
+    fin = "Rien n'a pu être écrit au portail." if portail_en_echec else "Détail au portail."  # portail en échec : il n'y a rien à lire au portail
+    return f"Panne : {type_de_panne} ({restaurant})", f"Panne : {type_de_panne}. Restaurant : {restaurant}.{commande} {fin}\n"
 
 
 async def nom_du_restaurant(connexion, etablissement_id: int | None, organization_id: int | None = None) -> str:
@@ -329,13 +331,26 @@ async def envoyer_a_mark(secours: Secours, connexion, organization_id: int | Non
 
 async def envoyer_au_restaurant_et_a_mark(secours: Secours, connexion, organization_id: int | None, sujet: str, texte: str, quoi: str, *, restaurant: bool, mark: PanneAMark | None) -> tuple[bool, bool]:
     """Deux envois distincts : au restaurant (son texte complet, portée ``organisation``) si ``restaurant``, à .mark (son texte court, composé par ``envoyer_a_mark``) si ``mark`` est donné. Rend ``(dit, parti_restaurant)`` : ``dit`` est faux si le restaurant devait être prévenu et ne l'a pas été (le courriel court à .mark ne le prévient pas : la marque se défait, le
-    rejeu alerte) ; sinon ce que .mark a reçu."""
+    rejeu alerte), sauf s'il n'a aucune adresse et que .mark a reçu le sien ; sinon ce que .mark a reçu."""
     parti_restaurant = False
     if restaurant:
         with portee_du_secours("organisation"):
             parti_restaurant = await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), quoi)
     parti_mark = await envoyer_a_mark(secours, connexion, organization_id, mark.etablissement_id, mark.raison, mark.commande, quoi, portail_en_echec=mark.portail_en_echec) if mark is not None else False
+    if restaurant and not parti_restaurant and parti_mark and await _restaurant_sans_adresse(organization_id):
+        return True, parti_restaurant  # revue « alertes caisse », point 1 : .mark l'a reçue et le restaurant n'a personne à qui l'envoyer : dite (sinon la marque se défait et .mark reçoit un courriel par rejeu)
     return (parti_restaurant if restaurant else parti_mark), parti_restaurant
+
+
+async def _restaurant_sans_adresse(organization_id: int | None) -> bool:
+    """Vrai quand le restaurant n'a aucune adresse de notification (ou aucune organisation) : son courriel n'a aucun destinataire, ce n'est pas un envoi raté. Ne lève jamais : une lecture qui échoue veut dire « on ne sait pas » (``False``, l'alerte reste non dite, le rejeu repart)."""
+    if organization_id is None:
+        return True
+    try:
+        return not await lire_les_adresses_de_lorganisation(organization_id)
+    except Exception as erreur:  # noqa: BLE001
+        logger.error(f"[.mark] Notification addresses of organization {organization_id} unreadable: {type(erreur).__name__}")
+        return False
 
 
 async def _dire(connexion, organization_id: int | None, etablissement_id: int, numero: str, avant: str | None, apres: str | None) -> None:
@@ -640,7 +655,7 @@ async def _prevenir_d_un_ecart_de_total(connexion, organization_id: int | None, 
         sujet, texte = texte_de_l_ecart_de_total(commande, notre_total, total_caisse)
         texte += ligne_d_allergie(allergie)
         await courriel_de_l_alerte(connexion, etablissement_id, organization_id, secours, sujet, texte, alerte_id, panne=False,
-                                   quoi=f"Order {numero}: the total difference message")  # P14
+                                   quoi=f"Order {numero}: the total difference message", raison=RAISON_ECART_DE_TOTAL, commande=commande)  # P14
     except Exception as erreur:  # noqa: BLE001 -- dire un écart ne doit pas en faire une panne
         logger.error(f"[.mark] Order {numero}: the total difference message failed: {type(erreur).__name__}")
 
