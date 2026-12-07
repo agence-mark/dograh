@@ -96,7 +96,9 @@ def test_phrase_des_zones_et_minimum_ne_disent_que_des_noms_et_un_chiffre():
     zones = [{"nom": "Centre", "minimum": 1500}, {"nom": "Alentours", "minimum": 2500}, {"nom": "  ", "minimum": 0}]
     assert valeurs_resto.phrase_des_zones(zones) == "Nous livrons Centre et Alentours."
     assert valeurs_resto.phrase_des_zones([]) == ""
-    assert valeurs_resto.minimum_dit(zones) == "quinze euros en livraison"
+    assert valeurs_resto.minimum_dit(zones) == "à partir de quinze euros en livraison, selon la commune"
+    assert valeurs_resto.minimum_dit([{"nom": "A", "minimum": 1500}, {"nom": "B", "minimum": 1500}, {"nom": "C", "minimum": 0}]) == "quinze euros en livraison"
+    assert valeurs_resto.minimum_dit([{"nom": "A", "minimum": 1500}]) == "quinze euros en livraison"
     assert valeurs_resto.minimum_dit([{"nom": "A", "minimum": 0}]) == ""
     assert valeurs_resto._euros(1250) == "douze euros cinquante"
 

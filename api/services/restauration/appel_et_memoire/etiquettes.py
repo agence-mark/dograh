@@ -63,12 +63,16 @@ def phrase_des_zones(zones: list[dict[str, Any]]) -> str:
 
 
 def minimum_dit(zones: list[dict[str, Any]], livraison_ouverte: bool = False) -> str:
-    """Le plus petit minimum non nul parmi les zones ; vide quand aucune zone n'en demande. 10B-f2 : ``0`` est « pas de minimum » (rien à dire), ``None`` (ou une
+    """Le minimum non nul des zones (« à partir de » le plus petit quand ils diffèrent) ; vide quand aucune zone n'en demande. 10B-f2 : ``0`` est « pas de minimum » (rien à dire), ``None`` (ou une
     livraison ouverte sans aucune zone) est « non renseigné » : le modèle le sait et ne l'invente pas."""
     if any(z.get("minimum") is None for z in zones) or (livraison_ouverte and not zones):
         return NON_RENSEIGNE
     minima = [int(z["minimum"]) for z in zones if int(z.get("minimum") or 0) > 0]
-    return f"{_euros(min(minima))} en livraison" if minima else ""
+    if not minima:
+        return ""
+    if len(set(minima)) > 1:  # des minimums différents selon la zone : le plus bas n'est pas « le » minimum, le dire
+        return f"à partir de {_euros(min(minima))} en livraison, selon la commune"
+    return f"{_euros(minima[0])} en livraison"
 
 
 def phrase_des_paiements(moyens_dits: list[str]) -> str:
