@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _pytest.compat import NOTSET
 
 # ``scripts/mark`` est à la RACINE du dépôt ; lancés depuis ``api/``, les tests voyaient ``scripts`` sur ``api/scripts`` seul (modules introuvables : ``generer_openapi``,
 # ``retirer_delai_modele_panne``). La racine est posée dans ``sys.path`` pour toute la suite.
@@ -66,6 +67,48 @@ def _les_modules_nes_pendant_un_test_gardent_la_vraie_base():
     avant = set(sys.modules)
     yield
     rendre_la_vraie_base_aux_modules_nes_pendant_un_test(avant, reel)
+
+
+_VALEURS_SIMPLES = (str, bytes, int, float, complex, bool, type(None))
+
+
+def rendre_leur_original_aux_modules_nes_pendant_un_test(avant: set[str], remplacements: list[tuple[str, object, object]]) -> list[str]:
+    """Même cause que ci-dessus, pour TOUT ce qu'un test remplace par ``monkeypatch.setattr`` (instable ``test_transfert_repondeur``, 07/12) :
+    ``monkeypatch.setattr("api.services.equipe.appel.cles_de_lappel", faux)`` puis premier import (paresseux) de ``api.services.equipe.diriger``,
+    qui fait ``from ...appel import cles_de_lappel`` : le module lie le faux et le garde pour tous les tests suivants (une personne de l'équipe
+    refusée, ``transferts_humains`` jamais écrit). ``remplacements`` = triplets (nom remplacé, faux posé, original). Tout module ``api.`` né pendant
+    le test et qui tient le faux SOUS LE NOM REMPLACÉ (ce que produit ``from x import nom``) retrouve l'original. Jamais : une valeur simple
+    (texte, nombre, ``None``… : objets partagés, ``"cle_api"`` est posé dans chaque test), un module d'aide ``api.tests.``, un attribut d'un autre nom.
+    Rend les ``module.nom`` rendus."""
+    rendus = []
+    for nom in sorted(set(sys.modules) - avant):
+        module = sys.modules.get(nom)
+        if module is None or not nom.startswith("api.") or nom.startswith("api.tests."):
+            continue
+        for attribut, faux, original in remplacements:
+            if isinstance(faux, _VALEURS_SIMPLES):
+                continue
+            if vars(module).get(attribut, NOTSET) is faux:
+                setattr(module, attribut, original)
+                rendus.append(f"{nom}.{attribut}")
+    return rendus
+
+
+@pytest.fixture(autouse=True)
+def _les_modules_nes_pendant_un_test_gardent_leurs_originaux(monkeypatch):
+    """Démontée AVANT ``monkeypatch`` (elle en dépend) : les faux posés par le test sont encore là, on les reconnaît dans les modules nés pendant le test."""
+    avant = set(sys.modules)
+    yield
+    remplacements = []
+    for cible, nom, ancien in list(getattr(monkeypatch, "_setattr", [])):
+        try:
+            pose = getattr(cible, nom)
+        except AttributeError:
+            continue
+        if ancien is not pose and ancien is not NOTSET:
+            remplacements.append((nom, pose, ancien))
+    if remplacements:
+        rendre_leur_original_aux_modules_nes_pendant_un_test(avant, remplacements)
 
 
 @pytest.fixture(autouse=True)
