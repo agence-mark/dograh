@@ -101,6 +101,7 @@ def loguru_branche(monkeypatch):
 
     racine = logging.getLogger()
     anciens = (list(racine.handlers), racine.level)
+    patcher_d_avant = loguru.logger._core.patcher  # ``setup_logging`` pose le filtre de production : il ne doit pas fuir aux tests suivants
     deja = set(loguru.logger._core.handlers)  # dont celui de Sentry, posé une seule fois par processus : il reste
     monkeypatch.setattr(logging_config, "ENVIRONMENT", "local")
     monkeypatch.setattr(logging_config, "_logging_initialized", False)
@@ -109,6 +110,7 @@ def loguru_branche(monkeypatch):
     for numero in set(loguru.logger._core.handlers) - deja:
         loguru.logger.remove(numero)
     racine.handlers[:], racine.level = anciens[0], anciens[1]
+    loguru.logger._core.patcher = patcher_d_avant
 
 
 def test_une_erreur_loguru_arrive_avec_son_type_sa_fonction_et_sa_ligne_mark_sans_donnee(transport, loguru_branche):
