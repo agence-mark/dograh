@@ -41,3 +41,24 @@ def test_un_module_deja_la_n_est_pas_touche(monkeypatch):
     monkeypatch.setattr(existant, "db_client", faux)
     assert rendre_la_vraie_base_aux_modules_nes_pendant_un_test(avant, reel) == []
     assert existant.db_client is faux
+
+
+# Branchement de la fixture automatique (réserve de l'audit du 07/12) : les deux tests qui suivent se jouent dans cet ordre. Le premier
+# laisse un module né sous un faux ; le second, après le démontage du premier, exige qu'il voie la vraie base. Sans la fixture : rouge.
+_NOM_BRANCHEMENT = "api._module_fictif_garde_du_branchement"
+
+
+def test_branchement_1_un_module_nait_sous_un_faux(monkeypatch):
+    from api import db as paquet_db
+
+    monkeypatch.setattr("api.db.db_client", object())
+    module = types.ModuleType(_NOM_BRANCHEMENT)
+    module.db_client = paquet_db.db_client  # le faux, comme à un premier import
+    sys.modules[_NOM_BRANCHEMENT] = module
+
+
+def test_branchement_2_apres_le_test_il_voit_la_vraie_base():
+    from api import db as paquet_db
+
+    module = sys.modules.pop(_NOM_BRANCHEMENT)
+    assert module.db_client is paquet_db.db_client
