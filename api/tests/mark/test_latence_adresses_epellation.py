@@ -20,6 +20,7 @@ appels se partagent les cœurs. Cette mesure-là se fait au déploiement.
 
 from __future__ import annotations
 
+import sqlite3
 import statistics
 import time
 from pathlib import Path
@@ -104,13 +105,56 @@ def test_une_commune_deja_lue_ne_retouche_pas_le_fichier():
     assert max(mesures) <= 1, mesures[-5:]
 
 
-def test_les_cles_ne_sont_jamais_recalculees_a_lappel():
-    """⛔ Le défaut que ce chiffre protège : recalculer les clés au chargement
-    coûtait 1,9 s pour Paris. Elles sont stockées, donc lire Paris est rapide.
+def test_les_cles_ne_sont_jamais_recalculees_a_lappel(monkeypatch):
+    """⛔ Le défaut que ce test protège : recalculer les clés au chargement
+    coûtait 1,9 s pour Paris. Elles sont stockées dans le fichier, donc lire
+    Paris ne les calcule pas. On prouve le mécanisme, pas une horloge (une
+    borne de temps tombait sous la charge de la machine et ne distinguait plus
+    le défaut) : aucune fonction de clé n'est appelée, et les voies rendues
+    portent exactement les clés du fichier.
     """
+    from api.services.communes import base as communes_base
+    from api.services.communes import sons as communes_sons
+
+    appels: list[str] = []
+
+    def espion(nom):
+        def _appelee(*args, **kwargs):
+            appels.append(nom)
+            raise AssertionError(f"{nom} appelée pendant la lecture de Paris")
+
+        return _appelee
+
+    # Au nom d'origine ET au nom que base_voies aurait importé chez lui.
+    for module, nom in [
+        (communes_base, "cle_sonore"),
+        (communes_base, "cle_phonetique"),
+        (communes_sons, "sons"),
+        (communes_sons, "simplifier"),
+        (base_voies, "cle_sonore"),
+        (base_voies, "cle_phonetique"),
+        (base_voies, "sons"),
+        (base_voies, "simplifier"),
+    ]:
+        monkeypatch.setattr(module, nom, espion(nom), raising=False)
+
     base_voies.voies_de.cache_clear()
-    debut = time.perf_counter()
-    voies = base_voies.voies_de(PARIS)
-    duree = (time.perf_counter() - debut) * 1000
+    try:
+        voies = base_voies.voies_de(PARIS)
+    finally:
+        base_voies.voies_de.cache_clear()
+
+    assert appels == []
     assert len(voies) > 5000
-    assert duree <= 900, f"{duree:.0f} ms pour lire Paris"
+    fichier = base_voies.fichier_departement(base_voies.departement_de(PARIS))
+    connexion = sqlite3.connect(f"file:{fichier}?mode=ro", uri=True)
+    try:
+        stockees = connexion.execute(
+            "select nom, cle_sonore, cle_phon, son from voies where insee=?", (PARIS,)
+        ).fetchall()
+    finally:
+        connexion.close()
+    assert voies.noms == tuple(l[0] for l in stockees)
+    assert voies.cles_sonores == tuple(l[1] for l in stockees)
+    assert voies.cles_phonetiques == tuple(l[2] for l in stockees)
+    assert voies.sons == tuple(l[3] or "" for l in stockees)
