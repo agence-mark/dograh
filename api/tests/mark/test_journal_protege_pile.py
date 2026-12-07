@@ -115,3 +115,19 @@ def test_les_sous_erreurs_d_un_groupe_gardent_type_et_cadres_sans_le_message():
     for attendu in ("ExceptionGroup", "ValueError", "KeyError", "_premiere", "_seconde", "raise ValueError(MESSAGE_PRIVE)", "raise KeyError(MESSAGE_PRIVE)"):
         assert attendu in texte, (attendu, texte)
     _rien_de_prive(texte)
+
+
+def test_une_erreur_de_validation_ne_laisse_pas_sa_valeur_dans_la_pile_ecrite():
+    """Point 6 : la suite indentée d'une erreur Pydantic (``input_value=…``) n'est pas un cadre de pile : elle ne sort pas du texte relu."""
+    from api.utils.masque_des_journaux import _texte_de_journal_sans_donnee
+
+    texte = (
+        "x [.mark] panne\nTraceback (most recent call last):\n"
+        '  File "/app/api/x.py", line 3, in f\n    valider(corps)\n'
+        "pydantic_core._pydantic_core.ValidationError: 1 validation error for Fiche\n"
+        "telephone\n  Input should be a valid string [type=string_type, input_value='06 12 34 56 78', input_type=str]\n"
+        "    For further information visit https://errors.pydantic.dev/2.0/v/string_type\n"
+    )
+    sortie = _texte_de_journal_sans_donnee(texte)
+    assert "input_value" not in sortie and "06 12" not in sortie and "***78" not in sortie, sortie
+    assert 'File "/app/api/x.py"' in sortie and "valider(corps)" in sortie, sortie
