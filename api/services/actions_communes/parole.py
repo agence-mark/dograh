@@ -132,8 +132,9 @@ def jeter(etat: EtatDuTour, texte: str, *, formule: bool = False) -> None:
 
 
 def jetee(etat: EtatDuTour, texte: str, *, apres_un_refus: bool = False) -> bool:
-    """Le texte est-il la phrase jetée de CE tour, après un refus ou une formule ajoutée ?"""
-    return bool(etat.jetee and _net(texte) == etat.jetee and (apres_un_refus or etat.jetee_apres_une_formule))
+    """Le texte est-il la phrase jetée de CE tour, après un refus, une formule ajoutée, ou une question née dans ce tour (appel d'essai 666, 07/12 : la phrase écrite
+    avant le retour proposait « une boisson » quand le retour donnait des desserts ; recopiée au second passage, elle était dite) ?"""
+    return bool(etat.jetee and _net(texte) == etat.jetee and (apres_un_refus or etat.jetee_apres_une_formule or etat.question_donnee is not None))
 
 
 def etat_du_tour(fiche_de_l_appel: Any) -> EtatDuTour:

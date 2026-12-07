@@ -147,6 +147,12 @@ A_FAIRE_DE_LA_RELECTURE = (  # C6 : le modèle relit avec ses mots ; le numéro 
     "relis-lui sa commande avec tes mots d'après les faits du retour (les articles, le mode, l'heure, les offerts, ou seulement ce qui a changé), sans le total, sans numéro de téléphone et sans question : "
     "le code dit le numéro noté s'il y en a un, le total, et pose la question juste après ta phrase"
 )
+# Appel d'essai 666 (07/12) : la question du numéro qui s'affiche arrivait sans consigne (type seul) : le modèle demandait de dicter le numéro et classait
+# « celui d'où j'appelle » en « autre ». Une consigne au modèle, jamais le numéro lui-même (M110).
+A_FAIRE_DU_NUMERO_AFFICHE = (
+    "propose-lui avec tes mots de garder pour sa commande le numéro d'où elle appelle, sans dire ce numéro ; « oui », « celui-là » ou « celui d'où j'appelle » : "
+    "reponse accepte ; elle n'en veut pas : reponse refuse ; elle dit un autre numéro : reponse autre, et ce numéro dans la case telephone"
+)
 A_FAIRE_DE_LA_CONFIRMATION = (  # C6 n° 5 et 10 : le modèle confirme avec ses mots ; le numéro noté, le rendu de monnaie et la question sont dits par le code après sa phrase
     "dis-lui avec tes mots que sa commande est enregistrée et quand elle sera prête ou livrée (l'heure quand_dit et le délai delai_minutes du résultat, avec « environ » quand le délai "
     "est donné : une estimation, jamais une promesse), sans prix, sans numéro de téléphone et sans question : "
@@ -2437,6 +2443,8 @@ def _a_faire_de_la_fiche(refus, executees, nee) -> Any:
         a_faire = _a_faire_de_la_proposition(nee)
     if nee is not None and nee.get("type") == "relecture" and not refus:
         a_faire = A_FAIRE_DE_LA_RELECTURE
+    if nee is not None and nee.get("type") == "numero_affiche" and not refus:
+        a_faire = A_FAIRE_DU_NUMERO_AFFICHE
     return a_faire
 
 

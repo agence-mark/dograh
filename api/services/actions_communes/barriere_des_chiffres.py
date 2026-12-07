@@ -43,7 +43,8 @@ from api.services.actions_communes.forme import (
 )
 
 RAPPEL_DU_CHIFFRE = (
-    "- Ta réponse précédente portait un chiffre qui n'est dans aucun fait du retour : elle n'a pas été dite, et rien n'est changé. Ne dis que les chiffres des faits, tels quels."
+    "- Ta réponse précédente portait un chiffre qui n'est dans aucun fait du retour (un total, un montant déjà entendu plus tôt) : elle n'a pas été dite. "
+    "Ce que ta fiche a fait reste fait. Redis ta phrase sans ce chiffre. Ne dis que les chiffres des faits, tels quels."
 )
 CHIFFRE = re.compile(r"\d|€|\beuros?\b|centimes?", re.I)
 # L4-1, reprise 4 (coordinateur, 04/12 14 h 59) : un tiret typographique dans un nombre composé (« trente‑cinq ») se lit comme le trait d'union.
