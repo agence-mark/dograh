@@ -134,7 +134,7 @@ def _texte_de_journal_sans_donnee(texte: object) -> str:
 
 
 # Ce qui authentifie ou localise l'appelant : retiré de la requête avant l'envoi, casse et tiret/souligné ignorés (le SDK, avec ``send_default_pii``, laisse tout passer).
-_ENTETES_RETIRES = frozenset({"authorization", "proxy_authorization", "cookie", "set_cookie", "x_api_key", "x_forwarded_for", "x_real_ip", "forwarded"})
+_ENTETES_RETIRES = frozenset({"authorization", "proxy_authorization", "cookie", "set_cookie", "x_api_key", "x_access_token", "x_forwarded_for", "x_real_ip", "forwarded"})
 
 
 def _entete_a_retirer(nom: object) -> bool:
