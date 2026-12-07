@@ -49,7 +49,7 @@ async def lire_etablissements(organization_id: int | None) -> CatalogueEtablisse
     except Exception as erreur:  # noqa: BLE001 -- an establishment is never worth a call
         logger.warning(
             f"[.mark] Establishments of organization {organization_id} unreadable, "
-            f"none used: {erreur!r}"
+            f"none used: {type(erreur).__name__}"
         )
         return CatalogueEtablissements()
 
@@ -219,7 +219,7 @@ async def lire_phrases(organization_id: int | None) -> CataloguePhrases:
         return CataloguePhrases.model_validate(ligne.value)
     except Exception as erreur:  # noqa: BLE001 -- a sentence is never worth a call
         logger.warning(
-            f"[.mark] Sentences of organization {organization_id} unreadable, none used: {erreur!r}"
+            f"[.mark] Sentences of organization {organization_id} unreadable, none used: {type(erreur).__name__}"
         )
         return CataloguePhrases()
 

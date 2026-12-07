@@ -21,7 +21,7 @@ from api.db.bases_clients import apres_appel as sql
 from api.db.bases_clients.connexion import BaseClientIndisponible, connecter
 from api.enums import OrganizationConfigurationKey
 from api.services.apres_appel import mail as service_mail
-from api.services.apres_appel.notification import notifier
+from api.services.apres_appel.notification import notifier, texte_court_de_panne
 from api.services.apres_appel.reglages import CLE, lire_reglages
 from api.services.base_client.rattachement import organisations_rattachees
 
@@ -44,14 +44,18 @@ async def nuit_d_une_base(organization_id: int, nom_base: str) -> dict:
             else f"{type(erreur).__name__}: {erreur}"
         )
         logger.error(
-            f"[.mark] Night task of organization {organization_id} failed: {message}"
+            f"[.mark] Night task of organization {organization_id} failed: {type(erreur).__name__}"
         )
+        # Q-N1 (P3 ter) : une panne de notre infrastructure part au restaurant (texte complet) ET à .mark (texte court, sans donnée du client)
         await notifier(
             organization_id,
             "Purge de nuit en échec",
             f"La tâche de nuit (purge et compteurs) de la base « {nom_base} » a échoué.\nCause : {message}\n"
             "Rien n'a été effacé à moitié : la purge se rejoue la nuit suivante, ou depuis « Client data ».",
+            portee="organisation",
         )
+        sujet_court, texte_court = texte_court_de_panne("purge_de_nuit", organization_id)
+        await notifier(organization_id, sujet_court, texte_court, portee="mark")
         return {"statut": "echec", "erreur": message}
 
 
@@ -161,5 +165,6 @@ async def recapitulatif(
                 organization_id,
                 "Récapitulatif non envoyé",
                 f"Le récapitulatif de {locale:%H} h n'est pas parti.\nCause : {message}",
+                portee="organisation",  # Q-N1 : le récapitulatif est au restaurant seul, son échec aussi
             )
     return sortie

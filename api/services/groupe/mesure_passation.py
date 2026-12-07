@@ -92,7 +92,7 @@ class MesureDePassation:
                 self._decoupe[CLE_REQUETE_COLLEGUE] = round(instant - self._demande, 3)
                 self._reporter()
         except Exception as erreur:  # noqa: BLE001 -- une mesure ne coûte jamais l'appel
-            logger.warning(f"[transfer] départ de requête non daté : {erreur!r}")
+            logger.warning(f"[transfer] départ de requête non daté : {type(erreur).__name__}")
 
     def _reporter(self) -> None:
         """Un morceau arrivé après l'écriture de l'enregistrement y est ajouté."""
@@ -136,7 +136,7 @@ class MesureDePassation:
             self._decoupe[CLE_ANNONCE_FINIE] = round(self._horloge() - self._demande, 3)
             self._reporter()
         except Exception as erreur:  # noqa: BLE001 -- une mesure ne coûte jamais l'appel
-            logger.warning(f"[transfer] fin d'annonce non datée : {erreur!r}")
+            logger.warning(f"[transfer] fin d'annonce non datée : {type(erreur).__name__}")
 
     def commise(self) -> None:
         """L'agent appelé prend la main (``commit_agent``)."""
@@ -207,4 +207,4 @@ class ObservateurPremierOctet(BaseObserver):
                 f"[transfer] {mesure.request_id}: passation découpée {mesure.decoupe}"
             )
         except Exception as erreur:  # noqa: BLE001 -- une mesure ne coûte jamais l'appel
-            logger.warning(f"[transfer] mesure du premier octet illisible : {erreur!r}")
+            logger.warning(f"[transfer] mesure du premier octet illisible : {type(erreur).__name__}")

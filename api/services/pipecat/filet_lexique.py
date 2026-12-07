@@ -176,7 +176,7 @@ def armer_filet_lexique(service, liste: list[str] | None, sur_refus: Callable[[s
             )[:LONGUEUR_MESSAGE]
             logger.warning(
                 f"[.mark] The transcription refused the list of {len(liste or [])} terms "
-                f"({message}). Connecting again WITHOUT the list: the call goes on, "
+                f"(refused). Connecting again WITHOUT the list: the call goes on, "
                 f"the vocabulary keeps correction and pronunciation."
             )
             if not deja["refuse"]:
@@ -185,7 +185,7 @@ def armer_filet_lexique(service, liste: list[str] | None, sur_refus: Callable[[s
                     try:
                         sur_refus(message)
                     except Exception as echec:  # noqa: BLE001 -- a record never costs a call
-                        logger.warning(f"[.mark] Refused list not recorded: {echec!r}")
+                        logger.warning(f"[.mark] Refused list not recorded: {type(echec).__name__}")
 
         # Soniox (S3, question n° 273): the context travels in the first message
         # of the session, and a refusal comes back as a message, not as a
@@ -257,7 +257,7 @@ def armer_filet_lexique(service, liste: list[str] | None, sur_refus: Callable[[s
         )
         return service
     except Exception as erreur:  # noqa: BLE001 -- the net never costs the call
-        logger.warning(f"[.mark] Safety net of the list of terms not armed: {erreur!r}")
+        logger.warning(f"[.mark] Safety net of the list of terms not armed: {type(erreur).__name__}")
         return service
 
 

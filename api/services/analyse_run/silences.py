@@ -153,7 +153,7 @@ async def noter_les_silences(
         bilan = await asyncio.to_thread(silences_percus, piste_appelant, piste_agent)
     except Exception as erreur:  # noqa: BLE001 — R1 : un calcul en échec se voit à l'écran
         logger.warning(
-            f"[captures] silences du run {workflow_run_id} non calculés : {erreur!r}"
+            f"[captures] silences du run {workflow_run_id} non calculés : {type(erreur).__name__}"
         )
         bilan = {"status": "unavailable", "reason": type(erreur).__name__}
     try:
@@ -162,7 +162,7 @@ async def noter_les_silences(
         )
     except Exception as erreur:  # noqa: BLE001
         logger.warning(
-            f"[captures] silences du run {workflow_run_id} non écrits : {erreur!r}"
+            f"[captures] silences du run {workflow_run_id} non écrits : {type(erreur).__name__}"
         )
 
 

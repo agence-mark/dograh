@@ -101,7 +101,7 @@ class _AbonneRedis:
             message = await self._pubsub.get_message(ignore_subscribe_messages=True, timeout=min(delai, RELECTURE_MAX_S))
             return message is not None
         except Exception as erreur:  # noqa: BLE001 -- Redis tombé en route : on relit la table
-            logger.warning(f"[.mark] events: Redis wake-up lost ({erreur!r}), falling back to polling")
+            logger.warning(f"[.mark] events: Redis wake-up lost ({type(erreur).__name__}), falling back to polling")
             self._pubsub = None
             await asyncio.sleep(min(delai, RELECTURE_MAX_S))
             return False
@@ -113,7 +113,7 @@ class TransportRedis:
             redis = await _client_redis()
             await asyncio.wait_for(redis.publish(canal, "1"), DELAI_REDIS_S)
         except Exception as erreur:  # noqa: BLE001 -- jamais bloquant : la table fait foi
-            logger.warning(f"[.mark] events: wake-up not published on {canal} ({erreur!r})")
+            logger.warning(f"[.mark] events: wake-up not published on {canal} ({type(erreur).__name__})")
 
     @asynccontextmanager
     async def abonner(self, canal: str):
@@ -123,7 +123,7 @@ class TransportRedis:
             pubsub = redis.pubsub()
             await asyncio.wait_for(pubsub.subscribe(canal), DELAI_REDIS_S)
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[.mark] events: no Redis subscription on {canal} ({erreur!r}), polling instead")
+            logger.warning(f"[.mark] events: no Redis subscription on {canal} ({type(erreur).__name__}), polling instead")
             pubsub = None
         try:
             yield _AbonneRedis(pubsub)

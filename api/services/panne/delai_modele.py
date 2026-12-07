@@ -65,7 +65,7 @@ class FluxAvecDelai:
                         await self._au_premier()
                     except Exception as erreur:  # noqa: BLE001 -- a count never costs an answer
                         logger.warning(
-                            f"[.mark] Model answer start not counted: {erreur!r}"
+                            f"[.mark] Model answer start not counted: {type(erreur).__name__}"
                         )
                 yield morceau
         finally:

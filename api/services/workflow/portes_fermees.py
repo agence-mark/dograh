@@ -58,7 +58,7 @@ def portes_fermees(moteur: Any, context: Any = None) -> set[str]:
             return set()
         return {a.get_function_name() for a in fermables}
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[portes] état des portes illisible : {erreur!r}")
+        logger.warning(f"[portes] état des portes illisible : {type(erreur).__name__}")
         return set()
 
 
@@ -87,5 +87,5 @@ def contexte_sans_les_portes_fermees(moteur: Any, context: Any) -> Any | None:
         logger.info(f"[portes] fermées (action ouverte ou second passage) : {', '.join(sorted(noms))}")
         return LLMContext(messages=list(context.get_messages()), tools=sans_les_noms(context.tools, noms), tool_choice=context.tool_choice)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[portes] portes non fermées : {erreur!r}")
+        logger.warning(f"[portes] portes non fermées : {type(erreur).__name__}")
         return None

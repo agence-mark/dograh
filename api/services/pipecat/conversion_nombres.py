@@ -65,5 +65,5 @@ def conversion_allumee(run_configs: dict | None) -> bool:
             {CLE_INTERRUPTEUR: (run_configs or {}).get(CLE_INTERRUPTEUR)}
         ).conversion_nombres_transcription
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.warning(f"[.mark] Number conversion switch unreadable, left off: {erreur!r}")
+        logger.warning(f"[.mark] Number conversion switch unreadable, left off: {type(erreur).__name__}")
         return False

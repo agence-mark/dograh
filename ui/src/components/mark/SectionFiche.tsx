@@ -61,9 +61,15 @@ export const NOMBRE_MAX_CHAMPS = 60;
 // them too (422), the screen says so before. `section-fiche.test.tsx` fails if the two lists differ.
 export const NOMS_RESERVES = [
     "appel_client_reconnu",
+    "commande_derniere",
     "commande_minimum",
+    "commande_modes",
+    "commande_moyens",
     "commande_paiements_acceptes",
+    "commande_regimes",
+    "commande_rubriques",
     "commande_types_ouverts",
+    "commande_variantes",
     "equipe_motifs",
     "livraison_phrase_des_zones",
     "call_disposition",

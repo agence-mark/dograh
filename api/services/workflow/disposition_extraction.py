@@ -172,7 +172,7 @@ class DispositionExtractionService:
 
             return tuple(sans_les_reservees(self._options, await self._reservees()))
         except Exception as error:  # noqa: BLE001
-            logger.warning(f"Reserved outcomes unreadable; keeping the full list: {error!r}")
+            logger.warning(f"Reserved outcomes unreadable; keeping the full list: {type(error).__name__}")
             return self._options
 
     def _build_user_prompt(

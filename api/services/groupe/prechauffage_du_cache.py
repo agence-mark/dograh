@@ -81,7 +81,7 @@ async def chauffer_un_collegue(
         mesure["ok"] = True
     except Exception as erreur:  # noqa: BLE001 -- un préchauffage ne coûte jamais l'appel
         mesure["erreur"] = type(erreur).__name__
-        logger.warning(f"[prechauffage] cache du collègue {workflow_id} non chauffé : {erreur!r}")
+        logger.warning(f"[prechauffage] cache du collègue {workflow_id} non chauffé : {type(erreur).__name__}")
     mesure["duree_s"] = round(time.monotonic() - debut, 3)
     logger.info(f"[prechauffage] cache du collègue {workflow_id} : {mesure}")
     try:
@@ -114,7 +114,7 @@ async def chauffer_les_collegues(
             )
         )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[prechauffage] cache des collègues abandonné : {erreur!r}")
+        logger.warning(f"[prechauffage] cache des collègues abandonné : {type(erreur).__name__}")
         return []
 
 
@@ -155,8 +155,8 @@ async def collegues_depuis_la_base(
                 )
                 trouves.append((cible, graphe, config))
             except Exception as erreur:  # noqa: BLE001 -- un collègue illisible : on passe au suivant
-                logger.warning(f"[prechauffage] collègue {cible} non lu pour le cache : {erreur!r}")
+                logger.warning(f"[prechauffage] collègue {cible} non lu pour le cache : {type(erreur).__name__}")
         return trouves
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[prechauffage] collègues du cache non lus : {erreur!r}")
+        logger.warning(f"[prechauffage] collègues du cache non lus : {type(erreur).__name__}")
         return []

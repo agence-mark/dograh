@@ -37,7 +37,7 @@ from api.tests.mark.test_base_client import base_essai, base_prete  # noqa: F401
 def _courriels(monkeypatch) -> list[tuple[str, str, str]]:
     envoyes: list[tuple[str, str, str]] = []
 
-    async def notifier(_organisation, sujet, texte, *, portee: str = "tous"):
+    async def notifier(_organisation, sujet, texte, *, portee: str):
         envoyes.append((sujet, texte, portee))
         return ["quelqu-un@essai.test"]
 
@@ -61,12 +61,15 @@ async def test_portail_en_echec_mark_prevenu_une_fois(essai_de, monkeypatch, err
     await e.finir_l_appel()
     assert await e.monde.c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) != "retenue"
     assert await _alertes(e) == [], "décor : le portail n'a rien écrit"
-    de_la_panne = [(sujet, texte, portee) for sujet, texte, portee in courriels if EC.LIGNE_DU_PORTAIL_EN_ECHEC in texte]
+    # P3 (note du 04/12 § 2a, Q-N1, décision d'Evan du 05/12) : .mark ne reçoit plus le texte du restaurant (donc plus LIGNE_DU_PORTAIL_EN_ECHEC) mais un envoi court ; on le reconnaît à son sujet.
+    de_la_panne = [(sujet, texte, portee) for sujet, texte, portee in courriels if "écriture au portail impossible" in sujet]
     assert [portee for _, _, portee in de_la_panne] == ["mark"], courriels  # .mark seul : l'alerte n'avait aucun courriel au restaurant (canal par canal, 04/12 08 h 53)
     assert "heure à confirmer" in de_la_panne[0][0], de_la_panne
     assert canaux.sms == [], canaux.sms  # aucun SMS au restaurant (Q4-1 : ni SMS ni courriel)
     await e.finir_l_appel()  # rejouée : une fois
-    assert len([1 for _, texte, _ in courriels if EC.LIGNE_DU_PORTAIL_EN_ECHEC in texte]) == 1, courriels
+    assert "Détail au portail" in de_la_panne[0][1] and "Commande T1" in de_la_panne[0][1], de_la_panne  # envoi court de .mark (§ 2a)
+    assert EC.LIGNE_DU_PORTAIL_EN_ECHEC not in de_la_panne[0][1], de_la_panne  # .mark ne reçoit pas le texte du restaurant
+    assert len([1 for sujet, _, _ in courriels if "écriture au portail impossible" in sujet]) == 1, courriels
 
 
 async def test_portail_qui_ecrit_rien_a_mark(essai_de, monkeypatch):  # noqa: F811

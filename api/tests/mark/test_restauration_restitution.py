@@ -111,7 +111,8 @@ async def _jouer(config_outil: dict) -> dict:
         return 7
 
     moteur = SimpleNamespace(_gathered_context={}, _call_context_vars={}, _workflow_run_id=1)
-    manager = SimpleNamespace(_engine=moteur, get_organization_id=organisation)
+    # Depuis T49 (30/11) le gestionnaire lit la version du gabarit et les réglages sur manager._agent : le décor le porte.
+    manager = SimpleNamespace(_engine=moteur, _agent=SimpleNamespace(current_node=None, reglages={}, workflow_id=None), get_organization_id=organisation)
     outil = SimpleNamespace(
         name="relire", description=None,
         definition={"type": "integration", "config": {"connecteur": "essai_restitution", "action": "relire", **config_outil}},

@@ -129,7 +129,7 @@ async def preremplir_les_nouveaux(
     except BaseClientIndisponible:
         raise
     except Exception as erreur:  # noqa: BLE001 -- unreadable: which ones are new is unknown, nothing is prefilled
-        logger.warning(f"[.mark] Saved establishments unreadable, no prefill: {erreur!r}")
+        logger.warning(f"[.mark] Saved establishments unreadable, no prefill: {type(erreur).__name__}")
         return catalogue
     if all(e.id in {a.id for a in avant.etablissements} for e in catalogue.etablissements):
         return catalogue
@@ -137,15 +137,15 @@ async def preremplir_les_nouveaux(
     try:
         adresse = getattr(await get_organization_preferences(organization_id), "adresse_etablissement", None)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Organization's address unreadable, not copied into the new establishment: {erreur!r}")
+        logger.warning(f"[.mark] Organization's address unreadable, not copied into the new establishment: {type(erreur).__name__}")
     try:
         annonce = await lire_annonce_ouverture_strict(organization_id)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Organization's announcements unreadable, not copied into the new establishment: {erreur!r}")
+        logger.warning(f"[.mark] Organization's announcements unreadable, not copied into the new establishment: {type(erreur).__name__}")
     try:
         phrases = await lire_phrases_strict(organization_id)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Sentences unreadable, not copied into the new establishment: {erreur!r}")
+        logger.warning(f"[.mark] Sentences unreadable, not copied into the new establishment: {type(erreur).__name__}")
     return nouveaux_preremplis(avant, catalogue, adresse, annonce, phrases)
 
 

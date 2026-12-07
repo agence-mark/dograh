@@ -127,7 +127,7 @@ def variables_commune(run_configs: dict | None) -> tuple[str, ...]:
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
         logger.warning(
             f"[.mark] Town check variable names unreadable, default used "
-            f"({DEFAULT_VARIABLES_COMMUNE}): {erreur!r}"
+            f"({DEFAULT_VARIABLES_COMMUNE}): {type(erreur).__name__}"
         )
         return VARIABLES_PAR_DEFAUT
 
@@ -149,7 +149,7 @@ def sons_allumes(run_configs: dict | None, cle: str = "sons_communes") -> bool:
         )
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
         logger.warning(
-            f"[.mark] Sound switch « {cle} » unreadable, left on: {erreur!r}"
+            f"[.mark] Sound switch « {cle} » unreadable, left on: {type(erreur).__name__}"
         )
         return True
 
@@ -165,7 +165,7 @@ def voies_allumees(run_configs: dict | None) -> bool:
             {CLE_VOIES: (run_configs or {}).get(CLE_VOIES)}
         ).verification_voies
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.warning(f"[.mark] Street check switch unreadable, left on: {erreur!r}")
+        logger.warning(f"[.mark] Street check switch unreadable, left on: {type(erreur).__name__}")
         return True
 
 
@@ -176,7 +176,7 @@ def epellation_allumee(run_configs: dict | None) -> bool:
             {CLE_EPELLATION: (run_configs or {}).get(CLE_EPELLATION)}
         ).lecture_epellation
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.warning(f"[.mark] Spelling switch unreadable, left on: {erreur!r}")
+        logger.warning(f"[.mark] Spelling switch unreadable, left on: {type(erreur).__name__}")
         return True
 
 
@@ -191,7 +191,7 @@ def interrupteur_allume(run_configs: dict | None) -> bool:
             {CLE_INTERRUPTEUR: (run_configs or {}).get(CLE_INTERRUPTEUR)}
         ).verification_communes
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.warning(f"[.mark] Town check switch unreadable, left on: {erreur!r}")
+        logger.warning(f"[.mark] Town check switch unreadable, left on: {type(erreur).__name__}")
         return True
 
 
@@ -269,10 +269,10 @@ async def annoter_texte(
                         entree["provisoire"] = True
                     consigner(entree)
                 except Exception as erreur:  # noqa: BLE001
-                    logger.warning(f"[.mark] Town check not recorded: {erreur!r}")
+                    logger.warning(f"[.mark] Town check not recorded: {type(erreur).__name__}")
         return annote
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.warning(f"[.mark] Town check failed, message kept as is: {erreur!r}")
+        logger.warning(f"[.mark] Town check failed, message kept as is: {type(erreur).__name__}")
         return texte
 
 

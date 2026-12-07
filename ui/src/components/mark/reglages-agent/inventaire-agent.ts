@@ -75,7 +75,10 @@ export const INVENTAIRE_AGENT: Record<string, EntreeInventaire> = {
     commande_vente_en_plus: { theme: "modules", cas: ["commande-vente-en-plus"] },
     commande_notes_libres: { theme: "modules", cas: ["commande-notes-libres"] },
     commande_mentions_de_remise: { theme: "modules", cas: ["commande-mentions-remise"] },
+    commande_fois_avant_la_sortie: { theme: "modules", cas: ["commande-fois-sortie"] },
     commande_moities_prix: { theme: "modules", cas: ["commande-moities-prix"] },
+    reservation_fois_avant_la_sortie: { theme: "modules", cas: ["reservation-fois-sortie"] },
+    reservation_boucle_fois_avant_la_sortie: { theme: "modules", cas: ["reservation-boucle-fois-sortie"] },
     // Module Restauration, lot 24 (lot 13, M8): the tool guards, in « Engine interventions ».
     garde_arguments_controles: { theme: "interventions", cas: ["garde-arguments"] },
     garde_echec_repete: { theme: "interventions", cas: ["garde-echec-repete"] },

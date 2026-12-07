@@ -68,5 +68,5 @@ async def injecter_etiquettes_du_module(contexte: dict, run_configs: Mapping | N
             enrichi = poser(enrichi, valeurs or {}, frozenset(e.cle for e in module.etiquettes))
         return enrichi
     except Exception as erreur:  # noqa: BLE001 -- le décroché ne dépend jamais d'une étiquette
-        logger.warning(f"[.mark] Module labels not set, the call goes on without them ({type(erreur).__name__}): {erreur}")
+        logger.warning(f"[.mark] Module labels not set, the call goes on without them ({type(erreur).__name__})")
         return contexte

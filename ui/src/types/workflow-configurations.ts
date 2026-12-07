@@ -147,6 +147,9 @@ export const DEFAUTS_PIPECAT = {
     commande_vente_en_plus: true,
     commande_notes_libres: true,
     commande_mentions_de_remise: 1,
+    commande_fois_avant_la_sortie: 3,
+    reservation_fois_avant_la_sortie: 2,
+    reservation_boucle_fois_avant_la_sortie: 3,
     commande_moities_prix: 'plus_chere',
     // [.mark] Module Restauration, lot 24: the tool guards, OFF unless the Restaurant settings model (or a person) switches them on.
     garde_arguments_controles: false,
@@ -648,6 +651,9 @@ export type WorkflowConfigurations = WorkflowConfigurationBase & {
     commande_vente_en_plus: boolean;  // One offer of something more per order
     commande_notes_libres: boolean;  // Free note on an item
     commande_mentions_de_remise: number;  // Mentions of a discount per call
+    commande_fois_avant_la_sortie: number;  // Repeats in an order before offering a message
+    reservation_fois_avant_la_sortie: number;  // Misunderstandings in a reservation before offering a message
+    reservation_boucle_fois_avant_la_sortie: number;  // Repeats in a reservation before offering a message
     commande_moities_prix: 'plus_chere' | 'moyenne' | 'somme';  // Price of a half-and-half item
     garde_arguments_controles: boolean;  // [.mark] Tool guards (lot 24), off by default
     garde_echec_repete: boolean;

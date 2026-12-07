@@ -81,7 +81,7 @@ async def get_etablissements(user: UserModel = Depends(get_user_with_selected_or
     except BaseClientIndisponible as erreur:
         raise _base_injoignable(erreur) from None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Establishments unreadable for the screen: {erreur!r}")
+        logger.warning(f"[.mark] Establishments unreadable for the screen: {type(erreur).__name__}")
         raise HTTPException(
             status_code=500,
             detail=(
@@ -250,7 +250,7 @@ async def _catalogue_pour_ecrire(organization_id: int) -> CatalogueEtablissement
     except BaseClientIndisponible as erreur:
         raise _base_injoignable(erreur) from None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Establishments unreadable for a copy or a takeover: {erreur!r}")
+        logger.warning(f"[.mark] Establishments unreadable for a copy or a takeover: {type(erreur).__name__}")
         raise HTTPException(
             status_code=500,
             detail="The establishments saved for this organization cannot be read. Nothing was changed.",
@@ -313,7 +313,7 @@ async def copier_etablissement(
             finally:
                 await connexion.close()
     except Exception as erreur:  # noqa: BLE001 -- the fiche exists; what was not copied is said
-        logger.warning(f"[.mark] Appointment settings of fiche {request.source} not copied: {erreur!r}")
+        logger.warning(f"[.mark] Appointment settings of fiche {request.source} not copied: {type(erreur).__name__}")
         resultat.non_copie.append("reglages_rendez_vous")
     return resultat
 
@@ -353,7 +353,7 @@ async def reprise_des_fiches(
                 await connexion.close()
         except Exception as erreur:  # noqa: BLE001
             # Without the planner the takeover would leave the appointment settings behind: nothing is done.
-            logger.warning(f"[.mark] Planner unreadable for the takeover: {erreur!r}")
+            logger.warning(f"[.mark] Planner unreadable for the takeover: {type(erreur).__name__}")
             raise HTTPException(
                 status_code=503,
                 detail="The appointment settings in the client database cannot be read. Nothing was changed.",
@@ -576,7 +576,7 @@ async def get_phrases(user: UserModel = Depends(get_user_with_selected_organizat
     except BaseClientIndisponible as erreur:
         raise _base_injoignable(erreur) from None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Sentences unreadable for the screen: {erreur!r}")
+        logger.warning(f"[.mark] Sentences unreadable for the screen: {type(erreur).__name__}")
         raise HTTPException(
             status_code=500,
             detail="The sentences saved for this organization cannot be read. Nothing was changed; saving now would replace them.",

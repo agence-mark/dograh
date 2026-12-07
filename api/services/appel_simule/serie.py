@@ -244,7 +244,7 @@ async def suivre_le_renvoi(run_id: int, decision: str, fin: asyncio.Event) -> No
             if await renvoi_en_attente(run_id):
                 await donner_la_decision(run_id, decision == "accepte")
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[appel simulé] renvoi du run {run_id} : {erreur!r}")
+            logger.warning(f"[appel simulé] renvoi du run {run_id} : {type(erreur).__name__}")
         try:
             await asyncio.wait_for(fin.wait(), timeout=INTERVALLE_S)
         except asyncio.TimeoutError:
@@ -677,8 +677,8 @@ async def jouer_serie(organization_id: int, serie_id: str) -> None:
                     table,
                 )
             except Exception as erreur:  # noqa: BLE001
-                logger.error(
-                    f"[appel simulé] série {serie.id} : {erreur!r}", exc_info=True
+                logger.exception(
+                    f"[appel simulé] série {serie.id}"
                 )
                 appel.etat, appel.erreur = "echec", type(erreur).__name__
 
@@ -691,7 +691,7 @@ async def jouer_serie(organization_id: int, serie_id: str) -> None:
             serie.etat, serie.raison = "echec", "interrupted (worker stopped)"
         raise
     except Exception as erreur:  # noqa: BLE001
-        logger.error(f"[appel simulé] série {serie_id} : {erreur!r}", exc_info=True)
+        logger.exception(f"[appel simulé] série {serie_id}")
         if serie is not None:
             serie.etat = "echec"
             serie.raison = (

@@ -212,7 +212,7 @@ def ajouter_un_signalement_de_l_agent(contexte: Any, *, motif: str, categorie: s
         )
         return True
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[tri] signalement non écrit : {erreur!r}")
+        logger.warning(f"[tri] signalement non écrit : {type(erreur).__name__}")
         return False
 
 
@@ -239,7 +239,7 @@ def ajouter_une_alerte(
         )
         return True
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[tri] alerte non écrite : {erreur!r}")
+        logger.warning(f"[tri] alerte non écrite : {type(erreur).__name__}")
         return False
 
 
@@ -356,7 +356,7 @@ def lire_les_signalements(contexte: Any) -> list[dict]:
             )
         return lignes
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[tri] lecture des signalements en échec : {erreur!r}")
+        logger.warning(f"[tri] lecture des signalements en échec : {type(erreur).__name__}")
         return []
 
 
@@ -386,7 +386,7 @@ def lire_les_alertes(contexte: Any) -> list[dict]:
             )
         return lignes
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[tri] lecture des alertes en échec : {erreur!r}")
+        logger.warning(f"[tri] lecture des alertes en échec : {type(erreur).__name__}")
         return []
 
 

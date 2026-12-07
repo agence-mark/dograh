@@ -39,7 +39,7 @@ from api.services.apres_appel.modules import (
     ModuleEnEchec,
     ModuleSansObjet,
 )
-from api.services.apres_appel.notification import notifier
+from api.services.apres_appel.notification import notifier, texte_court_de_panne
 from api.services.site_mark.conversations import avis_entre_dans_la_base, est_du_widget
 from api.services.apres_appel.reglages import (
     CleManquante,
@@ -188,7 +188,7 @@ async def demarrer(run_id: int, enqueue=None) -> bool:
         await enqueue(NOM_TACHE, run_id, etapes, 1, _job_id=f"apres-appel-{run_id}")
         return True
     except Exception as erreur:  # noqa: BLE001
-        logger.error(f"[.mark] After-call of run {run_id} not started: {erreur!r}")
+        logger.error(f"[.mark] After-call of run {run_id} not started: {type(erreur).__name__}")
         return False
 
 
@@ -248,7 +248,7 @@ async def _traces_de_l_appel(ctx: ContexteModule, connexion, resultat: dict, blo
                 correctif="écriture reprise par l'après-appel",
             )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Traces of call {appel_id} not written: {erreur!r}")
+        logger.warning(f"[.mark] Traces of call {appel_id} not written: {type(erreur).__name__}")
 
 
 async def _avis_ecrit_chez_le_client(ctx: ContexteModule) -> None:
@@ -439,7 +439,7 @@ async def _synthese(ctx: ContexteModule, bloc: dict, analyse: dict) -> dict:
                 await connexion.close()
         except Exception as erreur:  # noqa: BLE001 -- the write step will write it later
             logger.warning(
-                f"[.mark] Summary of run {ctx.run.id} not written yet: {erreur!r}"
+                f"[.mark] Summary of run {ctx.run.id} not written yet: {type(erreur).__name__}"
             )
     return {"racine": racine, "detail": ctx.reglages.synthese.modele}
 
@@ -472,7 +472,7 @@ async def _mentions_des_noms(ctx: ContexteModule, connexion, appel_id, textes: l
         personnes = [p for p in (await lire_equipe(connexion)).personnes if p.actif]
         await ecrire_mentions(connexion, appel_id, mentions_des_noms(personnes, textes))
     except Exception as erreur:  # noqa: BLE001
-        logger.error(f"[.mark] Mentions of run {ctx.run.id} not written: {erreur!r}")
+        logger.error(f"[.mark] Mentions of run {ctx.run.id} not written: {type(erreur).__name__}")
 
 
 async def _noms_de_lequipe(ctx: ContexteModule) -> list[str]:
@@ -490,7 +490,7 @@ async def _noms_de_lequipe(ctx: ContexteModule) -> list[str]:
             (await lire_copie_complete(ctx.organization_id)).equipe
         )
     except Exception as erreur:  # noqa: BLE001 -- the summary goes on without the names
-        logger.warning(f"[.mark] Team names not given to the summary: {erreur!r}")
+        logger.warning(f"[.mark] Team names not given to the summary: {type(erreur).__name__}")
         return []
 
 
@@ -634,7 +634,7 @@ async def _mail(ctx: ContexteModule, bloc: dict) -> dict:
                     connexion, bloc["appel_id"], mentions_des_destinataires(destinataires)
                 )
             except Exception as erreur:  # noqa: BLE001 -- the mail left: never resend it
-                logger.error(f"[.mark] Recipient mentions of run {ctx.run.id} not written: {erreur!r}")
+                logger.error(f"[.mark] Recipient mentions of run {ctx.run.id} not written: {type(erreur).__name__}")
     finally:
         await connexion.close()
     return _mail_fait(adresses)
@@ -701,7 +701,7 @@ async def _module(nom: str, ctx: ContexteModule, bloc: dict) -> dict:
                 await connexion.close()
         except Exception as erreur:  # noqa: BLE001 -- the sending is done; its row is a trace
             logger.warning(
-                f"[.mark] Action row of module {nom} not written: {erreur!r}"
+                f"[.mark] Action row of module {nom} not written: {type(erreur).__name__}"
             )
     return {"detail": resultat.detail, "envois": resultat.envois}
 
@@ -862,7 +862,7 @@ async def _rappel_de_l_ecriture_perdue(ctx: ContexteModule, run, bloc: dict) -> 
             run.id, etape=ETAPE_CONNECTEURS, valeur={"rappel_cree": True, "rappel_demande_id": demande_id}
         )
     except Exception as erreur:  # noqa: BLE001 -- the alert goes out anyway; the cause is logged
-        logger.error(f"[.mark] Call-back for the lost write of run {run.id} not made: {erreur!r}")
+        logger.error(f"[.mark] Call-back for the lost write of run {run.id} not made: {type(erreur).__name__}")
 
 
 async def _reessayer(
@@ -883,7 +883,7 @@ async def _reessayer(
         )
     except Exception as erreur:  # noqa: BLE001
         logger.error(
-            f"[.mark] Retry of step {etape} of run {run_id} not queued: {erreur!r}"
+            f"[.mark] Retry of step {etape} of run {run_id} not queued: {type(erreur).__name__}"
         )
 
 
@@ -899,9 +899,12 @@ async def _signaler(
         f"Cause : {message}\n\n"
         f"Le détail et le bouton « Retry » sont dans la section « After the call » de la fenêtre du run.\n{lien}"
     )
+    # Q-N1 (P3 ter) : une panne de notre infrastructure part au restaurant (texte complet) ET à .mark (texte court, sans donnée du client)
     envoyes = await notifier(
-        organization_id, f"Après-appel en échec : {etape}, appel {run.id}", texte
+        organization_id, f"Après-appel en échec : {etape}, appel {run.id}", texte, portee="organisation"
     )
+    sujet_court, texte_court = texte_court_de_panne("apres_appel", organization_id)
+    envoyes += [a for a in await notifier(organization_id, sujet_court, texte_court, portee="mark") if a not in envoyes]
     # [.mark] Lot 9 : une action d'après-appel en échec définitif est un incident pour le portail
     # (si la base du client répond ; sinon, il n'y a nulle part où l'écrire).
     try:
@@ -920,7 +923,7 @@ async def _signaler(
         finally:
             await connexion.close()
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Incident of step {etape} (run {run.id}) not written: {erreur!r}")
+        logger.warning(f"[.mark] Incident of step {etape} (run {run.id}) not written: {type(erreur).__name__}")
     await db_client.fusionner_apres_appel(
         run.id, etape=etape, valeur={"notifie_a": envoyes, "notifie_le": _maintenant()}
     )
@@ -953,7 +956,7 @@ async def tache_apres_appel(
     try:
         await executer(run_id, etapes, tentative)
     except Exception as erreur:
-        logger.error(f"[.mark] After-call of run {run_id} interrupted: {erreur!r}")
+        logger.error(f"[.mark] After-call of run {run_id} interrupted: {type(erreur).__name__}")
         raise
 
 

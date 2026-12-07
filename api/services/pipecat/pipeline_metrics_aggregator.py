@@ -100,7 +100,7 @@ class PipelineMetricsAggregator(FrameProcessor):
                 ),
             )
         except Exception as erreur:  # noqa: BLE001 -- un compte ne coûte jamais l'appel
-            logger.warning(f"[cout] jetons non versés ({processor}) : {erreur!r}")
+            logger.warning(f"[cout] jetons non versés ({processor}) : {type(erreur).__name__}")
 
     async def _handle_llm_usage_metrics(self, data: LLMUsageMetricsData):
         self._ajouter_llm(f"{data.processor}|||{data.model}", data.value)

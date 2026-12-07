@@ -73,7 +73,7 @@ class EcouteDeLAppelant:
             self._tache = asyncio.get_running_loop().create_task(self._lire(texte))
             return True
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[securite] écoute non lancée : {erreur!r}")
+            logger.warning(f"[securite] écoute non lancée : {type(erreur).__name__}")
             return False
 
     async def _lire(self, texte: str) -> None:
@@ -142,7 +142,7 @@ def de_l_appel(moteur: Any) -> EcouteDeLAppelant | None:
         moteur._ecoute_securite = ecoute
         return ecoute
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[securite] écoute non montée : {erreur!r}")
+        logger.warning(f"[securite] écoute non montée : {type(erreur).__name__}")
         return None
 
 
@@ -171,7 +171,7 @@ def contexte_avec_le_rappel(moteur: Any, context: Any) -> Any | None:
 
         return LLMContext(messages=nouveaux, tools=context.tools, tool_choice=context.tool_choice)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[securite] rappel non posé : {erreur!r}")
+        logger.warning(f"[securite] rappel non posé : {type(erreur).__name__}")
         return None
 
 

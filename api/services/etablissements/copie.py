@@ -144,7 +144,7 @@ async def lire_source(
                 return await _objets_injoignables(miroir, organization_id)
     except Exception as erreur:  # noqa: BLE001 -- the mirror takes over, the call goes on
         logger.warning(
-            f"[.mark] Client database of organization {organization_id} not read, mirror used: {erreur!r}"
+            f"[.mark] Client database of organization {organization_id} not read, mirror used: {type(erreur).__name__}"
         )
         if nom:
             return await _objets_injoignables(miroir, organization_id)
@@ -183,7 +183,7 @@ async def publier_copie(
     except Exception as erreur:  # noqa: BLE001
         logger.warning(
             f"[.mark] Copy of the establishments of organization {organization_id} not written "
-            f"(rebuilt at the next call): {erreur!r}"
+            f"(rebuilt at the next call): {type(erreur).__name__}"
         )
         return False
 
@@ -210,7 +210,7 @@ async def lire_copie_complete(organization_id: int | None) -> CopieOrganisation:
     except Exception as erreur:  # noqa: BLE001 -- the source takes over
         logger.warning(
             f"[.mark] Copy of the establishments of organization {organization_id} unreadable, "
-            f"source read instead: {erreur!r}"
+            f"source read instead: {type(erreur).__name__}"
         )
     copie = await lire_source(organization_id, delai_s=DELAI_DECROCHE_S)
     if copie.repli:
@@ -235,7 +235,7 @@ async def _refaire_depuis_la_base(organization_id: int) -> None:
             await publier_copie(organization_id, copie)
     except Exception as erreur:  # noqa: BLE001
         logger.warning(
-            f"[.mark] Background rebuild of the copy of organization {organization_id} failed: {erreur!r}"
+            f"[.mark] Background rebuild of the copy of organization {organization_id} failed: {type(erreur).__name__}"
         )
 
 
@@ -250,7 +250,7 @@ def _objets_du_document(document: dict) -> dict:
             "objets_noms": noms,
         }
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Objects of the copy unreadable, left as written: {erreur!r}")
+        logger.warning(f"[.mark] Objects of the copy unreadable, left as written: {type(erreur).__name__}")
         return {"objets": [], "objets_etat": "injoignable", "objets_noms": noms}
 
 
@@ -259,7 +259,7 @@ def _equipe(brut) -> Equipe:
     try:
         return Equipe.model_validate(brut or {})
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Team of the copy unreadable, none used: {erreur!r}")
+        logger.warning(f"[.mark] Team of the copy unreadable, none used: {type(erreur).__name__}")
         return Equipe()
 
 

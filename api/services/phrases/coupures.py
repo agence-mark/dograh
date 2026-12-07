@@ -151,7 +151,7 @@ class RegistreDesCoupures:
             self._dites.append(Entree(texte, tuple(mots or ()), parole, bool(historique)))
             del self._dites[:-MAX_PHRASES]
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[coupures] phrase non notée : {erreur!r}")
+            logger.warning(f"[coupures] phrase non notée : {type(erreur).__name__}")
 
     def marquer_compte_rendu(self, parole: Any) -> None:
         """Cette lecture est citée par la ligne « L'appelant a entendu » d'un résultat d'outil."""
@@ -357,7 +357,7 @@ def reecrire_les_coupures(params: Any, registre: RegistreDesCoupures | None) -> 
                 params[cle] = reecrire_les_messages(params[cle], par_texte)
         return params
     except Exception as erreur:  # noqa: BLE001 -- dans le doute, la requête part comme avant
-        logger.warning(f"[coupures] phrases coupées non réécrites : {erreur!r}")
+        logger.warning(f"[coupures] phrases coupées non réécrites : {type(erreur).__name__}")
         return params
 
 
@@ -388,5 +388,5 @@ def brancher_les_coupures(engine: Any, llm: Any) -> bool:
         setattr(llm, _MARQUE, True)
         return True
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[coupures] réécriture non branchée : {erreur!r}")
+        logger.warning(f"[coupures] réécriture non branchée : {type(erreur).__name__}")
         return False

@@ -80,11 +80,11 @@ def brancher_signaler_un_probleme(moteur: Any, agent: Any, noeud: Any) -> Functi
                     etape=getattr(noeud_en_cours, "name", None),
                 )
             except Exception as erreur:  # noqa: BLE001
-                logger.warning(f"[signalement] non écrit : {erreur!r}")
+                logger.warning(f"[signalement] non écrit : {type(erreur).__name__}")
             await params.result_callback(RESULTAT, properties=proprietes(params))
 
         agent.llm.register_function(NOM_OUTIL, agent.bind_tool(moteur, signaler))
         return schema_de_l_outil()
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[signalement] outil non branché : {erreur!r}")
+        logger.warning(f"[signalement] outil non branché : {type(erreur).__name__}")
         return None

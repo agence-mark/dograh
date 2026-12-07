@@ -126,7 +126,7 @@ def action_de_l_etape(actions: frozenset, etape_du_fond: bool, moteur: Any = Non
             if len(qui_doivent) == 1 and len(actions) > 1:
                 return qui_doivent[0]
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[declenchement] actions d'écriture illisibles : {erreur!r}")
+            logger.warning(f"[declenchement] actions d'écriture illisibles : {type(erreur).__name__}")
     if len(actions) == 1:
         return next(iter(actions))
     return None
@@ -174,7 +174,7 @@ def empreinte(moteur: Any, noeud: Any) -> str:
         ]
         return json.dumps(valeurs, ensure_ascii=False, sort_keys=True, default=str)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[declenchement] empreinte illisible : {erreur!r}")
+        logger.warning(f"[declenchement] empreinte illisible : {type(erreur).__name__}")
         return "?"
 
 
@@ -191,7 +191,7 @@ def dernier_travail_de_l_etape_en_echec(moteur: Any, etape: str | None) -> bool:
         de_l_etape = [e for e in travaux if isinstance(e, dict) and e.get(CLE_ETAPE) == etape]
         return bool(de_l_etape) and de_l_etape[-1].get("statut") in STATUTS_D_ECHEC
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[declenchement] travaux illisibles : {erreur!r}")
+        logger.warning(f"[declenchement] travaux illisibles : {type(erreur).__name__}")
         return False
 
 
@@ -213,7 +213,7 @@ def noter_le_declenchement(moteur: Any, noeud: Any, outil: str) -> None:
     try:
         _fait(moteur).add((getattr(noeud, "id", None), _normaliser(outil), empreinte(moteur, noeud)))
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[declenchement] appel non noté : {erreur!r}")
+        logger.warning(f"[declenchement] appel non noté : {type(erreur).__name__}")
 
 
 def noter_l_appel(moteur: Any, agent: Any, nom_outil: str) -> None:
@@ -225,7 +225,7 @@ def noter_l_appel(moteur: Any, agent: Any, nom_outil: str) -> None:
             return
         noter_le_declenchement(moteur, noeud, nom_outil)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[declenchement] appel non noté : {erreur!r}")
+        logger.warning(f"[declenchement] appel non noté : {type(erreur).__name__}")
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -301,7 +301,7 @@ class Declencheur:
             # Lot 11 (F-14) : l'attente du greffier, seulement quand il ne manque plus qu'un champ.
             return await garde_du_noeud_apres_les_notes(self.moteur, self.noeud, dernier_seulement=True) is None
         except Exception as erreur:  # noqa: BLE001 -- dans le doute, rien n'est armé
-            logger.warning(f"[declenchement] conditions illisibles : {erreur!r}")
+            logger.warning(f"[declenchement] conditions illisibles : {type(erreur).__name__}")
             return False
 
     # -- relance ----------------------------------------------------------------------------------
@@ -318,7 +318,7 @@ class Declencheur:
             logger.info(f"[declenchement] réplique sans appel retenue : relance avec {self.outil} obligatoire")
             return Retenue(RAISON_RELANCE, self.outil, "", outil=self.outil)
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[declenchement] réplique non contrôlée : {erreur!r}")
+            logger.warning(f"[declenchement] réplique non contrôlée : {type(erreur).__name__}")
             return None
 
     # -- obligatoire et automatique, avant le tour ---------------------------------------------------
@@ -386,7 +386,7 @@ class Declencheur:
             logger.info(f"[declenchement] travail lancé par le code : {resultat}")
             return True
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[declenchement] lancement automatique en échec : {erreur!r}")
+            logger.warning(f"[declenchement] lancement automatique en échec : {type(erreur).__name__}")
             return False
 
 
@@ -453,7 +453,7 @@ def _brancher_les_tours(llm: Any) -> bool:
                 remettre = await declencheur.avant_le_tour(context)
                 notice, declencheur.notice_du_tour = getattr(declencheur, "notice_du_tour", None), None
             except Exception as erreur:  # noqa: BLE001 -- jamais à la place du tour
-                logger.warning(f"[declenchement] tour non préparé : {erreur!r}")
+                logger.warning(f"[declenchement] tour non préparé : {type(erreur).__name__}")
         jeton = notice_en_cours.set(notice)
         try:
             return await obtenir(context)
@@ -463,7 +463,7 @@ def _brancher_les_tours(llm: Any) -> bool:
                 try:
                     remettre()
                 except Exception as erreur:  # noqa: BLE001
-                    logger.warning(f"[declenchement] choix d'outil non remis : {erreur!r}")
+                    logger.warning(f"[declenchement] choix d'outil non remis : {type(erreur).__name__}")
 
     construire = getattr(llm, "build_chat_completion_params", None)
     if construire is not None:
@@ -478,7 +478,7 @@ def _brancher_les_tours(llm: Any) -> bool:
                     cle = "messages" if "messages" in params else "input"
                     params[cle] = inserer_l_etat(list(params[cle]), notice)
                 except Exception as erreur:  # noqa: BLE001
-                    logger.error(f"[declenchement] notice non montrée : {erreur!r}")
+                    logger.error(f"[declenchement] notice non montrée : {type(erreur).__name__}")
             return params
 
         llm.build_chat_completion_params = build_chat_completion_params
@@ -513,5 +513,5 @@ def brancher_le_declenchement(moteur: Any, agent: Any, noeud: Any, outil: str | 
             _brancher_les_tours(llm)
         return position
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[declenchement] déclenchement non branché : {erreur!r}")
+        logger.warning(f"[declenchement] déclenchement non branché : {type(erreur).__name__}")
         return LIBRE

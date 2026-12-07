@@ -16,6 +16,8 @@ export interface ModuleAgent {
     interrupteur: string | null;
     /** Its other keys, shown only with the switch on (E8, as in the theme they came from). */
     reglages: string[];
+    /** With no switch: how it switches on, shown in place of the switch (its own words, never in the common theme). */
+    allumage?: Texte;
 }
 
 export const MODULES_AGENT: ModuleAgent[] = [
@@ -55,6 +57,7 @@ export const MODULES_AGENT: ModuleAgent[] = [
             "commande_vente_en_plus",
             "commande_notes_libres",
             "commande_mentions_de_remise",
+            "commande_fois_avant_la_sortie",
             "commande_moities_prix",
         ],
     },
@@ -71,7 +74,24 @@ export const MODULES_AGENT: ModuleAgent[] = [
         interrupteur: "verification_appelant",
         reglages: [],
     },
-    { code: "planificateur", titre: { en: "Appointment planner", fr: "Planificateur de rendez-vous" }, interrupteur: null, reglages: [] },
+    { code: "planificateur", titre: { en: "Appointment planner", fr: "Planificateur de rendez-vous" }, interrupteur: null,
+        reglages: [],
+        allumage: {
+            en: "Switched on by its tools: on as soon as a published step carries one of them (Tools, connector « Planner »). Its settings: organization settings, theme « Appointments ».",
+            fr: "Allumé par ses outils : dès qu'une étape publiée en porte un (Outils, connecteur « Planificateur »). Ses réglages : paramètres de l'organisation, thème « Rendez-vous ».",
+        },
+    },
+    // [.mark] Module Restauration, lot 7b (M6) : dernier du registre ; ses deux seuils de sortie de la réservation (celui de la commande est au module « commande »).
+    {
+        code: "restauration",
+        titre: { en: "Restaurant", fr: "Restauration" },
+        interrupteur: null,
+        reglages: ["reservation_fois_avant_la_sortie", "reservation_boucle_fois_avant_la_sortie"],
+        allumage: {
+            en: "Switched on by its tools: on as soon as a published step carries one of the order, reservation or service tools. Its settings below apply to this agent.",
+            fr: "Allumé par ses outils : dès qu'une étape publiée porte un outil de commande, de réservation ou de service. Ses réglages ci-dessous valent pour cet agent.",
+        },
+    },
 ];
 
 /** Every agent key the modules own, in order. */

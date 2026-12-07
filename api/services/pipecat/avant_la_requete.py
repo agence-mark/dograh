@@ -85,7 +85,7 @@ async def preparer_la_requete(moteur: Any, llm: Any, trame: LLMContextFrame) -> 
     except asyncio.CancelledError:
         raise
     except Exception as erreur:  # noqa: BLE001 -- jamais à la place du tour
-        logger.warning(f"[passage] option 2 ou arbitre en échec : {erreur!r}")
+        logger.warning(f"[passage] option 2 ou arbitre en échec : {type(erreur).__name__}")
     return await preparer_la_forme(moteur, llm, trame)
 
 
@@ -104,7 +104,7 @@ async def preparer_la_forme(moteur: Any, llm: Any, trame: LLMContextFrame) -> LL
 
         la_lecture_est_vue(getattr(moteur, "_gathered_context", None))
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[parole] lecture vue non notée : {erreur!r}")
+        logger.warning(f"[parole] lecture vue non notée : {type(erreur).__name__}")
     # figeage-v12 (D4) : l'état de la fiche, calculé APRÈS les passages ci-dessus (l'étape d'arrivée écrit pour la sienne), rangé
     # dans l'instruction système quand la case de l'agent est allumée.
     try:
@@ -113,7 +113,7 @@ async def preparer_la_forme(moteur: Any, llm: Any, trame: LLMContextFrame) -> LL
 
             fiche_dans_le_systeme.placer_la_fiche(moteur, llm, list(trame.context.get_messages()))
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fiche] état non rangé dans le système : {erreur!r}")
+        logger.warning(f"[fiche] état non rangé dans le système : {type(erreur).__name__}")
     # Agent fiable (17/11) : l'état que tiennent les connecteurs des outils de CETTE requête (ce qui est pris, ce qui manque ensuite), rangé en
     # dernier dans l'instruction système ; aucun outil d'un connecteur à état : rien n'est touché.
     try:
@@ -122,7 +122,7 @@ async def preparer_la_forme(moteur: Any, llm: Any, trame: LLMContextFrame) -> LL
 
             etat_des_connecteurs.placer_l_etat(moteur, llm, trame.context.tools)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[etat] état des connecteurs non rangé : {erreur!r}")
+        logger.warning(f"[etat] état des connecteurs non rangé : {type(erreur).__name__}")
     # agent-facon-tala (C1) : la case « reconnaître un outil écrit en texte » de l'agent actif, posée sur son cerveau.
     try:
         if getattr(moteur.active_agent, "llm", None) is llm:
@@ -130,7 +130,7 @@ async def preparer_la_forme(moteur: Any, llm: Any, trame: LLMContextFrame) -> LL
 
             poser_la_case_outil_ecrit(moteur, llm)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[cerveau] case « outil écrit » non posée : {erreur!r}")
+        logger.warning(f"[cerveau] case « outil écrit » non posée : {type(erreur).__name__}")
     copie = passage.contexte_avec_la_notice(moteur, trame.context)
     # [.mark] U3 quinquies, couche 3 : lit la parole de la personne en parallèle, pose le rappel du résultat d'avant (jamais attendu).
     from api.services.securite import ecoute as ecoute_securite
@@ -178,14 +178,14 @@ def phrase_si_les_cases_sont_illisibles(moteur: Any, llm: Any = None) -> str:
         if isinstance(suite, str) and suite.strip():
             return suite.strip()
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[cases] suite réglée non lue : {erreur!r}")
+        logger.warning(f"[cases] suite réglée non lue : {type(erreur).__name__}")
     return phrase_de_repli_reglee(llm)
 
 
 def requete_retenue(moteur: Any, erreur: Exception, llm: Any = None) -> str:
     """Lot 7a (ligne 124) : la requête d'un tour ou d'une ouverture n'est pas partie parce que les cases sont illisibles (D52) : UNE fonction pour les deux endroits (``AvantLaRequete`` au tour,
     ``AgentRuntime.run_llm`` à l'ouverture). Une ligne au journal, et rend la phrase du repli du code (P8). ⛔ Ne lève jamais (``phrase_si_les_cases_sont_illisibles``)."""
-    logger.error(f"[cases] requête retenue : {erreur}")
+    logger.error(f"[cases] requête retenue : {type(erreur).__name__}")
     return phrase_si_les_cases_sont_illisibles(moteur, llm)
 
 
@@ -224,7 +224,7 @@ class AvantLaRequete(FrameProcessor):
                 await self.push_frame(TTSSpeakFrame(text=requete_retenue(self._moteur, erreur, self._llm)), FrameDirection.DOWNSTREAM)
                 return
             except Exception as erreur:  # noqa: BLE001
-                logger.warning(f"[passage] requête non préparée : {erreur!r}")
+                logger.warning(f"[passage] requête non préparée : {type(erreur).__name__}")
         await self.push_frame(frame, direction)
 
 
@@ -288,11 +288,11 @@ def autour_du_cerveau(moteur: Any, agent: Any, outils: list | None = None) -> tu
             # lot 6 : la même forme pour une requête lancée directement au cerveau (``AgentRuntime.run_llm``)
             agent.preparer_la_forme = lambda trame: _forme_de_l_ouverture(moteur, llm, trame)
         except (AttributeError, TypeError) as erreur:  # un agent sans attribut libre garde l'ancien chemin
-            logger.info(f"[passage] forme de l'ouverture non posée sur l'agent (ancien chemin gardé) : {erreur!r}")
+            logger.info(f"[passage] forme de l'ouverture non posée sur l'agent (ancien chemin gardé) : {type(erreur).__name__}")
         return (
             AvantLaRequete(moteur, llm, FrameDirection.DOWNSTREAM, name=f"{nom}::AvantLaRequete"),
             AvantLaRequete(moteur, llm, FrameDirection.UPSTREAM, name=f"{nom}::AvantLaRequeteMontante"),
         )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[passage] processeurs autour du cerveau non posés : {erreur!r}")
+        logger.warning(f"[passage] processeurs autour du cerveau non posés : {type(erreur).__name__}")
         return None, None

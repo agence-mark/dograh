@@ -1038,13 +1038,15 @@ async def envoi_actif(connexion: asyncpg.Connection, etablissement_id: int, type
     return None if r is None else dict(r)
 
 
-async def le_ticket(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID) -> dict | None:
-    """Le ticket de CETTE commande de CET établissement ; ``None`` sinon."""
+async def le_ticket(connexion: asyncpg.Connection, etablissement_id: int, numero: str | uuid.UUID, *, verrouiller: bool = False) -> dict | None:
+    """Le ticket de CETTE commande de CET établissement ; ``None`` sinon. ``verrouiller`` (R-EV2) : ``FOR UPDATE``, à appeler dans une transaction : la ligne reste prise
+    jusqu'à son ``marquer_le_ticket``. Un ``FOR UPDATE`` qui ATTEND, jamais ``SKIP LOCKED`` : sauter la ligne rendrait « introuvable » à une demande dont le ticket a
+    été offert (``jobReady``) alors que la réponse de la première peut se perdre ; attendre donne le ticket, marqué « DOUBLE POSSIBLE » (la cuisine vérifie)."""
     try:
         n = uuid.UUID(str(numero))
     except ValueError:
         return None
-    r = await connexion.fetchrow("SELECT numero, statut, liberer_le, programmee, tentatives FROM mark.resto_ticket WHERE numero = $1 AND site_id = $2", n, etablissement_id)
+    r = await connexion.fetchrow("SELECT numero, statut, liberer_le, programmee, tentatives FROM mark.resto_ticket WHERE numero = $1 AND site_id = $2" + (" FOR UPDATE" if verrouiller else ""), n, etablissement_id)
     return None if r is None else {**dict(r), "numero": str(r["numero"])}
 
 

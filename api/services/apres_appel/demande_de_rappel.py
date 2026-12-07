@@ -137,7 +137,7 @@ def creer_gestionnaire(engine: Any, outil: Any):
         try:
             resultat = traiter(engine, outil, dict(params.arguments or {}))
         except Exception as erreur:  # noqa: BLE001 -- une demande ratée ne coûte jamais l'appel
-            logger.error(f"[rappel] {ACTION} a échoué : {erreur!r}")
+            logger.error(f"[rappel] {ACTION} a échoué : {type(erreur).__name__}")
             resultat = {"statut": "erreur"}
         await params.result_callback(resultat)
 

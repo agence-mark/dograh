@@ -806,7 +806,9 @@ async def test_rattrapage_cree_chaque_demande_une_seule_fois(base_v5, monkeypatc
         "erreurs": [],
     }
     assert second["demandes_creees"] == 0 and second["deja_connus"] == 2
-    assert alertes.await_count == 1 and "+33612345678" in alertes.await_args.args[2]
+    # Q-N1 (99-a-valider ; note du 04/12 § 2a) : les appels perdus partent au restaurant (les numéros) ET à .mark (texte court, sans numéro) : deux envois, plus un seul.
+    assert alertes.await_count == 2 and [c.kwargs["portee"] for c in alertes.await_args_list] == ["organisation", "mark"]
+    assert "+33612345678" in alertes.await_args_list[0].args[2] and "+33612345678" not in alertes.await_args_list[1].args[2]
     assert all(
         r["methode"] == "GET" for r in faux.recus
     )  # reads the call log, writes nothing at Twilio
@@ -856,8 +858,9 @@ async def test_rattrapage_sans_base_n_alerte_qu_une_fois_par_appel(monkeypatch):
         await rattrapage.rattraper(1)
         await rattrapage.rattraper(1)
         await rattrapage.rattraper(2)  # another organization: its own marks
-    assert alertes.await_count == 2
-    assert [c.args[0] for c in alertes.await_args_list] == [1, 2]
+    # Q-N1 : deux envois par organisation (restaurant, puis .mark en texte court)
+    assert alertes.await_count == 4
+    assert [(c.args[0], c.kwargs["portee"]) for c in alertes.await_args_list] == [(1, "organisation"), (1, "mark"), (2, "organisation"), (2, "mark")]
 
 
 def test_les_defauts_de_l_ecran_sont_ceux_du_serveur():

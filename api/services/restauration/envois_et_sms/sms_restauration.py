@@ -78,7 +78,7 @@ async def envoyer_un_sms(organization_id: int, destinataire: str, modele: str, f
     try:
         await sms.envoyer(*identifiants[:2], identifiants[2], numero, texte)
     except sms.EchecTwilio as erreur:
-        logger.warning(f"[.mark] Restaurant SMS not sent: {erreur}")
+        logger.warning(f"[.mark] Restaurant SMS not sent: {type(erreur).__name__}")
         await oublier_une_fois(cle)  # rien n'est parti : une reprise pourra le renvoyer
         return Envoi.PANNE
     except asyncio.CancelledError:  # D2-37 : coupé au délai ou à l'annulation : rien n'est parti, la clé est rendue (sinon plus jamais renvoyé)

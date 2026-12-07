@@ -110,7 +110,7 @@ def _noter(moteur: Any, nom: str, categorie: Any, arguments: Any, *, joue: bool 
             }
         )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[rejeu] outil simulé non noté : {erreur!r}")
+        logger.warning(f"[rejeu] outil simulé non noté : {type(erreur).__name__}")
 
 
 def _borne(arguments: Any) -> Any:
@@ -156,5 +156,5 @@ def simuler_si_rejeu(
 
         return simule
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[rejeu] simulation non posée pour {nom} : {erreur!r}")
+        logger.warning(f"[rejeu] simulation non posée pour {nom} : {type(erreur).__name__}")
         return gestionnaire

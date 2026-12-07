@@ -63,5 +63,5 @@ async def verdict_du_run(run) -> dict | None:
         )
         return {**verdict, "le": datetime.now(UTC).isoformat()}
     except Exception as erreur:  # noqa: BLE001 -- QD8: never costs the after-call
-        logger.warning(f"[.mark] Record of run {getattr(run, 'id', '?')} not checked: {erreur!r}")
+        logger.warning(f"[.mark] Record of run {getattr(run, 'id', '?')} not checked: {type(erreur).__name__}")
         return {"statut": NON_CONTROLE, "problemes": []}

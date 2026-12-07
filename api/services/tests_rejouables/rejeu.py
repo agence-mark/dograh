@@ -202,7 +202,7 @@ async def _un_essai(
         reussi, detail = evaluer(test.critere, obs)
         return Essai(numero, reussi, detail, obs.en_json(), run_id=run_id)
     except Exception as e:  # noqa: BLE001 -- un essai en erreur compte comme raté, avec sa cause
-        logger.warning(f"[tests-rejouables] essai {numero} de {test.nom} en erreur : {e!r}")
+        logger.warning(f"[tests-rejouables] essai {numero} de {test.nom} en erreur : {type(e).__name__}")
         return Essai(numero, False, "essai en erreur", erreur=f"{type(e).__name__}: {e}", run_id=run_id)
     finally:
         if run_id is not None:

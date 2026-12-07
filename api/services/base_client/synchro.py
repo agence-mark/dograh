@@ -137,7 +137,7 @@ async def _resynchroniser(organization_id: int) -> str:
             )
         except BaseClientIndisponible as erreur:
             logger.error(
-                f"[.mark] Resync of organization {organization_id}: {erreur}; the copy is kept"
+                f"[.mark] Resync of organization {organization_id}: {type(erreur).__name__}; the copy is kept"
             )
             return "indisponible"
         nouveau = {
@@ -167,7 +167,7 @@ async def _resynchroniser(organization_id: int) -> str:
         return "corrigee"
     except Exception as erreur:  # noqa: BLE001
         logger.error(
-            f"[.mark] Resync of organization {organization_id} failed: {erreur!r}"
+            f"[.mark] Resync of organization {organization_id} failed: {type(erreur).__name__}"
         )
         return "indisponible"
 
@@ -194,7 +194,7 @@ async def tic_de_synchro(ctx=None) -> dict[int, str]:
     try:
         await ECOUTE.actualiser()
     except Exception as erreur:  # noqa: BLE001 -- the resync below still runs
-        logger.error(f"[.mark] Listening to the client databases failed: {erreur!r}")
+        logger.error(f"[.mark] Listening to the client databases failed: {type(erreur).__name__}")
     return await resynchroniser_tout(ctx)
 
 
@@ -232,7 +232,7 @@ class Ecoute:
                 connexion = await ecouter(nom, CANAL, rappel)
             except BaseClientIndisponible as erreur:
                 logger.warning(
-                    f"[.mark] Not listening to organization {organization_id}: {erreur}"
+                    f"[.mark] Not listening to organization {organization_id}: {type(erreur).__name__}"
                 )
                 continue
             self._connexions[organization_id] = connexion

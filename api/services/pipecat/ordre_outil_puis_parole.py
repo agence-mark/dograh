@@ -98,7 +98,7 @@ def remettre_la_parole_apres_l_outil(messages: list) -> list:
             i = fin + 2
         return sortie
     except Exception as erreur:  # noqa: BLE001 -- dans le doute, la requête part comme avant
-        logger.warning(f"[ordre] ordre des messages non corrigé : {erreur!r}")
+        logger.warning(f"[ordre] ordre des messages non corrigé : {type(erreur).__name__}")
         return messages
 
 

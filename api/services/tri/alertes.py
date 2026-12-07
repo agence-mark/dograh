@@ -51,7 +51,7 @@ def alerter(moteur: Any, type_d_alerte: str, *, detail: str | None = None, deja_
             plus["etape"] = getattr(getattr(agent, "current_node", None), "name", None)
         return donnees.ajouter_une_alerte(contexte, type_d_alerte, detail=detail, deja_notifiee=deja_notifiee, **plus)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[alertes] alerte non écrite : {erreur!r}")
+        logger.warning(f"[alertes] alerte non écrite : {type(erreur).__name__}")
         return False
 
 
@@ -72,7 +72,7 @@ def alerter_un_fait(moteur: Any, motif_id: str, *, outil: str | None = None, eta
                 etape=etape,
             )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[alertes] fait non alerté : {erreur!r}")
+        logger.warning(f"[alertes] fait non alerté : {type(erreur).__name__}")
 
 
 def alerter_la_fin_en_erreur(moteur: Any, raison: str) -> None:
@@ -86,7 +86,7 @@ def alerter_la_fin_en_erreur(moteur: Any, raison: str) -> None:
         if raison in (EndTaskReason.PIPELINE_ERROR.value, EndTaskReason.UNEXPECTED_ERROR.value):
             alerter(moteur, donnees.ALERTE_APPEL_EN_ERREUR, detail=raison)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[alertes] fin en erreur non alertée : {erreur!r}")
+        logger.warning(f"[alertes] fin en erreur non alertée : {type(erreur).__name__}")
 
 
 def mail_allume(moteur: Any) -> bool:
@@ -138,12 +138,12 @@ async def envoyer_le_mail_de_l_appel(moteur: Any, run_id: Any, organization_id: 
         from api.services.apres_appel.notification import notifier
 
         sujet, texte = composer_le_mail(run_id, a_dire)
-        destinataires = await notifier(organization_id, sujet, texte)
+        destinataires = await notifier(organization_id, sujet, texte, portee="organisation")  # Q-N1 (P3 ter) : le courriel des alertes d'appel porte le détail de l'appel, au restaurant seul
         etat = "envoye" if destinataires else "non_envoye"
         contexte[donnees.CLE_ALERTES_MAIL] = {"etat": etat, "nombre": len(a_dire), "destinataires": len(destinataires)}
         if not destinataires:
             logger.error(f"[alertes] pas de mail pour l'appel {run_id} (aucun serveur ou adresse) : les alertes restent dans la page")
         return etat
     except Exception as erreur:  # noqa: BLE001
-        logger.error(f"[alertes] mail de l'appel {run_id} en échec : {erreur!r}")
+        logger.error(f"[alertes] mail de l'appel {run_id} en échec : {type(erreur).__name__}")
         return None

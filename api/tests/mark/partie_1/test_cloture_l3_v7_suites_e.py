@@ -14,7 +14,11 @@ Vraie base, vraie porte, transfert par l'outil (le gestionnaire du moteur).
 
 from __future__ import annotations
 
-from api.services.actions_communes.transfert import CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE, CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT
+from api.services.restauration.consignes_des_appels import TEXTES as TEXTES_DU_METIER
+from api.services.actions_communes import consignes_du_metier as C
+
+CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE = TEXTES_DU_METIER[C.ECHEC_TRANSFERT_GRAND_GROUPE]  # R-EV5 : le texte vit au module restauration, inchangé
+CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT = TEXTES_DU_METIER[C.ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT]
 from api.services.apres_appel.rappels import CLE_RAPPEL
 from api.tests.mark.partie_1.test_cloture_l3_v7_grands_groupes import (
     QUATORZE, _allumer_le_passage_par_une_personne, _essai, _grande_salle, _jusqu_a_la_reservation,

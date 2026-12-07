@@ -334,7 +334,7 @@ def valeurs_et_places(texte: object) -> tuple[list[tuple[int, int, str, str]], l
     while i < len(w):
         if _est_nombre(w[i]) and w[i] != "virgule":
             j = i
-            while j + 1 < len(w) and (_est_nombre(w[j + 1]) or (w[j + 1] == "et" and j + 2 < len(w) and _est_nombre(w[j + 2]))):
+            while j + 1 < len(w) and (_est_nombre(w[j + 1]) or (w[j + 1] == "et" and j + 2 < len(w) and w[j] in DIZAINES and w[j + 2] in ("un", "une", "onze"))):  # P2 (audit 22) : « et » ne colle que « vingt et un » ; « 8 et 10 » = deux valeurs
                 j += 1
             k, argent = j, False
             while k + 1 < len(w) and w[k + 1] in ARGENT:

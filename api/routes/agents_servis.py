@@ -41,7 +41,7 @@ async def _rattaches(organization_id: int) -> set[int]:
         connexion = await connecter(nom)
     except BaseClientIndisponible as erreur:
         logger.warning(
-            f"[.mark] Attached agents of organization {organization_id} not read: {erreur}"
+            f"[.mark] Attached agents of organization {organization_id} not read: {type(erreur).__name__}"
         )
         return set()
     try:

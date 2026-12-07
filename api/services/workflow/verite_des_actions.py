@@ -106,7 +106,7 @@ def dates_dans(texte: Any) -> set[Date]:
                     trouvees.add((mois, int(j)))
         return trouvees
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[verite] dates illisibles : {erreur!r}")
+        logger.warning(f"[verite] dates illisibles : {type(erreur).__name__}")
         return set()
 
 
@@ -160,7 +160,7 @@ def dates_relatives_dites(texte: Any, maintenant: datetime | None = None) -> set
                 trouvees.add((d.month, d.day))
         return trouvees
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[verite] dates relatives illisibles : {erreur!r}")
+        logger.warning(f"[verite] dates relatives illisibles : {type(erreur).__name__}")
         return set()
 
 
@@ -184,7 +184,7 @@ def jours_faux(texte: Any, maintenant: datetime | None = None) -> list[tuple[str
                 faux.append((m.group(0), f"{juste} {date[1]} {NOMS_DES_MOIS[date[0]]}"))
         return faux
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[verite] jours illisibles : {erreur!r}")
+        logger.warning(f"[verite] jours illisibles : {type(erreur).__name__}")
         return []
 
 
@@ -354,7 +354,7 @@ def noter_l_action(
             ),
         )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[verite] action {nom} non notée : {erreur!r}")
+        logger.warning(f"[verite] action {nom} non notée : {type(erreur).__name__}")
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -446,7 +446,7 @@ def tracer_une_retenue(moteur: Any, genre: str, *, outil: str | None = None, det
             }
         )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[verite] retenue non tracée : {erreur!r}")
+        logger.warning(f"[verite] retenue non tracée : {type(erreur).__name__}")
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -489,7 +489,7 @@ def garde_de_reservation(moteur: Any, agent: Any, nom_outil: str, arguments: Any
             "consigne": CONSIGNE_CHERCHER,
         }
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[verite] garde de réservation illisible : {erreur!r}")
+        logger.warning(f"[verite] garde de réservation illisible : {type(erreur).__name__}")
         return None
 
 
@@ -547,7 +547,7 @@ def garde_d_une_ecriture_qui_tient(moteur: Any, agent: Any, nom_outil: str, argu
         tracer_une_retenue(moteur, GENRE_ECRITURE_QUI_TIENT, outil=nom_outil, detail=f"tour {tour}")
         return refus
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[verite] garde de l'écriture qui tient illisible : {erreur!r}")
+        logger.warning(f"[verite] garde de l'écriture qui tient illisible : {type(erreur).__name__}")
         return None
 
 
@@ -626,7 +626,7 @@ def resultat_deja_confirme(moteur: Any, agent: Any, nom_outil: str, arguments: A
             return {**resultat, "deja_confirme": True}
         return vue.resultat
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[verite] réservation identique illisible : {erreur!r}")
+        logger.warning(f"[verite] réservation identique illisible : {type(erreur).__name__}")
         return None
 
 
@@ -695,7 +695,7 @@ def regle_de_l_action_faite(participes: Any = None, *, sauf_si_autre_objet: tupl
             _REGLES[cle] = regle
         return regle
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[verite] formulations illisibles : {erreur!r}")
+        logger.warning(f"[verite] formulations illisibles : {type(erreur).__name__}")
         return None
 
 
@@ -855,7 +855,7 @@ def affirmation_sans_outil_fait(texte: str, messages: Any, formulations: Any = N
                 return Retenue(RAISON_ACTION_NON_FAITE, m.group(0), CONSIGNE_ACTION_NON_FAITE, a_dire=None)
         return None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[verite] affirmation non contrôlée : {erreur!r}")
+        logger.warning(f"[verite] affirmation non contrôlée : {type(erreur).__name__}")
         return None
 
 
@@ -921,7 +921,7 @@ def prise_sans_l_action(moteur: Any, texte: str, messages: Any, formulations: An
                 return Retenue(RAISON_PRISE_SANS_ACTION, m.group(0), CONSIGNE_PRISE_SANS_ACTION, outil=outil, appel_par_le_code=True)
         return None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[verite] annonce sans outil non contrôlée : {erreur!r}")
+        logger.warning(f"[verite] annonce sans outil non contrôlée : {type(erreur).__name__}")
         return None
 
 
@@ -1083,7 +1083,7 @@ def ecritures_tenues(moteur: Any, en_plus: Any = None) -> list:
     try:
         return [vue for _, vue in _tenues_avec_rang(moteur, en_plus)]
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[verite] écritures tenues illisibles : {erreur!r}")
+        logger.warning(f"[verite] écritures tenues illisibles : {type(erreur).__name__}")
         return []
 
 
@@ -1207,7 +1207,7 @@ class VerificateurDeReplique:
                     return Retenue(RAISON_ACTION, m.group(0), CONSIGNE_ANNULATION[ISSUE_ECHEC])
             return None
         except Exception as erreur:  # noqa: BLE001 -- dans le doute, la réplique passe
-            logger.warning(f"[verite] réplique non contrôlée : {erreur!r}")
+            logger.warning(f"[verite] réplique non contrôlée : {type(erreur).__name__}")
             return None
 
     def _affirmation_sans_outil_fait(self, texte: str, messages: Any) -> Retenue | None:
@@ -1233,7 +1233,7 @@ class VerificateurDeReplique:
             tracer_une_retenue(self.moteur, retenue.raison, detail=retenue.detail)
             return retenue
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[verite] relance non contrôlée : {erreur!r}")
+            logger.warning(f"[verite] relance non contrôlée : {type(erreur).__name__}")
             return None
 
     def moteur_a_agi(self) -> bool:
@@ -1293,7 +1293,7 @@ class VerificateurDeReplique:
                 tracer_une_retenue(self.moteur, retenue.raison, detail=retenue.detail)
             return retenue
         except Exception as erreur:  # noqa: BLE001 -- dans le doute, la réplique passe
-            logger.warning(f"[verite] texte avant l'outil non contrôlé : {erreur!r}")
+            logger.warning(f"[verite] texte avant l'outil non contrôlé : {type(erreur).__name__}")
             return None
 
 
@@ -1316,7 +1316,7 @@ class VerificateurDeFin(VerificateurDeReplique):
                     return Retenue(RAISON_ACTION, m.group(0), CONSIGNE_ACTION_NON_ABOUTIE)
             return None
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[verite] fin non contrôlée : {erreur!r}")
+            logger.warning(f"[verite] fin non contrôlée : {type(erreur).__name__}")
             return None
 
     def controler_avant_outil(self, texte: str, messages: Any = None) -> Retenue | None:
@@ -1388,5 +1388,5 @@ def brancher_la_verite_des_actions(moteur: Any, agent: Any, noeud: Any, offre_un
         setattr(llm, ATTRIBUT_VERITE, VerificateurDeLaFiche(moteur, base) if base is not None else None)
         return actif or par_les_chiffres
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[verite] contrôle des répliques non branché : {erreur!r}")
+        logger.warning(f"[verite] contrôle des répliques non branché : {type(erreur).__name__}")
         return False

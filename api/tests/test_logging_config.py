@@ -9,6 +9,9 @@ def _record(level: int, extra: dict | None = None) -> dict:
     return {
         "level": SimpleNamespace(no=level),
         "extra": dict(extra or {}),
+        # un vrai enregistrement loguru porte toujours ces deux champs, lus depuis le masque des numéros (4358042e2, 24/11)
+        "message": "",
+        "exception": None,
     }
 
 

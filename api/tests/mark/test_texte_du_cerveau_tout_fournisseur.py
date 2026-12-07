@@ -48,7 +48,13 @@ def _classes_construites() -> list[str]:
     source = FABRIQUE.read_text(encoding="utf-8")
     debut = source.index("def create_llm_service_from_provider(")
     fin = source.index("\ndef ", debut + 10)
-    noms = re.findall(r"return\s+(\w*LLMService)\(", source[debut:fin])
+    # Les aides ``_creer_*`` de la fabrique construisent aussi des services (``_creer_le_service_responses``) : on les lit comme la fonction.
+    tranches = [source[debut:fin]]
+    for aide in re.finditer(r"^def (_creer_\w+)\(", source, flags=re.M):
+        suite = source.find("\ndef ", aide.end())
+        tranches.append(source[aide.start() : suite if suite != -1 else len(source)])
+    # Depuis 782d51587 (24/11) la fabrique borne la plupart des services : ``return service_borne(XLLMService)(`` ; les deux formes se lisent.
+    noms = [n for tranche in tranches for n in re.findall(r"return\s+(?:service_borne\()?(\w*LLMService)\)?\(", tranche)]
     return sorted(set(noms))
 
 

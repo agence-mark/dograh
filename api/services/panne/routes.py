@@ -63,7 +63,7 @@ async def post_resultat_du_renvoi(run_id: int, request: Request):
     try:
         await db_client.update_workflow_run(run_id, gathered_context={CLE_FICHE: trace})
     except Exception as erreur:  # noqa: BLE001 -- Twilio waits for its instruction
-        logger.warning(f"[run {run_id}] Outage result not written: {erreur!r}")
+        logger.warning(f"[run {run_id}] Outage result not written: {type(erreur).__name__}")
     if repondu:
         return _xml(consigne.raccrocher())
     return _xml(

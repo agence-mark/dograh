@@ -61,7 +61,7 @@ class ReglagesTravail:
             )
         except Exception as erreur:  # noqa: BLE001 -- l'appel part sans cerveau de fond
             logger.warning(
-                f"[travail] réglages du cerveau de fond illisibles, éteint : {erreur!r}"
+                f"[travail] réglages du cerveau de fond illisibles, éteint : {type(erreur).__name__}"
             )
             return cls()
         consigne = (valides.travail_consigne or "").strip() or CONSIGNE_PAR_DEFAUT

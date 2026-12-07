@@ -107,7 +107,7 @@ def reglages_du_passage(noeud: Any) -> Reglages:
             seuil=float(seuil) if isinstance(seuil, (int, float)) and 0 <= seuil <= 1 else SEUIL_PAR_DEFAUT,
         )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[passage] réglages illisibles, l'agent garde la main : {erreur!r}")
+        logger.warning(f"[passage] réglages illisibles, l'agent garde la main : {type(erreur).__name__}")
         return Reglages()
 
 
@@ -147,7 +147,7 @@ def etape_complete(moteur: Any, noeud: Any) -> bool:
         etat = fiche.get(CLE_ETAT) or {}
         return not any(isinstance(etat.get(c), dict) and etat[c].get("sure") is False for c in actifs)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[passage] étape complète illisible : {erreur!r}")
+        logger.warning(f"[passage] étape complète illisible : {type(erreur).__name__}")
         return False
 
 
@@ -212,7 +212,7 @@ def porte_sinon(noeud: Any) -> Any | None:
                 return arete
         return None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[passage] porte « sinon » illisible : {erreur!r}")
+        logger.warning(f"[passage] porte « sinon » illisible : {type(erreur).__name__}")
         return None
 
 
@@ -232,7 +232,7 @@ def porte_a_prendre_sur_la_fiche(moteur: Any, noeud: Any) -> tuple[Any, dict] | 
                 return arete, lecture
         return None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[passage] conditions illisibles : {erreur!r}")
+        logger.warning(f"[passage] conditions illisibles : {type(erreur).__name__}")
         return None
 
 
@@ -253,7 +253,7 @@ def porte_fermee(moteur: Any, noeud: Any, arete: Any) -> dict | None:
             return lecture if porte_a_prendre_sur_la_fiche(moteur, noeud) is not None else None
         return None if condition_vraie(moteur, noeud, lecture) else lecture
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[passage] porte fermée illisible, ouverte : {erreur!r}")
+        logger.warning(f"[passage] porte fermée illisible, ouverte : {type(erreur).__name__}")
         return None
 
 
@@ -288,7 +288,7 @@ def tracer(moteur: Any, **entree: Any) -> None:
         fiche = _fiche(moteur)
         fiche.setdefault(CLE_PASSAGES, []).append({"tour": fiche.get(CLE_TOUR), **entree})
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[passage] trace non écrite : {erreur!r}")
+        logger.warning(f"[passage] trace non écrite : {type(erreur).__name__}")
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -373,7 +373,7 @@ async def passer(
             tache.add_done_callback(taches.discard)
         return await asyncio.shield(tache)
     except Exception as erreur:  # noqa: BLE001 -- l'agent garde la main
-        logger.error(f"[passage] passage par le code en échec : {erreur!r}")
+        logger.error(f"[passage] passage par le code en échec : {type(erreur).__name__}")
         _vider_la_notice(moteur)
         return False
 
@@ -403,7 +403,7 @@ def _la_premiere_replique(moteur: Any, cible: Any) -> str | None:
 
         return consigne_de_la_premiere_replique(cible, moteur._format_prompt) if cible is not None else None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[passage] première réplique non montrée : {erreur!r}")
+        logger.warning(f"[passage] première réplique non montrée : {type(erreur).__name__}")
         return None
 
 
@@ -469,7 +469,7 @@ def contexte_avec_la_notice(moteur: Any, context: Any) -> Any | None:
 
         return LLMContext(messages=messages, tools=context.tools, tool_choice=context.tool_choice)
     except Exception as erreur:  # noqa: BLE001
-        logger.error(f"[passage] notice non montrée : {erreur!r}")
+        logger.error(f"[passage] notice non montrée : {type(erreur).__name__}")
         return None
 
 
@@ -566,7 +566,7 @@ async def avant_la_requete(moteur: Any, llm: Any, context: Any, *, depart: float
             return False
         return await passer(moteur, arete, raison=RAISON_FICHE, jeton=jeton, lecture=lecture, option=2)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[passage] option 2 non jouée : {erreur!r}")
+        logger.warning(f"[passage] option 2 non jouée : {type(erreur).__name__}")
         return False
 
 
@@ -610,7 +610,7 @@ async def fiche_deja_vraie_avant_la_requete(moteur: Any, llm: Any, context: Any,
             return False
         return await passer(moteur, arete, raison=RAISON_FICHE, jeton=jeton, lecture=lecture, option=2)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[passage] fiche déjà vraie non jouée avant la requête : {erreur!r}")
+        logger.warning(f"[passage] fiche déjà vraie non jouée avant la requête : {type(erreur).__name__}")
         return False
 
 
@@ -681,7 +681,7 @@ async def sinon_avant_la_requete(moteur: Any, llm: Any, context: Any, *, depart:
             return False
         return await passer(moteur, arete, raison=RAISON_SINON, jeton=jeton, lecture=lecture, option=2)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[passage] « sinon » non joué avant la requête : {erreur!r}")
+        logger.warning(f"[passage] « sinon » non joué avant la requête : {type(erreur).__name__}")
         return False
 
 
@@ -698,5 +698,5 @@ async def sinon_a_la_fin_de_la_reponse(moteur: Any, texte: str, jeton: tuple) ->
             return False
         return await passer(moteur, arete, raison=RAISON_SINON, jeton=jeton, dit=texte, lecture={"type": "sinon"})
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[passage] « sinon » non joué à la fin de la réplique : {erreur!r}")
+        logger.warning(f"[passage] « sinon » non joué à la fin de la réplique : {type(erreur).__name__}")
         return False

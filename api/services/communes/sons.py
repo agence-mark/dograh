@@ -64,7 +64,7 @@ def _obtenir_backend():
                 _backend = EspeakBackend("fr-fr", preserve_punctuation=False, with_stress=False)
             except Exception as erreur:  # noqa: BLE001 -- the town check goes on without it
                 _indisponible = True
-                logger.warning(f"[.mark] Pronunciation library unavailable, spelling keys only: {erreur!r}")
+                logger.warning(f"[.mark] Pronunciation library unavailable, spelling keys only: {type(erreur).__name__}")
     return _backend
 
 
@@ -102,5 +102,5 @@ def sons(textes: list[str]) -> list[str] | None:
             prononces = backend.phonemize(prepares, strip=True)
         return [simplifier(s) for s in prononces]
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[.mark] Pronunciation failed, spelling keys only: {erreur!r}")
+        logger.warning(f"[.mark] Pronunciation failed, spelling keys only: {type(erreur).__name__}")
         return None

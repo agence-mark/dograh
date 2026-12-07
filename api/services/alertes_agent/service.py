@@ -82,7 +82,7 @@ async def ranger_dans_a_ameliorer(organisation_id: int, workflow_id: int, alerte
 
 
 async def dire_par_mail(organisation_id: int, workflow_id: int, alerte: dict[str, Any]) -> bool:
-    """Une fois par alerte, aux adresses de notification de l'organisation et de .mark (jamais un détail d'appel). Ne lève jamais."""
+    """Une fois par alerte, à .mark seul (Q-N1, P3 ter : l'alerte qualité de l'agent est l'affaire de .mark ; jamais un détail d'appel). Ne lève jamais."""
     try:
         from api.services.apres_appel.notification import notifier
 
@@ -96,6 +96,7 @@ async def dire_par_mail(organisation_id: int, workflow_id: int, alerte: dict[str
             organisation_id,
             sujet,
             f"{alerte['resume']}\n\n{fin}Rien n'a été retiré ni changé : c'est à une personne de décider.",
+            portee="mark",
         )
         return bool(envoyees)
     except Exception as erreur:  # noqa: BLE001

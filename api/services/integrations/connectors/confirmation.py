@@ -53,7 +53,7 @@ def confirmation_avant_la_reponse(fiche: Any, cle: str, arguments: dict | None) 
             "consigne": CONSIGNE,
         }
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[confirmation] garde non lue : {erreur!r}")
+        logger.warning(f"[confirmation] garde non lue : {type(erreur).__name__}")
         return None
 
 
@@ -73,4 +73,4 @@ def noter_la_relecture(fiche: Any, cle: str, resultat: Any) -> None:
             rendues = fiche[CLE_RELECTURES] = {}
         rendues[cle] = tour
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[confirmation] relecture non notée : {erreur!r}")
+        logger.warning(f"[confirmation] relecture non notée : {type(erreur).__name__}")

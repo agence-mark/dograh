@@ -295,7 +295,7 @@ class DiseurDePhrases:
         except asyncio.CancelledError:
             raise
         except Exception as erreur:  # noqa: BLE001 -- une phrase ne coûte jamais l'appel
-            logger.warning(f"[phrases] {motif_id} non dite : {erreur!r}")
+            logger.warning(f"[phrases] {motif_id} non dite : {type(erreur).__name__}")
             return None
 
     async def _dire_a_la_voix(self, texte: str, historique: bool) -> Any:
@@ -363,7 +363,7 @@ class DiseurDePhrases:
                 self._lancer_la_sortie(phrase, agent, etape, n - 1)
             return texte
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[phrases] {motif_id} non prise : {erreur!r}")
+            logger.warning(f"[phrases] {motif_id} non prise : {type(erreur).__name__}")
             return None
 
     def _lancer_la_sortie(
@@ -382,7 +382,7 @@ class DiseurDePhrases:
             self._sorties.add(tache)
             tache.add_done_callback(self._sorties.discard)
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[phrases] sortie de {phrase.motif.id} non lancée : {erreur!r}")
+            logger.warning(f"[phrases] sortie de {phrase.motif.id} non lancée : {type(erreur).__name__}")
 
     def _texte(
         self,
@@ -430,7 +430,7 @@ class DiseurDePhrases:
         try:
             await parole.wait()
         except Exception as erreur:  # noqa: BLE001
-            logger.debug(f"[phrases] fin de lecture illisible : {erreur!r}")
+            logger.debug(f"[phrases] fin de lecture illisible : {type(erreur).__name__}")
         finally:
             self._fini(phrase)
 
@@ -529,7 +529,7 @@ class DiseurDePhrases:
                 try:
                     await parole.wait()
                 except Exception as erreur:  # noqa: BLE001
-                    logger.debug(f"[phrases] fin de lecture illisible : {erreur!r}")
+                    logger.debug(f"[phrases] fin de lecture illisible : {type(erreur).__name__}")
                 if apres_chaque is not None:
                     await _attendu(apres_chaque(parole))
                 rang += 1
@@ -554,7 +554,7 @@ class DiseurDePhrases:
         except asyncio.CancelledError:
             raise
         except Exception as erreur:  # noqa: BLE001 -- une veille ne coûte jamais l'appel
-            logger.warning(f"[phrases] veille de {motif_id} : {erreur!r}")
+            logger.warning(f"[phrases] veille de {motif_id} : {type(erreur).__name__}")
         return resultat
 
     def lancer_la_veille(
@@ -661,7 +661,7 @@ class DiseurDePhrases:
         except asyncio.CancelledError:
             raise
         except Exception as erreur:  # noqa: BLE001 -- un échec ne coûte jamais l'appel
-            logger.warning(f"[phrases] problème {motif_id} : {erreur!r}")
+            logger.warning(f"[phrases] problème {motif_id} : {type(erreur).__name__}")
         return probleme
 
     async def dire_la_sortie(
@@ -717,4 +717,4 @@ class DiseurDePhrases:
                 }
             )
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[phrases] trace non écrite : {erreur!r}")
+            logger.warning(f"[phrases] trace non écrite : {type(erreur).__name__}")

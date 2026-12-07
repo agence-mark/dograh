@@ -27,7 +27,7 @@ def interrupteur_allume(run_configs: dict | None) -> bool:
             {"lexique_metier": (run_configs or {}).get("lexique_metier")}
         ).lexique_metier
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.warning(f"[.mark] Trade vocabulary switch unreadable, left on: {erreur!r}")
+        logger.warning(f"[.mark] Trade vocabulary switch unreadable, left on: {type(erreur).__name__}")
         return DEFAULT_LEXIQUE_METIER
 
 

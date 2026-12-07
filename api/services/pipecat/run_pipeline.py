@@ -880,7 +880,7 @@ async def _brancher_la_panne(
             ),
         )
     except Exception as erreur:  # noqa: BLE001 -- the call goes on as before
-        logger.error(f"[.mark] Outage fallback not plugged: {erreur!r}")
+        logger.error(f"[.mark] Outage fallback not plugged: {type(erreur).__name__}")
 
 
 async def _run_pipeline(
@@ -1370,7 +1370,7 @@ async def _run_pipeline_corps(
         )
     except Exception as e:
         logger.error(
-            f"[run {workflow_run_id}] Failed to stamp the pipeline settings: {e}. "
+            f"[run {workflow_run_id}] Failed to stamp the pipeline settings: {type(e).__name__}. "
             f"The call goes on; it simply cannot say afterwards what it ran with."
         )
     # [.mark] Which establishment the call served, and where each value came
@@ -1849,7 +1849,7 @@ async def _run_pipeline_corps(
                 CLE_TRACE_LEXIQUE,
             )
         except Exception as erreur:  # noqa: BLE001 -- a record never costs a call
-            logger.warning(f"[.mark] Trade vocabulary not recorded: {erreur!r}")
+            logger.warning(f"[.mark] Trade vocabulary not recorded: {type(erreur).__name__}")
 
     # Create pipeline task with audio configuration
     task = create_pipeline_task(
@@ -2111,7 +2111,7 @@ async def _run_pipeline_corps(
             except Exception as e:
                 # ⛔ Logged, never raised: a measurement that fails must not
                 # take the call down with it.
-                logger.error(f"Failed to append latency breakdown: {e}")
+                logger.error(f"Failed to append latency breakdown: {type(e).__name__}")
 
     # Register turn log handlers for all call types (WebRTC and telephony)
     register_turn_log_handlers(

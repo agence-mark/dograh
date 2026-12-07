@@ -62,7 +62,7 @@ def phrase_de_repli(service: Any) -> str | None:
 
         return MOTIFS[REPONSE_PERDUE].variantes_defaut[0]
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[cerveau] phrase de repli illisible : {erreur!r}")
+        logger.warning(f"[cerveau] phrase de repli illisible : {type(erreur).__name__}")
         return None
 
 
@@ -290,7 +290,7 @@ class FluxRepris:
             if quelque_chose:
                 raise
             erreur_du_flux = erreur
-            logger.warning(f"[cerveau] flux en erreur avant toute parole : {erreur!r}")
+            logger.warning(f"[cerveau] flux en erreur avant toute parole : {type(erreur).__name__}")
         if quelque_chose:
             return
         if appel_tenu and erreur_du_flux is None:
@@ -305,7 +305,7 @@ class FluxRepris:
         try:
             reprise = await self._relancer()
         except Exception as erreur:  # noqa: BLE001 -- jamais à la place du service
-            logger.warning(f"[cerveau] relance sans flux en échec : {erreur!r}")
+            logger.warning(f"[cerveau] relance sans flux en échec : {type(erreur).__name__}")
         if reprise is not None:
             morceaux = en_morceaux(reprise, usage_d_avant)
             if any(porte_quelque_chose(m) for m in morceaux):
@@ -561,7 +561,7 @@ class ArgumentsLisibles:
         try:
             tenus = self._corriger(tenus, noms, fiches)
         except Exception as erreur:  # noqa: BLE001 -- jamais à la place du flux
-            logger.warning(f"[cerveau] arguments d'appel non corrigés : {erreur!r}")
+            logger.warning(f"[cerveau] arguments d'appel non corrigés : {type(erreur).__name__}")
         for tenu in tenus:
             yield tenu
 
@@ -705,21 +705,21 @@ class RepliqueVerifiee:
             try:
                 retenue = self._silence()
             except Exception as erreur:  # noqa: BLE001
-                logger.warning(f"[cerveau] silence non contrôlé : {erreur!r}")
+                logger.warning(f"[cerveau] silence non contrôlé : {type(erreur).__name__}")
         elif not appel and texte:
             try:
                 retenue = self._controler("".join(texte))
                 if inspect.isawaitable(retenue):
                     retenue = await retenue
             except Exception as erreur:  # noqa: BLE001
-                logger.warning(f"[cerveau] réplique non contrôlée : {erreur!r}")
+                logger.warning(f"[cerveau] réplique non contrôlée : {type(erreur).__name__}")
         elif appel and texte and self._avant_outil is not None:
             try:
                 retenue = self._avant_outil("".join(texte))
                 if inspect.isawaitable(retenue):
                     retenue = await retenue
             except Exception as erreur:  # noqa: BLE001
-                logger.warning(f"[cerveau] texte avant l'outil non contrôlé : {erreur!r}")
+                logger.warning(f"[cerveau] texte avant l'outil non contrôlé : {type(erreur).__name__}")
         async for morceau in self._relancer_sans_lever(retenue, appel, tenus, usage):
             yield morceau
 
@@ -736,7 +736,7 @@ class RepliqueVerifiee:
             try:
                 reprise = await self._relancer(retenue)
             except Exception as erreur:  # noqa: BLE001 -- jamais à la place du service
-                logger.warning(f"[cerveau] relance de la réplique retenue en échec : {erreur!r}")
+                logger.warning(f"[cerveau] relance de la réplique retenue en échec : {type(erreur).__name__}")
             outil_du_code = getattr(retenue, "outil", None) if getattr(retenue, "appel_par_le_code", False) else None
             if outil_du_code and not self._relance_appelle(reprise, outil_du_code):
                 # SA-49 (M115, appel 2599) : la relance avec l'appel obligatoire a encore rendu du texte (le fournisseur ne tient pas
@@ -836,7 +836,7 @@ class RepliqueVerifiee:
                 if isinstance(repli, str) and repli.strip():
                     return repli.strip()
             except Exception as erreur:  # noqa: BLE001
-                logger.warning(f"[cerveau] repli non lu : {erreur!r}")
+                logger.warning(f"[cerveau] repli non lu : {type(erreur).__name__}")
         if self._phrase_reglee is not None:
             return self._phrase_reglee()
         logger.warning("[cerveau] phrase de repli réglée absente : la phrase du catalogue est dite")
@@ -878,7 +878,7 @@ def phrases_dites_par_le_code(service: Any, messages: Any) -> set[str]:
         empreintes.discard("")
         return empreintes
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[cerveau] phrases du code non lues : {erreur!r}")
+        logger.warning(f"[cerveau] phrases du code non lues : {type(erreur).__name__}")
         return set()
 
 
@@ -1009,7 +1009,7 @@ class RepriseSansFluxMixin:
 
             if isinstance(erreur, DelaiModeleDepasse):
                 raise
-            logger.warning(f"[cerveau] requête refusée à l'ouverture du flux : {erreur!r}")
+            logger.warning(f"[cerveau] requête refusée à l'ouverture du flux : {type(erreur).__name__}")
             flux = FluxEnErreur(erreur)
 
         async def relancer():

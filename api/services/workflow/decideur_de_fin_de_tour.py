@@ -96,7 +96,7 @@ async def attendre_les_portes(moteur: Any, delai: float = DELAI_DES_PORTES) -> N
         if taches:
             await asyncio.wait(taches, timeout=delai)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[decideur] attente des portes en échec : {erreur!r}")
+        logger.warning(f"[decideur] attente des portes en échec : {type(erreur).__name__}")
 
 
 def _l_etape_reclame_le_code(moteur: Any) -> bool:
@@ -161,7 +161,7 @@ def _reporter_pour_la_question(moteur: Any, texte: str, jeton: tuple) -> bool:
         fiche.pop(CLE_REPORT, None)
         return False
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[decideur] report non rangé : {erreur!r}")
+        logger.warning(f"[decideur] report non rangé : {type(erreur).__name__}")
         return False
 
 
@@ -259,7 +259,7 @@ async def _noter_le_desaccord(moteur: Any, jeton_debut: tuple | None, depart: tu
                 agent_arrive_a=getattr(agent.current_node, "name", None),
             )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[decideur] désaccord non noté : {erreur!r}")
+        logger.warning(f"[decideur] désaccord non noté : {type(erreur).__name__}")
 
 
 async def decider(moteur: Any, texte: str, depart: tuple | None, jeton: tuple | None) -> str | None:
@@ -285,13 +285,13 @@ async def decider(moteur: Any, texte: str, depart: tuple | None, jeton: tuple | 
         elif jeton is not None:
             prise = await _la_fiche(moteur, texte, jeton, debut)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[decideur] décision en échec : {erreur!r}")
+        logger.warning(f"[decideur] décision en échec : {type(erreur).__name__}")
     # 5. L'impasse : ses signes se comptent à chaque tour ; sa sortie ne joue que si rien n'a été pris.
     try:
         if await fin_de_la_replique(moteur, texte, depart, sortie_permise=prise is None and not deja_prise):
             prise = prise or "impasse"
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[decideur] impasse en échec : {erreur!r}")
+        logger.warning(f"[decideur] impasse en échec : {type(erreur).__name__}")
     return prise
 
 
@@ -406,7 +406,7 @@ async def arbitre_avant_la_requete(moteur: Any, llm: Any, context: Any, *, depar
     except asyncio.CancelledError:
         raise
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[arbitre] décision avant la requête en échec : {erreur!r}")
+        logger.warning(f"[arbitre] décision avant la requête en échec : {type(erreur).__name__}")
         return False
 
 
@@ -454,7 +454,7 @@ def _brancher_l_arbitre_a_la_conversation(engine: Any) -> None:
                     seuil_du_temps=r.seuil,
                 )
             except Exception as erreur:  # noqa: BLE001 -- jamais l'appel
-                logger.error(f"[arbitre] non déclenché : {erreur!r}")
+                logger.error(f"[arbitre] non déclenché : {type(erreur).__name__}")
 
         def add_message(message, *args, **kwargs):
             resultat = ajouter(message, *args, **kwargs)
@@ -471,7 +471,7 @@ def _brancher_l_arbitre_a_la_conversation(engine: Any) -> None:
         contexte.add_messages = add_messages
         contexte._mark_arbitre_branche = True
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[arbitre] non branché à la conversation : {erreur!r}")
+        logger.warning(f"[arbitre] non branché à la conversation : {type(erreur).__name__}")
 
 
 def brancher_le_decideur_de_fin_de_tour(engine: Any, assistant_aggregator: Any, service_arbitre: Any = None) -> None:
@@ -505,7 +505,7 @@ def brancher_le_decideur_de_fin_de_tour(engine: Any, assistant_aggregator: Any, 
                     depart.pop("jeton", None),
                 )
             except Exception as erreur:  # noqa: BLE001
-                logger.warning(f"[decideur] fin de réplique non traitée : {erreur!r}")
+                logger.warning(f"[decideur] fin de réplique non traitée : {type(erreur).__name__}")
 
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[decideur] non branché : {erreur!r}")
+        logger.warning(f"[decideur] non branché : {type(erreur).__name__}")

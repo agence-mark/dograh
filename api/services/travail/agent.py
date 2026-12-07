@@ -194,7 +194,7 @@ def _actions_dans_l_ordre(service: Any) -> Any:
         if service is not None and hasattr(service, "_run_in_parallel"):
             service._run_in_parallel = False
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[travail] ordre des actions du fond non posé : {erreur!r}")
+        logger.warning(f"[travail] ordre des actions du fond non posé : {type(erreur).__name__}")
     return service
 
 
@@ -491,7 +491,7 @@ class TravailDeLAgent:
         except asyncio.CancelledError:
             raise
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[travail] phrase d'attente : {erreur!r}")
+            logger.warning(f"[travail] phrase d'attente : {type(erreur).__name__}")
 
     def _arreter_la_seconde_phrase(self) -> None:
         tache = self._seconde_phrase
@@ -665,7 +665,7 @@ class TravailDeLAgent:
         try:
             self._tache_suite = asyncio.get_running_loop().create_task(self.confier(texte, annonce), name="travail:suite")
         except RuntimeError as erreur:
-            logger.warning(f"[travail] suite non lancée : {erreur!r}")
+            logger.warning(f"[travail] suite non lancée : {type(erreur).__name__}")
 
     def _rang_du_journal(self) -> int:
         try:
@@ -703,7 +703,7 @@ class TravailDeLAgent:
                 entree[CLE_QUESTION_AU_TOUR] = self._tour()
             return "\n".join(lignes + ([texte] if texte else []))
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[travail] actions retenues illisibles : {erreur!r}")
+            logger.warning(f"[travail] actions retenues illisibles : {type(erreur).__name__}")
             return texte
 
     def _journaliser_la_fin(self, tache: asyncio.Task) -> None:
@@ -769,7 +769,7 @@ class TravailDeLAgent:
 
             entree[CLE_JOURNAL_A_LA_FIN] = len(journal_de(self.moteur))
         except Exception as erreur:  # noqa: BLE001 -- une trace sans rang n'est jamais périmée
-            logger.debug(f"[travail] rang du journal non noté : {erreur!r}")
+            logger.debug(f"[travail] rang du journal non noté : {type(erreur).__name__}")
         if self._muet.non_dites:
             entree["phrases_non_dites"] = list(self._muet.non_dites)
             self._muet.non_dites.clear()
@@ -853,7 +853,7 @@ class TravailDeLAgent:
             )
             statut = STATUT_DELAI if delai else STATUT_ECHEC
             self._a_remplacer = True
-            logger.warning(f"[travail] travail non abouti ({statut}) : {type(erreur).__name__}")
+            logger.warning(f"[travail] travail non abouti ({type(statut).__name__}) : {type(erreur).__name__}")
         message = message_du_resultat(
             texte
             if statut == STATUT_FAIT
@@ -879,7 +879,7 @@ class TravailDeLAgent:
         else:
             entree["remis"] = bool(await self._remise(self.moteur, entree.get("message") or message))
         logger.info(
-            f"[travail] {statut} en {entree['duree_ms']} ms, outils {entree['outils'] or 'aucun'}, "
+            f"[travail] {type(statut).__name__} en {entree['duree_ms']} ms, outils {entree['outils'] or 'aucun'}, "
             f"remis={entree['remis']}"
         )
 
@@ -900,7 +900,7 @@ def annonce_demandee(moteur: Any, agent: Any, noeud: Any = None) -> bool:
         )
         return bool(phrase is not None and phrase.active and phrase.texte_de_l_agent)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[travail] case de l'annonce illisible : {erreur!r}")
+        logger.warning(f"[travail] case de l'annonce illisible : {type(erreur).__name__}")
         return False
 
 
@@ -998,7 +998,7 @@ def ligne_du_travail(moteur: Any) -> str | None:
             if getattr(travail, "occupe", False):
                 return LIGNE_TRAVAIL_EN_COURS
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[travail] ligne du travail illisible : {erreur!r}")
+        logger.warning(f"[travail] ligne du travail illisible : {type(erreur).__name__}")
     return None
 
 
@@ -1039,7 +1039,7 @@ def montrer_le_travail_en_cours(moteur: Any, llm: Any) -> bool:
                         cle = "messages" if "messages" in params else "input"
                         params[cle] = inserer_l_etat(list(params[cle]), ligne)
                 except Exception as erreur:  # noqa: BLE001
-                    logger.error(f"[travail] ligne du travail non montrée : {erreur!r}")
+                    logger.error(f"[travail] ligne du travail non montrée : {type(erreur).__name__}")
             return params
 
         llm.get_chat_completions = get_chat_completions
@@ -1050,7 +1050,7 @@ def montrer_le_travail_en_cours(moteur: Any, llm: Any) -> bool:
         setattr(llm, _MARQUE_LIGNE, True)
         return True
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[travail] ligne du travail non branchée : {erreur!r}")
+        logger.warning(f"[travail] ligne du travail non branchée : {type(erreur).__name__}")
         return False
 
 

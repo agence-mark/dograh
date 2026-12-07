@@ -83,7 +83,7 @@ async def _ecrire_dans_la_base(organization_id: int, operation):
     try:
         return await operation(connexion)
     except Exception as erreur:  # noqa: BLE001
-        logger.error(f"[.mark] Write to the client database of organization {organization_id} failed: {erreur!r}")
+        logger.error(f"[.mark] Write to the client database of organization {organization_id} failed: {type(erreur).__name__}")
         return None
     finally:
         await connexion.close()

@@ -83,15 +83,16 @@ async def donner_le_ticket(connexion: Connexion, organization_id: int, imprimant
         return None
     if liaison_db.est_un_ticket_d_alerte(numero):
         return await _donner_le_ticket_d_alerte(connexion, etablissement_id, media, numero)
-    ligne = await liaison_db.le_ticket(connexion, etablissement_id, numero)
-    if ligne is None or ligne["statut"] == "imprime":
-        return None
-    commande = await commande_complete(connexion, etablissement_id, numero)
-    if commande is None or commande["statut"] == "annulee":  # audit de Pierre, point 9 : le ticket d'une commande annulée ne s'imprime pas (celui d'un échec ou d'un refus, si : c'est le ticket de secours)
-        return None
-    corps = ticket.rendre(commande, media, fuseau=await fuseau_de(connexion, etablissement_id), programmee=ligne["programmee"],
-                         double_possible=(ligne["tentatives"] or 0) >= 1)  # V-4 : déjà donné au moins une fois
-    await liaison_db.marquer_le_ticket(connexion, etablissement_id, numero, "recupere")
+    async with connexion.transaction():  # R-EV2 : lecture, rendu et marque dans UNE transaction courte, la ligne du ticket prise (``FOR UPDATE``) : deux demandes au même instant se suivent
+        ligne = await liaison_db.le_ticket(connexion, etablissement_id, numero, verrouiller=True)
+        if ligne is None or ligne["statut"] == "imprime":
+            return None
+        commande = await commande_complete(connexion, etablissement_id, numero)
+        if commande is None or commande["statut"] == "annulee":  # audit de Pierre, point 9 : le ticket d'une commande annulée ne s'imprime pas (celui d'un échec ou d'un refus, si : c'est le ticket de secours)
+            return None
+        corps = ticket.rendre(commande, media, fuseau=await fuseau_de(connexion, etablissement_id), programmee=ligne["programmee"],
+                             double_possible=(ligne["tentatives"] or 0) >= 1)  # V-4 : déjà donné au moins une fois
+        await liaison_db.marquer_le_ticket(connexion, etablissement_id, numero, "recupere")
     if commande["statut"] == "envoyee":
         pas = await restauration.changer_statut(connexion, etablissement_id, numero, "envoyee", "recue", "caisse")
         if pas.statut == "OK":

@@ -46,7 +46,7 @@ def outil_permis_au_fond(outil: Any) -> bool:
                 return False
         return True
     except Exception as erreur:  # noqa: BLE001 -- dans le doute, l'outil n'est pas donné
-        logger.warning(f"[travail] outil écarté du fond (illisible) : {erreur!r}")
+        logger.warning(f"[travail] outil écarté du fond (illisible) : {type(erreur).__name__}")
         return False
 
 

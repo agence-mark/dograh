@@ -227,7 +227,7 @@ async def traiter_le_message(ctx: dict | None, message: dict[str, Any], *, trans
         except Exception as erreur:  # noqa: BLE001 -- R1 : ce n'est pas perdu : oublié pour la reprise, la liaison le dit
             await liaison_db.oublier_le_message(connexion, FOURNISSEUR, message["id"])
             code = code_d_erreur(erreur)
-            logger.warning(f"[.mark] HubRise message {type_} failed for establishment {etablissement_id}: {type(erreur).__name__} ({code})")
+            logger.warning(f"[.mark] HubRise message {type_} failed for establishment {etablissement_id}: {type(erreur).__name__} ({type(code).__name__})")
             if code != "jeton_refuse":
                 await dire_la_liaison(connexion, organization_id, etablissement_id, "erreur", code)
             _reprendre(ctx, erreur)
@@ -302,7 +302,7 @@ async def releve_des_messages_hubrise(_ctx=None, bases: list[tuple[int, str]] | 
                         await dire_la_liaison(connexion, organization_id, etab, "ok", synchro=True)  # la caisse répond de nouveau
                 except Exception as erreur:  # noqa: BLE001 -- R1 : se voit sur la liaison, les autres établissements continuent
                     code = code_d_erreur(erreur)
-                    logger.warning(f"[.mark] Message pickup failed for establishment {etab}: {type(erreur).__name__} ({code})")
+                    logger.warning(f"[.mark] Message pickup failed for establishment {etab}: {type(erreur).__name__} ({type(code).__name__})")
                     if code != "jeton_refuse":
                         await dire_la_liaison(connexion, organization_id, etab, "erreur", code)
                     sortie[f"{organization_id}:{etab}"] = {"erreur": code}

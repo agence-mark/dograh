@@ -761,7 +761,7 @@ class SourceClasseur:
             regles = reglages_de_la_commande(ctx.configurations)
             chiffre = await moteur_commande.chiffrer_le_panier(self, p, regles) if regles is not None else None
         except Exception as erreur:  # noqa: BLE001 -- R1 : un panier sans prix vaut mieux qu'un direct qui casse
-            logger.error(f"[.mark] Live cart pricing failed: {erreur!r}")
+            logger.error(f"[.mark] Live cart pricing failed: {type(erreur).__name__}")
             chiffre = None
         if chiffre is None or chiffre.statut != "OK":
             return p
@@ -842,7 +842,7 @@ class SourceClasseur:
 
                 await informer_la_caisse(self.lieu.organisation_id, self.c, self.lieu.etablissement_id, self.lieu.nom_base, numero, "annulee")
         except Exception as erreur:  # noqa: BLE001 -- R1 : la caisse en panne ne défait pas l'annulation ; on le voit ici
-            logger.error(f"[.mark] Order {numero}: telling the till about the cancellation failed: {erreur!r}")
+            logger.error(f"[.mark] Order {numero}: telling the till about the cancellation failed: {type(erreur).__name__}")
         if self.lieu.organisation_id:
             await flux.emettre(self.lieu.organisation_id, self.lieu.etablissement_id, "commande.statut",
                                {"numero": numero, "de": commande["statut"], "vers": "annulee", "source": "agent"})

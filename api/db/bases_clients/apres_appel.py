@@ -52,10 +52,11 @@ async def demande_de_rappel_ecriture_perdue(connexion: asyncpg.Connection, appel
         demande_id = await connexion.fetchval(
             """
             INSERT INTO mark.demande (contact_id, type, priorite, resume, creee_le)
-            VALUES ($1, 'rappel', 1, left($2, 2000), now()) RETURNING id
+            VALUES ($1, 'rappel', 1, left($2, 2000), $3) RETURNING id
             """,
             appel["contact_id"],
             resume,
+            horloge(nom_de_la_base(connexion)).maintenant(),  # la source d'heure, pas le now() du serveur
         )
         await connexion.execute("UPDATE mark.appel SET demande_id = $2 WHERE id = $1", appel_id, demande_id)
         return demande_id
@@ -150,7 +151,7 @@ async def noter_action(
     reessais: int = 0,
 ) -> int:
     """One row per sending (A9): what was sent, to whom, and how it went."""
-    envoyee = datetime.now().astimezone() if statut in ("envoyee", "delivree") else None
+    envoyee = horloge(nom_de_la_base(connexion)).maintenant() if statut in ("envoyee", "delivree") else None
     return await connexion.fetchval(
         """
         INSERT INTO mark.action (appel_id, demande_id, canal, destinataire, statut, envoyee_le, reessais, erreur)

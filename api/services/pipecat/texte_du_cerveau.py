@@ -379,7 +379,7 @@ class FluxSansLignesInternes:
 
             etiquettes = etiquettes_du_bloc()
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[cerveau] étiquettes du bloc illisibles, lignes internes non filtrées : {erreur!r}")
+            logger.warning(f"[cerveau] étiquettes du bloc illisibles, lignes internes non filtrées : {type(erreur).__name__}")
             etiquettes = ()
         if not etiquettes:
             async for morceau in self._flux:
@@ -835,7 +835,7 @@ def poser_la_case_outil_ecrit(moteur: Any, llm: Any) -> None:
     try:
         setattr(llm, ATTRIBUT_OUTIL_ECRIT, case_outil_ecrit(getattr(moteur, "active_agent", None), moteur))
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[cerveau] case « outil écrit » non posée : {erreur!r}")
+        logger.warning(f"[cerveau] case « outil écrit » non posée : {type(erreur).__name__}")
 
 
 def _premiers_parametres(context: Any) -> dict[str, str]:
@@ -891,7 +891,7 @@ def nettoyer_le_flux(llm: Any, flux: Any, context: Any) -> Any:
             premiers_parametres=_premiers_parametres(context),
         )
     except Exception as erreur:  # noqa: BLE001 -- jamais à la place du service
-        logger.warning(f"[cerveau] nettoyage du texte non posé : {erreur!r}")
+        logger.warning(f"[cerveau] nettoyage du texte non posé : {type(erreur).__name__}")
         return flux
 
 
@@ -921,5 +921,5 @@ def couvrir_le_cerveau(llm: Any) -> Any:
         llm.get_chat_completions = get_chat_completions
         setattr(llm, ATTRIBUT_COUVERT, True)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[cerveau] texte du cerveau non couvert : {erreur!r}")
+        logger.warning(f"[cerveau] texte du cerveau non couvert : {type(erreur).__name__}")
     return llm

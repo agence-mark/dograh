@@ -98,5 +98,5 @@ def installer(moteur: Any, llm: Any) -> bool:
         llm.register_function(None, attrape_tout)
         return True
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[outil] attrape-tout non posé : {erreur!r}")
+        logger.warning(f"[outil] attrape-tout non posé : {type(erreur).__name__}")
         return False

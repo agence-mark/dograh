@@ -106,7 +106,7 @@ def _notifications(monkeypatch) -> list[tuple[Any, str, str]]:
     vus: list[tuple[Any, str, str]] = []
     prises: set[str] = set()
 
-    async def notifier(organisation, sujet, _texte, *, portee: str = "tous"):
+    async def notifier(organisation, sujet, _texte, *, portee: str):
         vus.append((organisation, portee, sujet))
         return ["quelqu-un@essai.test"]
 

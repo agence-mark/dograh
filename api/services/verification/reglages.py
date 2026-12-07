@@ -32,7 +32,7 @@ async def lire_reglages(organization_id: int) -> ReglagesVerification:
         return ReglagesVerification.model_validate(ligne.value)
     except Exception as erreur:  # noqa: BLE001 -- the defaults, never a crash
         logger.error(
-            f"[.mark] Caller verification settings of organization {organization_id} unreadable, defaults used: {erreur!r}"
+            f"[.mark] Caller verification settings of organization {organization_id} unreadable, defaults used: {type(erreur).__name__}"
         )
         return ReglagesVerification()
 

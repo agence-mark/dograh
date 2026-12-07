@@ -552,8 +552,13 @@ def _comptes_d_un_fait(fait: str) -> set[str]:
         if r + 1 >= len(places):
             return False
         suivant = places[r + 1]
-        lien = [m for m in mots[places[r][1] + 1:suivant[0]] if m != SEPARATEUR]
-        return lien in (*_LIENS_D_UNE_FOURCHETTE, ["et"]) and mots[suivant[1] + 1:suivant[1] + 2] != [] and mots[suivant[1] + 1] in heures_dites
+        lien_brut = mots[places[r][1] + 1:suivant[0]]
+        lien = [m for m in lien_brut if m != SEPARATEUR]
+        # P2 (audit 22) : une ponctuation entre les deux nombres n'est pas une plage (« Maximum 8, à 22 h ») ; « 19 et 21 h » reste une plage d'heures (au doute, on retient).
+        # Réaudit P2 : une virgule SEULE est un lien (« 19, 21 h ») ; le nombre suivant est une heure s'il porte « h » ou s'il est lui-même un début de plage (de proche en proche).
+        if not ((SEPARATEUR not in lien_brut and lien in (*_LIENS_D_UNE_FOURCHETTE, ["et"])) or (not lien and lien_brut)):
+            return False
+        return (mots[suivant[1] + 1:suivant[1] + 2] != [] and mots[suivant[1] + 1] in heures_dites) or debut_d_une_plage_d_heures(r + 1)
 
     return {valeur for r, (deb, fin, valeur, genre) in enumerate(places)
             if _genre_lu(mots, fin, genre) != "duree" and not (deb > 0 and mots[deb - 1] in heures_dites) and not debut_d_une_plage_d_heures(r)}

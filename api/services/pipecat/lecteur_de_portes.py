@@ -195,7 +195,7 @@ class LecteurDePortes(PostScriptumProcessor):
             fiche.setdefault(TRACE_INACHEVEES, []).append(trace)
             return trace
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[filet] trace de la réplique inachevée non écrite : {erreur!r}")
+            logger.warning(f"[filet] trace de la réplique inachevée non écrite : {type(erreur).__name__}")
             return {}
 
     async def _retenir_l_inachevee(self, reste: str, *, portes: bool) -> None:
@@ -225,7 +225,7 @@ class LecteurDePortes(PostScriptumProcessor):
             elif secours is not None:
                 secours.desarmer_la_relance()
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[filet] réplique inachevée non traitée : {erreur!r}")
+            logger.warning(f"[filet] réplique inachevée non traitée : {type(erreur).__name__}")
 
     def _completer_la_trace(self, trace: dict | None, detail: dict) -> None:
         """Revue du 14/10 (retouche 1, Evan) : une porte coupée, inconnue sans relance ou en
@@ -255,7 +255,7 @@ class LecteurDePortes(PostScriptumProcessor):
             fiche.setdefault(TRACE_PORTES_LUES, []).append(trace)
             return trace
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[porte] trace de la porte non écrite : {erreur!r}")
+            logger.warning(f"[porte] trace de la porte non écrite : {type(erreur).__name__}")
             return None
 
 

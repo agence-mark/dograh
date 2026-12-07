@@ -1076,7 +1076,7 @@ async def test_reglages_de_linstallation_aux_seuls_superutilisateurs_de_mark(
     # through .mark's mail server.
     from api.services.apres_appel.notification import notifier
 
-    assert await notifier(client.organisation.id, "essai", "texte") == [
+    assert await notifier(client.organisation.id, "essai", "texte", portee="mark") == [
         "equipe@mark.example.org"
     ]
     assert smtp.messages[-1]["a"] == ["equipe@mark.example.org"]

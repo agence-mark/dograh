@@ -252,5 +252,5 @@ def corriger_relecture(
             return texte
         return "".join(sortie) + texte[curseur:]
     except Exception as erreur:  # noqa: BLE001 -- l'appel doit continuer
-        logger.warning(f"[.mark] Read-back check failed, sentence kept: {erreur!r}")
+        logger.warning(f"[.mark] Read-back check failed, sentence kept: {type(erreur).__name__}")
         return texte

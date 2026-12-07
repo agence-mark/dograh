@@ -201,11 +201,11 @@ class GardienPanne:
                 echec = await self._donner_la_consigne(twiml) if twiml else None
                 if echec:
                     logger.error(
-                        f"[.mark] Outage fallback not given to Twilio: {echec}"
+                        f"[.mark] Outage fallback not given to Twilio (the failure is on the record)"
                     )
                     decision = "echec_twilio"
             except Exception as erreur:  # noqa: BLE001 -- the record and the alert still go
-                logger.error(f"[.mark] Outage fallback failed: {erreur!r}")
+                logger.error(f"[.mark] Outage fallback failed: {type(erreur).__name__}")
                 decision, numero, etat, echec = "echec", None, None, repr(erreur)
             self.decision = decision
             await self._noter(raison, brique, detail, decision, numero, etat, echec)
@@ -253,7 +253,7 @@ class GardienPanne:
                 deja_notifiee=True,
             )
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[.mark] Outage not written on the run: {erreur!r}")
+            logger.warning(f"[.mark] Outage not written on the run: {type(erreur).__name__}")
         try:
             from api.services.analyse_run.incidents_appel import ATTRIBUT_JOURNAL
 
@@ -261,11 +261,11 @@ class GardienPanne:
             if journal is not None:
                 await journal.append({"type": TYPE_EVENEMENT, "payload": trace})
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[.mark] Outage event not logged: {erreur!r}")
+            logger.warning(f"[.mark] Outage event not logged: {type(erreur).__name__}")
         asyncio.get_running_loop().create_task(self._alerter(trace))
 
     async def _alerter(self, trace: dict) -> None:
-        from api.services.apres_appel.notification import notifier
+        from api.services.apres_appel.notification import notifier, texte_court_de_panne
 
         libelle = {
             "renvoi": "renvoyé vers le second numéro",
@@ -281,8 +281,12 @@ class GardienPanne:
             lignes.append(f"À rappeler : {trace['a_rappeler']}.")
         if trace.get("echec"):
             lignes.append(f"Échec : {trace['echec']}.")
+        # Q-N1 (P3 ter) : une panne de notre infrastructure part au restaurant (il rappelle : le numéro) ET à .mark (texte court, sans donnée du client)
         await notifier(
             self.contexte.organization_id,
             "Panne de l'agent, appel à rappeler",
             "\n".join(lignes),
+            portee="organisation",
         )
+        sujet_court, texte_court = texte_court_de_panne("appel_a_rappeler", self.contexte.organization_id)
+        await notifier(self.contexte.organization_id, sujet_court, texte_court, portee="mark")

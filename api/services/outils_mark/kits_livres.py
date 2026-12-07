@@ -71,5 +71,5 @@ async def poser_les_kits_livres() -> dict[str, dict[str, int]]:
         try:
             bilan[nom] = await db_client.poser_un_kit_livre(nom, description, outils_du_kit(nom_connecteur, retenues), outil_mort)
         except Exception as erreur:  # noqa: BLE001 -- fail-open : le serveur démarre sans le kit, il est reposé au prochain démarrage
-            logger.warning(f"[.mark] Kit {nom} not installed ({type(erreur).__name__}): {erreur}")
+            logger.warning(f"[.mark] Kit {nom} not installed ({type(erreur).__name__})")
     return bilan

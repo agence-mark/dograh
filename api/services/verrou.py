@@ -92,7 +92,7 @@ async def verrou(nom: str, *, bail_s: float = BAIL_S, attente_s: float = ATTENTE
             raise
         except Exception as erreur:  # Redis unreachable: fail closed
             entree[0].release()
-            logger.error(f"[.mark] Lock « {nom} » not taken, Redis unreachable: {erreur!r}")
+            logger.error(f"[.mark] Lock « {nom} » not taken, Redis unreachable: {type(erreur).__name__}")
             raise Occupe(f"lock « {nom} » unavailable") from erreur
         except BaseException:  # cancelled while waiting: never keep the local lock
             entree[0].release()
@@ -119,7 +119,7 @@ async def verrou(nom: str, *, bail_s: float = BAIL_S, attente_s: float = ATTENTE
                 except asyncio.CancelledError:
                     annule = True  # the lease ends by itself; the cancellation is passed on below
                 except Exception as erreur:  # noqa: BLE001 -- the lease ends by itself
-                    logger.warning(f"[.mark] Lock « {nom} » not released, its lease will end: {erreur!r}")
+                    logger.warning(f"[.mark] Lock « {nom} » not released, its lease will end: {type(erreur).__name__}")
             finally:
                 entree[0].release()
             if annule:

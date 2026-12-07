@@ -123,7 +123,7 @@ async def surveiller_la_liaison(
             except asyncio.CancelledError:
                 raise
             except Exception as erreur:  # noqa: BLE001 -- une mesure n'emporte pas l'appel
-                logger.debug(f"[reseau] relevé de la liaison impossible : {erreur!r}")
+                logger.debug(f"[reseau] relevé de la liaison impossible : {type(erreur).__name__}")
             await asyncio.sleep(periode_s)
     finally:
         with contextlib.suppress(Exception):
@@ -148,7 +148,7 @@ def lancer_la_surveillance(
                 run_id=workflow_run_id, gathered_context={CLE_RESEAU: bilan}
             )
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[reseau] liaison du run {workflow_run_id} non écrite : {erreur!r}")
+            logger.warning(f"[reseau] liaison du run {workflow_run_id} non écrite : {type(erreur).__name__}")
 
     return asyncio.create_task(
         surveiller_la_liaison(obtenir, ecrire, periode_s=periode_s),

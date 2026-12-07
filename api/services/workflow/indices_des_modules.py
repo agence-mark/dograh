@@ -172,7 +172,7 @@ def indices_des_modules(
             indices
         )
     except Exception as erreur:  # noqa: BLE001 -- un indice ne coûte jamais l'appel
-        logger.warning(f"[fiche] indices des modules non calculés : {erreur!r}")
+        logger.warning(f"[fiche] indices des modules non calculés : {type(erreur).__name__}")
         return None
 
 
@@ -227,5 +227,5 @@ def consigne_chiffres_manquants(
             return None
         return consigne
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fiche] chiffres manquants non calculés : {erreur!r}")
+        logger.warning(f"[fiche] chiffres manquants non calculés : {type(erreur).__name__}")
         return None

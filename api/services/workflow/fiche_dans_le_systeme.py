@@ -78,7 +78,7 @@ def ranger_un_bloc(llm: Any, repere: str, texte: str | None) -> bool:
         _recomposer(llm)
         return bool(texte)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fiche] bloc non rangé dans l'instruction système : {erreur!r}")
+        logger.warning(f"[fiche] bloc non rangé dans l'instruction système : {type(erreur).__name__}")
         return False
 
 
@@ -114,7 +114,7 @@ def placer_la_fiche(moteur: Any, llm: Any, messages: list) -> bool:
         setattr(llm, EN_SYSTEME, True)
         return True
     except Exception as erreur:  # noqa: BLE001 -- l'état ne coûte jamais l'appel
-        logger.error(f"[fiche] état non rangé dans l'instruction système : {erreur!r}")
+        logger.error(f"[fiche] état non rangé dans l'instruction système : {type(erreur).__name__}")
         try:
             _retirer_le_bloc(llm)
             _recomposer(llm)

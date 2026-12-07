@@ -37,7 +37,7 @@ async def budget_du_lexique(organization_id: int | None, lexique: LexiqueMetier)
     except Exception as erreur:  # noqa: BLE001
         # ⛔ Not « no ceiling »: the calls still send their list. The route says
         # it cannot tell, and the screen shows nothing (relecture du 26/09).
-        logger.warning(f"[.mark] Transcription provider unreadable for the vocabulary budget: {erreur!r}")
+        logger.warning(f"[.mark] Transcription provider unreadable for the vocabulary budget: {type(erreur).__name__}")
         raise BudgetIndisponible() from erreur
     plafond = plafond_du_lexique(fournisseur, modele)
     liste = construire_liste_ecoutee(None, lexique, plafond)

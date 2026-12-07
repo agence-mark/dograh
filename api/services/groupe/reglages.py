@@ -145,8 +145,6 @@ CLES_THEME_MODULES: tuple[str, ...] = (
     "commande_notes_libres",
     "commande_mentions_de_remise",
     "commande_fois_avant_la_sortie",
-    "reservation_fois_avant_la_sortie",
-    "reservation_boucle_fois_avant_la_sortie",
     "commande_moities_prix",
     "controle_donnees",
     "variables_telephone",
@@ -155,6 +153,9 @@ CLES_THEME_MODULES: tuple[str, ...] = (
     "variables_date",
     "equipe_connue",
     "verification_appelant",
+    # module Restauration, dernier du registre : les deux seuils de sortie de la réservation (lot 7b, M6)
+    "reservation_fois_avant_la_sortie",
+    "reservation_boucle_fois_avant_la_sortie",
 )
 
 CLES_THEME_TOUR: tuple[str, ...] = (

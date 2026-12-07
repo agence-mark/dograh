@@ -84,7 +84,7 @@ def echec_pour_la_voix(resultat: Any, config: dict[str, Any] | None = None) -> A
             texte = CONSIGNES_D_ECHEC[nature_de_l_echec(resultat)]
         return {**resultat, "a_dire_au_client": texte}
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[voix] consigne d'échec non posée : {erreur!r}")
+        logger.warning(f"[voix] consigne d'échec non posée : {type(erreur).__name__}")
         return resultat
 
 
@@ -122,7 +122,7 @@ def avec_consigne_de_parole(resultat: Any, config: dict[str, Any] | None) -> Any
         sortie[CLE_CONSIGNE] = texte[:LONGUEUR_MAX_CONSIGNE]
         return sortie
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[voix] consigne de parole non posée : {erreur!r}")
+        logger.warning(f"[voix] consigne de parole non posée : {type(erreur).__name__}")
         return resultat
 
 
@@ -175,7 +175,7 @@ def avec_restitution(resultat: Any, config: dict[str, Any] | None, par_defaut: s
             CLE_CONSIGNE_RESTITUTION: CONSIGNES_DE_RESTITUTION[mode],
         }
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[voix] restitution non posée : {erreur!r}")
+        logger.warning(f"[voix] restitution non posée : {type(erreur).__name__}")
         return resultat
 
 
@@ -244,7 +244,7 @@ def noter_dit_par_le_code(moteur: Any, texte: str) -> None:
             if llm is not None:
                 setattr(llm, ATTRIBUT_LECTEUR_DU_SERVICE, lambda: dits_par_le_code_du_tour(moteur))
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[voix] texte dit par le code non retenu : {erreur!r}")
+        logger.warning(f"[voix] texte dit par le code non retenu : {type(erreur).__name__}")
 
 
 # M108 : la question que le code a posée dans le tour EN COURS de la personne (gardée sur le moteur, jamais dans la fiche). Tant que la
@@ -318,7 +318,7 @@ def deja_dit_dans_le_tour(moteur: Any, resultat: Any) -> Any:
         logger.info("[voix] texte de l'outil déjà dit par le code dans ce tour : pas reproposé")
         return _sans_le_texte(resultat)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[voix] redite de l'outil non vérifiée : {erreur!r}")
+        logger.warning(f"[voix] redite de l'outil non vérifiée : {type(erreur).__name__}")
         return resultat
 
 
@@ -358,7 +358,7 @@ async def dire_par_le_code_et_rendre_la_parole(moteur: Any, resultat: Any) -> tu
             parole = await moteur.queue_speech(texte, append_to_context=True, persist_to_logs=True, mute_user=False)
             dit = getattr(getattr(parole, "outcome", None), "name", None) not in ("FAILED", "SKIPPED", "CLOSED")
         except Exception as erreur:  # noqa: BLE001
-            logger.warning(f"[voix] texte du code non envoyé à la voix : {erreur!r}")
+            logger.warning(f"[voix] texte du code non envoyé à la voix : {type(erreur).__name__}")
             dit = False
         if not dit:
             return {**resultat, CLE_RESTITUTION: "mot_pour_mot", CLE_CONSIGNE_RESTITUTION: CONSIGNES_DE_RESTITUTION["mot_pour_mot"]}, False
@@ -373,7 +373,7 @@ async def dire_par_le_code_et_rendre_la_parole(moteur: Any, resultat: Any) -> tu
             logger.info("[voix] le texte du code finit par une question : la parole revient à la personne, le modèle n'est pas relancé")
         return _sans_le_texte(resultat), rend_la_parole
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[voix] dit par le code non fait : {erreur!r}")
+        logger.warning(f"[voix] dit par le code non fait : {type(erreur).__name__}")
         return resultat, False
 
 
@@ -436,7 +436,7 @@ def resume_pour_la_voix(resultat: Any, config: dict[str, Any] | None) -> Any:
             sortie["resume_pour_la_voix"] = trace
         return sortie
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[voix] résumé non fait : {erreur!r}")
+        logger.warning(f"[voix] résumé non fait : {type(erreur).__name__}")
         return resultat
 
 
@@ -504,5 +504,5 @@ def avec_les_champs_appliques(
         dit = champs_appliques_et_ignores(envoye, resultat.get("data"))
         return {**resultat, **dit} if dit else resultat
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[voix] champs appliqués non calculés : {erreur!r}")
+        logger.warning(f"[voix] champs appliqués non calculés : {type(erreur).__name__}")
         return resultat

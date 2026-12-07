@@ -81,5 +81,5 @@ def accorder(moteur: Any, probabilite: float, etape: str | None = None) -> bool:
         tracer(moteur, "accordee", etape=etape, probabilite=probabilite)
         return True
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[parole] attente non accordée : {erreur!r}")
+        logger.warning(f"[parole] attente non accordée : {type(erreur).__name__}")
         return False

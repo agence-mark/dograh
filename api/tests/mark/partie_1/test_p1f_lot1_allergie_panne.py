@@ -27,7 +27,7 @@ def _pile_au_journal(record) -> bool:
     return record["exception"] is not None or "Traceback" in "\n".join(record["message"].splitlines()[1:])
 
 
-async def test_la_panne_d_un_fait_d_allergie_part_au_journal_et_l_allergie_reste_a_donner(monkeypatch):
+async def test_la_panne_d_un_fait_d_allergie_part_au_journal_et_l_allergie_reste_a_donner(monkeypatch, journal_de_production):
     async def en_panne(source, p, *a):
         raise RuntimeError("la carte ne répond pas")
 
@@ -41,6 +41,8 @@ async def test_la_panne_d_un_fait_d_allergie_part_au_journal_et_l_allergie_reste
         logger.remove(sortie)
     assert messages and "allergie" in messages[0]["message"], messages
     assert _pile_au_journal(messages[0]), "la pile de la panne doit être au journal"
+    # R-EV6 (04/12) : la pile et le type, jamais le texte de l'erreur (il peut contenir une valeur dite par le client)
+    assert "RuntimeError" in messages[0]["message"] and "la carte ne répond pas" not in messages[0]["message"].replace('raise RuntimeError("la carte ne répond pas")', ""), messages[0]["message"]
     assert ALLERGIE.allergie_a_donner(p) == "noix", "l'allergie reste à donner : le préalable bloquant tient l'enregistrement"
     assert "allergie" not in (retour.get("faits") or {}) and DU.CLE_FAITS_A_DIRE not in retour
 

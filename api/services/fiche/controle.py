@@ -157,5 +157,5 @@ def controler(
                 problemes.append(_probleme(champ, "champ_vide", None))
         return {"statut": A_REPRENDRE if problemes else COMPLETE, "problemes": problemes}
     except Exception as erreur:  # noqa: BLE001 -- QD8: never costs the record
-        logger.warning(f"[.mark] Record not checked: {erreur!r}")
+        logger.warning(f"[.mark] Record not checked: {type(erreur).__name__}")
         return {"statut": NON_CONTROLE, "problemes": []}

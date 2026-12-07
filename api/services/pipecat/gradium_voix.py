@@ -184,7 +184,7 @@ class MarkGradiumTTSService(GradiumTTSService):
                 await self._disconnect()
                 await self._connect()
             except Exception as erreur:  # noqa: BLE001 -- l'appel continue, `run_tts` se reconnecte
-                logger.warning(f"{self}: réouverture de la session Gradium ratée : {erreur!r}")
+                logger.warning(f"{self}: réouverture de la session Gradium ratée : {type(erreur).__name__}")
                 return False
         self.reouvertures += 1
         logger.info(f"{self}: session Gradium rouverte après {age:.0f} s ({self.reouvertures})")
@@ -199,7 +199,7 @@ class MarkGradiumTTSService(GradiumTTSService):
                 raise
             except Exception as erreur:  # noqa: BLE001
                 # RV (R1) : une veille qui casse (symbole de Pipecat renommé) ne se tait jamais.
-                logger.error(f"{self}: veille de session Gradium : {erreur!r}")
+                logger.error(f"{self}: veille de session Gradium : {type(erreur).__name__}")
 
     async def _arreter_la_veille(self):
         if self._tache_de_veille is not None:

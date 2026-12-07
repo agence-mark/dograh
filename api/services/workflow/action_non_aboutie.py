@@ -156,7 +156,7 @@ def inscrire_l_outil(moteur: Any, nom_fonction: str, outil: Any) -> None:
         else:
             inscrits.discard(nom)
     except Exception as erreur:  # noqa: BLE001
-        logger.debug(f"[fin] outil non inscrit : {erreur!r}")
+        logger.debug(f"[fin] outil non inscrit : {type(erreur).__name__}")
 
 
 def _en_cours(moteur: Any) -> dict:
@@ -218,7 +218,7 @@ def actions_non_abouties(moteur: Any) -> list[str]:
                 non_abouties.append(nom)
         return non_abouties
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fin] actions non abouties non lues : {erreur!r}")
+        logger.warning(f"[fin] actions non abouties non lues : {type(erreur).__name__}")
         return []
 
 
@@ -238,7 +238,7 @@ def actions_ouvertes(moteur: Any) -> list[dict]:
             try:
                 trouvee = c.action_ouverte(fiche)
             except Exception as erreur:  # noqa: BLE001
-                logger.debug(f"[fin] action ouverte illisible ({c.nom}) : {erreur!r}")
+                logger.debug(f"[fin] action ouverte illisible ({c.nom}) : {type(erreur).__name__}")
                 continue
             if isinstance(trouvee, Mapping) and trouvee.get("a_finir") is not False:  # une action qui dit n'avoir rien à perdre ne retient ni la porte ni la fin
                 from api.services.integrations.connectors.outil import nom_vu
@@ -248,7 +248,7 @@ def actions_ouvertes(moteur: Any) -> list[dict]:
                 ouvertes.append({"connecteur": c.nom, "outil": outil, "attend_une_reponse": trouvee.get("attend_une_reponse") is True})
         return ouvertes
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fin] actions ouvertes non lues : {erreur!r}")
+        logger.warning(f"[fin] actions ouvertes non lues : {type(erreur).__name__}")
         return []
 
 
@@ -278,7 +278,7 @@ def _prevenir(moteur: Any, noms: list[str]) -> None:
             outil=", ".join(noms),
         )
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fin] alerte non écrite : {erreur!r}")
+        logger.warning(f"[fin] alerte non écrite : {type(erreur).__name__}")
 
 
 # SA-49 (M115, appel 2599) : la fin refusée était rappelée par le modèle dans la MÊME réponse, sans un mot ni un autre outil, et la seconde
@@ -412,5 +412,5 @@ def verifier_la_fin(moteur: Any, *, refuser: bool = True) -> dict | None:
             _prevenir(moteur, noms)
         return None
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fin] fin non contrôlée : {erreur!r}")
+        logger.warning(f"[fin] fin non contrôlée : {type(erreur).__name__}")
         return None

@@ -62,7 +62,7 @@ def a_dire(moteur: Any, accueil: tuple[str, str | None] | None) -> str | None:
             return None
         return texte_de_l_annonce(getattr(agent, "reglages", None), getattr(moteur, "reglages_appel", None)) or None
     except Exception as erreur:  # noqa: BLE001 -- jamais à la place de l'appel
-        logger.warning(f"[annonce-ia] annonce non préparée : {erreur!r}")
+        logger.warning(f"[annonce-ia] annonce non préparée : {type(erreur).__name__}")
         return None
 
 
@@ -78,4 +78,4 @@ async def dire_a_part(moteur: Any, annonce: str, *, mute_user: bool = False) -> 
     try:
         await moteur.queue_speech(annonce, append_to_context=False, persist_to_logs=True, mute_user=mute_user)
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[annonce-ia] annonce non dite : {erreur!r}")
+        logger.warning(f"[annonce-ia] annonce non dite : {type(erreur).__name__}")

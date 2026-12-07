@@ -298,7 +298,7 @@ async def collegues_de(
         return sortie
     except Exception as e:  # noqa: BLE001
         logger.warning(
-            f"[schema du parcours] outils de passation illisibles, bloc d'équipe gardé tel quel : {e!r}"
+            f"[schema du parcours] outils de passation illisibles, bloc d'équipe gardé tel quel : {type(e).__name__}"
         )
         return None
 
@@ -323,7 +323,7 @@ async def porte_les_textes_d_une_version(definition: dict | None, organization_i
                 return True
         return False
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[schema du parcours] outils illisibles, textes d'une version non reconnus : {e!r}")
+        logger.warning(f"[schema du parcours] outils illisibles, textes d'une version non reconnus : {type(e).__name__}")
         return None
 
 

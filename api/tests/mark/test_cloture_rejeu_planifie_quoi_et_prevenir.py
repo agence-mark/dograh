@@ -28,7 +28,9 @@ MOINS_BON = {"ok": False, "reussis": 2, "total": 3, "version": 3, "plafond": Non
 
 async def test_les_defauts_sont_ce_que_faisait_le_rejeu(faux_db):  # noqa: F811
     lu = await planifie.lire(ORG_CLIENT, AGENT)
-    assert lu["quoi"] == "toute_la_suite" and lu["prevenir"] == "tous"
+    # Q-N1 (validé par Evan, 99-a-valider.md) : l'alerte qualité de l'agent va à .mark seul tant que rien n'est choisi ; attendu changé (« tous » avant), preuve rouge sur c4a88d0e2 :
+    # ``test_le_reglage_prevenir_vide_vaut_mark`` (P3 quinquies) y échoue (« tous » == « mark »).
+    assert lu["quoi"] == "toute_la_suite" and lu["prevenir"] == "mark"
     with pytest.raises(ValueError):
         await planifie.regler(ORG_CLIENT, AGENT, quoi="tout")
     with pytest.raises(ValueError):

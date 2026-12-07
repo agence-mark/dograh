@@ -283,7 +283,7 @@ def injecter_etablissement(contexte: dict, servi: EtablissementDeLappel | None) 
                 enrichi[cle] = valeur
         return enrichi
     except Exception as erreur:  # noqa: BLE001
-        logger.error(f"[.mark] Establishment not injected, the call goes on without it: {erreur!r}")
+        logger.error(f"[.mark] Establishment not injected, the call goes on without it: {type(erreur).__name__}")
         return contexte
 
 
@@ -361,7 +361,7 @@ async def lire_lappel(
             )
         return lecture
     except Exception as erreur:  # noqa: BLE001 -- the call must go on
-        logger.warning(f"[.mark] Establishment of the call not resolved, none used: {erreur!r}")
+        logger.warning(f"[.mark] Establishment of the call not resolved, none used: {type(erreur).__name__}")
         return LectureDeLappel()
 
 

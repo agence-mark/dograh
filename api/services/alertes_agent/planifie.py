@@ -40,7 +40,7 @@ REPETITIONS_MAX = 3
 QUOI = ("toute_la_suite", "tests_obligatoires", "suite_et_attaques")
 QUOI_PAR_DEFAUT = "toute_la_suite"
 PREVENIR = ("tous", "organisation", "mark", "personne")
-PREVENIR_PAR_DEFAUT = "tous"
+PREVENIR_PAR_DEFAUT = "mark"  # Q-N1 (validé par Evan) : l'alerte qualité de l'agent va à .mark seul tant que l'organisation n'a pas choisi
 DELAI_S = 1800
 PAR_PASSAGE_MAX = 5
 FUSEAU = ZoneInfo("Europe/Paris")
@@ -85,7 +85,15 @@ async def _prevenir_par_mail(organisation_id: int, workflow_id: int, maintenant:
         f"réussissent (version {maintenant.get('version')}). Ouvrez « À améliorer » (origine Test) pour le détail. "
         "Rien n'a été retiré ni changé : c'est à une personne de décider."
     )
-    return bool(await notifier(organisation_id, f"Régression : la suite de tests de l'agent {workflow_id}", texte, portee=portee))
+    sujet = f"Régression : la suite de tests de l'agent {workflow_id}"
+    # P3 ter : la portée est un réglage de l'organisation (``prevenir``), l'appel l'écrit en clair pour chaque valeur ; aucune donnée de client dans ce texte
+    if portee == "mark":
+        return bool(await notifier(organisation_id, sujet, texte, portee="mark"))
+    if portee == "organisation":
+        return bool(await notifier(organisation_id, sujet, texte, portee="organisation"))
+    if portee == "tous":
+        return bool(await notifier(organisation_id, sujet, texte, portee="tous"))
+    return False  # une autre valeur n'envoie à personne (comme ``notifier``)
 
 
 def cle(workflow_id: int) -> str:

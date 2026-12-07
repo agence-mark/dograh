@@ -44,7 +44,7 @@ def premiere_chose_qui_manque(reglages: Any, fiche: Mapping[str, Any], noeud: An
         manque = champs_attendus(reglages, fiche, champs_actifs(noeud, fiche), valeurs_des_traces(reglages, fiche))
         return manque[0] if manque else False
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fiche] première chose qui manque illisible : {erreur!r}")
+        logger.warning(f"[fiche] première chose qui manque illisible : {type(erreur).__name__}")
         return None
 
 
@@ -69,7 +69,7 @@ def lignes_des_sorties(
                 lignes.append(LIGNE_PREMIERE_CHOSE.format(sortie=nom, champ=nom_lisible(manque)))
         return lignes
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fiche] sorties de l'étape illisibles : {erreur!r}")
+        logger.warning(f"[fiche] sorties de l'étape illisibles : {type(erreur).__name__}")
         return []
 
 
@@ -84,5 +84,5 @@ def sorties_de(noeud: Any, graphe: Any) -> list[tuple[str, Any]]:
             if arete.target in arrivees
         ]
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[fiche] sorties de l'étape non lues : {erreur!r}")
+        logger.warning(f"[fiche] sorties de l'étape non lues : {type(erreur).__name__}")
         return []

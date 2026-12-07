@@ -881,7 +881,7 @@ class PipecatEngine:
                 return lecture
             return None
         except Exception as e:  # noqa: BLE001 -- une lecture de condition ne coûte jamais l'appel
-            logger.warning(f"[porte] condition illisible, la porte reste ouverte : {e!r}")
+            logger.warning(f"[porte] condition illisible, la porte reste ouverte : {type(e).__name__}")
             return None
 
     # --- [.mark] Plan porte-parlee (lot 4) : la porte écrite dans la réponse ---
@@ -1023,7 +1023,7 @@ class PipecatEngine:
             await self._suite_de_l_arrivee(agent, arete, arrivee, relancer)
             return "prise"
         except Exception as e:  # noqa: BLE001 -- une porte ne coûte jamais l'appel
-            logger.error(f"[porte] porte écrite « {nom} » en échec : {e!r}")
+            logger.error(f"[porte] porte écrite « {nom} » en échec : {type(e).__name__}")
             return "echec"
 
     def _noter_la_porte_reecrite(self, nom: str, agent: AgentRuntime, arete) -> None:
@@ -1274,7 +1274,7 @@ class PipecatEngine:
             )
             return partie
         except Exception as e:  # noqa: BLE001 -- le modèle garde la main
-            logger.error(f"[passation] passation par le code en échec : {e!r}")
+            logger.error(f"[passation] passation par le code en échec : {type(e).__name__}")
             return False
 
     # --- [.mark] Lot E de greffier-conversation (C4, D6) : le transfert garanti ---
@@ -1296,7 +1296,7 @@ class PipecatEngine:
                 return False
             return (self._call_context_vars or {}).get(CLE_ETAT_OUVERTURE) == OUVERT
         except Exception as e:  # noqa: BLE001
-            logger.error(f"[transfert] garantie illisible : {e!r}")
+            logger.error(f"[transfert] garantie illisible : {type(e).__name__}")
             return False
 
     def _un_renvoi_a_deja_echoue(self) -> bool:
@@ -1385,7 +1385,7 @@ class PipecatEngine:
                 {"tour": self._gathered_context.get(CLE_TOUR), **detail}
             )
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[transfert] trace non écrite : {e!r}")
+            logger.warning(f"[transfert] trace non écrite : {type(e).__name__}")
 
     def _lancer_le_transfert_garanti(
         self,
@@ -1468,7 +1468,7 @@ class PipecatEngine:
                 )
                 self._tracer_le_transfert(etape=noeud.name, outil=nom, etat="lance")
             except Exception as e:  # noqa: BLE001 -- un transfert ne coûte jamais l'appel
-                logger.error(f"[transfert] transfert garanti en échec : {e!r}")
+                logger.error(f"[transfert] transfert garanti en échec : {type(e).__name__}")
 
         tache = asyncio.get_running_loop().create_task(transferer())
         self._taches_de_porte.add(tache)
@@ -1498,7 +1498,7 @@ class PipecatEngine:
             porteur = porteur_de_l_action_ouverte(self._gathered_context, sauf=agent.workflow_id) if detour else None
             return porteur if porteur is not None else principal
         except Exception as e:  # noqa: BLE001
-            logger.error(f"[groupe] retour au principal illisible : {e!r}")
+            logger.error(f"[groupe] retour au principal illisible : {type(e).__name__}")
             return None
 
     def _phrase_de_fin_figee(self, agent: AgentRuntime, cible: str) -> Optional[str]:
@@ -1514,7 +1514,7 @@ class PipecatEngine:
             phrase = choisir_la_fin(fins, self._gathered_context)
             return self._format_prompt(phrase) if phrase else None
         except Exception as e:  # noqa: BLE001
-            logger.error(f"[groupe] phrases de fin illisibles : {e!r}")
+            logger.error(f"[groupe] phrases de fin illisibles : {type(e).__name__}")
             return None
 
     def _tache_du_groupe(self, coroutine) -> None:
@@ -1544,7 +1544,7 @@ class PipecatEngine:
                 return debut if isinstance(debut, int) and debut >= 0 else None
             return None
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[groupe] début de la dernière étape illisible : {e!r}")
+            logger.warning(f"[groupe] début de la dernière étape illisible : {type(e).__name__}")
             return None
 
     def _rendre_au_principal(
@@ -1588,7 +1588,7 @@ class PipecatEngine:
             self.transfer_coordinator.start(request, context_ready=context_ready)
             return True
         except Exception as e:  # noqa: BLE001 -- un retour ne coûte jamais l'appel
-            logger.error(f"[groupe] retour au principal en échec : {e!r}")
+            logger.error(f"[groupe] retour au principal en échec : {type(e).__name__}")
             return False
 
     async def sortir_de_l_impasse(self, agent: AgentRuntime, *, etape_cible: Optional[str] = None) -> bool:
@@ -1627,7 +1627,7 @@ class PipecatEngine:
             await self.set_node(choisie.id, origin_visit_id=agent.visit_id)
             return True
         except Exception as e:  # noqa: BLE001 -- une sortie d'impasse ne coûte jamais l'appel
-            logger.error(f"[impasse] sortie en échec : {e!r}")
+            logger.error(f"[impasse] sortie en échec : {type(e).__name__}")
             return False
 
     def etat_pour_le_filet(self) -> tuple:
@@ -1680,7 +1680,7 @@ class PipecatEngine:
                 traces.pop()
             return etat == "prise"
         except Exception as e:  # noqa: BLE001 -- un filet ne coûte jamais l'appel
-            logger.error(f"[filet] fin d'appel en échec : {e!r}")
+            logger.error(f"[filet] fin d'appel en échec : {type(e).__name__}")
             return False
 
     async def fin_directe_de_l_accueil(
@@ -1713,7 +1713,7 @@ class PipecatEngine:
                 tache.add_done_callback(self._taches_de_porte.discard)
             return True
         except Exception as e:  # noqa: BLE001 -- une fin ne coûte jamais l'appel
-            logger.error(f"[groupe] fin directe de l'accueil en échec : {e!r}")
+            logger.error(f"[groupe] fin directe de l'accueil en échec : {type(e).__name__}")
             return False
 
     async def _dire_la_fin_figee(self, agent: AgentRuntime, phrase: str, avant=None) -> None:
@@ -1733,7 +1733,7 @@ class PipecatEngine:
             if self.agent_can_act(agent):
                 await self.end_call_with_reason(EndTaskReason.END_CALL.value)
         except Exception as e:  # noqa: BLE001
-            logger.error(f"[groupe] fin figée en échec : {e!r}")
+            logger.error(f"[groupe] fin figée en échec : {type(e).__name__}")
             if self.agent_can_act(agent):
                 await self.end_call_with_reason(EndTaskReason.END_CALL.value)
 
@@ -1756,7 +1756,7 @@ class PipecatEngine:
             await self.active_agent.queue_frame(LLMRunFrame())
             return True
         except Exception as e:  # noqa: BLE001 -- une relance ne coûte jamais l'appel
-            logger.error(f"[porte] relance d'une réponse muette en échec : {e!r}")
+            logger.error(f"[porte] relance d'une réponse muette en échec : {type(e).__name__}")
             return False
 
     async def _register_transition_function_with_llm(
@@ -2055,7 +2055,7 @@ class PipecatEngine:
                 and self._gathered_context.get(n) not in (None, "", [], {})
             }
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[extraction] valeurs sûres illisibles : {e!r}")
+            logger.warning(f"[extraction] valeurs sûres illisibles : {type(e).__name__}")
             return set()
 
     def _fiche_sur_l_agent_actif(self) -> bool:
@@ -2113,7 +2113,7 @@ class PipecatEngine:
                 is True,
             )
         except Exception as e:  # noqa: BLE001
-            logger.error(f"[fiche] fiche non branchée sur l'agent : {e!r}")
+            logger.error(f"[fiche] fiche non branchée sur l'agent : {type(e).__name__}")
 
     def _porte_la_fiche(self, agent: AgentRuntime) -> bool:
         """[.mark] Lot 3 (2A) : le modèle de ``agent`` porte-t-il la fiche de l'appel ?"""
@@ -2146,7 +2146,7 @@ class PipecatEngine:
                     f"[fiche] champs de l'agent {runtime.workflow_id} ajoutés à la fiche"
                 )
         except Exception as e:  # noqa: BLE001
-            logger.error(f"[fiche] fusion des champs en échec : {e!r}")
+            logger.error(f"[fiche] fusion des champs en échec : {type(e).__name__}")
 
     def _ouvrir_une_demande(self, runtime: AgentRuntime) -> None:
         """[.mark] Lot 17 (fiche à plusieurs demandes) : à la passation vers un spécialisé qui
@@ -2188,7 +2188,7 @@ class PipecatEngine:
                 champ_motif=champ_motif,
             )
         except Exception as e:  # noqa: BLE001
-            logger.error(f"[demandes] ouverture d'une demande en échec : {e!r}")
+            logger.error(f"[demandes] ouverture d'une demande en échec : {type(e).__name__}")
 
     def garantir_a_l_ouverture(self, agent: AgentRuntime, cible: str, phrase) -> None:
         """[.mark] Lot 3 (A7) : un agent appelé dont la première étape porte un outil de
@@ -2198,7 +2198,7 @@ class PipecatEngine:
             if self._transfert_garanti_s_applique(agent, cible):
                 self._lancer_le_transfert_garanti(agent, cible, phrase)
         except Exception as e:  # noqa: BLE001
-            logger.error(f"[transfert] garantie à l'ouverture en échec : {e!r}")
+            logger.error(f"[transfert] garantie à l'ouverture en échec : {type(e).__name__}")
 
     async def _outil_de_transfert_a_son_message(self, noeud) -> bool:
         """Le premier outil de transfert d'appel de l'étape porte-t-il son propre message
@@ -2218,7 +2218,7 @@ class PipecatEngine:
                     or (genre == "audio" and config.get("audioRecordingId"))
                 )
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[transfert] message de l'outil illisible : {e!r}")
+            logger.warning(f"[transfert] message de l'outil illisible : {type(e).__name__}")
         return False
 
     async def transfert_fige_a_l_ouverture(self, agent: AgentRuntime, cible: str) -> Optional[str]:
@@ -2259,7 +2259,7 @@ class PipecatEngine:
                 return None
             return "" if await self._outil_de_transfert_a_son_message(noeud) else texte
         except Exception as e:  # noqa: BLE001
-            logger.error(f"[transfert] phrase figée à l'ouverture illisible : {e!r}")
+            logger.error(f"[transfert] phrase figée à l'ouverture illisible : {type(e).__name__}")
             return None
 
     async def dire_puis_transferer_a_l_ouverture(
@@ -2286,7 +2286,7 @@ class PipecatEngine:
                     raise RuntimeError("mise en relation non dite")
             self._lancer_le_transfert_garanti(agent, cible, phrase, a_l_ouverture=True)
         except Exception as e:  # noqa: BLE001
-            logger.error(f"[transfert] phrase figée à l'ouverture en échec : {e!r}")
+            logger.error(f"[transfert] phrase figée à l'ouverture en échec : {type(e).__name__}")
             try:
                 if self.agent_can_act(agent):
                     await agent.queue_frame(LLMRunFrame())
@@ -2336,7 +2336,7 @@ class PipecatEngine:
                 self.context.get_messages() if self.context else [],
             )
         except Exception as e:
-            logger.error(f"[fiche] Balayage de fin d'appel en échec : {e}")
+            logger.error(f"[fiche] Balayage de fin d'appel en échec : {type(e).__name__}")
             return None
 
     async def extract_variables_standalone(self, node: Node) -> Optional[dict]:
@@ -2637,7 +2637,7 @@ class PipecatEngine:
                 )
             return None
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[notes] note de passation non posée : {e!r}")
+            logger.warning(f"[notes] note de passation non posée : {type(e).__name__}")
             return None
 
     async def _setup_llm_context(self, node: Node) -> None:
@@ -3991,7 +3991,7 @@ class PipecatEngine:
             liste.append({k: v for k, v in entree.items() if v is not None})
             self._gathered_context["parcours"] = rendre_le_parcours(liste)
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[parcours] non noté : {e!r}")
+            logger.warning(f"[parcours] non noté : {type(e).__name__}")
 
     # --- [.mark] Chantier agents-specialises (lot 6) : principal chaud, préchauffage ---
 
@@ -4080,7 +4080,7 @@ class PipecatEngine:
 
             self._tache_prechauffage = asyncio.get_running_loop().create_task(preparer())
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[prechauffage] non lancé : {e!r}")
+            logger.warning(f"[prechauffage] non lancé : {type(e).__name__}")
 
     async def _mettre_en_reserve(self, workflow_id: int) -> None:
         """[.mark] fiabilite-orchestration, lot 3 (F5, F6) : construit ``workflow_id`` à l'avance
@@ -4116,12 +4116,12 @@ class PipecatEngine:
             try:
                 await self._open_mcp_sessions(runtime)
             except Exception as e:  # noqa: BLE001 -- la réserve reste utilisable : la passation ouvrira les sessions
-                logger.warning(f"[prechauffage] sessions MCP de l'agent {workflow_id} non ouvertes à l'avance : {e!r}")
+                logger.warning(f"[prechauffage] sessions MCP de l'agent {workflow_id} non ouvertes à l'avance : {type(e).__name__}")
             if self.is_call_disposed():
                 try:
                     await runtime.close_mcp_sessions()
                 except Exception as e:  # noqa: BLE001
-                    logger.warning(f"[prechauffage] sessions MCP non fermées : {e!r}")
+                    logger.warning(f"[prechauffage] sessions MCP non fermées : {type(e).__name__}")
                 return
             precharge.prets[workflow_id] = runtime
             logger.info(
@@ -4130,7 +4130,7 @@ class PipecatEngine:
             )
         except Exception as e:  # noqa: BLE001 -- la passation construira normalement
             precharge.echecs[workflow_id] = repr(e)
-            logger.warning(f"[prechauffage] agent {workflow_id} non construit à l'avance : {e!r}")
+            logger.warning(f"[prechauffage] agent {workflow_id} non construit à l'avance : {type(e).__name__}")
         finally:
             en_construction.discard(workflow_id)
 
@@ -4227,7 +4227,7 @@ class PipecatEngine:
                 return False
             return await attendre(speech.id, timeout) is True
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[transfer] passage de la parole non suivi : {e!r}")
+            logger.warning(f"[transfer] passage de la parole non suivi : {type(e).__name__}")
             return False
 
     def set_transport_output(self, transport_output) -> None:
@@ -4396,7 +4396,7 @@ class PipecatEngine:
                 try:
                     entetes_ext = await mcp_mark.entetes_du_serveur(cfg, organization_id)
                 except Exception as e:
-                    logger.warning(f"MCP tool '{tool.name}': headers unreadable: {e}")
+                    logger.warning(f"MCP tool '{tool.name}': headers unreadable: {type(e).__name__}")
                     continue
                 session = McpToolSession(
                     tool_uuid=tool.tool_uuid,
@@ -4446,7 +4446,7 @@ class PipecatEngine:
             try:
                 await agent.close_mcp_sessions()
             except Exception as e:  # noqa: BLE001 -- la fin d'appel va jusqu'au bout
-                logger.warning(f"[prechauffage] sessions MCP d'un collègue de la réserve non fermées : {e!r}")
+                logger.warning(f"[prechauffage] sessions MCP d'un collègue de la réserve non fermées : {type(e).__name__}")
 
     async def cleanup(self):
         """Clean up engine resources on disconnect.

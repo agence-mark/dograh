@@ -254,6 +254,11 @@ async def test_portail_et_courriel_tombes_la_marque_est_defaite(db_session, seco
     from api.db.bases_clients import restauration_liaison as lia
 
     cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
+
+    async def une_adresse(_organisation):
+        return ["resto@example.com"]  # le restaurant a une adresse : son courriel tombé est un vrai échec (sans adresse, l'alerte compte « dite » dès que .mark l'a reçue, revue point 1)
+
+    monkeypatch.setattr(EC, "lire_les_adresses_de_lorganisation", une_adresse)
     numero = await commande_en_base(cas.base_a, etab, statut="retenue")
     c = await schema.connecter(cas.base_a)
     try:
@@ -269,7 +274,9 @@ async def test_portail_et_courriel_tombes_la_marque_est_defaite(db_session, seco
         assert await c.fetchval("SELECT statut FROM mark.resto_commande WHERE numero = $1", uuid.UUID(numero)) == "retenue"
         monkeypatch.setattr(lia, "ecrire_l_alerte_au_portail", ecrire)
         await FIN.ne_pas_envoyer_une_retenue_sans_accord(c, cas.a, etab, numero, secours)
-        assert len(secours.messages) == 1, "le passage suivant alerte"
+        # P3 (note du 04/12 § 2a, décision d'Evan du 05/12) : le portail en échec dit la panne à .mark par un envoi court à part (celui du premier passage) ; le courriel du restaurant, lui,
+        # est tombé : le passage suivant l'envoie. Avant : un seul envoi « tous », tombé avec le courriel du restaurant.
+        assert len(secours.messages) == 2, "le passage suivant alerte"
         assert await c.fetchval("SELECT courriel FROM mark.resto_alerte WHERE numero = $1 AND raison = 'accord_retire'", uuid.UUID(numero)) == "parti"
     finally:
         await c.close()

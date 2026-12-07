@@ -104,7 +104,7 @@ async def test_une_panne_de_mark_va_a_mark_meme_eteint(essai_de, monkeypatch):
     assert canaux.portees() == ["mark"] and canaux.sms == [], (canaux.sms, canaux.courriels)
     await _regler(e, courriel_au_restaurant=True)
     await EC.alerter(e.monde.c, ORGANISATION, e.monde.a, numero, canaux.secours, "la caisse ne répond pas")
-    assert canaux.portees() == ["mark", "tous"], canaux.courriels
+    assert canaux.portees() == ["mark", "organisation", "mark"], canaux.courriels  # P3 (lot propreté, note du 04/12 § 2a, Q-N1 ; décision d'Evan du 05/12) : le restaurant lit son courriel complet (portée « organisation »), .mark reçoit un envoi court à part (portée « mark »)
 
 
 async def test_eteint_la_grave_garde_le_portail_et_le_ticket(essai_de, monkeypatch):
@@ -154,7 +154,7 @@ async def test_les_alertes_au_texte_propre_suivent_le_reglage(essai_de, monkeypa
     await _regler(e, courriel_au_restaurant=True)
     canaux.courriels.clear()
     await dire()
-    assert canaux.portees() == (["tous"] if quoi == "total_non_relu" else ["organisation"]), canaux.courriels
+    assert canaux.portees() == (["organisation", "mark"] if quoi == "total_non_relu" else ["organisation"])  # P3 : le restaurant ET .mark, deux envois, canaux.courriels
 
 
 async def test_l_alerte_sans_commande_suit_le_reglage(essai_de, monkeypatch):

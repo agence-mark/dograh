@@ -129,5 +129,5 @@ def nettoyer(texte: str, reglages: SecuriteConversation, contexte: Contexte) -> 
         sortie.texte = courant
         return sortie
     except Exception as erreur:  # noqa: BLE001 -- la réplique passe telle quelle
-        logger.warning(f"[securite] garde de sortie en échec, réplique gardée : {erreur!r}")
+        logger.warning(f"[securite] garde de sortie en échec, réplique gardée : {type(erreur).__name__}")
         return Resultat(texte)

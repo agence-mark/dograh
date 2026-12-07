@@ -122,7 +122,7 @@ async def valeurs(organization_id: int, workflow_id: int | None, appel: dict) ->
             try:
                 sortie[cle] = await lire()
             except Exception as erreur:  # noqa: BLE001 -- une étiquette qui échoue est absente, jamais l'appel
-                logger.warning(f"[.mark] Label {cle} not read ({type(erreur).__name__}): {erreur}")
+                logger.warning(f"[.mark] Label {cle} not read ({type(erreur).__name__})")
         sortie["livraison_phrase_des_zones"] = phrase_des_zones(zones)
         sortie["commande_minimum"] = minimum_dit(zones, livraison_ouverte=bool((await reglage_du_type(connexion, lieu.etablissement_id, "livraison") or {}).get("ouvert")))
     finally:
@@ -163,5 +163,5 @@ async def injecter_l_ouverture_de_la_caisse(contexte: dict, run_configs: Any, or
             await connexion.close()
         return etat_de_la_caisse_au_decroche(contexte, ouverture, reglages, direction, horloge(organization_id).maintenant(), fuseau)
     except Exception as erreur:  # noqa: BLE001 -- le décroché ne dépend jamais de la caisse
-        logger.warning(f"[.mark] Till opening not read at pick-up, the call goes on ({type(erreur).__name__}): {erreur}")
+        logger.warning(f"[.mark] Till opening not read at pick-up, the call goes on ({type(erreur).__name__})")
         return contexte

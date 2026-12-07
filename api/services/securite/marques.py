@@ -44,5 +44,5 @@ def noter(contexte: Any, *, couche: str, nom: str, detail: str = "", extrait: st
         )
         return True
     except Exception as erreur:  # noqa: BLE001
-        logger.warning(f"[securite] déclenchement non noté : {erreur!r}")
+        logger.warning(f"[securite] déclenchement non noté : {type(erreur).__name__}")
         return False

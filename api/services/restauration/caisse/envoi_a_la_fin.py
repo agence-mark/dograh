@@ -16,7 +16,6 @@ Sa propre connexion : la mémoire de l'appel peut être fermée ou balayée. ⛔
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import datetime
 from typing import Any
@@ -40,8 +39,6 @@ from api.services.restauration.caisse.qui_prevenir import (
     sort_d_une_retenue_qui_ne_part_pas,
 )
 from api.services.restauration.caisse.envoi_caisse import (
-    DELAI_DU_SECOURS,
-    LIGNE_DU_PORTAIL_EN_ECHEC,
     PARTI,
     PERDU,
     RAISON_ACCORD_RETIRE,
@@ -53,11 +50,9 @@ from api.services.restauration.caisse.envoi_caisse import (
     au_portail,
     une_autre_version_tient,
     envoyer_la_commande,
-    identite_de_la_commande,
-    ligne_d_allergie,
     marquer_puis_alerter,
     ou_en_est_chez_la_caisse,
-    portee_du_secours,
+    envoyer_a_mark,
     sans_lever,
     secours_par_defaut,
 )
@@ -416,14 +411,8 @@ async def _alerter_l_heure_a_confirmer(c: Any, organization_id: int, etablisseme
     allergie = allergie_de_l_alerte(commande)
     if await au_portail(c, etablissement_id, numero, RAISON_HEURE_A_CONFIRMER, allergie=allergie or None) is not None:
         return
-    court, _ = identite_de_la_commande(commande)
-    sujet = f"Commande {court} : heure à confirmer, portail en échec / time to confirm, portal failed"
-    texte = (
-        f"La commande {court} est partie sans heure : l'heure est à confirmer au client.\n"
-        f"Order {court} was sent without a time: the time must be confirmed to the customer.\n" + ligne_d_allergie(allergie) + LIGNE_DU_PORTAIL_EN_ECHEC
-    )
-    with portee_du_secours(True, au_restaurant=False):
-        await sans_lever(asyncio.wait_for(secours(organization_id, sujet, texte), DELAI_DU_SECOURS), f"Order {numero}: the portal failure email ({RAISON_HEURE_A_CONFIRMER})")
+    # P3 : .mark ne lit ni l'allergie ni la commande ; P3 quinquies : ``envoyer_a_mark`` lit lui-même le nom du site et le numéro court (l'appelant ne passe que des identifiants)
+    await envoyer_a_mark(secours, c, organization_id, etablissement_id, RAISON_HEURE_A_CONFIRMER, commande, f"Order {numero}: the portal failure email ({RAISON_HEURE_A_CONFIRMER})")
 
 
 async def _allergie_de_la_note(c: Any, etablissement_id: int, numero: str) -> str:

@@ -82,7 +82,7 @@ class PorteTexte:
         try:
             reussi = await self._injecter(texte)
         except Exception as erreur:  # noqa: BLE001 -- un texte refusé ne coûte jamais l'appel
-            logger.warning(f"[site] Texte du visiteur non injecté : {erreur!r}")
+            logger.warning(f"[site] Texte du visiteur non injecté : {type(erreur).__name__}")
             return TERMINE
         return OK if reussi else TERMINE
 

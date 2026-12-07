@@ -33,7 +33,7 @@ def interrupteur_allume(module: Module, configurations: Mapping | None) -> bool:
     try:
         return bool(getattr(WorkflowConfigurationDefaults.model_validate({cle: configurations[cle]}), cle))
     except Exception as erreur:  # noqa: BLE001 -- unreadable = the default, as the module itself reads it
-        logger.warning(f"[.mark] Switch {cle} of module {module.code} unreadable, default used: {erreur!r}")
+        logger.warning(f"[.mark] Switch {cle} of module {module.code} unreadable, default used: {type(erreur).__name__}")
         return _defaut(cle)
 
 

@@ -90,7 +90,7 @@ class _Stockages:
             try:
                 self._ouverts[backend] = get_storage_for_backend(backend)
             except Exception as erreur:  # noqa: BLE001 -- a backend that is not configured here
-                logger.error(f"[.mark] Retention: storage {backend!r} unavailable: {erreur!r}")
+                logger.error(f"[.mark] Retention: storage {backend!r} unavailable: {type(erreur).__name__}")
                 self._ouverts[backend] = None
         return self._ouverts[backend]
 
@@ -107,7 +107,7 @@ async def _supprimer(stockages: _Stockages, run: dict[str, Any], adresses: list[
             if not await stockage.adelete_file(adresse):
                 return False
         except Exception as erreur:  # noqa: BLE001
-            logger.error(f"[.mark] Retention: {adresse} of run {run['id']} not deleted: {erreur!r}")
+            logger.error(f"[.mark] Retention: {adresse} of run {run['id']} not deleted: {type(erreur).__name__}")
             return False
     return True
 
@@ -207,18 +207,22 @@ async def conservation_de_nuit(_ctx=None) -> dict[int, dict]:
             )
         except Exception as erreur:  # noqa: BLE001
             message = f"{type(erreur).__name__}: {erreur}"
-            logger.error(f"[.mark] Retention of organization {organization_id} failed: {message}")
+            logger.error(f"[.mark] Retention of organization {organization_id} failed: {type(erreur).__name__}")
             sortie[organization_id] = {"statut": "echec", "erreur": message}
             try:
-                from api.services.apres_appel.notification import notifier
+                from api.services.apres_appel.notification import notifier, texte_court_de_panne
 
+                # Q-N1 (P3 ter) : une panne de notre infrastructure part au restaurant (texte complet) ET à .mark (texte court, sans donnée du client)
                 await notifier(
                     organization_id,
                     "Purge de conservation en échec",
                     "La purge de nuit des copies d'appel a échoué.\n"
                     f"Cause : {message}\n"
                     "Rien n'a été effacé à moitié : elle se rejoue la nuit suivante.",
+                    portee="organisation",
                 )
+                sujet_court, texte_court = texte_court_de_panne("purge_de_conservation", organization_id)
+                await notifier(organization_id, sujet_court, texte_court, portee="mark")
             except Exception:  # noqa: BLE001 -- telling a failure must not make a second one
                 pass
     # [.mark] U10 / S3 : les sessions du widget public (adresse IP, navigateur) ont leur durée écrite.
@@ -232,5 +236,5 @@ async def conservation_de_nuit(_ctx=None) -> dict[int, dict]:
         if effacees:
             logger.info(f"[.mark] Widget sessions past their retention: {effacees} deleted")
     except Exception as erreur:  # noqa: BLE001 -- a failed purge is replayed the next night
-        logger.error(f"[.mark] Widget sessions purge failed: {type(erreur).__name__}: {erreur}")
+        logger.error(f"[.mark] Widget sessions purge failed: {type(erreur).__name__}")
     return sortie

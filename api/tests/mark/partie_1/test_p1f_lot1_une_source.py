@@ -249,7 +249,8 @@ def test_les_phrases_d_information_sont_celles_d_avant_et_rangees_une_fois():
     assert INFO.PAS_SUR == socle._PAS_SUR == "la fiche ne le précise pas, l'équipe peut vous répondre."
     assert INFO.NON_GARANTI == "je ne peux pas le garantir : l'équipe peut vous le confirmer."
     assert INFO.POUR_LES_AUTRES_NON_GARANTI == "Pour les autres, je ne peux pas le garantir."
-    assert INFO.SOURCE_FICHE == "D'après la fiche" and INFO.SOURCE_ARTICLES == "D'après nos articles" and INFO.SOURCE_FICHE_DU_RESTAURANT == "D'après la fiche du restaurant"
+    assert INFO.SOURCE_FICHE == "D'après la fiche" and INFO.SOURCE_ARTICLES == "D'après nos articles"
+    assert not hasattr(INFO, "SOURCE_FICHE_DU_RESTAURANT")  # P5 bis (audit de P5, décision du coordinateur 06/12) : constante morte retirée, aucun lecteur en production
     fautes = [p.relative_to(API).as_posix() for p, s in _sources("services") if p.name != "phrases_d_information.py" and ("D'après la fiche, " in s or "D'après nos articles, " in s)]
     assert not fautes, fautes
 

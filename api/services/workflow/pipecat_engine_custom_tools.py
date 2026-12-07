@@ -46,13 +46,8 @@ from api.services.pipecat.audio_playback import play_audio_loop
 from api.services.pipecat.reponse_avalee import noter_un_outil_de_fiche, noter_un_outil_de_passation
 from api.services.pipecat.speech_playback import PlaybackOutcome, SpeechPlayback
 from api.services.telephony.call_transfer_manager import get_call_transfer_manager
-from api.services.actions_communes.transfert import (
-    CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE,
-    CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT,
-    CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE,
-    CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT,
-    sujet_du_renvoi_rate,
-)
+from api.services.actions_communes import consignes_du_metier as consignes
+from api.services.actions_communes.transfert import sujet_du_renvoi_rate
 from api.services.equipe.transferts_humains import (
     ETAPE_ISSUE,
     delai_d_attente,
@@ -734,7 +729,7 @@ class CustomToolManager:
                     try:
                         return await session.call(function_name, arguments)
                     except Exception as e:
-                        logger.error(f"MCP tool '{function_name}' failed: {e}")
+                        logger.error(f"MCP tool '{function_name}' failed: {type(e).__name__}")
                         return {"status": "error", "error": str(e)}
 
                 result = await executer_avec_comportement(
@@ -1437,7 +1432,7 @@ class CustomToolManager:
                     "[.mark] Transfer number not on this Twilio account, the default caller ID is used"
                 )
         except Exception as erreur:  # noqa: BLE001 -- a transfer is never lost for a caller ID
-            logger.warning(f"[.mark] Transfer number not read, the default caller ID is used: {erreur!r}")
+            logger.warning(f"[.mark] Transfer number not read, the default caller ID is used: {type(erreur).__name__}")
         return options
 
     async def _simuler_le_renvoi(
@@ -1532,7 +1527,7 @@ class CustomToolManager:
             )
             return True
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[transfert] demande de rappel non écrite : {e!r}")
+            logger.warning(f"[transfert] demande de rappel non écrite : {type(e).__name__}")
             return False
 
     def _renvoi_deja_echoue(self) -> bool:
@@ -1591,7 +1586,7 @@ class CustomToolManager:
                 return None
             return await diseur.signaler_un_probleme(TRANSFERT_ECHOUE)
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[transfert] phrase d'échec non dite : {e!r}")
+            logger.warning(f"[transfert] phrase d'échec non dite : {type(e).__name__}")
             return None
 
     async def _handle_transfer_result(
@@ -1672,7 +1667,7 @@ class CustomToolManager:
             # un statut neutre et une consigne ; le message d'origine reste dans le journal.
             if result.get("message"):
                 logger.info(f"Transfer failed, provider message kept out of the result: {result['message']!r}")
-            echec = {"status": "transfer_failed", "reason": reason, "message": CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE if grand_groupe else (CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE if demande_notee else CONSIGNE_ECHEC_TRANSFERT)}
+            echec = {"status": "transfer_failed", "reason": reason, "message": consignes.consigne(consignes.ECHEC_TRANSFERT_GRAND_GROUPE) if grand_groupe else (consignes.consigne(consignes.ECHEC_TRANSFERT_DEMANDE_NOTEE) if demande_notee else CONSIGNE_ECHEC_TRANSFERT)}
             # [.mark] Fiabilite-orchestration, lot 4 bis : la règle « le transfert d'appel
             # échoue » (éteinte par défaut : le modèle le dit lui-même, comme avant).
             # correctifs-apres-banc-v4 (lot 4, 4.10) : le modèle reçoit un compte rendu en français
@@ -1693,7 +1688,7 @@ class CustomToolManager:
                 if self._renvoi_deja_echoue():
                     interdits.append("transférer")
                 if probleme.dit:
-                    echec.update(said_to_caller=probleme.dit, **({"message": CONSIGNE_ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT} if grand_groupe else ({"message": CONSIGNE_ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT} if demande_notee else {})))  # V-7 (3) : déjà dit, pas de « dis-le »
+                    echec.update(said_to_caller=probleme.dit, **({"message": consignes.consigne(consignes.ECHEC_TRANSFERT_GRAND_GROUPE_DEJA_DIT)} if grand_groupe else ({"message": consignes.consigne(consignes.ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT)} if demande_notee else {})))  # V-7 (3) : déjà dit, pas de « dis-le »
                 compte = compte_rendu(
                     MOTIFS[TRANSFERT_ECHOUE].fait_fr,
                     dit=probleme.dit,
