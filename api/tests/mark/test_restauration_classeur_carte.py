@@ -375,3 +375,17 @@ async def test_l_etat_combine_prend_le_plus_prudent_et_la_caisse_pour_ce_qu_elle
         await etat_combine(c, a, "emporter", JEUDI_MIDI.replace(tzinfo=None))
     with pytest.raises(LookupError):
         await etat_combine(c, 999999, "emporter", JEUDI_MIDI)
+
+
+async def test_la_caisse_n_efface_jamais_le_role_d_une_categorie(resto):
+    """Le rôle (dessert, boisson…) est à nous : une caisse n'en porte pas, sa recopie ne doit pas le remettre à vide."""
+    c = resto.c
+    avec_role = _carte()
+    avec_role["categories"][0]["role"] = "dessert"
+    ref = avec_role["categories"][0]["id"]
+    await importer_carte(c, resto.a, avec_role, "import")
+    sans_role = _carte()
+    sans_role["categories"][0].pop("role", None)
+    await importer_carte(c, resto.a, sans_role, "caisse")
+    role = await c.fetchval("SELECT role FROM mark.resto_categorie WHERE site_id = $1 AND ref = $2", resto.a, ref)
+    assert role == "dessert"
