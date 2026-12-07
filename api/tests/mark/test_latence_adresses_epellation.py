@@ -140,11 +140,16 @@ def test_les_cles_ne_sont_jamais_recalculees_a_lappel(monkeypatch):
 
     base_voies.voies_de.cache_clear()
     try:
+        debut = time.perf_counter()
         voies = base_voies.voies_de(PARIS)
+        duree = time.perf_counter() - debut
     finally:
         base_voies.voies_de.cache_clear()
 
     assert appels == []
+    # Borne LARGE, à côté de l'espion et non à sa place : l'espion prouve le mécanisme (aucune clé recalculée), cette borne attrape seulement une
+    # lecture devenue absurde (le défaut d'origine coûtait 1,9 s pour Paris ; 5 s laisse une machine chargée tranquille).
+    assert duree < 5, duree
     assert len(voies) > 5000
     fichier = base_voies.fichier_departement(base_voies.departement_de(PARIS))
     connexion = sqlite3.connect(f"file:{fichier}?mode=ro", uri=True)
