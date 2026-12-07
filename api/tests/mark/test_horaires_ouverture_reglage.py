@@ -94,6 +94,10 @@ def _enregistrer(configurations: dict, existantes: dict | None = None):
             AsyncMock(return_value=SimpleNamespace(effective=None, source="none", organization_configuration=None)),
         ),
         patch("api.routes.workflow.UserConfigurationValidator") as validateur,
+        # La recopie vers les spécialisés lit la VRAIE base par son propre ``db_client`` : sous ``TestClient`` (boucle privée, fermée
+        # ensuite) elle y laissait une connexion du pool liée à une boucle morte, et le test de vraie base suivant levait
+        # « Event loop is closed » à son premier ``flush``. Un agent seul : rien à recopier.
+        patch("api.services.groupe.groupe.lire_agent", AsyncMock(return_value=None)),
     ):
         validateur.return_value.validate = AsyncMock(return_value=None)
         base.get_workflow = AsyncMock(return_value=workflow)
@@ -232,3 +236,24 @@ def test_un_agent_sans_horaires_ne_journalise_aucune_erreur(configs):
     finally:
         logger.remove(puits)
     assert messages == []
+
+
+def _boucles_mortes_dans_le_pool() -> list[str]:
+    """Les connexions du pool de la vraie base liées à une boucle déjà fermée (celle d'un ``TestClient`` terminé)."""
+    from api.db import db_client
+
+    mortes = []
+    for enregistrement in list(db_client.engine.pool._pool._queue._queue):
+        connexion = getattr(enregistrement.dbapi_connection, "_connection", None)
+        boucle = getattr(connexion, "_loop", None)
+        if boucle is not None and boucle.is_closed():
+            mortes.append(repr(boucle))
+    return mortes
+
+
+def test_la_route_n_ouvre_aucune_connexion_de_la_vraie_base_dans_sa_boucle_privee():
+    """Garde de l'instable ``test_cloture_base_reelle_equipe`` (07/12) : ``TestClient`` joue la route dans une boucle privée ; une
+    connexion de la vraie base ouverte là reste au pool après la fermeture de la boucle, et le prochain test de vraie base la réutilise."""
+    reponse, _ = _enregistrer({"horaires_ouverture": EXEMPLE_D2})
+    assert reponse.status_code == 200, reponse.text
+    assert _boucles_mortes_dans_le_pool() == []
