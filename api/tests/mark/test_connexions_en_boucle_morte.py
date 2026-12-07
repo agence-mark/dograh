@@ -25,7 +25,7 @@ def _lecture_dans_une_boucle_privee():
 
 
 def test_la_fonction_ecarte_la_connexion_en_boucle_morte():
-    ecarter_les_connexions_en_boucle_morte()
+    db_client.engine.sync_engine.dispose(close=False)  # départ à vide : une connexion vivante de la boucle de séance serait réutilisée dans la boucle privée
     assert _lecture_dans_une_boucle_privee() == 1
     assert any(boucle_fermee(r) for r in _file_du_pool())  # le défaut existe bien
     ecarter_les_connexions_en_boucle_morte()
