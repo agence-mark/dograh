@@ -80,7 +80,7 @@ def boucle_fermee(enregistrement) -> bool:
 def fermer_la_connexion_du_pool(enregistrement) -> None:
     """Coupe tout de suite le transport ``asyncpg`` d'une connexion du pool, sans l'attendre : ``terminate()`` est synchrone (SQLAlchemy 2.0.43
     ``AsyncAdapt_asyncpg_connection.terminate``, hors greenlet = ``self._connection.terminate()``, asyncpg 0.30 ``Connection.terminate``).
-    Sur une boucle fermée, ``transport.abort()`` ne peut plus planifier sa fin (``RuntimeError``) : on ferme alors la prise à la main."""
+    Sur une boucle fermée, ``transport.abort()`` ne peut plus planifier sa fin (``RuntimeError``) , d'où la prise fermée à la main, dans tous les cas."""
     connexion = enregistrement.dbapi_connection
     try:
         connexion.terminate()
