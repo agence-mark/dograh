@@ -7,6 +7,7 @@ Un restaurant qui a une adresse dont l'envoi échoue reste « non dit » (la mar
 |---|---|
 | ``test_sans_adresse_mark_recu_un_seul_courriel_sur_deux_passages`` | organisation sans adresse, portail en échec, deux passages : un seul courriel à .mark |
 | ``test_avec_adresse_envoi_en_echec_reste_non_dit`` | adresse présente, envoi au restaurant en échec : l'alerte reste non dite |
+| ``test_lecture_des_adresses_en_panne_l_alerte_reste_non_dite`` | la lecture des adresses lève : on ne sait pas, l'alerte reste non dite |
 | ``test_portail_en_echec_le_texte_pour_mark_porte_le_numero_et_ne_renvoie_pas_au_portail`` | point 2 : annulation perdue, écart de total, ticket non imprimé, portail en échec : le texte à .mark porte le numéro de la commande et ne renvoie pas au portail |
 """
 
@@ -119,3 +120,18 @@ async def test_portail_en_echec_le_texte_pour_mark_porte_le_numero_et_ne_renvoie
     assert len(pour_mark) == 1, envois
     assert f"Commande {court}" in pour_mark[0], pour_mark[0]
     assert "Détail au portail" not in pour_mark[0], pour_mark[0]
+
+
+async def test_lecture_des_adresses_en_panne_l_alerte_reste_non_dite(db_session, seconde_base, sans_preparation_des_organisations, monkeypatch):  # noqa: F811
+    """Audit neuf, point 1 : la base des réglages tousse : on ne sait pas si le restaurant a une adresse, l'alerte reste non dite (le rejeu repart), jamais « dite »."""
+    from api.services.apres_appel import reglages
+
+    cas = await _ticket_en_retard(db_session, seconde_base, monkeypatch)
+
+    async def tousse(*_a, **_k):
+        raise ConnectionResetError("base des réglages illisible")
+
+    monkeypatch.setattr(reglages.db_client, "get_configuration", tousse)
+    portees: list[str] = []
+    bilan = await TK.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=_secours_du_restaurant_muet(portees))
+    assert bilan[str(cas.a)]["alertes"] == 0, (bilan, portees)
