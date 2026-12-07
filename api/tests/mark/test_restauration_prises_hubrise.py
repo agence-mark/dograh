@@ -250,3 +250,11 @@ def test_nuit_18_11_une_adresse_en_texte_n_est_plus_devinee_par_la_traduction():
         ht.commande_vers_hubrise(_commande_essai(mode="livraison", adresse="12 rue de la République à Senlis"))
     corps = ht.commande_vers_hubrise(_commande_essai(mode="livraison", adresse={"voie": "12 rue de la République", "code_postal": "60300", "commune": "Senlis"}))
     assert corps["service_type"] == "delivery" and corps["customer"]["address_1"] == "12 rue de la République" and corps["customer"]["city"] == "Senlis"
+
+def test_la_portee_hubrise_ne_cite_qu_une_fois_chaque_ressource():
+    """HubRise refuse « Resource type 'orders' specified more than once » : ``write`` inclut ``read`` (constaté le 07/12)."""
+    from api.services.restauration.caisse.prises.hubrise_liaison import PORTEE
+
+    droits = PORTEE[PORTEE.index("[") + 1 : PORTEE.index("]")].split(",")
+    ressources = [d.split(".")[0] for d in droits]
+    assert len(ressources) == len(set(ressources)), PORTEE

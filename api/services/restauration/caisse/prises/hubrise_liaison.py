@@ -43,7 +43,8 @@ from api.services.restauration.caisse.synchro_caisse import dire_la_liaison, imp
 
 DUREE_DU_STATE_S = 600
 CLE_STATE = "mark:resto:hubrise:state:"
-PORTEE = "location[orders.read,orders.write,catalog.read,inventory.read,inventory.write,customer_list.read]"
+# Une ressource ne se cite qu'une fois (HubRise refuse sinon) : ``write`` inclut ``read``.
+PORTEE = "location[orders.write,catalog.read,inventory.write,customer_list.read]"
 # Lot 19 bis (N1, prouvé en 06, revu par le coordinateur) : ``order.update`` est GARDÉ : les commandes créées dans la caisse (autres canaux, M10) ont besoin de leurs changements de statut ;
 # ``own_order.update`` n'apporterait rien de plus (même forme de message, 06i).
 EVENEMENTS = {"order": ["create", "update"], "catalog": ["update"], "inventory": ["patch"], "location": ["update"]}

@@ -637,6 +637,10 @@ async def importer_carte(connexion: asyncpg.Connection, etablissement_id: int, c
                 if "code_caisse" in colonnes and not colonnes["code_caisse"]:
                     bilan["sans_code_caisse"].append(ref)
                 avant = existantes.get(ref)
+                if source == "caisse" and table == "resto_categorie" and avant is not None and colonnes.get("role") is None:
+                    colonnes = {**colonnes, "role": avant["role"]}  # le rôle est à nous : jamais écrasé par une caisse
+                if source == "caisse" and table == "resto_categorie" and avant is not None and not colonnes.get("inclus"):
+                    colonnes = {**colonnes, "inclus": list(avant["inclus"] or [])}  # idem pour « inclus » : une caisse ne le porte pas
                 valeurs = [json.dumps(colonnes[c]) if c in jsonb and colonnes.get(c) is not None else colonnes.get(c) for c in colonnes_toutes]
                 if avant is None:
                     marques = ", ".join(
