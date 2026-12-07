@@ -20,7 +20,7 @@ if SENTRY_DSN and (
 ):
     sentry_sdk.init(
         dsn=SENTRY_DSN,
-        send_default_pii=True,
+        send_default_pii=False,  # [.mark] R-EV6 : le SDK ne joint ni en-têtes d'authentification, ni adresse IP (rien en amont n'en dépend)
         include_local_variables=False,  # [.mark] R-EV6 : ni variables locales
         before_send=avant_envoi_sentry,  # [.mark] R-EV6 : type et cadres seuls
         environment=ENVIRONMENT,

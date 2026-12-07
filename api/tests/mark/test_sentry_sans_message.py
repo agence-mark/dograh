@@ -101,6 +101,7 @@ def loguru_branche(monkeypatch):
 
     racine = logging.getLogger()
     anciens = (list(racine.handlers), racine.level)
+    patcher_d_avant = loguru.logger._core.patcher  # ``setup_logging`` pose le filtre de production : il ne doit pas fuir aux tests suivants
     deja = set(loguru.logger._core.handlers)  # dont celui de Sentry, posé une seule fois par processus : il reste
     monkeypatch.setattr(logging_config, "ENVIRONMENT", "local")
     monkeypatch.setattr(logging_config, "_logging_initialized", False)
@@ -109,6 +110,7 @@ def loguru_branche(monkeypatch):
     for numero in set(loguru.logger._core.handlers) - deja:
         loguru.logger.remove(numero)
     racine.handlers[:], racine.level = anciens[0], anciens[1]
+    loguru.logger._core.patcher = patcher_d_avant
 
 
 def test_une_erreur_loguru_arrive_avec_son_type_sa_fonction_et_sa_ligne_mark_sans_donnee(transport, loguru_branche):
@@ -131,3 +133,25 @@ def test_une_ligne_loguru_sans_marque_mark_arrive_sans_son_texte(transport, logu
     texte = _texte(transport)
     assert not any(mot in texte for mot in INTERDITS), texte
     assert "amont en echec" not in texte, texte
+
+
+# --- Point 5 : ni en-tête d'authentification, ni cookie, ni adresse IP ne partent chez Sentry (casse ignorée) ---
+
+def test_l_evenement_ressort_sans_entete_d_authentification_ni_adresse_ip():
+    evenement = {
+        "request": {
+            "url": "http://x/api",
+            "headers": {"X-API-Key": "cle-secrete-1", "Authorization": "Bearer jeton-2", "cOOkie": "session=3", "Accept": "json", "X-Forwarded-For": "1.2.3.4", "X-Access-Token": "jeton-caisse-9"},
+            "env": {"REMOTE_ADDR": "1.2.3.4"},
+        },
+        "user": {"ip_address": "1.2.3.4", "id": "7"},
+    }
+    sortie = _avant_envoi()(evenement)
+    texte = repr(sortie)
+    assert not any(mot in texte for mot in ("cle-secrete-1", "jeton-2", "jeton-caisse-9", "session=3", "1.2.3.4")), texte
+    assert sortie["request"]["headers"]["Accept"] == "json"
+
+
+def test_app_ne_demande_pas_les_donnees_personnelles_par_defaut():
+    source = (Path(__file__).resolve().parents[2] / "app.py").read_text(encoding="utf-8")
+    assert "send_default_pii=False" in source
