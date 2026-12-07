@@ -254,6 +254,11 @@ async def test_portail_et_courriel_tombes_la_marque_est_defaite(db_session, seco
     from api.db.bases_clients import restauration_liaison as lia
 
     cas, etab, _ = await branche_de_la_caisse(db_session, seconde_base)
+
+    async def une_adresse(_organisation):
+        return ["resto@example.com"]  # le restaurant a une adresse : son courriel tombé est un vrai échec (sans adresse, l'alerte compte « dite » dès que .mark l'a reçue, revue point 1)
+
+    monkeypatch.setattr(EC, "lire_les_adresses_de_lorganisation", une_adresse)
     numero = await commande_en_base(cas.base_a, etab, statut="retenue")
     c = await schema.connecter(cas.base_a)
     try:
