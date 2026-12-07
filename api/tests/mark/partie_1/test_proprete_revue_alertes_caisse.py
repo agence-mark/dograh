@@ -69,7 +69,7 @@ async def test_sans_adresse_mark_recu_un_seul_courriel_sur_deux_passages(db_sess
     async def aucune_adresse(_organisation):
         return []
 
-    monkeypatch.setattr(EC, "adresses_de_lorganisation", aucune_adresse)
+    monkeypatch.setattr(EC, "lire_les_adresses_de_lorganisation", aucune_adresse)
     portees: list[str] = []
     secours = _secours_du_restaurant_muet(portees)
     await TK.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=secours)
@@ -83,7 +83,7 @@ async def test_avec_adresse_envoi_en_echec_reste_non_dit(db_session, seconde_bas
     async def une_adresse(_organisation):
         return ["resto@example.com"]
 
-    monkeypatch.setattr(EC, "adresses_de_lorganisation", une_adresse)
+    monkeypatch.setattr(EC, "lire_les_adresses_de_lorganisation", une_adresse)
     portees: list[str] = []
     bilan = await TK.surveiller_les_tickets(None, bases=[(cas.a, cas.base_a)], secours=_secours_du_restaurant_muet(portees))
     assert bilan[str(cas.a)]["alertes"] == 0, (bilan, portees)

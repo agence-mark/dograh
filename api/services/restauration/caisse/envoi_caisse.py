@@ -33,7 +33,7 @@ from api.db.bases_clients.restauration_commande import OU_EN_EST, commande_compl
 from api.db.bases_clients.restauration_commun import PANNES_DE_BASE, STATUTS_MORTS, Connexion, fuseau_de, maintenant
 from api.services.actions_communes.euros import en_euros
 from api.services.base_client.rattachement import organisations_rattachees
-from api.services.apres_appel.reglages import adresses_de_lorganisation
+from api.services.apres_appel.reglages import lire_les_adresses_de_lorganisation
 from api.services.commande.note import reunir_les_allergies, separer_l_allergie
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.heure_caisse import prevenir_l_appelant
@@ -343,11 +343,11 @@ async def envoyer_au_restaurant_et_a_mark(secours: Secours, connexion, organizat
 
 
 async def _restaurant_sans_adresse(organization_id: int | None) -> bool:
-    """Vrai quand le restaurant n'a aucune adresse de notification (ou aucune organisation) : son courriel n'a aucun destinataire, ce n'est pas un envoi raté. Ne lève jamais (illisible : ``False``, l'alerte reste non dite)."""
+    """Vrai quand le restaurant n'a aucune adresse de notification (ou aucune organisation) : son courriel n'a aucun destinataire, ce n'est pas un envoi raté. Ne lève jamais : une lecture qui échoue veut dire « on ne sait pas » (``False``, l'alerte reste non dite, le rejeu repart)."""
     if organization_id is None:
         return True
     try:
-        return not await adresses_de_lorganisation(organization_id)
+        return not await lire_les_adresses_de_lorganisation(organization_id)
     except Exception as erreur:  # noqa: BLE001
         logger.error(f"[.mark] Notification addresses of organization {organization_id} unreadable: {type(erreur).__name__}")
         return False

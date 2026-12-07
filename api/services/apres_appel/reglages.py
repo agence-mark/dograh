@@ -60,15 +60,20 @@ def reglages_de_lagent(workflow_configurations: dict | None) -> ApresAppelAgent:
         return ApresAppelAgent()
 
 
+async def lire_les_adresses_de_lorganisation(organization_id: int) -> list[str]:
+    """Les adresses de notification de l'organisation ; LÈVE si la lecture échoue (``[]`` veut alors dire « aucune adresse », jamais « on ne sait pas »)."""
+    ligne = await db_client.get_configuration(
+        organization_id, OrganizationConfigurationKey.ORGANIZATION_PREFERENCES.value
+    )
+    valeurs = ((ligne.value if ligne else None) or {}).get(
+        "adresses_notification"
+    ) or []
+    return verifier_adresses(list(valeurs))
+
+
 async def adresses_de_lorganisation(organization_id: int) -> list[str]:
     try:
-        ligne = await db_client.get_configuration(
-            organization_id, OrganizationConfigurationKey.ORGANIZATION_PREFERENCES.value
-        )
-        valeurs = ((ligne.value if ligne else None) or {}).get(
-            "adresses_notification"
-        ) or []
-        return verifier_adresses(list(valeurs))
+        return await lire_les_adresses_de_lorganisation(organization_id)
     except Exception as erreur:  # noqa: BLE001
         logger.error(
             f"[.mark] Notification addresses of organization {organization_id} unreadable: {type(erreur).__name__}"
