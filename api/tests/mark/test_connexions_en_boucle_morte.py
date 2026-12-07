@@ -43,3 +43,37 @@ def test_branchement_1_une_boucle_privee_laisse_une_connexion_morte():
 async def test_branchement_2_la_lecture_en_boucle_de_seance_reussit():
     async with db_client.async_session() as session:
         assert (await session.execute(text("select 1"))).scalar() == 1
+
+
+# Le nombre de connexions ouvertes au Postgres ne monte pas (mesure du 07/12 : la garde oubliait les connexions mortes sans les fermer, elles restaient ouvertes
+# au serveur jusqu'au ramasse-miettes). Rouge sur l'ancienne garde (``dispose(close=False)`` seul) tant que le ramasse-miettes ne passe pas.
+def _connexions_au_serveur() -> int:
+    """Connexions de la base de test vues par le serveur, par une prise à part (hors pool, boucle privée)."""
+    import asyncpg
+
+    async def compter():
+        c = await asyncpg.connect(str(db_client.engine.url.set(drivername="postgresql").render_as_string(hide_password=False)), timeout=5)
+        try:
+            return await c.fetchval("select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()")
+        finally:
+            await c.close()
+
+    return executer_sans_toucher_la_boucle_courante(compter())
+
+
+def test_la_garde_ferme_les_connexions_mortes_au_lieu_de_les_laisser_ouvertes():
+    import gc
+
+    db_client.engine.sync_engine.dispose(close=False)
+    gc.collect()
+    avant = _connexions_au_serveur()
+    gc.disable()  # sans ramasse-miettes : ce qui n'est pas fermé à la main reste ouvert au serveur
+    try:
+        for _ in range(6):
+            assert _lecture_dans_une_boucle_privee() == 1
+            ecarter_les_connexions_en_boucle_morte()
+        apres = _connexions_au_serveur()
+    finally:
+        gc.enable()
+    gc.collect()
+    assert apres <= avant, f"{apres} connexions ouvertes au serveur après 6 boucles privées, {avant} au départ"

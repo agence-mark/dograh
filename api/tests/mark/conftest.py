@@ -77,9 +77,26 @@ def boucle_fermee(enregistrement) -> bool:
         return True
 
 
+def fermer_la_connexion_du_pool(enregistrement) -> None:
+    """Coupe tout de suite le transport ``asyncpg`` d'une connexion du pool, sans l'attendre : ``terminate()`` est synchrone (SQLAlchemy 2.0.43
+    ``AsyncAdapt_asyncpg_connection.terminate``, hors greenlet = ``self._connection.terminate()``, asyncpg 0.30 ``Connection.terminate``).
+    Sur une boucle fermée, ``transport.abort()`` ne peut plus planifier sa fin (``RuntimeError``) : on ferme alors la prise à la main."""
+    connexion = enregistrement.dbapi_connection
+    try:
+        connexion.terminate()
+    except Exception:  # noqa: BLE001 -- boucle morte : la fin du transport ne se planifie plus
+        pass
+    try:
+        transport = connexion._connection._transport
+        transport._sock.close()  # la prise elle-même (``TransportSocket`` n'a pas de ``close``) : le serveur voit la fin tout de suite
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def ecarter_les_connexions_en_boucle_morte() -> None:
     """Vide le pool de la vraie base s'il garde une connexion née dans une boucle fermée (``TestClient``, ``asyncio.run``) : sans cela, ``pool_pre_ping``
-    du test suivant lève ``Event loop is closed``. ``close=False`` : on ne ferme pas ces connexions (leur boucle est morte), on les oublie."""
+    du test suivant lève ``Event loop is closed``. Chaque connexion du pool est FERMÉE (``fermer_la_connexion_du_pool``) avant que le pool soit oublié
+    (``dispose(close=False)``, qui n'attend rien sur la boucle morte) : sinon elles restent ouvertes au serveur jusqu'au ramasse-miettes."""
     from api.db import db_client
 
     moteur = db_client.engine.sync_engine
@@ -88,6 +105,8 @@ def ecarter_les_connexions_en_boucle_morte() -> None:
     except AttributeError:
         file = None
     if file is None or any(boucle_fermee(r) for r in file):
+        for enregistrement in file or []:
+            fermer_la_connexion_du_pool(enregistrement)
         moteur.dispose(close=False)
 
 
