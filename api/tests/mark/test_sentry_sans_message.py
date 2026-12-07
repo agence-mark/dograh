@@ -131,3 +131,25 @@ def test_une_ligne_loguru_sans_marque_mark_arrive_sans_son_texte(transport, logu
     texte = _texte(transport)
     assert not any(mot in texte for mot in INTERDITS), texte
     assert "amont en echec" not in texte, texte
+
+
+# --- Point 5 : ni en-tête d'authentification, ni cookie, ni adresse IP ne partent chez Sentry (casse ignorée) ---
+
+def test_l_evenement_ressort_sans_entete_d_authentification_ni_adresse_ip():
+    evenement = {
+        "request": {
+            "url": "http://x/api",
+            "headers": {"X-API-Key": "cle-secrete-1", "Authorization": "Bearer jeton-2", "cOOkie": "session=3", "Accept": "json", "X-Forwarded-For": "1.2.3.4"},
+            "env": {"REMOTE_ADDR": "1.2.3.4"},
+        },
+        "user": {"ip_address": "1.2.3.4", "id": "7"},
+    }
+    sortie = _avant_envoi()(evenement)
+    texte = repr(sortie)
+    assert not any(mot in texte for mot in ("cle-secrete-1", "jeton-2", "session=3", "1.2.3.4")), texte
+    assert sortie["request"]["headers"]["Accept"] == "json"
+
+
+def test_app_ne_demande_pas_les_donnees_personnelles_par_defaut():
+    source = (Path(__file__).resolve().parents[2] / "app.py").read_text(encoding="utf-8")
+    assert "send_default_pii=False" in source
