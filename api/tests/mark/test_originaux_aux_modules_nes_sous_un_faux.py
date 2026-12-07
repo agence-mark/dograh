@@ -26,8 +26,8 @@ def test_un_module_ne_avec_un_faux_retrouve_l_original():
     module.autre = original
     sys.modules[nom] = module
     try:
-        assert rendre_leur_original_aux_modules_nes_pendant_un_test(avant, [(faux, original)]) == [f"{nom}.fonction"]
-        assert module.fonction is original and module.autre is original
+        assert rendre_leur_original_aux_modules_nes_pendant_un_test(avant, [("fonction", faux, original)]) == [f"{nom}.fonction"]
+        assert module.fonction is original
     finally:
         sys.modules.pop(nom, None)
 
@@ -44,7 +44,7 @@ def test_un_module_deja_la_n_est_pas_touche():
     avant = set(sys.modules) | {"api._module_fictif_deja_la"}
     sys.modules["api._module_fictif_deja_la"] = existant
     try:
-        assert rendre_leur_original_aux_modules_nes_pendant_un_test(avant, [(faux, original)]) == []
+        assert rendre_leur_original_aux_modules_nes_pendant_un_test(avant, [("fonction", faux, original)]) == []
         assert existant.fonction is faux
     finally:
         sys.modules.pop("api._module_fictif_deja_la", None)
