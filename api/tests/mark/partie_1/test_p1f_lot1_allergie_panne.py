@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from loguru import logger
 
-from api.logging_config import enrich_log_record
 from api.services.actions_communes import du as DU
 from api.services.commande.moteur import CLE_NOTES_DU_GREFFIER
 from api.services.restauration.carte_et_allergenes import allergie_de_la_commande as ALLERGIE
@@ -28,20 +27,18 @@ def _pile_au_journal(record) -> bool:
     return record["exception"] is not None or "Traceback" in "\n".join(record["message"].splitlines()[1:])
 
 
-async def test_la_panne_d_un_fait_d_allergie_part_au_journal_et_l_allergie_reste_a_donner(monkeypatch):
+async def test_la_panne_d_un_fait_d_allergie_part_au_journal_et_l_allergie_reste_a_donner(monkeypatch, journal_de_production):
     async def en_panne(source, p, *a):
         raise RuntimeError("la carte ne répond pas")
 
     monkeypatch.setattr(ALLERGIE, "faits_de_l_allergie", en_panne)
     messages = []
     sortie = logger.add(lambda m: messages.append(m.record), level="ERROR")
-    logger.configure(patcher=enrich_log_record)  # le filtre de la production (R-EV6) : la pile, jamais le texte de l'erreur
     try:
         p, retour = _un_panier(), {"statut": "FAIT", "faits": {}}
         await ALLERGIE.poser_les_faits_de_l_allergie(None, None, p, None, retour)
     finally:
         logger.remove(sortie)
-        logger.configure(patcher=lambda r: None)
     assert messages and "allergie" in messages[0]["message"], messages
     assert _pile_au_journal(messages[0]), "la pile de la panne doit être au journal"
     # R-EV6 (04/12) : la pile et le type, jamais le texte de l'erreur (il peut contenir une valeur dite par le client)

@@ -12,7 +12,7 @@ import loguru
 from api.tests.mark import test_journal_protege_pile as autre_test
 
 
-def test_a_un_test_qui_regle_le_patcher_est_joue_d_abord():
+def test_a_un_test_qui_regle_le_patcher_est_joue_d_abord(journal_de_production):
     autre_test.test_le_journal_loguru_garde_la_pile_d_un_journal_de_l_amont()
 
 

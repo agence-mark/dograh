@@ -110,6 +110,19 @@ def ecarter_les_connexions_en_boucle_morte() -> None:
         moteur.dispose(close=False)
 
 
+@pytest.fixture
+def journal_de_production():
+    """Le filtre de production de loguru (``enrich_log_record``, R-EV6) posé pour le test, et REMIS en sortie : un test de journal ne le laisse jamais débranché
+    aux suivants (avant, ``logger.configure(patcher=lambda r: None)`` en fin de test)."""
+    from loguru import logger
+
+    from api.logging_config import enrich_log_record
+
+    logger.configure(patcher=enrich_log_record)
+    yield
+    logger.configure(patcher=enrich_log_record)
+
+
 @pytest.fixture(autouse=True)
 def _aucune_connexion_en_boucle_morte_ne_survit():
     yield

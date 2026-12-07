@@ -13,7 +13,6 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from loguru import logger
 
-from api.logging_config import enrich_log_record
 from api.services.gabarits import installation as I
 from api.services.groupe import notes as N
 from api.services.groupe import passations as P
@@ -58,15 +57,18 @@ def test_les_visites_d_un_collegue_se_comptent_en_une_lecture_a_comportement_ega
         assert N.visites_du_collegue(trace, agent) == _vue_d_avant(trace, agent)
 
 
+@pytest.fixture(autouse=True)
+def _filtre_de_production(journal_de_production):
+    """Le filtre de la production (R-EV6) : la pile, jamais le texte de l'erreur ; rendu en sortie par la fixture commune."""
+
+
 def _journal(ecrire) -> str:
     lignes: list[str] = []
     sortie = logger.add(lambda m: lignes.append(str(m)), level="DEBUG")
-    logger.configure(patcher=enrich_log_record)  # le filtre de la production (R-EV6) : la pile, jamais le texte de l'erreur
     try:
         ecrire()
     finally:
         logger.remove(sortie)
-        logger.configure(patcher=lambda r: None)
     return "\n".join(lignes)
 
 
