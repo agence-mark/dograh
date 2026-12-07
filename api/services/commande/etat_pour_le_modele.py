@@ -364,6 +364,11 @@ def _question(q: dict[str, Any]) -> str:
         # L4-7 (geste 11) : plusieurs idées, aucun prix (C18) : leurs noms ; sa réponse nomme celle qu'elle prend, dans valeurs
         return f"- Question en attente : {q['id']} (proposition) : {' ; '.join(str(i) for i in q['idees'])} ; réponses : accepte (avec l'idée choisie dans valeurs), refuse, autre."
     nom = NOMS_DES_QUESTIONS.get(q.get("type"), q.get("type"))
+    if q.get("type") == "numero_affiche":
+        # Appel d'essai 665 (07/12) : la ligne nue « Q-4 (numéro qui s'affiche) » ne disait pas de quoi parlait la question : le modèle demandait de dicter
+        # le numéro et classait « celui d'où j'appelle » en « autre ». Le fait seul, jamais le numéro lui-même (M110 : il n'est dit qu'à la demande).
+        return (f"- Question en attente : {q['id']} ({nom}) : garder pour la commande le numéro d'où elle appelle ; réponses : accepte (ce numéro-là), refuse, "
+                "autre (un autre numéro qu'elle dit, dans la case telephone).")
     if q.get("type") in QUESTIONS_DITES_PAR_LE_CODE:
         return f"- Question en attente : {q['id']} ({nom}) : « {q.get('texte') or ''} » ; réponses : accepte, refuse, autre."
     objet = _objet_de_la_question(q)
