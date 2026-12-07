@@ -4,12 +4,14 @@ Défaut : la connexion revient au pool avec sa boucle, la boucle est fermée, pu
 ``RuntimeError: Event loop is closed``. Garde : la fixture automatique de ``conftest.py`` appelle ``ecarter_les_connexions_en_boucle_morte`` après chaque test.
 """
 
-import asyncio
-
 from sqlalchemy import text
 
 from api.db import db_client
-from api.tests.mark.conftest import boucle_fermee, ecarter_les_connexions_en_boucle_morte
+from api.tests.mark.boucle_isolee import executer_sans_toucher_la_boucle_courante
+from api.tests.mark.conftest import (
+    boucle_fermee,
+    ecarter_les_connexions_en_boucle_morte,
+)
 
 
 def _file_du_pool():
@@ -21,7 +23,7 @@ def _lecture_dans_une_boucle_privee():
         async with db_client.async_session() as session:
             return (await session.execute(text("select 1"))).scalar()
 
-    return asyncio.run(lire())
+    return executer_sans_toucher_la_boucle_courante(lire())
 
 
 def test_la_fonction_ecarte_la_connexion_en_boucle_morte():
