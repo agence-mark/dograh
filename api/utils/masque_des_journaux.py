@@ -97,17 +97,29 @@ def _vider_les_cadres(pile: object) -> None:
 
 
 _TYPE_D_ERREUR_EN_TETE = re.compile(r"^([\w.]*(?:Error|Exception|Exit|Interrupt|Warning|Group))\b")
+_CADRE = re.compile(r'^  File "')
 _ENCHAINEMENT = ("The above exception was the direct cause", "During handling of the above exception", "Traceback (most recent call last):")
 
 
-def _ligne_de_pile(ligne: str) -> str | None:
-    """Une ligne de pile qui peut sortir : cadre, code du cadre, enchaînement, TYPE seul d'une erreur. Une annotation de variable (``-> valeur``) ou un message : jamais."""
-    if ligne.startswith((" ", chr(9))):
-        return None if ligne.lstrip().startswith("->") else ligne
-    if ligne.startswith(_ENCHAINEMENT):
-        return ligne
-    type_ = _TYPE_D_ERREUR_EN_TETE.match(ligne)
-    return type_.group(1) if type_ else None
+def _lignes_de_pile(lignes: list[str]) -> list[str]:
+    """Les lignes qui peuvent sortir ; la ligne de code n'est gardée que juste après un cadre ``File`` (4 espaces), jamais en suite d'un message."""
+    gardees: list[str] = []
+    apres_un_cadre = False
+    for ligne in lignes:
+        if _CADRE.match(ligne):
+            gardees.append(ligne)
+            apres_un_cadre = True
+        elif apres_un_cadre and ligne.startswith(("    ", chr(9))) and not ligne.lstrip().startswith(("->", "~", "^")):
+            gardees.append(ligne)
+            apres_un_cadre = False
+        else:
+            apres_un_cadre = False
+            type_ = _TYPE_D_ERREUR_EN_TETE.match(ligne)
+            if ligne.startswith(_ENCHAINEMENT):
+                gardees.append(ligne)
+            elif type_:
+                gardees.append(type_.group(1))
+    return gardees
 
 
 def _texte_de_journal_sans_donnee(texte: object) -> str:
@@ -117,8 +129,16 @@ def _texte_de_journal_sans_donnee(texte: object) -> str:
     avant, trouve, pile = texte.partition("Traceback (most recent call last):")
     morceaux = [ligne for ligne in avant.splitlines() if "[.mark]" in ligne]
     if trouve:
-        morceaux += [gardee for gardee in map(_ligne_de_pile, (trouve + pile).splitlines()) if gardee is not None]
+        morceaux += _lignes_de_pile((trouve + pile).splitlines())
     return masquer_jeton_du_flux(masquer_les_numeros(chr(10).join(morceaux))) or "[retiré : journal]"
+
+
+# Ce qui authentifie ou localise l'appelant : retiré de la requête avant l'envoi, casse et tiret/souligné ignorés (le SDK, avec ``send_default_pii``, laisse tout passer).
+_ENTETES_RETIRES = frozenset({"authorization", "proxy_authorization", "cookie", "set_cookie", "x_api_key", "x_access_token", "x_forwarded_for", "x_real_ip", "forwarded"})
+
+
+def _entete_a_retirer(nom: object) -> bool:
+    return str(nom).lower().replace("-", "_") in _ENTETES_RETIRES
 
 
 def avant_envoi_sentry(evenement: dict, indice: object = None) -> dict:
@@ -148,7 +168,12 @@ def avant_envoi_sentry(evenement: dict, indice: object = None) -> dict:
     if isinstance(requete, dict):
         requete.pop("data", None)
         requete.pop("cookies", None)
+        requete.pop("env", None)  # REMOTE_ADDR et le reste de l'environnement du serveur
+        if isinstance(requete.get("headers"), dict):
+            requete["headers"] = {cle: valeur for cle, valeur in requete["headers"].items() if not _entete_a_retirer(cle)}
         for cle in ("url", "query_string"):
             if isinstance(requete.get(cle), str):
                 requete[cle] = masquer_jeton_du_flux(requete[cle])
+    if isinstance(evenement.get("user"), dict):
+        evenement["user"].pop("ip_address", None)
     return evenement

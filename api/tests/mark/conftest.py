@@ -7,6 +7,7 @@ donc pendant tous les tests suivants. Le 20/10/2026, une telle veille a tourné 
 """
 
 import sys
+import warnings
 from pathlib import Path
 
 import pytest
@@ -73,7 +74,8 @@ def boucle_fermee(enregistrement) -> bool:
     """Vrai si la connexion du pool est liée à une boucle fermée ; structure inconnue = vrai (on vide par prudence)."""
     try:
         return bool(enregistrement.dbapi_connection._connection._loop.is_closed())
-    except AttributeError:
+    except AttributeError as erreur:
+        warnings.warn(f"pool de la base : structure attendue introuvable ({erreur}) ; on le vide par prudence (``_connection._loop``, SQLAlchemy/asyncpg a changé ?)", stacklevel=2)
         return True
 
 
@@ -89,8 +91,8 @@ def fermer_la_connexion_du_pool(enregistrement) -> None:
     try:
         transport = connexion._connection._transport
         transport._sock.close()  # la prise elle-même (``TransportSocket`` n'a pas de ``close``) : le serveur voit la fin tout de suite
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as erreur:  # noqa: BLE001
+        warnings.warn(f"pool de la base : prise introuvable ou déjà fermée ({type(erreur).__name__}: {erreur}) ; la connexion reste ouverte jusqu'au ramasse-miettes", stacklevel=2)
 
 
 def ecarter_les_connexions_en_boucle_morte() -> None:
@@ -102,12 +104,35 @@ def ecarter_les_connexions_en_boucle_morte() -> None:
     moteur = db_client.engine.sync_engine
     try:
         file = list(moteur.pool._pool._queue._queue)
-    except AttributeError:
+    except AttributeError as erreur:
+        warnings.warn(f"pool de la base : file des connexions introuvable ({erreur}, ``pool._pool._queue._queue``) ; le pool est vidé par prudence", stacklevel=2)
         file = None
     if file is None or any(boucle_fermee(r) for r in file):
         for enregistrement in file or []:
             fermer_la_connexion_du_pool(enregistrement)
         moteur.dispose(close=False)
+
+
+@pytest.fixture
+def journal_de_production():
+    """Le filtre de production de loguru (``enrich_log_record``, R-EV6) posé pour le test, puis le réglage d'AVANT remis tel quel en sortie.
+    Hors production il n'est jamais posé (``setup_logging`` s'arrête en test) : le remettre à la sortie le ferait fuir aux tests suivants
+    (il vide ``record["exception"]``). Le patcher de loguru n'a pas de lecture publique : ``logger._core.patcher``, sinon avertissement et patcher neutre."""
+    from loguru import logger
+
+    from api.logging_config import enrich_log_record
+
+    try:
+        avant = logger._core.patcher
+    except AttributeError as erreur:
+        warnings.warn(f"loguru n'a plus de ``logger._core.patcher`` ({erreur}) : le réglage d'avant ne peut pas être rendu, patcher neutre remis en sortie", stacklevel=2)
+        avant = NOTSET
+    logger.configure(patcher=enrich_log_record)
+    yield
+    if avant is NOTSET:
+        logger.configure(patcher=lambda r: None)
+    else:
+        logger._core.patcher = avant
 
 
 @pytest.fixture(autouse=True)
@@ -147,6 +172,8 @@ def _les_modules_nes_pendant_un_test_gardent_leurs_originaux(monkeypatch):
     avant = set(sys.modules)
     yield
     remplacements = []
+    if not hasattr(monkeypatch, "_setattr"):
+        warnings.warn("monkeypatch n'a plus de ``_setattr`` : la garde des originaux rendus aux modules nés pendant un test est inopérante", stacklevel=2)
     for cible, nom, ancien in list(getattr(monkeypatch, "_setattr", [])):
         try:
             pose = getattr(cible, nom)

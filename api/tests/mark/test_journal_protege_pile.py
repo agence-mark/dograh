@@ -11,8 +11,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import loguru
+import pytest
 
-from api.logging_config import enrich_log_record
 from api.utils.masque_des_journaux import masquer_l_exception
 
 MESSAGE_PRIVE = "06 12 34 56 78, 12 rue des Lilas"
@@ -70,6 +70,7 @@ def test_le_contexte_est_suivi_type_seul_et_cadres():
     _rien_de_prive(texte)
 
 
+@pytest.mark.usefixtures("journal_de_production")
 def test_le_journal_loguru_garde_la_pile_d_un_journal_de_l_amont():
     """``api/services/workflow/answer_handling.py`` (amont, non touché) écrit ``logger.exception`` : la pile sort, le message non."""
     from api.services.workflow.answer_handling import _speak
@@ -83,11 +84,9 @@ def test_le_journal_loguru_garde_la_pile_d_un_journal_de_l_amont():
     lignes: list[str] = []
     identifiant = loguru.logger.add(lambda m: lignes.append(str(m)), level="ERROR", format="{message}", filter=lambda r: r["name"].endswith("answer_handling"))
     try:
-        loguru.logger.configure(patcher=enrich_log_record)
         executer_sans_toucher_la_boucle_courante(_speak(engine, message))
     finally:
         loguru.logger.remove(identifiant)
-        loguru.logger.configure(patcher=lambda r: None)
     texte = "".join(lignes)
     assert "Answer-handling speech failed" in texte, texte
     assert "answer_handling.py" in texte and "_speak" in texte and "_la_base_refuse" in texte and "ValueError" in texte, texte
@@ -116,3 +115,19 @@ def test_les_sous_erreurs_d_un_groupe_gardent_type_et_cadres_sans_le_message():
     for attendu in ("ExceptionGroup", "ValueError", "KeyError", "_premiere", "_seconde", "raise ValueError(MESSAGE_PRIVE)", "raise KeyError(MESSAGE_PRIVE)"):
         assert attendu in texte, (attendu, texte)
     _rien_de_prive(texte)
+
+
+def test_une_erreur_de_validation_ne_laisse_pas_sa_valeur_dans_la_pile_ecrite():
+    """Point 6 : la suite indentée d'une erreur Pydantic (``input_value=…``) n'est pas un cadre de pile : elle ne sort pas du texte relu."""
+    from api.utils.masque_des_journaux import _texte_de_journal_sans_donnee
+
+    texte = (
+        "x [.mark] panne\nTraceback (most recent call last):\n"
+        '  File "/app/api/x.py", line 3, in f\n    valider(corps)\n'
+        "pydantic_core._pydantic_core.ValidationError: 1 validation error for Fiche\n"
+        "telephone\n  Input should be a valid string [type=string_type, input_value='06 12 34 56 78', input_type=str]\n"
+        "    For further information visit https://errors.pydantic.dev/2.0/v/string_type\n"
+    )
+    sortie = _texte_de_journal_sans_donnee(texte)
+    assert "input_value" not in sortie and "06 12" not in sortie and "***78" not in sortie, sortie
+    assert 'File "/app/api/x.py"' in sortie and "valider(corps)" in sortie, sortie

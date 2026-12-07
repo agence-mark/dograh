@@ -77,3 +77,29 @@ def test_la_garde_ferme_les_connexions_mortes_au_lieu_de_les_laisser_ouvertes():
         gc.enable()
     gc.collect()
     assert apres <= avant, f"{apres} connexions ouvertes au serveur après 6 boucles privées, {avant} au départ"
+
+
+# --- Point 8 : une structure interne introuvable se DIT (avertissement), elle ne se replie pas en silence ---
+
+def test_un_enregistrement_sans_boucle_avertit_au_lieu_de_se_replier_en_silence():
+    import pytest as _pytest
+    from types import SimpleNamespace
+
+    from api.tests.mark.conftest import boucle_fermee
+
+    faux = SimpleNamespace(dbapi_connection=SimpleNamespace(_connection=SimpleNamespace()))  # pas de ``_loop``
+    with _pytest.warns(UserWarning, match="_loop"):
+        assert boucle_fermee(faux) is True
+
+
+def test_une_file_de_pool_introuvable_avertit(monkeypatch):
+    import pytest as _pytest
+    from types import SimpleNamespace
+
+    from api.db import db_client
+    from api.tests.mark import conftest
+
+    faux_moteur = SimpleNamespace(pool=SimpleNamespace(), dispose=lambda close=False: None)  # pas de ``_pool``
+    monkeypatch.setattr(db_client, "engine", SimpleNamespace(sync_engine=faux_moteur))
+    with _pytest.warns(UserWarning, match="_pool"):
+        conftest.ecarter_les_connexions_en_boucle_morte()
