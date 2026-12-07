@@ -70,3 +70,57 @@ def test_branchement_2_apres_le_test_il_voit_l_original():
     module = sys.modules.pop(_NOM)
     assert module.cles_de_lappel is appel.cles_de_lappel
     assert module.cles_de_lappel({}) == ([], None)
+
+
+# Gardes NÉGATIVES (audit 07/12) : la fixture ne rend l'original qu'au module qui tient le faux sous le NOM remplacé, jamais à une valeur simple
+# partagée (``"cle_api"`` posé dans chaque test par ``_sources_des_cerveaux_sur_cle_api_par_defaut`` : un module né avec ``CLE = "cle_api"`` ne doit pas
+# devenir ``"claude_code"``), jamais à un module d'aide de tests (``api.tests.``), jamais à un attribut d'un autre nom qui tient le même objet.
+_NOM_VALEUR = "api._module_fictif_garde_valeur_simple"
+_NOM_AIDE = "api.tests.mark._module_fictif_garde_aide_de_tests"
+_NOM_AUTRE = "api._module_fictif_garde_autre_nom"
+
+
+def test_negatif_1_un_module_nait_avec_une_valeur_simple_partagee(monkeypatch):
+    from api.services import sources_cerveaux
+
+    assert sources_cerveaux.DEFAUT == "cle_api"  # posé par la fixture automatique
+    module = types.ModuleType(_NOM_VALEUR)
+    module.CLE = sources_cerveaux.DEFAUT  # le même objet texte, sous un autre nom
+    sys.modules[_NOM_VALEUR] = module
+
+
+def test_negatif_2_la_valeur_simple_est_restee():
+    module = sys.modules.pop(_NOM_VALEUR)
+    assert module.CLE == "cle_api"
+
+
+def test_negatif_3_un_module_d_aide_de_tests_nait_sous_un_faux(monkeypatch):
+    from api.services.equipe import appel
+
+    monkeypatch.setattr(appel, "cles_de_lappel", lambda ctx: (["faux"], None))
+    module = types.ModuleType(_NOM_AIDE)
+    module.cles_de_lappel = appel.cles_de_lappel
+    module.AIDE_FAUX = appel.cles_de_lappel
+    sys.modules[_NOM_AIDE] = module
+    test_negatif_3_un_module_d_aide_de_tests_nait_sous_un_faux.faux = appel.cles_de_lappel
+
+
+def test_negatif_4_le_module_d_aide_a_garde_son_faux():
+    module = sys.modules.pop(_NOM_AIDE)
+    faux = test_negatif_3_un_module_d_aide_de_tests_nait_sous_un_faux.faux
+    assert module.cles_de_lappel is faux and module.AIDE_FAUX is faux
+
+
+def test_negatif_5_un_attribut_d_un_autre_nom_tient_le_faux(monkeypatch):
+    from api.services.equipe import appel
+
+    monkeypatch.setattr(appel, "cles_de_lappel", lambda ctx: (["faux"], None))
+    module = types.ModuleType(_NOM_AUTRE)
+    module.autre_nom = appel.cles_de_lappel
+    sys.modules[_NOM_AUTRE] = module
+    test_negatif_5_un_attribut_d_un_autre_nom_tient_le_faux.faux = appel.cles_de_lappel
+
+
+def test_negatif_6_l_attribut_d_un_autre_nom_est_reste():
+    module = sys.modules.pop(_NOM_AUTRE)
+    assert module.autre_nom is test_negatif_5_un_attribut_d_un_autre_nom_tient_le_faux.faux
