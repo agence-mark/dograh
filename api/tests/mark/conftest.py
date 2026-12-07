@@ -69,6 +69,34 @@ def _les_modules_nes_pendant_un_test_gardent_la_vraie_base():
     rendre_la_vraie_base_aux_modules_nes_pendant_un_test(avant, reel)
 
 
+def boucle_fermee(enregistrement) -> bool:
+    """Vrai si la connexion du pool est liée à une boucle fermée ; structure inconnue = vrai (on vide par prudence)."""
+    try:
+        return bool(enregistrement.dbapi_connection._connection._loop.is_closed())
+    except AttributeError:
+        return True
+
+
+def ecarter_les_connexions_en_boucle_morte() -> None:
+    """Vide le pool de la vraie base s'il garde une connexion née dans une boucle fermée (``TestClient``, ``asyncio.run``) : sans cela, ``pool_pre_ping``
+    du test suivant lève ``Event loop is closed``. ``close=False`` : on ne ferme pas ces connexions (leur boucle est morte), on les oublie."""
+    from api.db import db_client
+
+    moteur = db_client.engine.sync_engine
+    try:
+        file = list(moteur.pool._pool._queue._queue)
+    except AttributeError:
+        file = None
+    if file is None or any(boucle_fermee(r) for r in file):
+        moteur.dispose(close=False)
+
+
+@pytest.fixture(autouse=True)
+def _aucune_connexion_en_boucle_morte_ne_survit():
+    yield
+    ecarter_les_connexions_en_boucle_morte()
+
+
 _VALEURS_SIMPLES = (str, bytes, int, float, complex, bool, type(None))
 
 
