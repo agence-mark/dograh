@@ -33,6 +33,7 @@ from api.db.bases_clients.restauration_commande import OU_EN_EST, commande_compl
 from api.db.bases_clients.restauration_commun import PANNES_DE_BASE, STATUTS_MORTS, Connexion, fuseau_de, maintenant
 from api.services.actions_communes.euros import en_euros
 from api.services.base_client.rattachement import organisations_rattachees
+from api.services.apres_appel.reglages import adresses_de_lorganisation
 from api.services.commande.note import reunir_les_allergies, separer_l_allergie
 from api.services.restauration.appel_et_memoire import flux
 from api.services.restauration.caisse.heure_caisse import prevenir_l_appelant
