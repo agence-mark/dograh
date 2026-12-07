@@ -127,7 +127,7 @@ async def _alerter(
     # F48 : le journal dit de quelle alerte il s'agit (l'échouée tenue par la caisse n'est pas une annulation)
     logger.info(f"[.mark] Order {numero}: {'failed order held by the till' if echouee else 'cancellation'} rescue ladder {bilan}")
     courriel_parti = await courriel_de_l_alerte(connexion, etablissement_id, organization_id, secours, sujet, texte, alerte_id, panne=False,
-                                                quoi=f"Order {numero}: the cancellation rescue message")  # P14 : au restaurant s'il a allumé le courriel
+                                                quoi=f"Order {numero}: the cancellation rescue message", raison=raison, commande=commande)  # P14 : au restaurant s'il a allumé le courriel
     return alerte_id is not None or courriel_parti or bilan["sms"] > 0
 
 

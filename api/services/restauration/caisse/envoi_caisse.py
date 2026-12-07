@@ -292,7 +292,8 @@ def texte_pour_mark(raison: str, restaurant: str, numero: str | None = None, *, 
     if portail_en_echec:
         type_de_panne += " (écriture au portail impossible)"
     commande = f" Commande {numero}." if numero else ""
-    return f"Panne : {type_de_panne} ({restaurant})", f"Panne : {type_de_panne}. Restaurant : {restaurant}.{commande} Détail au portail.\n"
+    fin = "L'alerte n'a pas pu être écrite au portail : voir le courriel du restaurant." if portail_en_echec else "Détail au portail."  # portail en échec : il n'y a rien à lire au portail
+    return f"Panne : {type_de_panne} ({restaurant})", f"Panne : {type_de_panne}. Restaurant : {restaurant}.{commande} {fin}\n"
 
 
 async def nom_du_restaurant(connexion, etablissement_id: int | None, organization_id: int | None = None) -> str:
@@ -654,7 +655,7 @@ async def _prevenir_d_un_ecart_de_total(connexion, organization_id: int | None, 
         sujet, texte = texte_de_l_ecart_de_total(commande, notre_total, total_caisse)
         texte += ligne_d_allergie(allergie)
         await courriel_de_l_alerte(connexion, etablissement_id, organization_id, secours, sujet, texte, alerte_id, panne=False,
-                                   quoi=f"Order {numero}: the total difference message")  # P14
+                                   quoi=f"Order {numero}: the total difference message", raison=RAISON_ECART_DE_TOTAL, commande=commande)  # P14
     except Exception as erreur:  # noqa: BLE001 -- dire un écart ne doit pas en faire une panne
         logger.error(f"[.mark] Order {numero}: the total difference message failed: {type(erreur).__name__}")
 

@@ -43,7 +43,7 @@ async def _dire_le_ticket_non_imprime(connexion, organization_id: int, etablisse
     alerte_id = await au_portail(connexion, etablissement_id, numero, RAISON_TICKET_NON_IMPRIME, allergie=allergie or None)
     sujet, texte = texte_du_secours(commande, RAISON_TICKET_NON_IMPRIME, allergie=allergie)  # D1-23 : son texte à lui (il sortira), jamais celui d'un envoi raté
     courriel_parti = await courriel_de_l_alerte(connexion, etablissement_id, organization_id, secours, sujet, texte, alerte_id, panne=False,
-                                                quoi=f"Ticket of order {numero}: the rescue message")  # P14 : au restaurant s'il a allumé le courriel
+                                                quoi=f"Ticket of order {numero}: the rescue message", raison=RAISON_TICKET_NON_IMPRIME, commande=commande)  # P14 : au restaurant s'il a allumé le courriel
     return alerte_id is not None or courriel_parti
 
 
