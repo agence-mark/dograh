@@ -109,15 +109,16 @@ def etat_de_l_appel(fiche: Any) -> str | None:
 
 def texte_de_l_etat(moteur: Any, outils: Any) -> str | None:
     """L'état des connecteurs de la requête qui en déclarent un, ou ``None``. Une requête qui offre ``passer_a`` (l'étape qui passe la main) reçoit
-    l'état de l'appel à la place (lot 6). ⛔ Ne lève jamais."""
+    l'état de l'appel (lot 6) EN PLUS de l'état de ses connecteurs. Appel d'essai 667 (07/12) : l'étape de la commande offre ``passer_a`` et ne recevait
+    que les deux lignes de l'appel, jamais son panier, son total ni sa question en attente (décision d'Evan du 25/11 : le total est toujours donné au
+    modèle). L'accueil, sans connecteur, reçoit l'état de l'appel seul, comme avant. ⛔ Ne lève jamais."""
     try:
         from api.services.workflow.passage_unique import NOM as PASSAGE
 
-        if PASSAGE in _noms_des_outils(outils):
-            return etat_de_l_appel(getattr(moteur, "_gathered_context", None))
+        de_l_appel = etat_de_l_appel(getattr(moteur, "_gathered_context", None)) if PASSAGE in _noms_des_outils(outils) else None
         noms = connecteurs_de_la_requete(moteur, outils)
         if not noms:
-            return None
+            return de_l_appel
         from api.services.integrations.connectors.catalogue import connecteur
 
         fiche = getattr(moteur, "_gathered_context", None)
@@ -134,7 +135,7 @@ def texte_de_l_etat(moteur: Any, outils: Any) -> str | None:
                 continue
             if isinstance(t, str) and t.strip():
                 textes.append(t.strip())
-        return "\n\n".join(textes) or None
+        return "\n\n".join(x for x in (de_l_appel, *textes) if x) or None
     except Exception as erreur:  # noqa: BLE001
         logger.warning(f"[etat] état des connecteurs non calculé : {erreur!r}")
         return None
