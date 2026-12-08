@@ -161,9 +161,10 @@ def test_l_ordre_des_cases_de_fin_est_celui_du_contrat():
         "vider_le_panier", "annuler_la_commande", "retrouver_une_commande_enregistree", "annuler_une_commande_enregistree", "garder_la_commande", "presse", "reponse",
         "retirer_article", "changer_quantite", "ajouter",
         "mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", "moyen_de_paiement", "rendu_sur", "part", "moyen_reste", "telephone", "second_numero", "prenom",
-        "note_generale", "code_de_remise", "reduction_annoncee", "c_est_tout"]
+        # une seule voix, V10 (geste 1t.3, 79b574e40) : Gemma remplit la case ``allergie`` de l'outil fiche ; elle se pose avec les informations, après la note
+        "note_generale", "allergie", "code_de_remise", "reduction_annoncee", "c_est_tout"]
     assert porte.INFORMATIONS == ("mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", "moyen_de_paiement", "rendu_sur", "part",
-                                  "moyen_reste", "telephone", "second_numero", "prenom", "note_generale", "code_de_remise", "reduction_annoncee")
+                                  "moyen_reste", "telephone", "second_numero", "prenom", "note_generale", "allergie", "code_de_remise", "reduction_annoncee")
 
 
 # --------------------------------------------------------------------------- M8 : ce qui manque est une valeur fermée
