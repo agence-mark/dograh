@@ -67,3 +67,66 @@ async def test_r1_plutot_que_plats(recherche_fausse, phrase, attendu):  # noqa: 
     from api.services.commande import souffle
 
     assert await souffle._plats(FauxClient(), None, phrase, "livraison") == attendu
+
+
+# --------------------------------------------------------------------------- R2 : les allergies de la revue (48 phrases ; résultat de l avant-lot E, sauf le changement voulu du lot E : négation vraie, contraste)
+# Changements voulus : « pas d allergie de mon côté mais ... noix pour ma fille », « ... céleri mais pas au lait », « sans allergie particulière sauf le poisson » ; une demande
+# d information sans allergène (« comment vous gérez les allergies, moi c est le gluten ») reste muette : Gemma juge.
+CAS_ALLERGIE_REVUE = [
+    ("attention j'ai une allergie aux noix ?", ['fruits_a_coque']),
+    ("j'ai une allergie au gluten, vous avez quoi ?", ['gluten']),
+    ('vous avez quoi pour une allergie au gluten ?', ['gluten']),
+    ('est-ce que vous avez des pizzas pour les allergiques au gluten', ['gluten']),
+    ("c'est possible sans lactose ? j'ai une intolérance", ['lait']),
+    ("j'ai une intolérance au lactose c'est possible sans fromage ?", ['lait']),
+    ("comment vous gérez les allergies, moi c'est le gluten", None),
+    ("combien de temps ? et j'ai une allergie aux arachides", ['arachides']),
+    ('quelle pizza pour une allergie au lait ?', ['lait']),
+    ('il y a une allergie aux noix à signaler', ['fruits_a_coque']),
+    ('y a une allergie au sésame dans la commande', ['sesame']),
+    ('vous avez noté mon allergie au gluten ?', ['gluten']),
+    ("je ne suis pas allergique aux oeufs c'est mon fils qui l'est", None),
+    ("pas d'allergie. ah si le poisson", None),
+    ("je n'ai pas d'allergie, enfin si, les crevettes", None),
+    ("je n'ai pas d'allergie, ah si, les crevettes", None),
+    ("pas d'allergie, si, les noix", None),
+    ("pas d'allergie de mon côté mais attention aux noix pour ma fille", ['fruits_a_coque']),
+    ('je suis allergique au lait, pas de fromage', ['lait']),
+    ('je suis allergique, pas de noix surtout', ['fruits_a_coque']),
+    ('allergique au gluten et jamais de sésame non plus', ['gluten', 'sesame']),
+    ('allergie aux fruits à coque donc pas de noix ni de pistache', ['fruits_a_coque']),
+    ('je suis allergique aux arachides, plus de cacahuètes pour moi', ['arachides']),
+    ('mon mari est allergique, aucune trace de moutarde svp', ['moutarde']),
+    ('je suis intolérante, sans lactose', ['lait']),
+    ('une regina, je suis allergique au gluten, et un coca', ['gluten']),
+    ('pas de calzone, je suis allergique aux oeufs', ['oeufs']),
+    ('ma fille est allergique pas moi, aux arachides', ['arachides']),
+    ('quand on est allergique au gluten on prend quoi', ['gluten']),
+    ("quel plat pour quelqu'un d'allergique aux noix", ['fruits_a_coque']),
+    ('je suis allergique à la moutarde et au céleri mais pas au lait', ['celeri', 'moutarde']),
+    ('allergie gluten', ['gluten']),
+    ('intolérance lactose sévère', ['lait']),
+    ('je suis allergique au gluten finalement non', ['gluten']),
+    ('je suis allergique au gluten, non je rigole', ['gluten']),
+    ('je supporte pas le lait', ['lait']),
+    ('je peux pas manger de gluten', ['gluten']),
+    ("il ne peut pas manger d'arachides", ['arachides']),
+    ("elle n'a pas le droit de manger des oeufs", ['oeufs']),
+    ("je n'ai plus le droit de manger de gluten", None),
+    ('je ne peux plus manger de lactose', None),
+    ('pas allergique', None),
+    ('aucune intolérance mais une allergie aux noix', ['fruits_a_coque']),
+    ('sans allergie particulière sauf le poisson', ['poissons']),
+    ('je suis coeliaque', None),
+    ('je suis allergique au gluten et je ne veux pas de lait non plus', ['gluten', 'lait']),
+    ('allergique aux noix, pas aux amandes', ['fruits_a_coque']),
+    ('je crois que je suis allergique au soja', ['soja']),
+    ('je suis peut-être allergique aux sulfites', ['sulfites']),
+]
+
+
+@pytest.mark.parametrize("phrase, attendu", CAS_ALLERGIE_REVUE)
+def test_r2_allergie_revue(phrase, attendu):
+    from api.services.restauration.carte_et_allergenes.signalements import signalement_d_allergie
+
+    assert signalement_d_allergie(phrase) == attendu, phrase

@@ -115,7 +115,7 @@ _CONTRASTE = r"(?<!\w)(?:mais|par contre|en revanche|alors que|sauf)(?!\w)"
 _COUPE_PROPOSITIONS = re.compile(r"([,;.!?])|(" + _CONTRASTE + r")")
 _FINIT_PAR_UN_OUI = re.compile(r"(?<!\w)(?:si|oui)\s*[.!]?\s*$")
 _QUESTION_EN_TETE = re.compile(
-    r"^\s*(?:est[- ]ce qu(?:e|')|qu'est[- ]ce|c'est quoi|c'est combien|combien|vous avez|vous faites|avez[- ]vous|il y a|y a[- ]t[- ]il|y a|vous g[ée]rez|quel(?:le)?s?|comment)(?!\w)"
+    r"^\s*(?:est[- ]ce qu(?:e|')|qu'est[- ]ce|c'est quoi|c'est combien|combien|vous avez|vous faites|avez[- ]vous|y a[- ]t[- ]il|vous g[ée]rez|quel(?:le)?s?|comment)(?!\w)"
 )
 
 
@@ -133,6 +133,18 @@ def _propositions(bas: str) -> list[tuple[str, bool]]:
     return sortie
 
 
+# « pas de noix », « aucune trace de moutarde » : après un « je suis allergique » sans allergène, c'est l'allergène lui-même (« pas au lait » nie l'allergie : non).
+_EVITE = re.compile(r"(?<!\w)(?:pas|jamais|aucune?(?:\s+trace)?)\s+(?:de|d'|du|des)\s*(?!\s)")
+
+
+def _signale(proposition: str) -> bool:
+    """La proposition SIGNALE une allergie : un mot de signalement, et si c'est une question, un signalement fort OU un allergène nommé (« vous avez noté mon allergie
+    au gluten ? » ; « vous avez la liste des allergies ? » est une demande d'information, pas un signalement)."""
+    return bool(_SIGNALE_UNE_ALLERGIE.search(proposition)) and (
+        not _est_une_question(proposition) or bool(_SIGNALE_FORT.search(proposition)) or bool(codes_dits(proposition)[0])
+    )
+
+
 def _est_une_question(proposition: str) -> bool:
     return "?" in proposition or _QUESTION_EN_TETE.search(proposition) is not None
 
@@ -145,10 +157,7 @@ def signalement_d_allergie(texte: str) -> list[str] | None:
     signalement seulement nié, seule une proposition ouverte par un contraste (« mais », « par contre ») ou finie par « si » compte."""
     bas = (texte or "").casefold().replace("’", "'")
     propositions = _propositions(bas)
-    affirme = any(
-        _SIGNALE_UNE_ALLERGIE.search(p) and not _NIE_UNE_ALLERGIE.search(p) and (not _est_une_question(p) or _SIGNALE_FORT.search(p))
-        for p, _ in propositions
-    )
+    affirme = any(_signale(p) and not _NIE_UNE_ALLERGIE.search(p) for p, _ in propositions)
     retenues: list[str] = []
     nie_vu = False
     for p, contraste in propositions:
@@ -161,6 +170,9 @@ def signalement_d_allergie(texte: str) -> list[str] | None:
         if porte:
             retenues.append(p)
         elif _NIE_SIMPLEMENT.search(p):
+            # « je suis allergique, pas de noix surtout » : tant qu'aucun allergène n'est nommé, « pas de X » le nomme (jamais après un contraste : « mais pas au lait »)
+            if affirme and not contraste and _EVITE.search(p) and not codes_dits(" , ".join(retenues))[0]:
+                retenues.append(p)
             continue
         elif affirme or (nie_vu and (contraste or _FINIT_PAR_UN_OUI.search(p))):
             retenues.append(p)
