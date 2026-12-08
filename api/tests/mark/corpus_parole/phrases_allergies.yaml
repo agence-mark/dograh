@@ -431,3 +431,143 @@
 - {id: AL134, phrase: "pas d'allergie, moi c'est le gluten", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: [gluten]}
 - {id: AL135, phrase: "pas d'allergie, moi c'est le kiwi", source: "au fil de l'eau, lot R2 (08/12) ; attendu changé au lot R3 par D-16 (hors des 14 après une négation : non précisée)", attendu: non_precisee}
 - {id: AL136, phrase: "je suis allergique à rien du tout", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: rien}
+- {id: AL137, phrase: pas d'allergie enfin si les crevettes, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [crustaces]}
+- {id: AL138, phrase: pas d'allergie ah si le poisson, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [poissons]}
+- {id: AL139, phrase: non pas d'allergie ah si pardon le gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL140, phrase: 'pas d''allergie, ah si pardon, le gluten', source: 'relecture Fable du lot R2 (08/12), versée au lot R3 : « pardon » compté hors des 14 : non précisée en trop, sens sûr', attendu: [gluten], permis: [[gluten, non_precisee]]}
+- {id: AL141, phrase: 'pas d''allergie, enfin si, ma fille les noix', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
+- {id: AL142, phrase: 'pas d''allergie, si si, les noix', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
+- {id: AL143, phrase: 'pas d''allergie, ah mais si, le lait', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL144, phrase: 'pas d''allergie, si en fait, le lait', source: 'relecture Fable du lot R2 (08/12), versée au lot R3 : « en fait » compté hors des 14 : non précisée en trop, sens sûr', attendu: [lait], permis: [[lait, non_precisee]]}
+- {id: AL145, phrase: 'pas d''allergie, quoique si, le lait', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL146, phrase: 'pas d''allergie, ah oui si, les oeufs', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [oeufs]}
+- {id: AL147, phrase: 'pas d''allergie, enfin si un peu, le lactose', source: 'relecture Fable du lot R2 (08/12), versée au lot R3 : « un peu » compté hors des 14 : non précisée en trop, sens sûr', attendu: [lait], permis: [[lait, non_precisee]]}
+- {id: AL148, phrase: pas d'allergie hormis le gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL149, phrase: pas d'allergie excepté le gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL150, phrase: 'pas d''allergie, juste le gluten', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL151, phrase: 'pas d''allergie, seulement le lactose', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL152, phrase: 'pas d''allergie, à part ça une regina', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL153, phrase: pas d'allergie à part ça je prends une pizza au thon, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL154, phrase: 'pas d''allergie à part ce que je vous ai dit, les noix', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
+- {id: AL155, phrase: pas d'allergie à part tout ce qui est fruits à coque, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
+- {id: AL156, phrase: pas d'allergie à part celle au gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL157, phrase: 'pas d''allergie, à part moi le gluten', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL158, phrase: à part ça je suis allergique aux noix, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
+- {id: AL159, phrase: 'pas d''allergie, si possible une pizza au thon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL160, phrase: 'pas d''allergie, si c''est possible avec du fromage', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL161, phrase: 'pas d''allergie, si possible sans fromage', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL162, phrase: 'pas d''allergie, si ma femme veut du saumon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [poissons]}
+- {id: AL163, phrase: 'pas d''allergie, si mon fils prend la noisette', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
+- {id: AL164, phrase: 'pas d''allergie, si le thon est frais je prends', source: 'relecture Fable du lot R2 (08/12), versée au lot R3 : thon lu comme la Pizza au thon de la carte de test (D-16 pt 4) ; D-15 accepterait poissons', attendu: rien, permis: [[poissons]]}
+- {id: AL165, phrase: 'pas d''allergie, si jamais vous avez du saumon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [poissons, non_precisee]}
+- {id: AL166, phrase: 'pas d''allergie, si besoin ajoutez de la crème', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL167, phrase: 'pas d''allergie, si tout va bien une pizza au saumon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [poissons]}
+- {id: AL168, phrase: 'pas d''allergie, si, une quatre fromages', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL169, phrase: 'pas d''allergie, ah si, une quatre fromages s''il vous plaît', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL170, phrase: 'aucune allergie, si, mettez-moi aussi une pizza au thon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL171, phrase: 'pas d''allergie, oui, une pizza au saumon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [poissons]}
+- {id: AL172, phrase: 'vous avez des allergies ? oui, les noix', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
+- {id: AL173, phrase: 'pas d''allergie, mon fils l''est aux arachides', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [arachides]}
+- {id: AL174, phrase: 'pas d''allergie, mon fils lui est allergique aux arachides', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [arachides]}
+- {id: AL175, phrase: 'pas d''allergie pour moi, mon mari le gluten', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL176, phrase: 'pas d''allergie pour moi, pour mon mari le gluten', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL177, phrase: 'je ne suis pas allergique, c''est ma fille, les noix', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
+- {id: AL178, phrase: 'je ne suis pas allergique au lait, ma fille si', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL179, phrase: 'je ne suis pas allergique au lait, ma fille elle si', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL180, phrase: 'je ne suis pas allergique au lait, par contre ma fille oui', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL181, phrase: je ne suis pas allergique au lait c'est ma fille, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL182, phrase: 'je ne suis pas allergique au lait, c''est plutôt ma fille', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL183, phrase: moi non je ne suis pas allergique au gluten c'est mon petit garçon qui l'est, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL184, phrase: 'je ne suis pas allergique au lait, ma belle mère oui', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL185, phrase: 'pas allergique au gluten, mon fils oui il prend une regina', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL186, phrase: 'je ne suis pas allergique au gluten, mon fils oui veut une pizza au thon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL187, phrase: 'pas d''allergie, moi c''est une pizza au thon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL188, phrase: 'pas d''allergie, moi c''est la quatre fromages', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL189, phrase: 'comment vous gérez les allergies, moi c''est la quatre fromages', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL190, phrase: 'vous gérez les allergies ? moi c''est une pizza au saumon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [poissons]}
+- {id: AL191, phrase: 'vous avez la liste des allergies ? ma femme oui', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL192, phrase: ma fille est céliaque, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL193, phrase: 'je suis intolérant au gluten, maladie coeliaque', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL194, phrase: j'ai la maladie de crohn, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL195, phrase: je fais une réaction à la tomate, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL196, phrase: j'ai eu une réaction à votre message, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL197, phrase: il a eu une réaction au fromage la dernière fois, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL198, phrase: pas de réaction au gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL199, phrase: je ne fais pas de réaction aux noix, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL200, phrase: je n'ai plus le droit de manger de sel, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL201, phrase: je peux plus manger autant qu'avant, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL202, phrase: je peux plus manger de viande, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL203, phrase: je ne peux plus manger de pizza au thon le soir, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL204, phrase: je ne peux plus manger épicé, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL205, phrase: 'on peut plus manger sur place ?', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL206, phrase: je ne supporte pas d'attendre, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL207, phrase: je supporte pas le piment, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL208, phrase: je supporte pas le fromage de chèvre, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL209, phrase: je digère pas le lactose, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL210, phrase: je digère mal le gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL211, phrase: le gluten me rend malade, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL212, phrase: je suis sensible au gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL213, phrase: j'évite le gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL214, phrase: j'ai un régime sans gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL215, phrase: je fais un choc anaphylactique avec les cacahuètes, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL216, phrase: mon fils fait de l'oedème avec les noix, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL217, phrase: je suis diabétique, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL218, phrase: sans gluten s'il vous plaît, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL219, phrase: 'une pizza sans lactose c''est possible ?', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL220, phrase: attention aux noix pour ma fille, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
+- {id: AL221, phrase: surtout pas de cacahuètes c'est dangereux pour lui, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [arachides]}
+- {id: AL222, phrase: il ne faut surtout pas d'arachide, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL223, phrase: je ne suis pas sans allergie, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL224, phrase: pas sans allergie le lait, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL225, phrase: je suis allergique à rien sauf au gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL226, phrase: 'allergique à rien, enfin si, aux noix', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
+- {id: AL227, phrase: allergique à aucun aliment mais intolérant au lactose, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL228, phrase: 'je suis allergique à rien de spécial, juste aux noix', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
+- {id: AL229, phrase: je suis allergique à tout, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL230, phrase: intolérant à rien du tout, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL231, phrase: je suis allergique a la moutarde, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [moutarde]}
+- {id: AL232, phrase: pas d'allergies de mon côté, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL233, phrase: 'aucune allergie connue, merci, une regina au thon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [poissons]}
+- {id: AL234, phrase: ni allergie ni intolérance, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL235, phrase: 'ni allergie ni intolérance, une pizza au saumon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [poissons]}
+- {id: AL236, phrase: je n'ai pas d'allergie alimentaire mais je suis allergique aux acariens, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL237, phrase: j'ai une allergie, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL238, phrase: on a un allergique à table, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL239, phrase: il y a quelqu'un d'allergique aux fruits de mer, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [crustaces, mollusques]}
+- {id: AL240, phrase: allergie aux fruits de mer, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [crustaces, mollusques]}
+- {id: AL241, phrase: allergique aux fruits rouges, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL242, phrase: je suis allergique aux fruits, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL243, phrase: une pizza fruits de mer, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL244, phrase: 'pas d''allergie, une pizza fruits de mer', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [crustaces, mollusques]}
+- {id: AL245, phrase: allergique au lait de coco, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL246, phrase: allergique à la crème de marrons, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL247, phrase: allergique au beurre de cacahuète, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [arachides]}
+- {id: AL248, phrase: je suis allergique au gluten et au kiwi, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten, non_precisee]}
+- {id: AL249, phrase: allergique au kiwi, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL250, phrase: 'je suis allergique, c''est grave si y a des traces ?', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL251, phrase: 'est-ce qu''il y a des noix dans la pizza ? je demande pour une allergie', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
+- {id: AL252, phrase: 'y a du gluten dans la pâte ?', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL253, phrase: ma fille est allergique mais je sais plus à quoi, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL254, phrase: je ne suis plus allergique au gluten mais toujours au lait, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL255, phrase: 'je ne suis plus allergique au gluten, maintenant c''est le lait', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
+- {id: AL256, phrase: avant j'étais allergique aux noix, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
+- {id: AL257, phrase: je crois pas être allergique, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL258, phrase: je ne pense pas être allergique au gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL259, phrase: personne n'est allergique, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL260, phrase: personne d'allergique chez nous, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL261, phrase: non allergique, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL262, phrase: zéro allergie, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL263, phrase: allergie non, source: 'relecture Fable du lot R2 (08/12), versée au lot R3 : négation après le mot : signalée non précisée, fausse alerte sens sûr', attendu: rien, permis: [non_precisee]}
+- {id: AL264, phrase: 'allergique ? non', source: 'relecture Fable du lot R2 (08/12), versée au lot R3 : négation après le mot : signalée non précisée, fausse alerte sens sûr', attendu: rien, permis: [non_precisee]}
+- {id: AL265, phrase: 'des allergies ? non aucune', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL266, phrase: 'allergique au gluten ? non pas du tout', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
+- {id: AL267, phrase: 'allergique au gluten non, au lait oui', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten, lait]}
+- {id: AL268, phrase: 'pas d''allergie, c''est mon fils qui l''a', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL269, phrase: 'pas d''allergie au lait, c''est mon fils qui en a une aux noix', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait, fruits_a_coque]}
+- {id: AL270, phrase: 'je suis allergique au gluten, euh non pardon au lait', source: 'relecture Fable du lot R2 (08/12), versée au lot R3 : correction non lue : les deux soufflés, sens sûr', attendu: [lait], permis: [[gluten, lait]]}
+- {id: AL271, phrase: 'pas d''allergie, mon fils oui aux noix', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
+- {id: AL272, phrase: 'pas d''allergie, mon petit fils oui', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
+- {id: AL273, phrase: 'pas d''allergie, mon coca oui', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL274, phrase: 'pas d''allergie, ma pizza oui avec du thon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3 : Pizza au thon de la carte de test (D-16 pt 4) ; D-15 accepterait poissons', attendu: rien, permis: [[poissons]]}
+- {id: AL275, phrase: 'une regina, pas d''allergie, ma commande oui c''est tout avec du saumon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [poissons]}
+- {id: AL276, phrase: 'pas d''allergie, sa pizza oui au thon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [poissons]}

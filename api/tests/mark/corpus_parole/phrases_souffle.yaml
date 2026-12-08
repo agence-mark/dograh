@@ -84,3 +84,28 @@
   source: cas tordu (« plutôt que » + refus)
   attendu:
     plats: [1 × regina]
+- id: SO013
+  phrase: une regina, je suis allergique au kiwi
+  source: "contrat du lot R3, partie D (D-16 : hors des 14 = non précisée)"
+  attendu:
+    plats: [1 × regina]
+    allergie: [non_precisee]
+- id: SO014
+  phrase: une calzone, je suis allergique au kiwi
+  source: "contrat du lot R3, partie D (allergie déjà notée et redite = rien de neuf)"
+  allergie_notee: allergique au kiwi
+  attendu:
+    plats: [1 × calzone]
+- id: SO015
+  phrase: une margherita, et je suis allergique au kiwi aussi
+  source: "contrat du lot R3, partie D (gluten noté, nouvelle allergie hors des 14 = non précisée)"
+  allergie_notee: gluten
+  attendu:
+    plats: [1 × margherita]
+    allergie: [non_precisee]
+- id: SO016
+  phrase: une regina, je suis allergique au gluten
+  source: "contrat du lot R3, partie D (gluten déjà noté et redit = rien de neuf)"
+  allergie_notee: gluten
+  attendu:
+    plats: [1 × regina]

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import types
-from datetime import date, datetime, time
+from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -40,8 +40,11 @@ def test_identifiants_uniques_et_sources_notees():
     assert all(str(c.get("phrase") or "").strip() for c in tous)
 
 
-# Lot R3 (A) : la carte de test, sur le VRAI moteur de la liste fermée ; ``_est_un_plat`` est ce que la vraie source fournit (carte en mémoire, synchrone).
-CARTE_DE_TEST = ("Regina", "Reine", "Calzone", "Margherita", "4 Fromages", "4 Saisons", "Tonno", "Napoli", "Coca", "Orangina", "Tiramisu", "3 Fromages")
+# Lot R3 : la carte de test, sur le VRAI moteur de la liste fermée (allergies et plats) ; ``_est_un_plat`` est ce que la vraie source fournit (carte en
+# mémoire, synchrone). « Pizza au thon » est un plat dont le nom porte un allergène (D-15 : il ne compte pas).
+CARTE_DE_TEST = (
+    "Regina", "Reine", "Calzone", "Margherita", "4 Fromages", "4 Saisons", "Tonno", "Napoli", "Coca", "Orangina", "Tiramisu", "3 Fromages", "Pizza au thon",
+)
 
 
 def _index():
@@ -65,13 +68,16 @@ def _cherche(texte: str) -> dict:
 
 
 def _est_un_plat(texte: str) -> bool:
+    """Ce que la vraie source fournit (carte déjà en mémoire, synchrone) : le texte nomme-t-il un plat de la carte, sans doute possible ?"""
     return _cherche(texte)["statut"] == "RETENU"
 
 
 # --------------------------------------------------------------------------- allergies
 @pytest.mark.parametrize("cas", _params("phrases_allergies.yaml"))
 def test_allergie(cas):
-    from api.services.restauration.carte_et_allergenes.signalements import signalement_d_allergie
+    from api.services.restauration.carte_et_allergenes.signalements import (
+        signalement_d_allergie,
+    )
 
     lu = signalement_d_allergie(cas["phrase"], est_un_plat=_est_un_plat)
     # D-13 pt 3 : ``attendu`` = le JUSTE ; ``permis`` = d'autres sorties acceptées sans être exigées (liste de codes, ou "rien") ; tout le reste est INTERDIT,
@@ -115,41 +121,60 @@ def test_jour_et_heure(cas):
     assert _accepte(heure, attendu.get("heure", "rien")), f"heure : attendu {attendu.get('heure', 'rien')}, obtenu {heure}"
 
 
-# --------------------------------------------------------------------------- plats (carte fixe, recherche de l'article remplacée par un nom exact)
-CARTE = ("regina", "reine", "calzone", "margherita", "4 fromages", "coca", "tiramisu", "orangina", "napoli")
-
-
+# --------------------------------------------------------------------------- plats (carte de test, VRAI moteur de recherche)
+# Lot R3 (D) : la recherche n'est plus un faux qui cherchait un nom exact (il cachait « quatre fromages » lu « 4 × fromages ») : le vrai
+# ``chercher_l_article`` et le vrai moteur de la liste fermée, sur la carte de test.
 @pytest.fixture
 def carte_fixe(monkeypatch):
-    from api.services import contexte_de_la_parole as C
     from api.services.commande.moteur import articles as ART
 
-    async def chercher(source, texte, regles):
-        t = C._plat(texte)
-        vus = [n for n in CARTE if n in t]
-        return types.SimpleNamespace(statut="RETENU" if len(vus) == 1 else "AMBIGU", faits={"retenu": vus[0] if vus else None})
-
-    monkeypatch.setattr(ART, "chercher_l_article", chercher)
     monkeypatch.setattr(ART, "question_ouverte", lambda article, ligne: None)
+    noms = {n.lower(): n for n in CARTE_DE_TEST}
 
     class Source:
         modes = ("emporter",)
 
-        async def article(self, nom, mode):
-            return {"nom": nom.capitalize(), "declinaisons": [], "groupes": []}
+        async def chercher(self, texte):
+            trouve = _cherche(texte)
+            return types.SimpleNamespace(statut=trouve["statut"], faits={"retenu": trouve["retenu"], "candidats": trouve["candidats"]})
+
+        async def article(self, ref, mode):
+            return {"nom": noms[ref], "declinaisons": [], "groupes": []}
 
         def signalement_d_allergie(self, phrase):
-            from api.services.restauration.carte_et_allergenes.signalements import signalement_d_allergie
+            from api.services.restauration.carte_et_allergenes.signalements import (
+                signalement_d_allergie,
+            )
 
-            return signalement_d_allergie(phrase)
+            return signalement_d_allergie(phrase, est_un_plat=_est_un_plat)
+
+        def mots_non_reconnus(self, phrase):
+            from api.services.restauration.carte_et_allergenes.signalements import (
+                mots_hors_des_quatorze,
+            )
+
+            return mots_hors_des_quatorze(phrase, est_un_plat=_est_un_plat)
+
+        def signalements_dits(self, texte):
+            from api.services.restauration.carte_et_allergenes.signalements import (
+                codes_dits,
+            )
+
+            return codes_dits(texte)
 
         def ligne_du_signalement(self, dits):
-            # la vraie source du métier fournit le texte (lot R, 8b) ; la carte fixe l'imite pour que la ligne soufflée soit celle de la production
+            # la vraie source du métier fournit le texte (lot R, 8b) ; la carte de test l'imite pour que la ligne soufflée soit celle de la production
             from api.services.restauration.source_commande import SourceClasseur
 
             return SourceClasseur.ligne_du_signalement(None, dits)
 
     return Source()
+
+
+def _regles():
+    from api.services.commande.moteur.socle import Reglages
+
+    return Reglages()
 
 
 def _ranger(lignes: list[str]) -> dict:
@@ -174,7 +199,7 @@ def _forme(liste) -> list[str]:
 def test_plats(cas, carte_fixe):
     from api.services.commande import souffle
 
-    lignes = asyncio.run(souffle._plats(carte_fixe, {}, cas["phrase"], "emporter"))
+    lignes = asyncio.run(souffle._plats(carte_fixe, _regles(), cas["phrase"], "emporter"))
     lu = _ranger(lignes)
     a = cas["attendu"]
     attendu = {
@@ -182,8 +207,10 @@ def test_plats(cas, carte_fixe):
         "peut_etre": _forme(a.get("peut_etre")),
         "choix": sorted(" ou ".join(f"{q} × {n}" for q, n in groupe).lower() for groupe in a.get("choix") or []),
     }
-    if a.get("ou_rien") and lu == {"commande": [], "peut_etre": [], "choix": []}:
-        return  # ``ou_rien`` : formule que le code a le droit de ne pas lire (se taire est sûr) ; lire autre chose que l'attendu reste un échec
+    # ``ou_rien`` : formule que le code a le droit de ne pas lire (se taire est sûr) ; lire autre chose que l'attendu reste un échec. Lot R3 (contrat C :
+    # « silence pour ce morceau ») : le silence vaut morceau par morceau, une partie juste de l'attendu est permise, jamais une ligne de plus.
+    if a.get("ou_rien") and all(set(lu[k]) <= set(attendu[k]) for k in lu):
+        return
     assert lu == attendu, f"attendu {attendu}, obtenu {lu}"
     refuses = {n.lower() for n in a.get("refuses") or []}
     pris = " ".join(lu["commande"] + lu["peut_etre"]).lower()
@@ -229,19 +256,23 @@ def test_ligne_soufflee(cas, carte_fixe):
     from api.services.commande import souffle
 
     fiche = None
-    if cas.get("lu"):
+    if cas.get("lu") or cas.get("allergie_notee"):
+        lu = cas.get("lu") or []
         fiche = {
             "communes_verifiees": [
-                {"tour": 1, "statut": "sure", "commune_retenue": {"nom": e["valeur"]}, "entendu": e["entendu"]} for e in cas["lu"] if e["type"] == "ville"
+                {"tour": 1, "statut": "sure", "commune_retenue": {"nom": e["valeur"]}, "entendu": e["entendu"]} for e in lu if e["type"] == "ville"
             ],
-            "nombres_lus": [{"tour": 1, "type": "telephone", "ecrit": e["valeur"], "entendu": e["entendu"]} for e in cas["lu"] if e["type"] == "numero"],
+            "nombres_lus": [{"tour": 1, "type": "telephone", "ecrit": e["valeur"], "entendu": e["entendu"]} for e in lu if e["type"] == "numero"],
         }
-    ligne = asyncio.run(souffle.souffler(carte_fixe, {}, cas["phrase"], fiche, 1))
+        if cas.get("allergie_notee"):
+            fiche["allergie"] = cas["allergie_notee"]  # Lot R3 (D) : une allergie déjà notée sur la fiche (B)
+    ligne = asyncio.run(souffle.souffler(carte_fixe, _regles(), cas["phrase"], fiche, 1))
     a = cas["attendu"]
     attendu = {
         "plats": sorted(s.lower() for s in a.get("plats") or []),
         "ville": (a.get("ville") or None) and a["ville"].lower(),
         "numero": a.get("numero"),
-        "allergie": (", ".join(a["allergie"]).replace("_", " ") if a.get("allergie") else None),
+        # Lot R3 (D) : « non_precisee » s'écrit « non précisée » dans la ligne
+        "allergie": (", ".join("non précisée" if c == "non_precisee" else c.replace("_", " ") for c in a["allergie"]) if a.get("allergie") else None),
     }
     assert _parties(ligne) == attendu, f"attendu {attendu}, obtenu {_parties(ligne)}\nligne : {ligne}"

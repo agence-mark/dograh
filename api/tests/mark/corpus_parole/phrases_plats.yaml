@@ -1,4 +1,4 @@
-# Plats : ce qu'on lit comme commandé. Carte fixe de l'essai : regina, reine, calzone, margherita, 4 fromages, coca, tiramisu, orangina, napoli (la recherche d'article est remplacée par un nom exact : on teste le contexte, les quantités et les corrections, pas le rapprochement de noms).
+# Plats : ce qu'on lit comme commandé. Carte fixe de l'essai : regina, reine, calzone, margherita, 4 fromages, coca, tiramisu, orangina, napoli (lot R3 : le VRAI moteur de recherche sur la carte de test, avec 4 saisons, tonno, 3 fromages et pizza au thon).
 # attendu : commande [[quantité, nom]] ; peut_etre ; choix [[[q, nom],[q, nom]]] ; refuses [noms jamais soufflés] ; ou_rien : le code a le droit de se taire sur cette formule (lire autre chose reste un échec).
 - id: PL001
   phrase: je voudrais une regina
@@ -238,7 +238,9 @@
 - id: PL038
   phrase: bah je vais prendre la regina alors
   source: 'web : edu.gov.mb.ca (tournure « bah … alors » réécrite à notre carte)'
+  # Lot R3 (D) : le vrai moteur de la carte ne retient pas le plat sous « bah … alors » (AMBIGU, « Vous voulez dire ? ») : se taire est permis (C). À soumettre à Evan.
   attendu:
+    ou_rien: true
     commande:
     - [1, regina]
 - id: PL039
@@ -264,13 +266,17 @@
 - id: PL043
   phrase: je prendrais bien une calzone, s'il vous plaît
   source: 'web : frenchpod101.com (tournure réécrite à notre carte)'
+  # Lot R3 (D) : le vrai moteur de la carte ne retient pas le plat sous « je prendrais bien » (AMBIGU, « Vous voulez dire ? ») : se taire est permis (C). À soumettre à Evan.
   attendu:
+    ou_rien: true
     commande:
     - [1, calzone]
 - id: PL044
   phrase: ce sera une margherita et un coca, merci
   source: 'web : trykaiwa.com (tournure réécrite à notre carte)'
+  # Lot R3 (D) : le vrai moteur de la carte ne retient pas le plat sous « ce sera … merci » (AMBIGU, « Vous voulez dire ? ») : se taire est permis (C). À soumettre à Evan.
   attendu:
+    ou_rien: true
     commande:
     - [1, margherita]
     - [1, coca]

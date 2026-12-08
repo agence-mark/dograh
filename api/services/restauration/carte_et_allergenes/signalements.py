@@ -81,8 +81,7 @@ def _ce_que_c_est(m: re.Match) -> str:
 def _sans_faux_amis(texte: str) -> str:
     return _PAS_UN_ALLERGENE.sub(_ce_que_c_est, texte)
 _MOTS_VIDES = frozenset(
-    "je suis ai allergique allergiques allergie allergies intolérant intolérante intolérance intolerance a au aux à de du des d la le les l un une en très "
-    "sévère severe forte fort grave pour moi mon ma mes sinon aussi même meme".split()
+    ["je", "suis", "ai", "allergique", "allergiques", "allergie", "allergies", "intolérant", "intolérante", "intolérance", "intolerance", "a", "au", "aux", "à", "de", "du", "des", "d", "la", "le", "les", "l", "un", "une", "en", "très", "sévère", "severe", "forte", "fort", "grave", "pour", "moi", "mon", "ma", "mes", "sinon", "aussi", "même", "meme"]
 )
 
 
@@ -149,7 +148,7 @@ _ROUVRE = re.compile(
 )
 # Une énumération du complément affirmé reprend après une virgule (« allergique aux crevettes, aux moules et au kiwi »).
 _REPREND = re.compile(r",\s*(?:et\s+)?(?:aux?\s|[àa]\s+(?:la\s|l'))")
-# Le renvoi à un proche (« c'est ma fille », « pour mon mari », « mon fils oui », « mon petit garçon l'est ») : liste fermée des proches.
+# Le renvoi à un proche (« c'est ma fille », « pour mon mari », « mon fils oui », « mon petit garçon l'est », « ma fille elle si » : pronom de reprise) : liste fermée des proches.
 _PROCHES = (
     r"fils|filles?|femme|mari|copine|copain|compagne|compagnon|conjointe?|enfants?|gamine?s?|gar[çc]ons?|b[ée]b[ée]s?|m[èe]re|p[èe]re|maman|papa|"
     r"fr[èe]res?|s(?:œ|oe)urs?|belle[- ]m[èe]re|beau[- ]p[èe]re|neveux?|ni[èe]ces?|cousine?s?|amie?s?|potes?|coll[èe]gues?|voisine?s?|grand[- ]m[èe]re|"
@@ -158,7 +157,7 @@ _PROCHES = (
 _UN_PROCHE = rf"{_POSSESSIF}\s+(?:\w+\s+)?(?:{_PROCHES})(?!\w)"
 _RENVOI = re.compile(
     rf"(?<!\w)(?:c'est\s+(?:plut[ôo]t\s+|surtout\s+)?{_UN_PROCHE}(?!\s+qui\s+(?!l'est|l'a|en\s+a))|pour\s+{_UN_PROCHE}|"
-    rf"{_UN_PROCHE}(?=\s*,?\s*(?:oui|si|l'est|l'a|en\s+a|qui\s+l'est|qui\s+l'a|qui\s+en\s+a)(?!\w)))"
+    rf"{_UN_PROCHE}(?=\s*,?\s*(?:(?:elle|il|lui|eux|elles)\s+)?(?:oui|si|l'est|l'a|en\s+a|qui\s+l'est|qui\s+l'a|qui\s+en\s+a)(?!\w)))"
 )
 _UN_PROCHE_SEUL = re.compile(rf"(?:{_PROCHES})")  # un proche nommé n'est pas un aliment hors des quatorze
 _CONFIRME = re.compile(r"\s*,?\s*(?:\w+\s+)?(?:aussi|non\s+plus|pareil|[ée]galement)(?!\w)")  # « mon fils aussi » : la négation vaut pour lui
@@ -170,11 +169,10 @@ _PREMIERE_PERSONNE = re.compile(r"(?<!\w)(?:j'|(?:je|mon|ma|mes|moi)(?!\w))")
 _ALLERGENE = re.compile(
     r"(?<!\w)(?:" + "|".join(re.escape(m.casefold()) for m in sorted({m for ms in _MOTS_PARLES.values() for m in ms}, key=len, reverse=True)) + r")s?(?!\w)"
 )
-_NOMBRES = "un une deux trois quatre cinq six sept huit neuf dix douze quinze vingt".split()
+_NOMBRES = ["un", "une", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "douze", "quinze", "vingt"]
 # Ce qui, après une coupure qui rouvre, ne nomme rien (« si possible », « moi c'est », « juste deux regina, merci »).
 _LIAISON = _MOTS_VIDES | frozenset(
-    "c'est c est ce ça ca cela ceci tout rien possible merci svp oui non si bien bon ben bah euh alors donc enfin voilà voila plutôt plutot surtout "
-    "peut-être part juste seulement qui que y est l'est l'a lui elle eux pareil également egalement ok d'accord accord".split() + _NOMBRES
+    ["c'est", "c", "est", "ce", "ça", "ca", "cela", "ceci", "tout", "rien", "possible", "merci", "svp", "oui", "non", "si", "bien", "bon", "ben", "bah", "euh", "alors", "donc", "enfin", "voilà", "voila", "plutôt", "plutot", "surtout", "peut-être", "part", "juste", "seulement", "qui", "que", "y", "est", "l'est", "l'a", "lui", "elle", "eux", "pareil", "également", "egalement", "ok", "d'accord", "accord"] + _NOMBRES
 )
 
 
