@@ -49,8 +49,8 @@ NEUTRES: dict[str, str] = {
                                     "ne promets rien de plus (ni heure, ni suite précise)."),
     ECHEC_TRANSFERT_DEMANDE_NOTEE_DEJA_DIT: ("Le transfert n'a pas abouti : personne n'est disponible à l'établissement, et l'appelant en a déjà été informé. Ne le redis pas ; sa demande est notée "
                                              "et l'établissement en sera prévenu ; ne promets rien de plus (ni heure, ni suite précise)."),
-    A_FAIRE_FRAIS_INCONNUS: ("dis-lui avec tes mots que les frais de livraison lui seront confirmés par l'établissement (le code dit lui-même la mention des frais dans la phrase du total "
-                             "et du rendu de monnaie : ne la redis pas) : ne dis jamais qu'ils sont gratuits ni qu'il n'y en a pas, et ne donne aucun montant de frais"),
+    A_FAIRE_FRAIS_INCONNUS: ("dis-lui avec tes mots que les frais de livraison lui seront confirmés par l'établissement : ne dis jamais qu'ils sont gratuits ni qu'il n'y en a pas, "
+                             "et ne donne aucun montant de frais ; tu lui dis le total comme l'état te le donne, hors frais, avant de lui demander si c'est bon"),
     A_FAIRE_MINIMUM_INCONNU: ("si le client te demande le minimum de commande, dis-lui avec tes mots que l'établissement le lui confirmera : ne dis jamais qu'il n'y en a pas, "
                               "et n'en donne aucun montant"),
     A_FAIRE_COMMANDE_PRETE_DEMANDE_NOTEE: ("la commande qu'elle a retrouvée est prête : rien n'est ajouté, changé ni annulé, sa demande est notée pour l'établissement ; "
