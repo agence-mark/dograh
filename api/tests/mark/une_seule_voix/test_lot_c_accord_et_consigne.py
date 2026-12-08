@@ -105,7 +105,7 @@ async def test_u5_numero_affiche(monkeypatch, faire_monde):
 async def test_u5_numero_dicte(monkeypatch, faire_monde):
     async def dicte(pt):
         q = C.question(pt.e.p)
-        await pt.e.tour("non, le 06 12 34 56 78", reponse={"question_id": q["id"], "sens": "autre"}, telephone="0612345678")
+        await pt.e.tour("non, le 06 12 34 56 78, c'est Léa", reponse={"question_id": q["id"], "sens": "autre"}, telephone="0612345678", prenom="Léa")
 
     partie = await _jusqu_a(monkeypatch, faire_monde, ["mode:emporter", "margherita", "G24", "fin", "relu_par_carte"], dicte)
     _verifier_k1(partie, "telephone")
@@ -139,7 +139,7 @@ async def _livraison_reglee(monkeypatch, faire_monde, consigne=None):
     monkeypatch.setitem(C.ATTEINT, "U6b", lambda p: True)
     assert await partie.recette("U6a")
     if consigne is not None:  # Gemma l'a posée d'elle-même plus tôt dans l'appel
-        await partie.e.tour("sonnez deux fois", consigne_livreur=consigne)
+        await partie.e.tour(f"pour le livreur, {consigne}", consigne_livreur=consigne)
     assert await partie.recette("U6b"), "recette de livraison non atteinte"
     return partie
 

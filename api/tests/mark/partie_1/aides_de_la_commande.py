@@ -6,7 +6,6 @@ from types import SimpleNamespace
 
 from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes import parole as PAROLE
-from api.services.phrases.catalogue import APRES_ENREGISTREMENT, MOTIFS
 from api.services.workflow import parole_de_la_fiche as PF
 
 
@@ -120,8 +119,8 @@ async def trois_margherita_jusqu_a_la_relecture(essai_de):
     return e, r
 
 
-# La confirmation de l'enregistrement dite par le modèle (lots 7b-C6 et 8 PE-2) : reprise par les tests de la parole
-QUESTION_M108 = MOTIFS[APRES_ENREGISTREMENT].variantes_defaut[0]
+# La confirmation de l'enregistrement dite par le modèle (lots 7b-C6 et 8 PE-2) : reprise par les tests de la parole.
+# Une seule voix (V1) : le code ne dit plus la question de la fin ; Gemma la pose dans sa phrase.
 
 
 async def jusqu_a_la_confirmation(essai_de, **reglement):

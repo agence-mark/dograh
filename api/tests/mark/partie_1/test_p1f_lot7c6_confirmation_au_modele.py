@@ -1,9 +1,8 @@
-"""[.mark] Lot 7b-C6, commit 5 (décision d'Evan 25/11 9 h 30, § 8 bis ; P4 : M108 reste au code) : la confirmation de l'enregistrement passe au modèle.
+"""[.mark] Lot 7b-C6, commit 5, réécrit pour « une seule voix » (V1, K1 ; lot C) : la confirmation de l'enregistrement est dite en entier par le modèle.
 
-Avant : code « Votre commande est enregistrée, elle sera prête pour dix-neuf heures. Sur votre billet de cinquante euros, on vous rendra vingt-six euros. Puis-je faire autre chose pour vous ? ».
-Après : modèle « C'est enregistré, prête à dix-neuf heures. » + code « Sur votre billet de cinquante euros, on vous rend vingt-six euros. » (motif ``rendu_de_monnaie``) + code « Puis-je faire
-autre chose pour vous ? » (M108). L'ordre est fixe : la phrase du modèle, le rendu, M108. La phrase du modèle doit dire l'heure (barrière) : sans elle, le modèle est relancé une fois, puis le code
-ne dit que la suite réglée (reprise R1 : jamais le fait accompli). Sur la vraie source et la vraie porte, sans modèle.
+Avant : modèle « C'est enregistré, prête à dix-neuf heures. » + code « Sur votre billet de cinquante euros, on vous rend vingt-six euros. » + code « Puis-je faire autre chose pour vous ? » (M108).
+Maintenant : le code ne dit plus rien (ni rendu, ni question) ; il rend au modèle les faits (le rendu, l'heure), la valeur exigée (l'heure) et la consigne « dis-lui ... puis une seule question ».
+La phrase du modèle doit dire l'heure (barrière) : sans elle, le modèle est relancé une fois. Sur la vraie source et la vraie porte, sans modèle.
 """
 
 from __future__ import annotations
@@ -14,66 +13,55 @@ from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes import journal_du_dit as J
 from api.services.actions_communes import parole as PAROLE
 from api.services.commande import porte as PORTE
-from api.services.mots_dits import montant_en_lettres
-from api.services.phrases.catalogue import APRES_ENREGISTREMENT, MOTIFS
 from api.services.workflow import parole_de_la_fiche as PF
 
-from .aides_de_la_commande import QUESTION_M108, dire_du_modele, jusqu_a_la_confirmation, quand_dit
+from .aides_de_la_commande import dire_du_modele, jusqu_a_la_confirmation, quand_dit
 
-def _rendus(e) -> list[str]:
-    from api.services.phrases.catalogue import RENDU_DE_MONNAIE
-
-    enregistree = e.p["enregistree"]
-    billet, monnaie = montant_en_lettres(enregistree["rendu"]["billet"]), montant_en_lettres(enregistree["rendu"]["monnaie"])
-    return [v.replace("{billet}", billet).replace("{monnaie}", monnaie) for v in MOTIFS[RENDU_DE_MONNAIE].variantes_defaut]
-
-
-async def test_la_confirmation_est_dite_par_le_modele_le_code_ne_dit_que_le_rendu_puis_m108(essai_de):
-    """Client « Oui, en espèces, un billet de cinquante. » / modèle « C'est enregistré, prête {quand}. » + code « Sur votre billet …, on vous rend … » + code « Puis-je faire autre chose pour vous ? »."""
+async def test_la_confirmation_est_dite_en_entier_par_le_modele_le_code_ne_dit_rien(essai_de):
+    """Client « Oui, en espèces, un billet de cinquante. » / modèle « C'est enregistré, prête {quand}. Sur votre billet de cinquante euros, on vous rend ... Autre chose ? » : le code rend
+    les faits et la valeur exigée (l'heure), jamais une phrase, jamais le rendu ni la question."""
     e, r = await jusqu_a_la_confirmation(essai_de, moyen="especes", rendu_sur=50)
     textes = e.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}
-    assert not textes.get("avant"), textes  # le code ne dit plus la confirmation
-    assert "Votre commande est enregistrée" not in str(textes.get("suffixe")), textes  # le fait accompli n'est gardé qu'au journal, jamais dit à la voix (reprise R1)
-    phrase = f"C'est enregistré, prête {quand_dit(e)}."
-    dit = dire_du_modele(e, r, phrase) or ""
-    assert dit.startswith(phrase), dit
-    reste = dit[len(phrase):].strip()
-    assert any(reste == f"{rendu} {QUESTION_M108}" for rendu in _rendus(e)), dit  # l'ordre : modèle, rendu, M108
+    assert not textes.get("avant") and not textes.get("suffixe"), textes  # le code ne dit rien : ni la confirmation, ni le rendu, ni la question (V1)
+    assert textes.get("chiffres_exiges") == {"quand": quand_dit(e)}, textes  # la seule valeur exigée : l'heure
+    assert "rendu" in (e.p["enregistree"] or {}), e.p["enregistree"]  # le rendu est un fait que le modèle reçoit, il le dit lui-même
+    phrase = f"C'est enregistré, prête {quand_dit(e)}. Autre chose pour vous ?"
+    assert dire_du_modele(e, r, phrase) == phrase  # sa phrase part telle quelle, rien n'est ajouté après elle
 
 
-async def test_sans_monnaie_a_rendre_seule_m108_suit_la_phrase_du_modele(essai_de):
+async def test_sans_monnaie_a_rendre_la_phrase_du_modele_part_seule(essai_de):
     e, r = await jusqu_a_la_confirmation(essai_de)
     phrase = f"C'est noté, votre commande sera prête {quand_dit(e)}."
-    assert dire_du_modele(e, r, phrase) == f"{phrase} {QUESTION_M108}"
+    assert dire_du_modele(e, r, phrase) == phrase
 
 
-async def test_une_confirmation_sans_l_heure_est_relancee_puis_le_code_ne_dit_que_la_suite_reglee(essai_de):
-    """Heure exigée (barrière) : « C'est enregistré. » n'est pas dit ; la relance le redit sans l'heure : décisions d'Evan 25/11 8 h 45 et 9 h 30 (P3), C5 § 2, coordinateur 26/11 2 h 05 (P3 tel quel) : reprise R1 de C6 : la suite réglée seule (M108), jamais le fait accompli
-    gardé au journal. Jamais un tour muet."""
+async def test_une_confirmation_sans_l_heure_est_relancee_le_code_ne_dit_jamais_le_fait_accompli(essai_de):
+    """Heure exigée (barrière) : « C'est enregistré. » n'est pas dite, le modèle repasse ; la relance qui oublie encore l'heure ne fait jamais dire par le code « c'est enregistré » ni une
+    question : le fait accompli reste au journal (R1, V1). Sans réponse du modèle, la voix dit la phrase réglée « pas compris » (P3)."""
     e, r = await jusqu_a_la_confirmation(essai_de)
-    dit = dire_du_modele(e, r, "C'est enregistré.") or ""
-    assert dit == f"C'est enregistré. {QUESTION_M108}", dit  # PE-2 Q4 (BILAN:270 : le motif réglé « C'est enregistré. » dit la confirmation quand la relance échoue) ; avant : la question seule
-    assert (J.fait_accompli(e.p) or {}).get("fait") == "enregistree" and "est enregistrée" not in dit, (dit, J.fait_accompli(e.p))  # le fait gardé au journal en faits (B9), jamais redit par le code (reprise R1 de C6)
+    dit = dire_du_modele(e, r, "C'est enregistré.")
+    assert not dit or "enregistré" not in dit, dit  # le code ne dit rien de sa main
+    assert (J.fait_accompli(e.p) or {}).get("fait") == "enregistree", J.fait_accompli(e.p)  # le fait gardé au journal en faits (B9), jamais redit par le code (reprise R1 de C6)
 
 
-async def test_la_relance_qui_dit_l_heure_part_avec_la_suite_du_code(essai_de):
+async def test_la_relance_qui_dit_l_heure_part_telle_quelle(essai_de):
     e, r = await jusqu_a_la_confirmation(essai_de)
     bonne = f"Parfait, c'est enregistré, prête {quand_dit(e)}."
-    assert dire_du_modele(e, r, "Je l'enregistre.", relance=bonne) == f"{bonne} {QUESTION_M108}"
+    assert dire_du_modele(e, r, "Je l'enregistre.", relance=bonne) == bonne
 
 
-async def test_la_consigne_de_relance_de_la_confirmation_garde_sans_question(essai_de):
-    """Voisin de la consigne de la proposition (C6 n° 11) : la confirmation est suivie de la suite du code (M108) ; sa relance dit toujours « sans question »."""
+async def test_la_consigne_de_relance_de_la_confirmation_dit_la_valeur_exigee(essai_de):
+    """Voisin de la consigne de la proposition (C6 n° 11) : la confirmation dite par le modèle avec sa question ; sa relance dit toujours « sans question » (une seule question)."""
     e, r = await jusqu_a_la_confirmation(essai_de)
     assert PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": "C'est enregistré."}).mode == PAROLE.SECOND_PASSAGE
     retenue = PF.VerificateurDeLaFiche(SimpleNamespace(_gathered_context=e.fiche_de_l_appel)).controler("C'est enregistré.")
-    assert retenue is not None and retenue.raison == PAROLE.CHIFFRES_EXIGES and "sans question" in retenue.consigne and quand_dit(e) in retenue.consigne, retenue
+    assert retenue is not None and retenue.raison == PAROLE.CHIFFRES_EXIGES and "sans question" not in retenue.consigne and quand_dit(e) in retenue.consigne, retenue  # V1 : le code ne pose plus de question après elle, la consigne ne dit plus « sans question »
 
 
 async def test_mineur_tranche_aucune_question_n_attend_apres_l_enregistrement_avec_monnaie_a_rendre(essai_de):
-    """Mineur (3) de l'audit de la tranche : Client « Oui, en espèces, un billet de cinquante. » ; après l'enregistrement, aucune question n'attend dans le dossier : M108, dite par
-    le code après le rendu, reste la seule question et la dernière (la question toujours en dernier ; ``_textes_de_la_confirmation`` ne la dit que si aucune n'attend)."""
+    """Mineur (3) de l'audit de la tranche : Client « Oui, en espèces, un billet de cinquante. » ; après l'enregistrement, aucune question n'attend dans le dossier et le code n'en pose
+    aucune : la seule question de la fin est celle de la phrase du modèle (la consigne « une seule question »)."""
     e, _ = await jusqu_a_la_confirmation(essai_de, moyen="especes", rendu_sur=50)
     assert CONV.question_de(e.p) is None, CONV.question_de(e.p)
-    suffixe = str((e.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}).get("suffixe") or "")
-    assert suffixe.endswith(QUESTION_M108) and suffixe.count("?") == 1, suffixe
+    textes = e.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}
+    assert not textes.get("suffixe") and "une seule question" in str(textes.get("a_faire")), textes
