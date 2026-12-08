@@ -36,9 +36,9 @@ def _verificateur(fiche: dict, suffixe: str | None = TOTAL_DIT) -> PF.Verificate
 
 
 def test_le_total_est_dans_l_etat_donne_au_modele():
-    """Le modèle sait le total (« vingt-quatre euros ») et que c'est le code qui le dit."""
+    """Le modèle sait le total (« vingt-quatre euros ») et que c'est lui qui le dit, à la relecture, avant de demander si c'est bon (une seule voix)."""
     texte = ETAT.texte(_fiche_avec_relecture()) or ""
-    assert "Total de la commande : vingt-quatre euros" in texte and "tu ne le dis pas" in texte
+    assert "Total de la commande : vingt-quatre euros" in texte and "Tu le dis à la relecture" in texte
 
 
 def test_pas_de_total_sans_relecture_ni_enregistrement_et_pas_pour_une_commande_annulee():
@@ -50,29 +50,32 @@ def test_pas_de_total_sans_relecture_ni_enregistrement_et_pas_pour_une_commande_
     assert "Total de la commande" not in (ETAT.texte(fiche) or "")
 
 
-def test_une_relecture_du_modele_sans_prix_ni_question_est_dite_puis_suivie_de_la_phrase_du_code():
-    retenue = _verificateur(_fiche_avec_relecture()).controler(RELECTURE)
-    assert retenue is not None and retenue.raison == PAROLE.SUFFIXE and retenue.a_dire == f"{RELECTURE} {TOTAL_DIT}"
+# Une seule voix (lot C) : supprimés, ``test_une_relecture_du_modele_sans_prix_ni_question_est_dite_puis_suivie_de_la_phrase_du_code``, ``test_une_relecture_qui_pose_la_question_du_code_est_retenue_et_relancee_une_fois``
+# et ``test_une_relance_qui_pose_encore_la_question_laisse_dire_la_seule_phrase_du_code`` : ils jouaient le total et la question DITS PAR LE CODE après la phrase du modèle (suffixe, relance
+# de la question du code). Le code ne dit plus rien : le total est une valeur exigée dans la phrase de Gemma (K1). Remplacés par les deux tests suivants.
 
 
-def test_une_relecture_qui_pose_la_question_du_code_est_retenue_et_relancee_une_fois():
-    """Client « C'est tout. », le modèle dit « Alors deux Regina, c'est bon ? » : le code pose la question, la phrase n'est pas dite, le modèle repasse."""
-    verificateur = _verificateur(_fiche_avec_relecture())
-    retenue = verificateur.controler("Alors deux Regina, c'est bon ?")
-    assert retenue is not None and retenue.raison == PAROLE.CE_QUE_LE_CODE_DIT and retenue.consigne and retenue.a_dire is None
-    # la relance dit la phrase sans question : dite, suivie du total du code
-    relance = verificateur.controler_la_relance(RELECTURE)
-    assert relance is not None and relance.a_dire == f"{RELECTURE} {TOTAL_DIT}"
-
-
-def test_une_relance_qui_pose_encore_la_question_laisse_dire_la_seule_phrase_du_code():
-    """R0 : relance échouée, la phrase du modèle n'est pas dite, la phrase réglée du total part seule (jamais un tour muet) ; pas de seconde relance."""
+def _verificateur_qui_exige(exiges: dict) -> PF.VerificateurDeLaFiche:
     fiche = _fiche_avec_relecture()
-    verificateur = _verificateur(fiche)
+    etat = PAROLE.etat_du_tour(fiche)
+    etat.fiches, etat.exiges = 1, exiges
+    PAROLE.garder(fiche, etat)
+    return PF.VerificateurDeLaFiche(SimpleNamespace(_gathered_context=fiche))
+
+
+def test_une_relecture_qui_oublie_le_total_exige_est_retenue_et_relancee_avec_la_valeur():
+    """Client « C'est tout. », Gemma dit « Alors deux Regina, c'est bon ? » sans le total : la phrase n'est pas dite, Gemma repasse avec la valeur exigée dans la consigne."""
+    retenue = _verificateur_qui_exige({"total": "vingt-quatre euros"}).controler("Alors deux Regina, c'est bon ?")
+    assert retenue is not None and retenue.raison == PAROLE.CHIFFRES_EXIGES and retenue.a_dire is None
+    assert "vingt-quatre euros" in retenue.consigne
+
+
+def test_une_relance_qui_oublie_encore_le_total_exige_n_est_pas_dite_et_n_en_relance_pas_une_troisieme_fois():
+    """Pas de seconde relance : la phrase sans la valeur n'est pas dite (I-3) ; la phrase réglée de la panne est affaire du lot D (réservée au modèle muet)."""
+    verificateur = _verificateur_qui_exige({"total": "vingt-quatre euros"})
     assert verificateur.controler("Alors deux Regina, c'est bon ?").consigne
     relance = verificateur.controler_la_relance("Deux Regina, c'est bon ?")
-    assert relance is not None and relance.a_dire == TOTAL_DIT and not relance.consigne
-    assert PAROLE.etat_du_tour(fiche).suffixe is None
+    assert relance is not None and not relance.consigne and relance.raison == PAROLE.CHIFFRES_EXIGES
 
 
 def test_le_total_dit_par_le_modele_est_retenu_par_la_barriere_des_chiffres():
