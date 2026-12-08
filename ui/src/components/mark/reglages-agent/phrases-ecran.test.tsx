@@ -229,8 +229,6 @@ describe("[.mark] theme Phrases : le modèle", () => {
             "mise_en_relation",
             "fin_duree_max",
             "urgence_vitale",
-            "numero_affiche_garde",
-            "apres_enregistrement",
         ]);
     });
 });
