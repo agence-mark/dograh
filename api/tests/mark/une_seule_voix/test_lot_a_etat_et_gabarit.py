@@ -126,7 +126,7 @@ async def test_t10_la_question_du_numero_affiche_donne_le_numero_en_paires(monke
 # --------------------------------------------------------------------------- U9, T12 : le gabarit 10
 
 def test_u9_gabarit_10_seule_voix():
-    assert (GABARIT / "version").read_text(encoding="utf-8").strip() == "10"
+    assert (GABARIT / "version").read_text(encoding="utf-8").strip() == "11"  # lot E : la puce « D'après ce que le code a lu » (E.7)
     for nom in TEXTES:
         t = (GABARIT / "textes_a_trous" / nom).read_text(encoding="utf-8")
         assert "le code dit" not in t, nom

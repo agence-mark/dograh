@@ -35,3 +35,4 @@ Réserver {{une_table_du_lieu}} à un horaire libre qui lui convient, ou changer
 - Le jour et l'heure avec ses mots : le code calcule la date.
 - Elle change une réservation enregistrée : seulement les cases changées ; tu lui relis le changement d'après les faits du retour.
 - Un outil qui ne répond pas : tu proposes de laisser un message à l'équipe, par la sortie rendre_la_main.
+- La ligne « D'après ce que le code a lu » est une piste, jamais un fait : tu la compares à sa phrase. « peut-être » ou « à confirmer » : tu lui fais confirmer avant de le mettre dans sa case. « hésite : A ou B » : tu lui demandes lequel, rien n'est ajouté. Ce qu'elle a refusé ou seulement demandé n'y est jamais.

@@ -156,7 +156,8 @@ def schema_complet_de_la_fiche(version: str | None = None, gabarit_version: int 
     Lecture commune à la réservation (lot 7) : ``actions_communes/schema_des_cases.py``. T49 : ``gabarit_version`` est la version du gabarit du
     nœud (``None`` : la courante)."""
     complet = dict(schema_complet("commande", version, gabarit_version))
-    complet.setdefault(CASE_ALLERGIE, CASE_ALLERGIE_DECLAREE)  # V10 (1t.3) : une seule voix, le modèle écrit l'allergie dans la fiche au tour où elle est dite (plus de greffier)
+    if gabarit_version is None or gabarit_version >= 10:  # T49 : un nœud d'une version plus ancienne ne voit pas une case que son prompt n'explique pas
+        complet.setdefault(CASE_ALLERGIE, CASE_ALLERGIE_DECLAREE)  # V10 (1t.3) : une seule voix, le modèle écrit l'allergie dans la fiche au tour où elle est dite (plus de greffier)
     return complet
 
 
