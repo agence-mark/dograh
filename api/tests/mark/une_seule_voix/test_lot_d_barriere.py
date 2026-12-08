@@ -231,3 +231,25 @@ async def test_t4_le_code_ne_dit_rien_quand_l_agent_le_demande(monkeypatch):
     assert appels == [] and rend is False
     _, rend = await V.dire_ou_laisser_au_modele(None, resultat, {})
     assert appels == ["code"] and rend is True
+
+
+# --------------------------------------------------------------------------- U4 bis (appel 669) : une heure en lettres égale à l'heure exigée passe intacte, sans retenue ni remplacement
+
+def test_u4_heure_en_lettres_egale_a_l_exigee_passe_intacte():
+    """« Est-ce que dix heures vous convient ? » (appel 669) était retenue (motif chiffre). Table : case heure exigée = heure de la phrase."""
+    from api.services.actions_communes.barriere_des_chiffres import chiffre_dans_la_phrase, porte_les_chiffres, remplacer_les_chiffres
+
+    phrase, exiges = "Est-ce que dix heures vous convient ?", {"heure": "dix heures"}
+    assert remplacer_les_chiffres(phrase, (), (), [exiges], exiges) == phrase
+    assert not chiffre_dans_la_phrase(phrase, (), [], [exiges])
+    assert porte_les_chiffres(phrase, exiges, [exiges])
+    assert remplacer_les_chiffres("Est-ce que onze heures vous convient ?", (), (), [], exiges) == phrase  # une autre heure est remise à celle de l'état
+
+
+async def test_u4_heure_en_lettres_egale_a_l_exigee_n_est_ni_retenue_ni_remplacee(monkeypatch, faire_monde):
+    partie = await _partie(monkeypatch, faire_monde, *ENREGISTREMENT)
+    quand = (partie.e.p.get("enregistree") or {}).get("quand_dit")
+    assert quand, partie.e.p.get("enregistree")
+    phrase = f"Est-ce que {quand} vous convient ?"
+    d = _decider(partie, phrase)
+    assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, phrase), d
