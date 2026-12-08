@@ -1119,7 +1119,7 @@ def service_du_greffier(
     (``replace(reglages, mode=MODE_OUTIL)``), jamais un appel sans fiche.
 
     Lève si le service ne se construit pas."""
-    if reglages is None or reglages.mode != MODE_GREFFIER:
+    if reglages is None or reglages.mode != MODE_GREFFIER or reglages.sans_greffier:  # V10 (1t.2) : « fin d'appel », aucun second modèle
         return None, None
     from api.services.pipecat.service_factory import create_llm_service
 

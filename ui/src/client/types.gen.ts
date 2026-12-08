@@ -9294,6 +9294,31 @@ export type FermetureExceptionnelle = {
 };
 
 /**
+ * FermetureRendue
+ *
+ * Une fermeture telle que la base la porte (``_fermetures_a_venir``). Famille du moyen de l'audit 1 de L4-5 : le rendu n'hérite pas des contrôles d'entrée de
+ * ``FermetureExceptionnelle`` (motif de 120 au plus, fin après le début) ; la colonne ``motif`` est libre, une fermeture écrite ailleurs se lit.
+ */
+export type FermetureRendue = {
+    /**
+     * Id
+     */
+    id?: number | null;
+    /**
+     * Du
+     */
+    du: string;
+    /**
+     * Au
+     */
+    au: string;
+    /**
+     * Motif
+     */
+    motif?: string | null;
+};
+
+/**
  * Fiche
  */
 export type Fiche = {
@@ -18852,7 +18877,7 @@ export type ReglagesRendus = {
      *
      * Les fermetures exceptionnelles en cours ou à venir.
      */
-    fermetures?: Array<FermetureExceptionnelle>;
+    fermetures?: Array<FermetureRendue>;
     envoi_heure_changee: EnvoiHeureChangee;
     /**
      * Vide : aucune caisse n'est reliée.
@@ -26543,9 +26568,9 @@ export type WorkflowConfigurationDefaults = {
     /**
      * Fiche Mode De Note
      *
-     * How the call record is written, when it is on. Tool (default): the model calls noter_information, then speaks in a second pass. Postscript: the model speaks, then writes its note after a separator in the same answer; the note is never spoken. Clerk: a second model keeps the record alongside the agent, the agent only speaks.
+     * How the call record is written, when it is on. Tool (default): the model calls noter_information, then speaks in a second pass. Postscript: the model speaks, then writes its note after a separator in the same answer; the note is never spoken. Clerk: a second model keeps the record alongside the agent, the agent only speaks. End of call: no second model; the agent writes the record with its tool and the record is read once more when the call ends.
      */
-    fiche_mode_de_note?: 'outil' | 'post_scriptum' | 'greffier';
+    fiche_mode_de_note?: 'outil' | 'post_scriptum' | 'greffier' | 'fin_d_appel';
     /**
      * Relance Apres Outil
      *
@@ -27693,7 +27718,7 @@ export type ZoneDite = {
     /**
      * Delai
      *
-     * Minutes entières annoncées pour cette zone ; vide ou 0 : non renseigné (jamais écrit 0).
+     * Minutes annoncées pour cette zone : de 5 à 240 par pas de 5 (la règle du bouton) ; vide ou 0 : non renseigné (jamais écrit 0).
      */
     delai?: number | null;
 };
@@ -28022,6 +28047,10 @@ export type ApiSchemasRestaurationEcranSeuils = {
 
 /**
  * ZoneRendue
+ *
+ * Une zone telle que la base la porte. Audit 1 de L4-5 (moyen, coordinateur 04/12 22 h 58) : la règle d'ENTRÉE (``ZoneDite`` : délai du bouton, bornes, longueurs) ne
+ * s'applique jamais au rendu ; le portail écrit directement dans la base, une zone ancienne à 33 ou 600 se lit (sinon l'écran Livraison fait 500 et le restaurateur ne
+ * peut ni voir ni corriger ses zones). Mêmes champs que ``ZoneDite``, sans ses contrôles.
  */
 export type ApiSchemasRestaurationEcranZoneRendue = {
     /**
@@ -28073,7 +28102,7 @@ export type ApiSchemasRestaurationEcranZoneRendue = {
     /**
      * Delai
      *
-     * Minutes entières annoncées pour cette zone ; vide ou 0 : non renseigné (jamais écrit 0).
+     * Minutes annoncées pour cette zone, telles qu'en base ; vide : non renseigné (jamais 0).
      */
     delai?: number | null;
     /**

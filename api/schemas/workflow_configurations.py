@@ -1216,14 +1216,16 @@ class WorkflowConfigurationDefaults(BaseModel):
     # [.mark] Plan mode-prise-de-notes (04/10), D1 : comment la fiche s'écrit.
     # « outil » = le comportement d'avant, le défaut ; une configuration sans la
     # clé est lue « outil » (``ReglagesFiche.depuis``).
-    fiche_mode_de_note: Literal["outil", "post_scriptum", "greffier"] = Field(
+    fiche_mode_de_note: Literal["outil", "post_scriptum", "greffier", "fin_d_appel"] = Field(
         default="outil",
         description=(
             "How the call record is written, when it is on. Tool (default): the "
             "model calls noter_information, then speaks in a second pass. "
             "Postscript: the model speaks, then writes its note after a separator "
             "in the same answer; the note is never spoken. Clerk: a second model "
-            "keeps the record alongside the agent, the agent only speaks."
+            "keeps the record alongside the agent, the agent only speaks. End of call: "
+            "no second model; the agent writes the record with its tool and the "
+            "record is read once more when the call ends."
         ),
     )
     # [.mark] Chantier langwatch-et-fenetre-du-run, lot 4 (ticket Pipecat 5960) :

@@ -186,10 +186,12 @@ CLE_MODE = "fiche_mode_de_note"
 MODE_OUTIL = "outil"
 MODE_POST_SCRIPTUM = "post_scriptum"
 MODE_GREFFIER = "greffier"
+# V10 (1t.2) : une seule voix. Le modèle écrit sa fiche par l'outil, la fiche d'après l'appel se relit à la fin : le greffier joue comme avant (portes dans la réponse, notices) sans appeler de second modèle.
+MODE_FIN_D_APPEL = "fin_d_appel"
 # Plan porte-parlee, D1 : la porte se prend dans la réponse (Postscript seulement).
 CLE_PORTES_DANS_LA_REPONSE = "portes_dans_la_reponse"
 # Plan mode-prise-de-notes, D1 : les modes qu'un appel peut jouer (partie 2 : le greffier).
-MODES_JOUABLES = (MODE_OUTIL, MODE_POST_SCRIPTUM, MODE_GREFFIER)
+MODES_JOUABLES = (MODE_OUTIL, MODE_POST_SCRIPTUM, MODE_GREFFIER, MODE_FIN_D_APPEL)
 # Plan postscriptum-note-d-abord (Q1, Q2) : l'ordre de la réponse en Postscript.
 # « porte, phrase, note » : l'ordre d'avant, gardé pour comparer. « porte, note,
 # phrase » (S1) : la phrase s'écrit en sachant ce qui vient d'être noté.
@@ -240,6 +242,8 @@ class ReglagesFiche:
     termes_du_lexique: dict[str, str] = field(default_factory=dict)
     # Plan mode-prise-de-notes, D1 : comment la fiche s'écrit pendant l'appel.
     mode: str = MODE_OUTIL
+    # V10 (1t.2) : « fin d'appel » = le mode greffier sans second modèle (``service_du_greffier`` rend ``(None, None)``).
+    sans_greffier: bool = False
     # Plan porte-parlee, D1 : la porte se prend dans la réponse (Postscript ; greffier
     # depuis le lot A de greffier-conversation).
     portes_dans_la_reponse: bool = False
@@ -327,12 +331,16 @@ class ReglagesFiche:
                 for c in champs
             ]
         mode = _mode(run_configs)
+        sans_greffier = mode == MODE_FIN_D_APPEL
+        if sans_greffier:
+            mode = MODE_GREFFIER
         ordre = _ordre_de_la_reponse(run_configs, mode)
         indices = run_configs.get(CLE_INDICES_DES_MODULES)
         return cls(
             champs=tuple(champs),
             termes_du_lexique=termes,
             mode=mode,
+            sans_greffier=sans_greffier,
             motifs_des_types=_motifs_des_types(run_configs),
             # fiabilite-orchestration, lot 2 (F19) : une seule case « ce qui est connu et ce qui
             # est attendu » ; l'une ou l'autre clé allume les deux lignes.
@@ -418,7 +426,7 @@ def estampiller_le_mode(
     Plan porte-parlee : la porte dans la réponse n'est écrite que jouée, pour
     qu'un run d'un agent qui ne l'a pas garde son estampille à l'identique."""
     if reglages is not None:
-        runtime_configuration[CLE_MODE] = reglages.mode
+        runtime_configuration[CLE_MODE] = MODE_FIN_D_APPEL if reglages.sans_greffier else reglages.mode
         if reglages.portes_dans_la_reponse:
             runtime_configuration[CLE_PORTES_DANS_LA_REPONSE] = True
         # Plan postscriptum-note-d-abord : l'ordre et les indices JOUÉS (Postscript).

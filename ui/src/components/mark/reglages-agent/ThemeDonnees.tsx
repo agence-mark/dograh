@@ -69,6 +69,10 @@ export const AIDES_MODE_DE_NOTE: Texte[] = [
         fr: "Greffier : un second modèle tient la fiche à côté de l'agent, qui parle seulement. Il relit toute la conversation dès que la personne a fini de parler, en même temps que l'agent (aucune attente ajoutée) ; une passe à la fois, une passe refusée pour quota est sautée. Son modèle, sa clé et sa consigne se règlent dans « Régler le greffier ».",
     },
     {
+        en: "End of call: no second model. The agent writes the record with its tool as the call goes, and the record is read once more when the call ends. One voice, no clerk to set.",
+        fr: "Fin d'appel : aucun second modèle. L'agent écrit la fiche avec son outil pendant l'appel, et la fiche est relue une dernière fois à la fin. Une seule voix, pas de greffier à régler.",
+    },
+    {
         en: "Switching mode changes no prompt: write « you note it », never the tool's name. The end-of-call pass stays in every mode.",
         fr: "Changer de mode ne demande de retoucher aucun prompt : écrire « tu le notes », jamais le nom de l'outil. La passe de fin d'appel reste dans tous les modes.",
     },
@@ -160,7 +164,7 @@ export const ThemeDonnees = ({
     const portesEnregistrees = resolue.portes_dans_la_reponse ?? false;
     const [portes, setPortes] = useState(portesEnregistrees);
     useEffect(() => setPortes(portesEnregistrees), [portesEnregistrees]);
-    const modeAPortes = modeDeNote === "post_scriptum" || modeDeNote === "greffier";
+    const modeAPortes = modeDeNote === "post_scriptum" || modeDeNote === "greffier" || modeDeNote === "fin_d_appel";
     const portesEnvoyees = modeAPortes && portes;
     const portesModifiees = portesEnvoyees !== portesEnregistrees;
     // Plan postscriptum-note-d-abord: the order and the hints, Postscript only (the
@@ -697,6 +701,7 @@ export const ThemeDonnees = ({
                                 <SelectItem value="outil">{t({ en: "Tool", fr: "Outil" })}</SelectItem>
                                 <SelectItem value="post_scriptum">{t({ en: "Postscript", fr: "Post-scriptum" })}</SelectItem>
                                 <SelectItem value="greffier">{t({ en: "Clerk", fr: "Greffier" })}</SelectItem>
+                                <SelectItem value="fin_d_appel">{t({ en: "End of call", fr: "Fin d'appel" })}</SelectItem>
                             </SelectContent>
                         </Select>
                     </ChampReglage>

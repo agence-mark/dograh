@@ -209,7 +209,7 @@ def _temps_reel_chaine(definition: Mapping[str, Any], configurations: Mapping[st
         allumees.append(CLE_FICHE)
     if configurations.get(CLE_PORTES):
         allumees.append(CLE_PORTES)
-    if configurations.get(CLE_MODE_DE_NOTE) == "greffier":
+    if configurations.get(CLE_MODE_DE_NOTE) in ("greffier", "fin_d_appel"):
         allumees.append("greffier")
     if any(_qui_decide(n) != QUI_AGENT or _donnees(n).get("arbitre") is True for n in _noeuds(definition)):
         allumees.append("passages")
@@ -422,7 +422,7 @@ def appliquer(
         ecrits[CLE_PORTES] = False
     elif c == "eteindre_la_chaine":
         ecrits.update({CLE_FICHE: False, CLE_PORTES: False})
-        if configurations.get(CLE_MODE_DE_NOTE) == "greffier":
+        if configurations.get(CLE_MODE_DE_NOTE) in ("greffier", "fin_d_appel"):
             ecrits[CLE_MODE_DE_NOTE] = "outil"
         for noeud in _noeuds(nouvelle):
             donnees = _donnees(noeud)
