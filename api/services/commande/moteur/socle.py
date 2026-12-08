@@ -250,4 +250,6 @@ def allergie_de_la_commande(p: dict[str, Any], pour_le_modele: bool = False) -> 
     from api.services.commande.note import reunir_les_allergies
 
     reprise = None if pour_le_modele and p.get(CLE_DONNEES_GARDEES_AU_CODE) else p.get(CLE_ALLERGIE_DE_LA_REPRISE)
-    return reunir_les_allergies((p.get(CLE_NOTES_DU_GREFFIER) or {}).get("allergie"), reprise)
+    # V10 (1t.3) : la case ``allergie`` de la fiche d'abord (une seule voix), puis l'ancienne note du greffier (agents hors gabarit)
+    dite = reunir_les_allergies(p.get("allergie"), (p.get(CLE_NOTES_DU_GREFFIER) or {}).get("allergie"))
+    return reunir_les_allergies(dite, reprise)

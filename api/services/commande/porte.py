@@ -49,6 +49,7 @@ from api.services.actions_communes.forme import valeur_dite_par_elle
 from api.services.apres_appel.rappels import CLE_RAPPEL, ORIGINE_COMMANDE
 from api.services.actions_communes.transfert import transfert_de_l_appel as _transfert_de_l_appel  # V-7 : la même règle pour la réservation (une seule porte du transfert)
 from api.services.commande import contrat, etat_pour_le_modele, moteur
+from api.services.commande.note import reunir_les_allergies
 from api.services.commande.moteur.socle import prealable_du_metier
 from api.services.commande.moteur.socle import CLE_STATUT_LU
 from api.services.commande.moteur.changement import CLE_HEURE_REVENUE, CLE_NUMERO_REFUSE, noter_l_allergie_de_la_ligne_retiree, reprendre_la_commande_visee
@@ -113,7 +114,7 @@ ORDRE_DES_CASES = (
     "vider_le_panier", "annuler_la_commande", contrat.CASE_RETROUVER, "annuler_une_commande_enregistree", contrat.CASE_GARDER,
     # L4-6 (geste 12) : ``presse`` avant la réponse : « non non, juste ça » coupe la vente dans le même tour (la fin n'en pose plus)
     contrat.CASE_PRESSE, "reponse", "retirer_article", "changer_quantite", "ajouter",
-    "mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", *contrat.CASES_DE_FIN, "note_generale",  # les cases de fin viennent du contrat, dans son ordre
+    "mode_de_retrait", "adresse", "commune", "consigne_livreur", "heure", *contrat.CASES_DE_FIN, "note_generale", contrat.CASE_ALLERGIE,  # les cases de fin viennent du contrat, dans son ordre
     "code_de_remise", "reduction_annoncee", "c_est_tout",
 )
 INFORMATIONS = ORDRE_DES_CASES[ORDRE_DES_CASES.index("mode_de_retrait"):ORDRE_DES_CASES.index("c_est_tout")]
@@ -2489,6 +2490,8 @@ async def _poser_les_informations(f: LaFiche) -> Resultat:
         r = refus or await moteur.remise_du_code_qui_tombe_a_l_heure(source, p, regles, avant) or r
     if garde("note_generale"):
         r = moteur.noter_la_commande(p, regles, str(fiche["note_generale"])) or r
+    if garde(contrat.CASE_ALLERGIE):  # V10 (1t.3) : l'allergie dite, écrite par le modèle ; ``allergie_de_la_commande`` la lit avant la note du greffier
+        p["allergie"] = reunir_les_allergies(p.get("allergie"), str(fiche[contrat.CASE_ALLERGIE])) or p.get("allergie")
     if garde("code_de_remise") or garde("reduction_annoncee"):  # lot 14 (OFF3) : le code dit est vérifié par le code
         r = await moteur.poser_le_code_de_remise(source, p, regles, garde("code_de_remise"), bool(garde("reduction_annoncee"))) or r
     fin = {k: garde(k) for k in contrat.CASES_DE_FIN if garde(k) not in (None, "")}

@@ -146,12 +146,18 @@ def vue_de_l_appel(fiche: dict) -> VueDeLaCommande:
 # --------------------------------------------------------------------------- le schéma complet, lu dans les textes versés
 
 
+CASE_ALLERGIE = "allergie"
+CASE_ALLERGIE_DECLAREE = {"type": "string", "description": "Une allergie ou un régime dit par la personne, avec ses mots, au tour où elle le dit (« allergique aux noix », « sans gluten »). Jamais une demande sans rapport."}
+
+
 def schema_complet_de_la_fiche(version: str | None = None, gabarit_version: int | None = None) -> dict[str, Any]:
     """Toutes les cases de la fiche de la commande avec leur texte de base : l'union des rendus de la version finale sur toutes les cartes et
     tous les états (une case n'y paraît que dans les états où elle a un objet). Les textes qui changent avec l'état sont dans ``variantes``.
     Lecture commune à la réservation (lot 7) : ``actions_communes/schema_des_cases.py``. T49 : ``gabarit_version`` est la version du gabarit du
     nœud (``None`` : la courante)."""
-    return schema_complet("commande", version, gabarit_version)
+    complet = dict(schema_complet("commande", version, gabarit_version))
+    complet.setdefault(CASE_ALLERGIE, CASE_ALLERGIE_DECLAREE)  # V10 (1t.3) : une seule voix, le modèle écrit l'allergie dans la fiche au tour où elle est dite (plus de greffier)
+    return complet
 
 
 def _parametre(nom: str, s: dict[str, Any], chemin: str) -> Parametre:
