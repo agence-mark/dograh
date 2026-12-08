@@ -207,9 +207,9 @@ def test_plats(cas, carte_fixe):
         "peut_etre": _forme(a.get("peut_etre")),
         "choix": sorted(" ou ".join(f"{q} × {n}" for q, n in groupe).lower() for groupe in a.get("choix") or []),
     }
-    # ``ou_rien`` : formule que le code a le droit de ne pas lire (se taire est sûr) ; lire autre chose que l'attendu reste un échec. Lot R3 (contrat C :
-    # « silence pour ce morceau ») : le silence vaut morceau par morceau, une partie juste de l'attendu est permise, jamais une ligne de plus.
-    if a.get("ou_rien") and all(set(lu[k]) <= set(attendu[k]) for k in lu):
+    # ``ou_rien`` : formule que le code a le droit de ne pas lire (se taire est sûr) ; lire autre chose que l'attendu, même une partie, reste un échec
+    # (lot R4 : le juge redevient strict, aucune phrase n'avait besoin de la lecture partielle).
+    if a.get("ou_rien") and lu == {"commande": [], "peut_etre": [], "choix": []}:
         return
     assert lu == attendu, f"attendu {attendu}, obtenu {lu}"
     refuses = {n.lower() for n in a.get("refuses") or []}

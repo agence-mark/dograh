@@ -121,6 +121,12 @@ async def _article_retenu(source: Any, regles: Any, texte: str, mode: str) -> di
         avant = _avant_le_lieu(texte)
         trouve = await chercher_l_article(source, avant, regles) if avant and avant != texte.strip() else trouve
     if trouve.statut != "RETENU":
+        # lot R4 : sans la formule de commande, l'article ni la politesse (« je prendrais bien une calzone », « la regina alors »)
+        from api.services.commande.lecture import sans_enrobage, une_quantite
+
+        nu = sans_enrobage(une_quantite(sans_enrobage(texte))[1])
+        trouve = await chercher_l_article(source, nu, regles) if nu and nu != texte.strip() else trouve
+    if trouve.statut != "RETENU":
         return None
     article = await source.article(trouve.faits["retenu"], mode)
     return article or None

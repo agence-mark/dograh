@@ -22,7 +22,19 @@ _MOTS = {
 }
 # Lot R2 : la quantité se lit aussi après un verbe de commande (« donnez-moi 3 chemises », « je voudrais deux vestes ») et après une hésitation sur le nombre
 # (« euh deux… trois chemises » : le dernier nombre dit remplace le premier). Liste fermée : un mot inconnu devant le nombre n'en fait pas une quantité.
-_AMORCE = r"(?:(?:euh+|hum+|bah|ben|donnez|donne|mettez|mets|ajoutez|ajoute|je\s+voudrais|je\s+veux|je\s+prends|je\s+prendrai|je\s+vais\s+prendre|il\s+me\s+faut)(?:[\s-]+moi)?[\s,]+)*"
+# Lot R4 (Evan, 09/12) : les formules de commande courantes (« je prendrais bien », « ce sera », « on va prendre », « pour moi ») y entrent.
+_VERBES_DE_COMMANDE = (
+    r"euh+|hum+|bah|ben|alors|donnez|donne|mettez|mets|ajoutez|ajoute|je\s+voudrais|je\s+veux|je\s+prends|je\s+prendrai|je\s+prendrais|je\s+vais\s+prendre|"
+    r"on\s+va\s+prendre|on\s+prend|on\s+prendra|nous\s+prendrons|j'aimerais|j’aimerais|je\s+souhaiterais|ce\s+sera|ça\s+sera|ca\s+sera|pour\s+moi|"
+    r"il\s+me\s+faut"
+)
+_AMORCE = rf"(?:(?:{_VERBES_DE_COMMANDE})(?:[\s-]+moi)?(?:\s+bien)?[\s,]+)*"
+# Ce qui enrobe un plat sans rien en dire : la formule et l'article devant (« bah je vais prendre la »), la politesse derrière (« alors », « merci »).
+_ENROBAGE = re.compile(
+    rf"^{_AMORCE}(?:(?:le|la|les)\s+|l['’]\s*)?(?P<plat>.+?)(?:[\s,]+(?:alors|merci|s'il\s+vous\s+pla[iî]t|s’il\s+vous\s+pla[iî]t|svp|s'il\s+te\s+pla[iî]t|"
+    r"voil[àa]|c'est\s+tout))*[\s,.!]*$",
+    re.IGNORECASE,
+)
 _NOMBRE_REPRIS = rf"(?:(?:\d{{1,2}}|{'|'.join(_MOTS)})\s*(?:\.{{2,}}|…)\s*)*"
 _QUANTITE = re.compile(
     rf"^{_AMORCE}{_NOMBRE_REPRIS}(?:(?P<n>\d{{1,2}})(?!\s*{_UNITES})\s*(?:x|fois)?\s+|(?P<mot>{'|'.join(_MOTS)})\s+)(?P<reste>.+)$", re.IGNORECASE
@@ -45,6 +57,13 @@ class Morceau(NamedTuple):
     quantite: int
     texte: str
     brut: str
+
+
+def sans_enrobage(texte: str) -> str:
+    """Lot R4 : le texte d'un morceau sans la formule de commande, l'article ni la politesse (« bah je vais prendre la regina alors » -> « regina »).
+    Ne sert qu'à un second essai de la recherche : c'est elle qui tranche (``RETENU`` seulement)."""
+    m = _ENROBAGE.match((texte or "").strip())
+    return m["plat"].strip() if m else (texte or "").strip()
 
 
 def une_quantite(morceau: str) -> tuple[int, str]:

@@ -238,9 +238,7 @@
 - id: PL038
   phrase: bah je vais prendre la regina alors
   source: 'web : edu.gov.mb.ca (tournure « bah … alors » réécrite à notre carte)'
-  # Lot R3 (D) : le vrai moteur de la carte ne retient pas le plat sous « bah … alors » (AMBIGU, « Vous voulez dire ? ») : se taire est permis (C). À soumettre à Evan.
   attendu:
-    ou_rien: true
     commande:
     - [1, regina]
 - id: PL039
@@ -266,17 +264,13 @@
 - id: PL043
   phrase: je prendrais bien une calzone, s'il vous plaît
   source: 'web : frenchpod101.com (tournure réécrite à notre carte)'
-  # Lot R3 (D) : le vrai moteur de la carte ne retient pas le plat sous « je prendrais bien » (AMBIGU, « Vous voulez dire ? ») : se taire est permis (C). À soumettre à Evan.
   attendu:
-    ou_rien: true
     commande:
     - [1, calzone]
 - id: PL044
   phrase: ce sera une margherita et un coca, merci
   source: 'web : trykaiwa.com (tournure réécrite à notre carte)'
-  # Lot R3 (D) : le vrai moteur de la carte ne retient pas le plat sous « ce sera … merci » (AMBIGU, « Vous voulez dire ? ») : se taire est permis (C). À soumettre à Evan.
   attendu:
-    ou_rien: true
     commande:
     - [1, margherita]
     - [1, coca]
@@ -287,4 +281,41 @@
 - id: PL046
   phrase: bonjour je voudrais passer une commande
   source: cas tordu (aucun plat)
+  attendu: {}
+# Lot R4 (Evan, 09/12) : les formules de commande courantes autour du plat ne l'empêchent plus d'être lu ; la recherche tranche toujours.
+- id: PL047
+  phrase: pour moi ce sera une reine, merci
+  source: lot R4 (formule de commande et politesse)
+  attendu:
+    commande:
+    - [1, reine]
+- id: PL048
+  phrase: on va prendre la calzone
+  source: lot R4 (article sans quantité)
+  attendu:
+    commande:
+    - [1, calzone]
+- id: PL049
+  phrase: j'aimerais bien deux coca s'il vous plaît
+  source: lot R4 (quantité après la formule)
+  attendu:
+    commande:
+    - [2, coca]
+- id: PL050
+  phrase: alors on prend une napoli voilà
+  source: lot R4 (formule devant et derrière)
+  attendu:
+    commande:
+    - [1, napoli]
+- id: PL051
+  phrase: ce sera tout, merci
+  source: lot R4 (formule sans plat)
+  attendu: {}
+- id: PL052
+  phrase: la regina c'est combien ?
+  source: lot R4 (question sur un plat)
+  attendu: {}
+- id: PL053
+  phrase: pour moi la même chose
+  source: lot R4 (reprise sans plat nommé)
   attendu: {}
