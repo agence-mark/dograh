@@ -34,15 +34,17 @@ def _plat(texte: str) -> str:
 
 
 # Une coupure arrête la portée d'un déclencheur (ConText : « termination terms »).
-_COUPURE = re.compile(r",|;|\.|!|\?|\b(?:mais|par contre|en revanche|alors que|sauf que)\b")
+# « plutôt que » est une coupure : ce qui PRÉCÈDE est gardé, ce qui suit est écarté (« samedi plutôt que dimanche » : samedi), l'inverse d'une correction.
+_PLUTOT_QUE = r"plutot qu(?:e\b|')"
+_COUPURE = re.compile(r",|;|\.|!|\?|\b(?:mais|par contre|en revanche|alors que|sauf que)\b|\b" + _PLUTOT_QUE)
 
 # Faux amis : une négation qui ne nie pas la mention qui suit.
 _FAUX_AMIS = re.compile(
-    r"\b(?:pas de (?:probleme|souci)|pas mal|pas grave|pas avant|pas apres|pas plus tard|pas trop|pas plus de \d|pas moins de|n'importe|sans probleme|sans faute)\b"
+    r"\b(?:pas de (?:probleme|souci)|pas mal|pas grave|pas avant|pas apres|pas plus tard|pas trop|pas plus de \d|pas moins de|n'importe|sans probleme|sans faute|aucun (?:probleme|souci)|sauf erreur|jamais (?:avant|apres|plus tard))\b"
 )
 
 _NEGATION = re.compile(
-    r"\b(?:pas|(?:veux|veut|voulez|prends|prend|prenez|mets|mettez|ne|n'en|suis|est) plus|jamais|aucune?|sauf|surtout pas|non pas|ni|enlevez|enleve|enlever|retirez|retire|retirer|annulez|annule|annuler|oubliez|oublie|laissez tomber|laisse tomber)\b"
+    r"\b(?:pas|(?:veux|veut|voulez|prends|prend|prenez|mets|mettez|ne|n'en|suis|est) plus|jamais|aucune?|sauf|surtout pas|non pas|ni|enlevez|enleve|enlever|retirez|retire|retirer|annulez|annule|annuler|oubliez|oublie|laissez tomber|laisse tomber|" + _PLUTOT_QUE + r")\b"
 )
 _HESITATION = re.compile(
     r"\b(?:peut[- ]etre|je crois|je pense|j'hesite|hesite|je sais pas|je ne sais pas|sais pas trop|eventuellement|pourquoi pas|ou bien|on verra|si possible|il me semble)\b"
@@ -54,7 +56,7 @@ _QUESTION = re.compile(
 
 # Une correction (ConText n'en a pas : c'est la réparation de la parole, « reparandum + interregnum + repair »).
 _CORRECTION = re.compile(
-    r"\b(?:non pardon|non non|non attendez|non attends|enfin non|euh non|ah non|pardon|je veux dire|je voulais dire|ou plutot|plutot|finalement|en fait non|en fait|je me suis trompee?|je rectifie|correction|non)\b"
+    r"\b(?:non pardon|non non|non attendez|non attends|enfin non|euh non|ah non|pardon|je veux dire|je voulais dire|ou plutot|plutot(?! qu(?:e\b|'))|finalement|en fait non|en fait|je me suis trompee?|je rectifie|correction|non)\b"
 )
 
 
