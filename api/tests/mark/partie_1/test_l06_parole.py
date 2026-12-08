@@ -877,12 +877,9 @@ def lu_comme_au_banc(texte: str) -> str:
 
 
 def eteindre_la_question_apres_enregistrement(e) -> None:
-    """M108 et DC10 sont des réglages (motifs ``apres_enregistrement`` et ``numero_dicte_relu``, éteignables à l'écran) que l'agent du banc B12
-    n'a pas : ils sont éteints pour l'égalité, comme sur l'agent du banc ; les agents du chantier gardent les leurs."""
-    from api.services.phrases.catalogue import APRES_ENREGISTREMENT, NUMERO_DICTE_RELU
-    from api.services.phrases.regles import CLE_REGLES
-
-    e.ctx.configurations = {**(e.ctx.configurations or {}), CLE_REGLES: [{"motif": m, "portee": "agent", "active": False} for m in (APRES_ENREGISTREMENT, NUMERO_DICTE_RELU)]}
+    """Une seule voix (V5) : M108 et DC10 n'ont plus de phrase du code ni de motif réglable (``apres_enregistrement`` et ``numero_dicte_relu`` sont retirés du catalogue) : le modèle pose ces
+    questions, au banc comme sur le fork, il n'y a plus rien à éteindre pour l'égalité. La fonction reste pour ses appelants (l'égalité banc-fork, ``test_l03_porte.py``)."""
+    return None
 
 
 def _texte_du_modele(tour: dict) -> str:

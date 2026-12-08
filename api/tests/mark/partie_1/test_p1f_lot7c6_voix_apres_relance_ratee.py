@@ -9,7 +9,6 @@ Après : code « Elle fait maintenant … Puis-je faire autre chose pour vous ? 
 
 from __future__ import annotations
 
-from dataclasses import replace
 from types import SimpleNamespace
 
 from api.services.actions_communes import conversation as CONV
@@ -58,25 +57,24 @@ async def _enregistree(essai_de):
     return e, r
 
 
-async def test_confirmation_relance_ratee_seule_la_suite_reglee_part(essai_de):
-    """Client « Oui, c'est bon. » / modèle « C'est enregistré. » (sans l'heure exigée), relance en 429 / code : la suite réglée seule (M108), jamais « Votre commande est enregistrée… »."""
+async def test_confirmation_relance_ratee_la_phrase_reglee_pas_compris(essai_de):
+    """Une seule voix : le code ne dit plus de suite réglée (M108, numéro, rendu). Client « Oui, c'est bon. » / modèle « C'est enregistré. » (sans l'heure exigée), relance en 429 / code : la
+    phrase réglée « pas compris » (P3), jamais « Votre commande est enregistrée… » ; le fait reste au journal, en faits."""
     e, r = await _enregistree(essai_de)
     dit, suite = await _voix_apres_la_fiche(e, r, "C'est enregistré.")
     assert (J.fait_accompli(e.p) or {}).get("fait") == "enregistree" and "est enregistrée" not in dit, dit  # le fait gardé au journal en faits (B9), jamais redit par le code (reprise R1 de C6)
-    assert dit == f"C'est enregistré. {suite}", (dit, suite)  # PE-2 Q4 (BILAN:270) : la confirmation réglée précède la suite ; avant : la suite seule
+    assert not suite and dit == REGLEE, (dit, suite)
 
 
-async def test_changement_relance_ratee_le_total_et_la_question_ne_sont_dits_qu_une_fois(essai_de):
-    """Attendu changé par décision (règle 2) : décision du coordinateur du 03/12 13 h 12 (« qui dit le total » : C6 n° 6, décision d'Evan du 25/11 9 h 30, ``30-contrats.md``), qui
-    retire l'attendu de la reprise 1 de CMD-11 (le modèle disait le total, P3 après une relance ratée). Client « Mettez-en deux. » / modèle « C'est changé, ça fait {total}. » (le total
-    est au code), relance en 429 / code « Ça fait maintenant …, c'est bon ? » (le nouveau total et la question du changement), le total une seule fois. Avant CMD-11 : « Elle fait
-    maintenant … Puis-je … ? ». Vérification de remplacement : la suite réglée part seule, une fois, et finit par la question."""
+async def test_changement_relance_ratee_le_code_ne_dit_ni_le_total_ni_la_question(essai_de):
+    """Une seule voix (R1, V5) : le code ne dit plus « Ça fait maintenant … » ni la question du changement après une relance ratée. Client « Mettez-en deux. » / modèle « C'est changé, ça
+    fait {total}. » sans la valeur exigée, relance en 429 / code : la phrase réglée « pas compris », aucun total dit par le code ; la question du changement reste posée dans l'état."""
     e, _ = await _enregistree(essai_de)
     r = await e.tour("finalement mettez-en deux", changer_quantite=[{"ligne": e.p["lignes"][0]["n"], "quantite": 2}])
     total = montant_en_lettres(e.p["enregistree"]["total"])
     dit, suite = await _voix_apres_la_fiche(e, r, f"C'est changé, ça fait {total}.")
     assert (J.fait_accompli(e.p) or {}).get("fait") == "changee" and "C'est changé" not in dit, dit  # le fait gardé au journal en faits (B9), jamais redit par le code (reprise R1 de C6)
-    assert suite and dit == suite and dit.count(total) == 1 and dit.rstrip().endswith("?"), (dit, suite)
+    assert not suite and dit == REGLEE and total not in dit, (dit, suite)
     assert (CONV.question_de(e.p) or {}).get("type") == "changement_a_relire", CONV.question_de(e.p)
 
 
@@ -112,13 +110,3 @@ def test_mineur_tranche_la_phrase_reglee_dite_emporte_son_ancre():
     assert PAROLE.avec_le_suffixe("D'accord.", etat) == "D'accord. Puis-je faire autre chose pour vous ?" and (etat.suffixe, etat.ancre) == (None, None), etat
     etat = _etat_avec_la_phrase_reglee()
     assert PAROLE.la_suite_reglee(etat) == "Puis-je faire autre chose pour vous ?" and (etat.suffixe, etat.ancre) == (None, None), etat
-
-
-def test_mineur_tranche_la_relance_qui_pose_encore_la_question_vide_aussi_l_ancre():
-    """Voisin : la phrase du modèle pose encore la question que le code dit après elle, la relance du tour est prise : seule la phrase réglée part, et son ancre avec elle."""
-    fiche = {PAROLE.CLE_DU_TOUR: 1}
-    PAROLE.garder(fiche, replace(_etat_avec_la_phrase_reglee(), tour=1))
-    retenue = PF.VerificateurDeLaFiche(SimpleNamespace(_gathered_context=fiche))._retenue("Autre chose ?", relance=True)
-    etat = PAROLE.etat_du_tour(fiche)
-    assert retenue is not None and retenue.raison == PAROLE.CE_QUE_LE_CODE_DIT and retenue.a_dire == "Puis-je faire autre chose pour vous ?", retenue
-    assert (etat.suffixe, etat.ancre) == (None, None), etat

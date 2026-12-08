@@ -33,6 +33,7 @@ async def test_un_changement_d_une_commande_enregistree_dit_son_nouveau_total(es
     await _jusqu_a_l_enregistrement(e)
     r = await e.tour("en fait deux", changer_quantite=[{"ligne": 1, "quantite": 2}])
     assert r["statut"] == "ENREGISTREE", r
-    # C6 n° 6 (décision d'Evan 25/11 9 h 30) : le modèle dit le changement ; le code dit le nouveau total après sa phrase (``suffixe``, motif réglé)
-    dit = str((e.fiche_de_l_appel.get(CLE_TEXTES_DU_CODE) or {}).get("suffixe") or "")
-    assert "vingt et un euros quatre-vingts" in dit, (dit, r)
+    # une seule voix (V5) : le modèle dit le changement et le nouveau total ; le code ne dit plus de phrase, il exige ce total de la phrase du modèle (``chiffres_exiges``)
+    textes = e.fiche_de_l_appel.get(CLE_TEXTES_DU_CODE) or {}
+    assert not textes.get("suffixe"), textes
+    assert "vingt et un euros quatre-vingts" in str((textes.get("chiffres_exiges") or {}).get("montant") or ""), (textes, r)

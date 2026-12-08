@@ -43,14 +43,12 @@ def test_le_rappel_du_chiffre_ne_dit_plus_que_les_chiffres_sont_dits_par_le_code
     assert "faits" in BC.RAPPEL_DU_CHIFFRE and "n'a pas été dite" in BC.RAPPEL_DU_CHIFFRE
 
 
-def test_le_motif_du_numero_affiche_garde_ne_parle_que_de_la_reservation():
-    """Risque 5 du compte rendu 7 (Q2 = A, § 9 du brief) : seule la réservation remplace sa question finale par celle du numéro qui s'affiche ; la commande pose cette question à
-    part (le modèle). Le texte montré au restaurant ne nomme plus la commande, et dit ce qui se passe quand la phrase est éteinte (le modèle pose la question)."""
+def test_le_motif_du_numero_affiche_garde_est_retire_du_catalogue():
+    """Une seule voix (V5) : la phrase réglée du numéro qui s'affiche n'existe plus, le modèle pose cette question ; le motif ``NUMERO_AFFICHE_GARDE`` (et son texte montré au restaurant)
+    est retiré du catalogue, il n'y a plus de texte à relire."""
     from api.services.phrases import catalogue as CAT
 
-    m = CAT.MOTIFS[CAT.NUMERO_AFFICHE_GARDE]
-    assert "commande" not in m.quand_fr and "order" not in m.quand_en and "réservation" in m.quand_fr, m.quand_fr
-    assert "modèle" in m.eteinte_fr, m.eteinte_fr
+    assert not hasattr(CAT, "NUMERO_AFFICHE_GARDE") and not any("NUMERO_AFFICHE" in str(k).upper() for k in CAT.MOTIFS), list(CAT.MOTIFS)
 
 
 async def test_c7_e_le_prix_de_la_proposition_est_donne_au_modele_en_lettres(essai_de):

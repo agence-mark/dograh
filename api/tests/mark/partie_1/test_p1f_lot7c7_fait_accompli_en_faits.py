@@ -35,8 +35,8 @@ async def test_la_confirmation_garde_au_journal_ses_faits_sans_phrase(essai_de):
 
 
 def test_une_confirmation_sans_texte_de_la_source_est_dite_par_le_modele():
-    textes = textes_du_code({}, _enregistree(), None, [], False, None, QUESTION)
-    assert textes["a_faire"] == porte.A_FAIRE_DE_LA_CONFIRMATION and textes["suffixe"] == QUESTION, textes
+    textes = textes_du_code({}, _enregistree(), None, [], False, None)
+    assert textes["a_faire"] == porte.A_FAIRE_DE_LA_CONFIRMATION and "suffixe" not in textes, textes  # une seule voix : le code ne dit aucune phrase, la question est celle du modèle
     assert textes["fait_accompli"] == {"fait": "enregistree", "livree": False, "quand_dit": "pour dix-neuf heures"}, textes
 
 
@@ -44,12 +44,12 @@ def test_un_changement_qui_ne_change_rien_de_dit_ne_redit_pas_la_confirmation():
     """RC3 : même total, même heure, même « prête » : le changement se dit sans le total ; l'heure change : la confirmation ; le total change : le changement avec le total."""
     p = {"enregistree": {"total": 1090}}
     J.dire_le_fait(p, {"fait": "enregistree", "livree": False, "quand_dit": "pour dix-neuf heures"})
-    meme = textes_du_code(p, _enregistree(remplace=12), None, [], True, 1090, QUESTION, phrase_du_changement="TOTAL")
-    assert meme["a_faire"] == porte.A_FAIRE_DU_CHANGEMENT and meme["suffixe"] == QUESTION, meme
-    autre_heure = textes_du_code(p, _enregistree("pour vingt heures", remplace=12), None, [], True, 1090, QUESTION, phrase_du_changement="TOTAL")
-    assert autre_heure["a_faire"] == porte.A_FAIRE_DE_L_HEURE_CHANGEE and "changée" in autre_heure["a_faire"] and "quand_dit" in autre_heure["a_faire"], autre_heure  # attendu changé (décision du coordinateur 06/12, point 3) : une heure qui change se dit « changée », pas « enregistrée » ; l'heure reste dite
-    autre_total = textes_du_code(p, _enregistree(remplace=12), None, [], True, 990, QUESTION, phrase_du_changement="TOTAL")
-    assert autre_total["suffixe"] == f"TOTAL {QUESTION}" and autre_total["fait_accompli"] == {"fait": "changee", "total": 1090}, autre_total
+    meme = textes_du_code(p, _enregistree(remplace=12), None, [], True, 1090)
+    assert meme["a_faire"] == porte.A_FAIRE_DU_CHANGEMENT and "suffixe" not in meme, meme
+    autre_heure = textes_du_code(p, _enregistree("pour vingt heures", remplace=12), None, [], True, 1090)
+    assert autre_heure["a_faire"] == porte.A_FAIRE_DE_L_HEURE_CHANGEE and "a changé" in autre_heure["a_faire"] and "quand_dit" in autre_heure["a_faire"], autre_heure  # attendu changé (décision du coordinateur 06/12, point 3) : une heure qui change se dit « changée », pas « enregistrée » ; l'heure reste dite
+    autre_total = textes_du_code(p, _enregistree(remplace=12), None, [], True, 990)
+    assert "suffixe" not in autre_total and autre_total["chiffres_exiges"] == {"montant": "dix euros quatre-vingt-dix"} and autre_total["fait_accompli"] == {"fait": "changee", "total": 1090}, autre_total
 
 
 def test_emporter_puis_sur_place_a_la_meme_heure_ne_change_rien_de_dit():
