@@ -30,18 +30,24 @@ def _source_et_regles(partie):
     return partie.e.source, regles_de_la_commande(partie.e.ctx)
 
 
-async def _souffle(partie, phrase: str, tour: int = 99) -> str | None:
+async def _souffle(partie, phrase: str, tour: int = 99, ville: str | None = None, numero: str | None = None) -> str | None:
+    """Montage D-5 : la ville et le numéro viennent des traces du tour, que la lecture de l'appelant consigne ; ici elles sont posées comme elle les pose."""
     from api.services.commande.souffle import souffler
 
     source, regles = _source_et_regles(partie)
-    return await souffler(source, regles, phrase, partie.e.p, tour)
+    fiche = dict(partie.e.p)
+    if ville:
+        fiche["communes_verifiees"] = [{"tour": tour, "statut": "sure", "commune_retenue": {"nom": ville}}]
+    if numero:
+        fiche["nombres_lus"] = [{"tour": tour, "type": "telephone", "ecrit": numero}]
+    return await souffler(source, regles, phrase, fiche, tour)
 
 
 # --------------------------------------------------------------------------- U14 : le code souffle sa supposition (V8 ; case C-EN_COURS × phrase du client)
 
 async def test_u14_deux_regina_la_supposition_porte_plats_choix_du_et_ville(monkeypatch, faire_monde):
     partie = await _partie_en_livraison(monkeypatch, faire_monde)
-    ligne = await _souffle(partie, "deux regina en livraison au 12 rue de la République à Senlis")
+    ligne = await _souffle(partie, "deux regina en livraison au 12 rue de la République à Senlis", ville="Senlis")
     assert ligne and "à vérifier" in ligne and "rien n'est noté" in ligne, ligne
     assert "2 × Regina" in ligne and "Senlis" in ligne, ligne
     assert "taille" in ligne.lower() or "petite" in ligne.lower(), ligne  # le choix dû de la carte
@@ -70,7 +76,7 @@ def test_u14_un_evenement_mark_souffle_sans_valeur():
 
 async def test_u15_le_numero_dicte_lu_par_le_code(monkeypatch, faire_monde):
     partie = await _partie_en_livraison(monkeypatch, faire_monde)
-    ligne = await _souffle(partie, "C'est le 06 00 00 04 17")
+    ligne = await _souffle(partie, "C'est le 06 00 00 04 17", numero="0600000417")
     assert ligne and numero_en_lettres("0600000417") in ligne, ligne
     assert "06000000417" not in ligne.replace(" ", ""), "11 chiffres"
 
@@ -194,3 +200,14 @@ async def test_une_connexion_annulee_pendant_le_geste_est_coupee():
         assert arret == [1], "la connexion d'un geste annulé doit être coupée"
     finally:
         mp.undo()
+
+
+async def test_traces_du_tour_vides_aucune_ville_ni_numero_meme_si_la_phrase_en_contient(monkeypatch, faire_monde):
+    """D-5 : la ville et le numéro viennent des seules traces du tour (``communes_verifiees``, ``nombres_lus``), jamais d'une relecture de la phrase ; le reste de la ligne part quand même."""
+    from api.services.commande.souffle import souffler
+
+    partie = await _partie_en_livraison(monkeypatch, faire_monde)
+    source, regles = _source_et_regles(partie)
+    ligne = await souffler(source, regles, "deux regina au 12 rue de la République à Senlis, le 06 00 00 04 17", {}, 7)
+    assert ligne and "2 × Regina" in ligne, ligne
+    assert "Senlis" not in ligne and "numéro" not in ligne, ligne

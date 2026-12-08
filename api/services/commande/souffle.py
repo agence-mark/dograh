@@ -10,7 +10,6 @@ si elle l'a). La ligne ne se dit jamais telle quelle à la personne : c'est une 
 
 from __future__ import annotations
 
-import asyncio
 import re
 from typing import Any
 
@@ -33,22 +32,8 @@ def evenement_du_souffle(ms: int, coupe: bool, parties: int = 0) -> dict[str, An
     return {"type": TYPE_DE_L_EVENEMENT, "ms": int(ms), "coupe": bool(coupe), "parties": int(parties)}
 
 
-def _lecture_de_la_phrase(phrase: str) -> tuple[list[str], list[str]]:
-    """(villes sûres, numéros de dix chiffres) lus dans la phrase elle-même, quand la lecture de l'appelant n'a rien laissé pour ce tour."""
-    from api.services.communes.analyse import SURE
-    from api.services.communes.base import charger_base
-    from api.services.nombres.lecture import TELEPHONE, analyser_message, decoller_les_chiffres
-
-    texte = decoller_les_chiffres(phrase)
-    lecture = analyser_message(texte, charger_base(), None, [], etape_adresse=True, trace_nombres=[], avec_sons=False)
-    # une commune lue mais pas sûre (homonymes) est soufflée « à confirmer » : c'est une supposition, jamais un fait
-    villes = [d.lectures[0].commune.nom + ("" if d.statut == SURE else " (à confirmer)") for d in lecture.detections if d.lectures]
-    numeros = [c for n in lecture.nombres if n.type == TELEPHONE and len(c := re.sub(r"\D", "", n.ecrit or "")) == 10]
-    return villes, numeros
-
-
 def _lu_au_tour(fiche: dict[str, Any] | None, tour: int | None) -> tuple[list[str], list[str]] | None:
-    """Ce que la lecture de l'appelant a déjà consigné à CE tour (``communes_verifiees``, ``nombres_lus``) ; ``None`` quand rien n'y est (la phrase est alors lue ici)."""
+    """Ce que la lecture de l'appelant a déjà consigné à CE tour (``communes_verifiees``, ``nombres_lus``) ; ``None`` quand rien n'y est."""
     if not isinstance(fiche, dict) or tour is None:
         return None
     communes = [e for e in fiche.get("communes_verifiees") or [] if isinstance(e, dict) and e.get("tour") == tour]
@@ -112,7 +97,8 @@ async def souffler(source: Any, regles: Any, phrase: str, fiche: dict[str, Any] 
         mode = panier.get("mode") or (next(iter(getattr(source, "modes", ()) or ()), None) or "")
         morceaux += await _plats(source, regles, phrase, mode)
         lu = _lu_au_tour(fiche, tour)
-        villes, numeros = lu if lu is not None else await asyncio.to_thread(_lecture_de_la_phrase, phrase)
+        # D-5 : ville et numéro viennent des seules traces du tour ; traces vides = ni ville ni numéro (aucune relecture de la phrase)
+        villes, numeros = lu if lu is not None else ([], [])
         if villes:
             morceaux.append(villes[-1])
         if numeros:
