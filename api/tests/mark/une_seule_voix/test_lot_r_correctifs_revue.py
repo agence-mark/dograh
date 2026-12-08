@@ -251,3 +251,29 @@ def test_r6_une_vraie_negation_ou_correction_du_meme_genre_reste_lue():
     assert _jour_et_heure("pas 20h, 21h")[1] == ("RETENU", ["21:00"])
     assert _jour_et_heure("samedi, non pardon dimanche")[0] == ("RETENU", ["Sun13"])
 
+
+# --------------------------------------------------------------------------- R7 : le souffle seulement à partir de la version 11 du gabarit
+
+@pytest.mark.parametrize("version,attendu", [(10, False), (1, False), (11, True), (12, True), (None, True)])
+async def test_r7_le_souffle_ne_part_qu_a_partir_de_la_version_11_du_gabarit(monkeypatch, version, attendu):
+    from types import SimpleNamespace
+
+    from api.services.pipecat import avant_la_requete as AR
+    from api.services.workflow import etat_des_connecteurs as E
+
+    lectures = []
+
+    async def lire(moteur, phrase):
+        lectures.append(phrase)
+        return "D'après ce que le code a lu (à vérifier, rien n'est noté) : 2 × Regina."
+
+    monkeypatch.setattr(AR, "_lire_pour_le_souffle", lire)
+    monkeypatch.setattr(E, "connecteurs_de_la_requete", lambda moteur, outils: {"commande"})
+    llm = object()
+    noeud = SimpleNamespace(data=SimpleNamespace(gabarit_version=version))
+    moteur = SimpleNamespace(active_agent=SimpleNamespace(llm=llm, current_node=noeud))
+    contexte = SimpleNamespace(get_messages=lambda: [{"role": "user", "content": "deux regina"}], tools=None)
+    await AR._souffler_avant_la_requete(moteur, llm, SimpleNamespace(context=contexte))
+    assert (getattr(moteur, E.ATTRIBUT_SOUFFLE, None) is not None) is attendu, version
+    assert bool(lectures) is attendu, version
+

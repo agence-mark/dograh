@@ -220,8 +220,11 @@ async def _souffler_avant_la_requete(moteur: Any, llm: Any, trame: LLMContextFra
         phrase = _phrase_de_la_personne(trame.context)
         if not phrase:
             return
-        from api.services.commande.souffle import evenement_du_souffle, parties_du_souffle
+        from api.services.commande.souffle import evenement_du_souffle, parties_du_souffle, souffle_permis
+        from api.services.integrations.connectors.catalogue import version_du_gabarit
 
+        if not souffle_permis(version_du_gabarit(moteur.active_agent)):
+            return  # lot R, point 7 : un agent d'une version plus ancienne du gabarit n'explique pas la ligne soufflée dans son prompt, il ne la reçoit pas
         depart = time.monotonic()
         coupe = False
         ligne = None

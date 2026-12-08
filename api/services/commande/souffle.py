@@ -16,6 +16,12 @@ from loguru import logger
 
 DEBUT = "D'après ce que le code a lu (à vérifier, rien n'est noté) : "
 TYPE_DE_L_EVENEMENT = "mark-souffle"
+VERSION_DU_GABARIT_DU_SOUFFLE = 11  # lot E (E.7) : la ligne soufflée est expliquée dans le prompt à partir de la version 11 du gabarit
+
+
+def souffle_permis(version_du_gabarit: int | None) -> bool:
+    """Lot R, point 7 : le souffle ne part que si le prompt du nœud l'explique (version 11 ou plus ; ``None`` : la version courante), comme la case de l'allergie (version 10, T49)."""
+    return version_du_gabarit is None or version_du_gabarit >= VERSION_DU_GABARIT_DU_SOUFFLE
 
 
 _PREPOSITIONS_DE_LIEU = frozenset(("en", "à", "a", "au", "aux", "pour", "chez", "dans", "sur", "vers", "rue", "avenue", "boulevard"))
