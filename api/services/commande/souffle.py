@@ -1,0 +1,123 @@
+"""[.mark] Une seule voix (V8, V9, V10) : le code SOUFFLE à Gemma ce qu'il vient de lire dans la phrase du client, en supposition, jamais en fait.
+
+Une ligne, ajoutée à l'état du tour : « D'après ce que le code a lu (à vérifier, rien n'est noté) : 2 × Regina, taille à choisir (petite, moyenne, grande) ;
+Senlis ; numéro zéro six, … ». Gemma la confirme ou la corrige avec sa fiche ; le code ne note JAMAIS lui-même (le panier n'est pas touché), et un plat
+dont la recherche n'est pas certaine (seul un ``RETENU`` compte) n'est pas soufflé : zéro faux sûr.
+
+Ne lève jamais : toute panne rend ``None`` (le tour part sans ligne). Aucun mot du métier ici : la source dit ce qu'elle sait (``signalement_d_allergie`` seulement
+si elle l'a). La ligne ne se dit jamais telle quelle à la personne : c'est une aide à la lecture de Gemma.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from typing import Any
+
+from loguru import logger
+
+DEBUT = "D'après ce que le code a lu (à vérifier, rien n'est noté) : "
+TYPE_DE_L_EVENEMENT = "mark-souffle"
+
+
+_LIEU = re.compile(r"\s+(?:en|à|a|au|aux|pour|chez|dans|sur|vers|rue|avenue|boulevard)\s+", re.IGNORECASE)
+
+
+def evenement_du_souffle(duree_ms: int, coupe: bool) -> dict[str, Any]:
+    """L'événement de trace d'un souffle : sa durée et s'il a été coupé ; jamais une valeur lue (plat, ville, numéro)."""
+    return {"type": TYPE_DE_L_EVENEMENT, "duree_ms": int(duree_ms), "coupe": bool(coupe)}
+
+
+def _lecture_de_la_phrase(phrase: str) -> tuple[list[str], list[str]]:
+    """(villes sûres, numéros de dix chiffres) lus dans la phrase elle-même, quand la lecture de l'appelant n'a rien laissé pour ce tour."""
+    from api.services.communes.analyse import SURE
+    from api.services.communes.base import charger_base
+    from api.services.nombres.lecture import TELEPHONE, analyser_message, decoller_les_chiffres
+
+    texte = decoller_les_chiffres(phrase)
+    lecture = analyser_message(texte, charger_base(), None, [], etape_adresse=True, trace_nombres=[], avec_sons=False)
+    # une commune lue mais pas sûre (homonymes) est soufflée « à confirmer » : c'est une supposition, jamais un fait
+    villes = [d.lectures[0].commune.nom + ("" if d.statut == SURE else " (à confirmer)") for d in lecture.detections if d.lectures]
+    numeros = [c for n in lecture.nombres if n.type == TELEPHONE and len(c := re.sub(r"\D", "", n.ecrit or "")) == 10]
+    return villes, numeros
+
+
+def _lu_au_tour(fiche: dict[str, Any] | None, tour: int | None) -> tuple[list[str], list[str]] | None:
+    """Ce que la lecture de l'appelant a déjà consigné à CE tour (``communes_verifiees``, ``nombres_lus``) ; ``None`` quand rien n'y est (la phrase est alors lue ici)."""
+    if not isinstance(fiche, dict) or tour is None:
+        return None
+    communes = [e for e in fiche.get("communes_verifiees") or [] if isinstance(e, dict) and e.get("tour") == tour]
+    nombres = [e for e in fiche.get("nombres_lus") or [] if isinstance(e, dict) and e.get("tour") == tour]
+    if not communes and not nombres:
+        return None
+    villes = []
+    for e in communes:
+        sure = e.get("statut") == "sure" and isinstance(e.get("commune_retenue"), dict)
+        lecture = e["commune_retenue"] if sure else next(iter(e.get("propositions") or []), None)
+        if isinstance(lecture, dict) and lecture.get("nom"):
+            villes.append(lecture["nom"] + ("" if sure else " (à confirmer)"))
+    numeros = [c for e in nombres if e.get("type") == "telephone" and len(c := re.sub(r"\D", "", str(e.get("ecrit") or ""))) == 10]
+    return villes, numeros
+
+
+async def _plats(source: Any, regles: Any, phrase: str, mode: str) -> list[str]:
+    from api.services.commande.lecture import decouper
+    from api.services.commande.moteur.articles import _question, chercher_l_article
+
+    dits: list[str] = []
+    for morceau in decouper(phrase):
+        trouve = await chercher_l_article(source, morceau.texte, regles)
+        if trouve.statut != "RETENU":
+            # la phrase entière porte aussi le mode, l'adresse : le texte jusqu'à la première préposition d'un lieu est essayé ; la recherche tranche toujours
+            avant = _LIEU.split(morceau.texte, maxsplit=1)[0].strip()
+            trouve = await chercher_l_article(source, avant, regles) if avant and avant != morceau.texte else trouve
+        if trouve.statut != "RETENU":
+            continue
+        article = await source.article(trouve.faits["retenu"], mode)
+        if not article:
+            continue
+        question = _question(article, {})
+        dû = ""
+        if question and question.get("options"):
+            dû = f", {question.get('nom') or 'choix'} à choisir ({', '.join(question['options'])})"
+        dits.append(f"{morceau.quantite} × {article['nom']}{dû}")
+    return dits
+
+
+def _panier(fiche: dict[str, Any] | None) -> dict[str, Any]:
+    """Le panier de l'appel, LU sans le créer (le souffle ne touche à rien) ; ``fiche`` peut être le panier lui-même."""
+    from api.services.commande import panier
+
+    if not isinstance(fiche, dict):
+        return {}
+    existant = fiche.get(panier.CLE)
+    return existant if isinstance(existant, dict) else fiche
+
+
+async def souffler(source: Any, regles: Any, phrase: str, fiche: dict[str, Any] | None, tour: int | None) -> str | None:
+    """La ligne de supposition d'une phrase du client, ou ``None``. Ne note rien, ne lève jamais."""
+    try:
+        from api.services.mots_dits import numero_en_lettres
+
+        phrase = (phrase or "").strip()
+        if not phrase:
+            return None
+        morceaux: list[str] = []
+        panier = _panier(fiche)
+        mode = panier.get("mode") or (next(iter(getattr(source, "modes", ()) or ()), None) or "")
+        morceaux += await _plats(source, regles, phrase, mode)
+        lu = _lu_au_tour(fiche, tour)
+        villes, numeros = lu if lu is not None else await asyncio.to_thread(_lecture_de_la_phrase, phrase)
+        if villes:
+            morceaux.append(villes[-1])
+        if numeros:
+            morceaux.append(f"numéro {numero_en_lettres(numeros[-1])}")
+        signaler = getattr(source, "signalement_d_allergie", None)
+        allergie = signaler(phrase) if callable(signaler) else None
+        if allergie is not None and not str(panier.get("allergie") or (fiche or {}).get("allergie") or "").strip():
+            dite = ", ".join(c.replace("_", " ") for c in allergie) or "non précisée"
+            morceaux.append(f"allergie possible : {dite}, à vérifier et noter")
+        return DEBUT + " ; ".join(morceaux) if morceaux else None
+    except Exception as erreur:  # noqa: BLE001 -- le tour doit partir sans ligne
+        logger.warning(f"[.mark] Souffle not built: {type(erreur).__name__} {erreur}")
+        return None

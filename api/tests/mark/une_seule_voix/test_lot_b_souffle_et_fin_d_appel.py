@@ -25,7 +25,9 @@ async def _partie_en_livraison(monkeypatch, faire_monde):
 
 
 def _source_et_regles(partie):
-    return partie.e.source, getattr(partie.e, "regles", None) or {}
+    from api.services.commande.porte import regles_de_la_commande
+
+    return partie.e.source, regles_de_la_commande(partie.e.ctx)
 
 
 async def _souffle(partie, phrase: str, tour: int = 99) -> str | None:

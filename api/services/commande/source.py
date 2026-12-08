@@ -78,6 +78,9 @@ class Source(Protocol):
     def signalements_dits(self, texte: str) -> tuple[list[str], bool]:
         """A1 (lot 19 bis) : TOUS les signalements que le texte nomme, et si une partie du texte n'est pas reconnue. """
 
+    def signalement_d_allergie(self, texte: str) -> list[str] | None:
+        """Une seule voix (1t.4) : les signalements d'une allergie SIGNALÉE dans la phrase (liste vide : signalée sans rien de reconnu), ``None`` : aucun signalement."""
+
     async def chiffrer(self, mode: str, lignes: list[dict[str, Any]], zone_id: int | None, regles: dict[str, Any]) -> Resultat:
         """Le panier chiffré depuis le catalogue : ``OK`` (lignes, sous_total, frais, total) ou le refus fermé du premier défaut. ``regles["remplace"]`` (10B-c, second audit de Pierre, point 9) : la commande remplacée, dont les lignes déjà commandées ne repassent ni la rupture ni les conditions de vente."""
 

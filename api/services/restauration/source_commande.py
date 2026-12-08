@@ -88,6 +88,7 @@ from api.services.restauration.carte_et_allergenes.signalements import (
     LES_REGIMES,
     code_dit,
     codes_dits,
+    signalement_d_allergie,
     codes_nommes,
     regime_code,
     regime_dit,
@@ -475,6 +476,10 @@ class SourceClasseur:
     def signalements_dits(self, texte: str) -> tuple[list[str], bool]:
         """A1 : tous les signalements que le texte nomme, et si une partie n'est pas reconnue (« à confirmer par l'équipe »)."""
         return codes_dits(texte)
+
+    def signalement_d_allergie(self, texte: str) -> list[str] | None:
+        """1t.4 : les allergènes d'une allergie SIGNALÉE dans la phrase (liste vide : signalée sans allergène reconnu), ``None`` : aucun signalement."""
+        return signalement_d_allergie(texte)
 
     def codes_d_un_nom(self, nom: str) -> list[str]:
         """Lot 4 (C13) : les signalements que le NOM d'un ingrédient affirme (« thon » : poissons), pour chercher « du poisson »."""

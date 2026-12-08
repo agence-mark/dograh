@@ -82,6 +82,21 @@ def codes_dits(texte: str) -> tuple[list[str], bool]:
     return trouves, inconnu
 
 
+_SIGNALE_UNE_ALLERGIE = re.compile(
+    r"(?<!\w)(?:allergies?|allergiques?|intol[ée]rant(?:e|es|s)?|intol[ée]rances?|ne supporte pas|supporte pas|peu[xt] pas manger|pas le droit de manger)(?!\w)"
+)
+_NIE_UNE_ALLERGIE = re.compile(r"(?<!\w)(?:pas|aucune?|sans|jamais)\s+(?:d['e]\s*|de\s+|d\s+)?(?:allergies?|allergiques?|intol[ée]rant(?:e|es|s)?|intol[ée]rances?)(?!\w)")
+
+
+def signalement_d_allergie(texte: str) -> list[str] | None:
+    """1t.4 (une seule voix) : un client SIGNALE-t-il une allergie ? ``None`` : la phrase ne porte aucun mot de signalement (ou elle le nie : « pas d'allergie »,
+    Gemma juge, le code ne souffle rien). Sinon les codes de ``codes_dits`` : liste vide quand aucun allergène n'est reconnu (« je suis allergique » seul compte)."""
+    bas = (texte or "").casefold().replace("’", "'")
+    if _NIE_UNE_ALLERGIE.search(bas) or not _SIGNALE_UNE_ALLERGIE.search(bas):
+        return None
+    return codes_dits(texte)[0]
+
+
 def code_dit(texte: str) -> str | None:
     """Le code de l'allergène que l'appelant nomme (« cacahuètes », « le blé »), ou ``None`` ; le premier quand il en nomme plusieurs (``codes_dits`` les rend tous)."""
     trouves, _ = codes_dits(texte)
