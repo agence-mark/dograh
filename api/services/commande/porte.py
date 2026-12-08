@@ -2255,8 +2255,7 @@ def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[in
     ctx.fiche[CLE_TEXTES_DU_CODE] = textes
     _question_a_entendre(ctx.fiche, p, nee, textes, quand_d_avant=(moteur.commande_de_l_appel(avant) or {}).get("quand_dit") if avant else None)
     if textes.get("fait_accompli"):
-        # C6 n° 5 : la confirmation dite par le modèle ; le journal en garde le fait (jamais redit par le code, R1). ⚠ Ordre : écrit ici, au retour de la fiche, AVANT que la parole
-        # juge la phrase du modèle : ``parole_de_la_fiche._annulation_dite_ce_tour`` le relit (T43 R1 ; tenu par ``test_le_journal_du_tour_est_ecrit_avant_le_jugement``)
+        # C6 n° 5 : la confirmation dite par le modèle ; le journal en garde le fait (jamais redit par le code, R1)
         J.dire_le_fait(p, textes["fait_accompli"], tour)
     poser_le_fait_bloquant(ctx.fiche, tour, METIER_DU_FAIT_BLOQUANT, [_refus_pour_le_modele(r) for r in refusants])
     return consignes

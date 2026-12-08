@@ -15,7 +15,7 @@ from loguru import logger
 
 from api.services.actions_communes import du as DU
 from api.services.actions_communes import parole as PAROLE
-from api.services.actions_communes.barriere_des_chiffres import porte_les_chiffres
+from api.services.actions_communes.barriere_des_chiffres import porte_les_chiffres, remplacer_les_chiffres
 from api.services.actions_communes.repli import consigne_des_chiffres_exiges, consigne_de_relance
 from api.services.commande import panier as P
 from api.services.phrases.catalogue import REPONSE_PERDUE
@@ -98,18 +98,14 @@ class VerificateurDeLaFiche:
         etat = PAROLE.etat_du_tour(fiche)
         connecteur = _connecteur_de_l_etape(self.moteur)
         p = dossier_de_la_parole(fiche, connecteur)
+        paroles = [str(x) for x in (fiche or {}).get(CLE_DES_PAROLES) or []]
+        # R1 : un chiffre faux de la phrase est remplacé par la valeur exigée du même genre (K11), sans relancer ; tous les contrôles lisent la phrase corrigée
+        corrigee = remplacer_les_chiffres(texte, etat.executees, paroles, etat.faits_du_refus, PAROLE.exiges_du_moment(etat))
         raison = PAROLE.phrase_libre_retenue(
-            texte, etat, objet_en_cours=objet_en_cours(p, connecteur), question_en_attente=CONV.question_de(p) is not None,
-            paroles=[str(x) for x in (fiche or {}).get(CLE_DES_PAROLES) or []], p=p,
+            corrigee, etat, objet_en_cours=objet_en_cours(p, connecteur), question_en_attente=CONV.question_de(p) is not None, paroles=paroles, p=p,
         )
-        if raison is None and annonce_non_fondee(texte, p):
-            # Lot 20 : une phrase libre qui annonce un enregistrement ou une annulation que l'état dément : retenue (le modèle repasse)
-            from api.services.workflow.verite_des_actions import CONSIGNE_ACTION, RAISON_ACTION_NON_FAITE
-
-            PAROLE.garder(fiche, etat)
-            return Retenue(RAISON_ACTION_NON_FAITE, texte[:80], CONSIGNE_ACTION)
-        due = etat.exiges is not None and PAROLE.question_due_sans_suite(texte, etat.suffixe, CONV.question_de(p) is not None)
-        if raison is None and etat.exiges is not None and (due or not porte_les_chiffres(texte, etat.exiges, etat.faits_du_refus)):
+        due = etat.exiges is not None and PAROLE.question_due_sans_suite(corrigee, etat.suffixe, CONV.question_de(p) is not None)
+        if raison is None and etat.exiges is not None and (due or not porte_les_chiffres(corrigee, etat.exiges, etat.faits_du_refus)):
             # C6 n° 5 : la confirmation du modèle ne dit pas l'heure (valeur exigée), ou (R2) la phrase ne pose pas la question qui attend alors que le code ne dit rien après elle :
             # relancée une fois ; ensuite la suite réglée seule, sinon P3 (R1 : jamais le fait accompli)
             consigne = consigne_des_chiffres_exiges(etat, question_due=due)
@@ -120,15 +116,17 @@ class VerificateurDeLaFiche:
             # la phrase est dite ; la phrase réglée du code la suit (le total de la relecture, ou le rendu et la question après la confirmation : C6)
             etat.exiges = None
             noter_la_consigne_demandee(p, sortie=True)  # U7 : la phrase sort du contrôle, la consigne due est demandée
-            dit = PAROLE.avec_le_suffixe(texte, etat, p)
-            if not dit and PAROLE.question_oubliee(texte, etat, p) and (consigne := consigne_de_relance(p, fiche, etat, connecteur)):
+            dit = PAROLE.avec_le_suffixe(corrigee, etat, p)
+            if not dit and PAROLE.question_oubliee(corrigee, etat, p) and (consigne := consigne_de_relance(p, fiche, etat, connecteur)):
                 # Lot 20 : rien n'a changé dans ce tour et une question attend, la phrase (« je n'ai pas compris ») ne la pose pas : le modèle repasse avec elle (C5)
                 PAROLE.garder(fiche, etat)
                 return Retenue(PAROLE.REPRISE, texte[:80], consigne)
             if not dit:
-                PAROLE.noter_le_total_dit(p, etat, texte)  # C6 n° 8 : la relecture de la réservation part seule (sans phrase réglée après elle) : entendue si elle dit les valeurs exigées
+                PAROLE.noter_le_total_dit(p, etat, corrigee)  # C6 n° 8 : la relecture de la réservation part seule (sans phrase réglée après elle) : entendue si elle dit les valeurs exigées
             PAROLE.garder(fiche, etat)
-            return Retenue(PAROLE.SUFFIXE, texte[:80], "", a_dire=dit) if dit else None
+            if dit:
+                return Retenue(PAROLE.SUFFIXE, texte[:80], "", a_dire=dit)
+            return Retenue(PAROLE.CHIFFRE_CORRIGE, texte[:80], "", a_dire=corrigee) if corrigee != texte else None  # dite sans relance : la phrase de Gemma, son chiffre remis juste
         PAROLE.garder(fiche, etat)
         if relance or raison == PAROLE.REPLI_A and etat.retenues.count(PAROLE.REPLI_A) > 1:
             return self._au_bout(raison, texte, relance, p, connecteur)
@@ -213,100 +211,6 @@ class VerificateurDeLaFiche:
         return autre(texte, messages) if autre is not None else None
 
 
-ANNONCE_NON_FONDEE = "annonce_non_fondee"
-
-
-# Pierre 12 : « J'ai bien enregistré votre allergie / votre numéro » a pour objet autre chose que la commande ou la réservation : jamais jugée ; « Votre commande est passée » dit la
-# même chose qu'« enregistrée ». Ces mots sont ceux du métier : ils sont donnés à la règle commune des actions, qui n'en porte aucun.
-ECART_DE_L_ANNONCE = (("enregistré", "confirmé", "validé"), ("commande", "réservation"))
-FORME_PASSEE_DE_LA_COMMANDE = r"\bcommande\b[^.!?]*\b(?:est|a\s+été)\s+(?:bien\s+|déjà\s+)?pass[ée]e?\b"
-
-
-FAITS_DE_L_ANNULATION = ("annulee", "annulee_en_cours")  # les faits accomplis de l'annulation (``porte.textes_du_code``) : le modèle les dit (C6 n° 7)
-
-
-def _annulation_dite_ce_tour(p: dict) -> bool:
-    """T43 R1 : le fait que le modèle dit à ce tour est l'annulation (gardé au journal par la porte, ``J.dire_le_fait``), même quand un mode qui la suit a effacé la marque
-    « annulee » du dossier (« Annulez, finalement en livraison » : décision du 27/11 7 h 23, le client entend « C'est annulé »). Lue sous la garde de ``annonce_non_fondee``.
-    ⚠ Ordre : le journal du tour est écrit par la porte au retour de la fiche (``porte._textes_de_la_fiche``, ``J.dire_le_fait``), avant tout jugement de la phrase ici
-    (tenu par ``test_le_journal_du_tour_est_ecrit_avant_le_jugement``)."""
-    from api.services.actions_communes import journal_du_dit as J
-
-    faits = J.fait_accompli(p)
-    return bool(faits) and faits.get("fait") in FAITS_DE_L_ANNULATION and not J.dit_a_un_tour_d_avant(p, J.FAIT_ACCOMPLI)
-
-
-def annonce_non_fondee(texte: Any, p: Any) -> bool:
-    """Lot 20 (appels 455, 460) : la phrase annonce-t-elle que la commande est enregistrée (confirmée, validée) ou annulée alors que son ÉTAT dit le
-    contraire ? La règle « c'est fait » de la vérité des actions (SA-18), comparée au dossier de la parole ; une question n'annonce rien. Un dossier qui
-    ne porte pas « enregistree » (une autre action) n'est pas jugé ici. T43 R1 : « annulé » est fondé quand le dossier est annulé OU quand l'annulation est
-    le fait dit de ce tour (``_annulation_dite_ce_tour``). ⛔ Ne lève jamais (dans le doute : non)."""
-    try:
-        from api.services.workflow.verite_des_actions import _phrases, regle_de_l_action_faite
-
-        if not isinstance(p, dict) or "enregistree" not in p or not texte:
-            return False
-        faite = regle_de_l_action_faite(("enregistré", "confirmé", "validé"), sauf_si_autre_objet=ECART_DE_L_ANNONCE, formes_en_plus=(FORME_PASSEE_DE_LA_COMMANDE,))
-        annulee = None if p.get("annulee") or _annulation_dite_ce_tour(p) else regle_de_l_action_faite(("annulé",), sauf_si_autre_objet=ECART_DE_L_ANNONCE)
-
-        for phrase in _phrases(str(texte)):
-            if phrase.rstrip().endswith("?"):
-                continue
-            if faite is not None and not p.get("enregistree") and faite.search(phrase):
-                return True
-            if annulee is not None and annulee.search(phrase):
-                return True
-        return False
-    except Exception:  # noqa: BLE001
-        logger.exception("[parole] annonce non jugée : la phrase n est pas jugée infondée")
-        return False
-
-
-CHEMINS_DU_NOM = (("prenom",), ("nom",), ("client", "prenom"), ("client", "nom"))  # Pierre 11 : le prénom et le nom de la PERSONNE, jamais une autre clé « nom »
-
-
-def noms_de_la_personne(p: Any) -> list[str]:
-    """B5 (audit des textes § 2.5) : le prénom et le nom que la personne a donnés, lus dans le dossier à leurs seuls chemins (commande : ``client.prenom`` ;
-    réservation : ``prenom`` et ``nom`` à la racine). Pierre 11 : jamais une autre clé « nom » (la zone de livraison, l'article proposé, un dossier d'ailleurs)."""
-    noms: list[str] = []
-    if isinstance(p, dict):
-        for chemin in CHEMINS_DU_NOM:
-            valeur: Any = p
-            for cle in chemin:
-                valeur = valeur.get(cle) if isinstance(valeur, dict) else None
-            if isinstance(valeur, str) and len(valeur.strip()) >= 2 and valeur.strip() not in noms:
-                noms.append(valeur.strip())
-    return noms
-
-
-def sans_le_nom(phrase: str | None, noms: list[str]) -> str | None:
-    """« C'est bien noté, Paul. » → « C'est bien noté. » : la phrase du modèle ne dit jamais le nom de la personne (enfreint au jeu 3 : 533, 482).
-    Pierre 11 : le nom (entier, ou chacun de ses mots de deux lettres au moins) ne part qu'en POSITION D'ADRESSE : après une virgule en fin de proposition
-    (« …, Paul. »), en tête de phrase suivi d'une virgule (« Paul, c'est noté »), ou derrière « au nom de ». Un mot de la phrase qui est aussi le sien
-    (« pour le dîner » pour « Le Goff », « une reine » pour « Reine ») reste. ⛔ Ne lève jamais."""
-    import re
-
-    if not phrase or not noms:
-        return phrase
-    try:
-        texte = phrase
-        mots = sorted({m for n in noms for m in [n, *n.split()] if len(m) >= 2}, key=len, reverse=True)
-        net = re.sub(r"[\W_]+", " ", texte.casefold()).strip()
-        if any(net == re.sub(r"[\W_]+", " ", m.casefold()).strip() for m in mots):
-            return None  # rien d'autre que le nom : le modèle repasse
-        for mot in mots:
-            m = re.escape(mot)
-            texte = re.sub(rf"\s*,\s*{m}(?![\w-])(?=\s*(?:[.!?,;…]|$))", "", texte, flags=re.IGNORECASE)  # « …, Paul. » « …, Paul, à emporter »
-            texte = re.sub(rf"(?:^|(?<=[.!?…]\s)){m}(?![\w-])\s*,\s*", "", texte, flags=re.IGNORECASE)  # « Paul, c'est noté »
-            texte = re.sub(rf"\s*au nom de\s+{m}(?![\w-])", "", texte, flags=re.IGNORECASE)
-        # l'espace française avant « ? » et « ! » est gardée ; seules celles devant « . » et « , » sont retirées
-        texte = re.sub(r"\s+([.,])", r"", re.sub(r"\s{2,}", " ", texte)).strip(" ,;")
-        return (texte[:1].upper() + texte[1:]) if texte else None
-    except Exception:  # noqa: BLE001
-        logger.exception("[parole] nom de la personne non retiré : la phrase est gardée telle quelle")
-        return phrase
-
-
 def decider_apres_la_fiche(fiche_de_l_appel: Any, retour: Any, arguments: Any, connecteur: str | None = None) -> PAROLE.Decision:
     """Le retour de la fiche de ce tour : ``a_dire`` dite seule (un passage, ``run_llm`` faux), ou second passage avec le retour (lot 6, étape 1).
     ⛔ Ne lève jamais : dans le doute, second passage (le modèle reformule avec le retour, comme avant)."""
@@ -325,16 +229,6 @@ def decider_apres_la_fiche(fiche_de_l_appel: Any, retour: Any, arguments: Any, c
             [str(x) for x in (fiche_de_l_appel or {}).get(CLE_DES_PAROLES) or []] if isinstance(fiche_de_l_appel, dict) else [], p, arguments,
             textes, objet_en_cours(p, nomme),
         )
-        if decision.mode == PAROLE.A_DIRE_SEUL and decision.motif != "texte_du_code" and annonce_non_fondee(decision.a_dire, p):
-            # Lot 20 : « votre commande est bien enregistrée » sur un panier vide : jamais dit ; le modèle repasse avec le retour
-            decision = PAROLE.Decision(PAROLE.SECOND_PASSAGE, motif=ANNONCE_NON_FONDEE)
-        if decision.mode == PAROLE.A_DIRE_SEUL and decision.motif != "texte_du_code" and decision.a_dire:
-            # B5 : « Tu ne dis jamais son nom ni son prénom » est contrôlé par le code avant de dire la phrase (plus par le texte)
-            propre = sans_le_nom(decision.a_dire, noms_de_la_personne(p))
-            if propre != decision.a_dire:
-                from dataclasses import replace
-
-                decision = replace(decision, a_dire=propre) if propre else PAROLE.Decision(PAROLE.SECOND_PASSAGE, motif="nom_retire")
         if decision.mode != PAROLE.A_DIRE_SEUL and isinstance(retour, dict) and retour.get(DU.CLE_FAITS_A_DIRE):
             # Pierre A3 : des faits à dire (l'allergie) ne sont notés « donnés » que lorsque la parole laisse le modèle les recevoir (le code qui dit sa phrase seule ne les donne pas)
             from api.services.commande.moteur import noter_les_faits_donnes

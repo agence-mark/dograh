@@ -213,6 +213,134 @@ def chiffre_dans_la_phrase(texte: Any, fiches: Iterable[dict] = (), paroles: Ite
     return any(all(_retenue(t, fiches, sources, delai) for t in dict.fromkeys((lu, _sans_virgule(lu)))) for lu in lus)
 
 
+_PONCTUATION_DE_FIN = ",;.!?:)»\"'…"
+
+
+def _morceaux(texte: str) -> list[tuple[int, int, list[str]]] | None:
+    """Les morceaux du texte coupés aux espaces, avec leur place (début, fin) et leurs mots de valeur (``_mots_de_valeur``) ; ``None`` si leur somme ne redonne pas la lecture du texte entier."""
+    morceaux = [(m.start(), m.end(), _mots_de_valeur(m.group())) for m in re.finditer(r"\S+", texte)]
+    return morceaux if [w for _, _, ws in morceaux for w in ws] == _mots_de_valeur(texte) else None
+
+
+def _empreinte(morceaux: list[tuple[int, int, list[str]]], i: int, k: int, texte: str) -> tuple[int, int] | None:
+    """Les caractères du texte que couvrent les mots i à k, sans la ponctuation collée devant ni derrière ; ``None`` si un autre mot de valeur est collé au même morceau."""
+    rang, debut, fin = 0, None, None
+    for a, b, mots in morceaux:
+        if debut is None and i < rang + len(mots):
+            if any(w not in (SEPARATEUR, FIN_DE_PHRASE) for w in mots[:i - rang]):
+                return None
+            a2 = a
+            while a2 < b and not (texte[a2].isalnum() or texte[a2] == "€"):
+                a2 += 1
+            debut = a2
+        if k < rang + len(mots):
+            if any(w not in (SEPARATEUR, FIN_DE_PHRASE) for w in mots[k - rang + 1:]):
+                return None
+            b2 = b
+            while b2 > a and texte[b2 - 1] in _PONCTUATION_DE_FIN:
+                b2 -= 1
+            fin = b2
+            break
+        rang += len(mots)
+    return (debut, fin) if debut is not None and fin is not None and debut < fin else None
+
+
+def _genres_exiges(exiges: Mapping[str, Any] | None) -> dict[str, list[tuple[int, str]]]:
+    """Les valeurs exigées (dites en lettres, K2), rangées par genre : « argent », « heure » et « numero » (une suite de nombres) ; chaque entrée est
+    (valeur numérique pour la proximité, texte à mettre à la place)."""
+    sortie: dict[str, list[tuple[int, str]]] = {"argent": [], "heure": [], "numero": []}
+    for v in (exiges or {}).values():
+        if not isinstance(v, str) or not v.strip():
+            continue
+        places, mots = valeurs_et_places(v)
+        morceaux = _morceaux(v)
+        if not places or morceaux is None:
+            continue
+        heures_du_texte = places_d_une_heure(places, mots)
+        argent = [r for r, (_, _, _, g) in enumerate(places) if g == "argent"]
+        if argent:
+            genre, premier, dernier = "argent", argent[0], argent[-1]
+        elif heures_du_texte:
+            genre, premier, dernier = "heure", min(heures_du_texte), max(heures_du_texte)
+        elif len(places) >= 3:
+            genre, premier, dernier = "numero", 0, len(places) - 1
+        else:
+            continue
+        fin = places[dernier][1]
+        if genre == "heure" and mots[fin + 1:fin + 2] and mots[fin + 1] in ("h", "heure", "heures"):
+            fin += 1  # « vingt heures » : l'unité fait partie de l'heure
+        emp = _empreinte(morceaux, places[premier][0], fin, v)
+        if emp:
+            sortie[genre].append((int(places[premier][2]) if places[premier][2].isdigit() else 0, v[emp[0]:emp[1]]))
+    return sortie
+
+
+def remplacer_les_chiffres(texte: str, fiches: Iterable[dict] = (), paroles: Iterable[str] = (), faits: Any = (), exiges: Mapping[str, Any] | None = None) -> str:
+    """R1 (une seule voix, K11) : le chiffre faux d'une phrase de Gemma est remplacé, à sa place exacte, par la valeur exigée du même genre (la plus proche si plusieurs) ; rien d'autre
+    de la phrase ne bouge, et une valeur admise (``paroles``, ``faits``, les valeurs exigées elles-mêmes) reste telle quelle. Sans valeur exigée du même genre, la phrase reste : la barrière
+    la retient comme avant (le second passage de K11). La même lecture que ``sans_valeurs_dites`` et ``_retenue`` (``valeurs_et_places``). Le journal ne garde que le genre."""
+    if not texte or not exiges:
+        return texte
+    attendues = _genres_exiges(exiges)
+    if not any(attendues.values()):
+        return texte
+    brutes = (*(paroles or ()), *valeurs_des_faits(faits), *valeurs_des_faits(dict(exiges)))
+    sources = [x for x in dict.fromkeys(_lu(x) for x in brutes) if x]
+    places, mots = valeurs_et_places(texte)
+    morceaux = _morceaux(texte)
+    if not places or morceaux is None:
+        return texte
+    heures_du_texte = places_d_une_heure(places, mots)
+    fausses = {r for r, (_, _, valeur, genre) in enumerate(places)
+               if not valeur_dite_par_elle(valeur, CASE_DE_L_ARGENT if genre == "argent" else CASE_D_UN_NOMBRE, sources, heure=r in heures_du_texte)}
+    if not fausses:
+        return texte
+    # des groupes : une valeur d'argent seule ; une heure (le nombre, l'unité, les minutes collées) ; une suite de nombres séparés d'une virgule (un numéro)
+    groupes: list[tuple[str, int, int, set[int]]] = []
+    r = 0
+    while r < len(places):
+        i, k, _, genre = places[r]
+        if genre == "argent":
+            groupes.append(("argent", i, k, {r}))
+        elif r in heures_du_texte:
+            fin_r = r
+            while fin_r + 1 in heures_du_texte and places[fin_r + 1][0] <= places[fin_r][1] + 3:
+                fin_r += 1
+            fin = places[fin_r][1]
+            if mots[fin + 1:fin + 2] and mots[fin + 1] in ("h", "heure", "heures"):
+                fin += 1
+            groupes.append(("heure", i, fin, set(range(r, fin_r + 1))))
+            r = fin_r
+        else:
+            fin_r = r
+            while (fin_r + 1 < len(places) and places[fin_r + 1][3] == "nombre" and fin_r + 1 not in heures_du_texte
+                   and places[fin_r + 1][0] - places[fin_r][1] <= 2 and _genre_lu(mots, places[fin_r][1], "nombre") == "nombre"):
+                fin_r += 1
+            if fin_r > r:
+                groupes.append(("numero", i, places[fin_r][1], set(range(r, fin_r + 1))))
+                r = fin_r
+        r += 1
+    remplacements: list[tuple[int, int, str, str]] = []
+    for genre, i, k, rangs in groupes:
+        if not rangs & fausses or not attendues[genre]:
+            continue
+        valeur = next((int(places[x][2]) for x in sorted(rangs) if places[x][2].isdigit()), 0)
+        _, par = min(attendues[genre], key=lambda c: abs(c[0] - valeur))
+        emp = _empreinte(morceaux, i, k, texte)
+        if emp:
+            remplacements.append((emp[0], emp[1], par, genre))
+    for debut, fin, par, genre in sorted(remplacements, reverse=True):
+        texte = texte[:debut] + par + texte[fin:]
+        _journaliser_un_chiffre_corrige(genre)
+    return texte
+
+
+def _journaliser_un_chiffre_corrige(genre: str) -> None:
+    from loguru import logger
+
+    logger.info("[.mark] chiffre_corrige genre={}", genre)
+
+
 _VIRGULE_EN_ESPACE = str.maketrans({",": " ", ";": " "})
 
 

@@ -41,6 +41,7 @@ CE_QUE_LE_CODE_DIT = "dit_ce_que_le_code_dit"
 CHIFFRES_EXIGES = "chiffres_exiges"  # C6 n° 5 : la phrase du modèle ne dit pas les valeurs exigées du fait accompli (l'heure) : relancée une fois, puis la suite réglée seule, sinon P3 (reprise R1)
 SILENCE = "silence"  # point de contrôle du lot 7 : le modèle n'a rien rendu, ni texte ni appel, au bout des passes : le modèle est relancé avec le fait (C5)
 SUFFIXE = "suffixe_du_code"  # pas une retenue : la phrase dite, suivie de la phrase réglée du code (le total, le rendu, M108)
+CHIFFRE_CORRIGE = "chiffre_corrige"  # pas une retenue : la phrase de Gemma dite, son chiffre faux remplacé par la valeur exigée du même genre (R1, K11), sans relance
 RAPPELS = {SANS_OUTIL: RAPPEL_SANS_OUTIL, APRES_REFUS: RAPPEL_APRES_REFUS, REPLI_A: RAPPEL_APRES_REFUS, CHIFFRE: RAPPEL_DU_CHIFFRE}
 QUESTION_DEJA_DONNEE = "question_deja_donnee"  # motif : la question née dans le tour, déjà donnée au modèle, posée par la phrase de sa fiche (lot 19)
 FORMULE_AJOUTEE = "formule_ajoutee"  # motif : une ligne de formule ajoutée, dont le retour porte la composition (lot 11)
@@ -48,6 +49,12 @@ FORMULE_AJOUTEE = "formule_ajoutee"  # motif : une ligne de formule ajoutée, do
 # connaissait pas, elle est jetée et le modèle repasse avec eux. Posé par le connecteur, lu ici sans aucun mot de métier.
 FAITS_A_DIRE = "faits_a_dire"  # le MOTIF de la décision (``du.CLE_FAITS_A_DIRE`` est la clé du retour)
 DU_DIT = "du_dit_par_le_code"  # pas une retenue : la phrase du modèle, suivie de ce qui manque, dit par le code (B2, M3, règle 1)
+
+
+def exiges_du_moment(etat: "EtatDuTour") -> dict:
+    """Les valeurs exigées que Gemma doit dire à ce moment (K2) : celles d'un fait accompli (``etat.exiges``) et celles du total à dire (K1, ``total_a_dire["exiges"]``)."""
+    total = etat.total_a_dire.get("exiges") if isinstance(etat.total_a_dire, dict) else None
+    return {**(total if isinstance(total, dict) else {}), **(etat.exiges_du_passage if isinstance(etat.exiges_du_passage, dict) else {}), **(etat.exiges if isinstance(etat.exiges, dict) else {})}
 
 
 @dataclass
@@ -59,6 +66,7 @@ class EtatDuTour:
     rattrapage_refus_joue: bool = False
     retenues: list[str] = field(default_factory=list)
     executees: list[dict] = field(default_factory=list)  # les fiches du tour (le code de remise exempte la barrière)
+    exiges_du_passage: dict | None = None  # R1 (K11) : les valeurs exigées que la fiche de ce tour a posées (le numéro d'une question née) ; elles servent aussi au second jet de Gemma
     faits_du_refus: list[Any] = field(default_factory=list)  # les faits que les retours de ce tour donnent au modèle pour dire un refus, ou une lecture (C6 n° 11) : leurs valeurs passent la barrière des chiffres
     confirmation_reglee: str | None = None  # PE-2 (Q4) : « C'est enregistré. », posée avec la confirmation du modèle ; dite avant la suite réglée seulement si la relance échoue (``la_suite_reglee``), jamais quand le modèle parle
     suffixe: str | None = None  # la phrase réglée que le code dit juste après la prochaine phrase du modèle (le total, le rendu, M108 ; C6)

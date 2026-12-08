@@ -15,13 +15,13 @@ import json
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from api.services.actions_communes.barriere_des_chiffres import chiffre_dans_la_phrase, porte_les_chiffres, sans_balisage
+from api.services.actions_communes.barriere_des_chiffres import chiffre_dans_la_phrase, porte_les_chiffres, remplacer_les_chiffres, sans_balisage
 from api.services.actions_communes.du import RETRAIT_D_UNE_LIGNE, RIEN_CHANGE, Du
 from api.services.phrases.catalogue import REPONSE_PERDUE
 from api.services.actions_communes.repli import refus_qui_attend_le_client
 from api.services.actions_communes.parole import (
     A_DIRE_SEUL, FAITS_A_DIRE, FORMULE_AJOUTEE, MANQUE, QUESTION_DEJA_DONNEE, SANS_OUTIL, SECOND_PASSAGE, SUFFIXE, Decision, EtatDuTour,
-    apres_un_refus, la_suite_reglee, pose_une_question, question_due_sans_suite, question_nee_dans_ce_tour, suite_sans_question,
+    apres_un_refus, exiges_du_moment, la_suite_reglee, pose_une_question, question_due_sans_suite, question_nee_dans_ce_tour, suite_sans_question,
 )
 
 FAIT_ACCOMPLI = "fait_accompli_du_modele"  # motif : le modèle dit le fait accompli (C6 n° 5), le code dit la suite après sa phrase
@@ -283,7 +283,10 @@ def entrees_du_retour(retour: dict, phrase: str, etat: EtatDuTour, paroles: list
     dossier_q = CONV.question_de(p)
     exiges = textes.get("chiffres_exiges") if isinstance(textes.get("chiffres_exiges"), dict) else None
     if exiges:
+        etat.exiges_du_passage = {**(etat.exiges_du_passage or {}), **exiges}
         etat.faits_du_refus.append(exiges)  # les valeurs exigées sont données au modèle : elles passent la barrière des chiffres, dans ce passage et le suivant
+    # R1 (K11) : un chiffre faux de la phrase est remplacé par la valeur exigée du même genre ; ``chiffre`` ne reste vrai que s'il n'y a pas de valeur du genre (second passage)
+    phrase = remplacer_les_chiffres(phrase, etat.executees, paroles, etat.faits_du_refus, {**exiges_du_moment(etat), **(exiges or {})}) if phrase else phrase
     if objet_en_cours is None:
         objet_en_cours = bool(isinstance(p, dict) and (p.get("lignes") or p.get("mode") or p.get("enregistree")))
     return Entrees(

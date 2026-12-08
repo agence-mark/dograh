@@ -32,8 +32,30 @@ async def _partie(monkeypatch, faire_monde, avant: list[str], dernier: list[str]
     return partie
 
 
-def _decider(partie, phrase: str, **cases):
-    return PF.decider_apres_la_fiche(partie.e.fiche_de_l_appel, partie.e.retours[-1], {"a_dire": phrase, **cases})
+def _decider(partie, phrase: str, retour=None, **cases):
+    """Le tour réel : si la question vient de naître, le premier passage la donne à Gemma (``question_nouvelle``) et Gemma redit sa phrase ; c'est ce second jet qui est jugé."""
+    retour = retour or partie.e.retours[-1]
+    d = PF.decider_apres_la_fiche(partie.e.fiche_de_l_appel, retour, {"a_dire": phrase, **cases})
+    if d.mode == PAROLE.SECOND_PASSAGE and d.motif == "question_nouvelle":
+        d = PF.decider_apres_la_fiche(partie.e.fiche_de_l_appel, retour, {"a_dire": phrase, **cases})
+    return d
+
+
+def _second_jet(partie, phrase: str):
+    """Le tour réel d'un retour qui porte un fait à dire (fait bloquant) : le premier passage rend la main à Gemma (``decider_apres_la_fiche``), puis sa phrase est jugée par le vérificateur de la fiche
+    (``VerificateurDeLaFiche.controler``) : dite telle quelle ou remise juste (aucune retenue), sinon retenue (second passage)."""
+    from types import SimpleNamespace
+
+    from api.services.workflow.verite_des_actions import Retenue  # noqa: F401
+
+    premier = PF.decider_apres_la_fiche(partie.e.fiche_de_l_appel, partie.e.retours[-1], {})
+    assert premier.mode == PAROLE.SECOND_PASSAGE, premier
+    r = PF.VerificateurDeLaFiche(SimpleNamespace(_gathered_context=partie.e.fiche_de_l_appel)).controler(phrase)
+    if r is None:
+        return PAROLE.Decision(PAROLE.A_DIRE_SEUL, a_dire=phrase, motif="dite")
+    if r.raison in (PAROLE.SUFFIXE, PAROLE.CHIFFRE_CORRIGE) and r.a_dire:
+        return PAROLE.Decision(PAROLE.A_DIRE_SEUL, a_dire=r.a_dire, motif=r.raison)
+    return PAROLE.Decision(PAROLE.SECOND_PASSAGE, motif=r.raison)
 
 
 def _prix_unitaires(x):
@@ -73,7 +95,10 @@ async def test_u4_total_juste_et_deux_prix_justes_intacts(monkeypatch, faire_mon
     prix = [montant_en_lettres(margherita), montant_en_lettres(rel["total"] - margherita)]  # deux lignes, deux prix justes
     for phrase in (f"Ça fait {total}, c'est bon pour vous ?",
                    f"Une pizza à {prix[0]} et une à {prix[1]}, soit {total}, c'est bon pour vous ?"):
-        d = _decider(partie, phrase)
+        partie = await _partie(monkeypatch, faire_monde, *RELECTURE)  # un tour, une phrase : une partie neuve par phrase
+        la_fiche = partie.e.retours[-1]
+        await partie.e.lecture(sujet="panier")  # Gemma lit le panier pour dire les prix des lignes : le retour de la lecture les admet (geste 1.6)
+        d = _decider(partie, phrase, la_fiche)
         assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, phrase), (phrase, d)
 
 
@@ -121,12 +146,12 @@ async def test_u11_numero_affiche_juste_passe_faux_remplace_jamais_journalise(mo
     assert numero, "numéro de l'appel introuvable dans l'essai"
     en_lettres = numero_en_lettres(numero)
     juste = f"Je note le {en_lettres}, c'est bien ça ?"
-    d = _decider(partie, juste)
+    d = _second_jet(partie, juste)
     assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, juste), d
     paires = en_lettres.split(", ")
     paires[-1] = "quatre-vingt-dix-neuf" if paires[-1] != "quatre-vingt-dix-neuf" else "onze"
     with caplog.at_level(logging.DEBUG):
-        d = _decider(partie, f"Je note le {', '.join(paires)}, c'est bien ça ?")
+        d = _second_jet(partie, f"Je note le {', '.join(paires)}, c'est bien ça ?")
     assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, juste), d
     assert numero[-4:] not in caplog.text and en_lettres not in caplog.text, "le numéro corrigé est journalisé"
 
