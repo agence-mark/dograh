@@ -10,7 +10,10 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
-_SEPARATEURS = re.compile(r"\s*(?:,|;|\bet\b|\bpuis\b|\bplus\b|\bainsi que\b)\s*", re.IGNORECASE)
+# Lot E (E10) : « plus » après un verbe de commande ou une négation (« je veux plus de margherita », « je n'en prends plus ») est une
+# négation, pas un « et » : il ne coupe pas, et la lecture du contexte l'étiquette ``ANNULE``. « une regina plus une calzone » coupe toujours.
+_PLUS_QUI_AJOUTE = r"(?<!veux )(?<!veut )(?<!voulez )(?<!prends )(?<!prend )(?<!prenez )(?<!mets )(?<!mettez )(?<!ne )(?<!pas )\bplus\b"
+_SEPARATEURS = re.compile(r"\s*(?:,|;|\bet\b|\bpuis\b|" + _PLUS_QUI_AJOUTE + r"|\bainsi que\b)\s*", re.IGNORECASE)
 _UNITES = r"(?:cl|centilitres?|ml|l|litres?|g|grammes?|kg|cm|euros?|€)(?![a-zà-ÿ])"
 # Les petits nombres dits en lettres en tête de morceau : ``text_to_num`` laisse « deux » seul en lettres, on les lit ici.
 _MOTS = {
