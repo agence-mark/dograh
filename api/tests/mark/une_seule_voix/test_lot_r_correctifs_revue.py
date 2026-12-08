@@ -202,3 +202,52 @@ def test_r4_un_chiffre_faux_sans_valeur_exigee_de_son_genre_n_est_plus_remplace_
     phrase = "Ça fait vingt euros, pour vingt heures."
     assert remplacer_les_chiffres(phrase, (), (), {"total": 2380}, {"heure": "vingt heures"}) == phrase  # D-11 le remplaçait par le montant du moteur
     assert remplacer_les_chiffres("Ça fait vingt euros, c'est bon ?", (), (), {"total": 2380}, None) == "Ça fait vingt euros, c'est bon ?"
+
+
+# --------------------------------------------------------------------------- R5 et R6 : un « non » isolé corrige ; une négation sans rapport ne perd ni le jour ni l'heure
+
+def _jour_et_heure(phrase):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from api.db.bases_clients.dates_futures import resoudre_l_heure, resoudre_une_date
+
+    d = resoudre_une_date(phrase, datetime(2026, 12, 8, 15, 0, tzinfo=ZoneInfo("Europe/Paris")))
+    h = resoudre_l_heure(phrase)
+    return (d.statut, [x.strftime("%a%d") for x in d.candidats]), (h.statut, [x.strftime("%H:%M") for x in h.candidats])
+
+
+def test_r5_un_non_isole_entre_deux_heures_corrige_et_garde_la_seconde():
+    assert _jour_et_heure("20h, non, 21h")[1] == ("RETENU", ["21:00"])
+    assert _jour_et_heure("20h non 21h")[1] == ("RETENU", ["21:00"])  # le cas sans virgule reste juste
+    assert _jour_et_heure("samedi, non, dimanche")[0] == ("RETENU", ["Sun13"])
+
+
+def test_r5_un_non_isole_qui_ne_corrige_rien_n_efface_rien():
+    assert _jour_et_heure("samedi 20h, non, merci")[0] == ("RETENU", ["Sat12"])
+    assert _jour_et_heure("samedi 20h, non, merci")[1] == ("RETENU", ["20:00"])
+
+
+CAS_NEGATION_SANS_RAPPORT = (
+    ("aucun souci samedi 20h", "Sat12", "20:00"),
+    ("jamais avant 21h", None, "21:00"),
+    ("sauf erreur samedi 20h", "Sat12", "20:00"),
+    ("samedi 20h, ah non 20h30", "Sat12", "20:30"),
+    ("samedi 20h, non pardon 20h30", "Sat12", "20:30"),
+    ("samedi à 20h si c'est pas complet", "Sat12", "20:00"),
+    ("samedi 20h non pardon dimanche", "Sun13", "20:00"),
+)
+
+
+@pytest.mark.parametrize("phrase,jour,heure", CAS_NEGATION_SANS_RAPPORT)
+def test_r6_une_negation_sans_rapport_ne_perd_ni_le_jour_ni_l_heure(phrase, jour, heure):
+    (_, jours), (_, heures) = _jour_et_heure(phrase)
+    assert jours == ([jour] if jour else []), (phrase, jours)
+    assert heures == [heure], (phrase, heures)
+
+
+def test_r6_une_vraie_negation_ou_correction_du_meme_genre_reste_lue():
+    assert _jour_et_heure("pas samedi mais dimanche")[0] == ("RETENU", ["Sun13"])
+    assert _jour_et_heure("pas 20h, 21h")[1] == ("RETENU", ["21:00"])
+    assert _jour_et_heure("samedi, non pardon dimanche")[0] == ("RETENU", ["Sun13"])
+

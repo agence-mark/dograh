@@ -207,25 +207,50 @@ def _mentions_de_dates(t: str, aujourd_hui: date) -> tuple[list[tuple[date, ...]
     return trouvees, contradiction
 
 
-def ce_qui_compte(texte: str) -> str:
+def _mentionne(texte: str, genre: str | None) -> bool:
+    """La proposition dit-elle un jour (``genre`` « jour ») ou une heure (« heure ») ? Sans genre : toujours. Détection seule, sur une date de repère."""
+    if genre is None:
+        return True
+    if genre == "heure":
+        return _l_heure_dite(texte).statut != INTROUVABLE
+    t = normaliser(_en_chiffres(texte))
+    repere = date(2000, 1, 3)
+    return bool(_mentions_relatives(t, repere)[0] or _mentions_de_la_semaine(t, repere)[0] or _mentions_de_dates(t, repere)[0])
+
+
+def ce_qui_compte(texte: str, genre: str | None = None) -> str:
     """Lot E (E2) : le texte d'un jour ou d'une heure, sans ce que la personne a nié, ou corrigé (ConText, puis la réparation de la parole).
     « pas 20h, 21h » → « 21h » ; « 20h non pardon 21h » → « 21h » ; « samedi, non pardon dimanche » → « dimanche » ; « pas ce samedi, l'autre » → « l'autre »
     (rien de sûr) ; « pas avant 20h » garde « 20h » (faux ami). Une question garde son jour (« vous êtes ouverts samedi ? » : samedi). Une proposition ouverte par une correction remplace la précédente si elle était gardée."""
+    # Lot R (points 5 et 6) : ``genre`` (« jour » ou « heure ») dit ce que l'appelant cherche ; une correction ne remplace que ce qui est du MÊME genre
+    # (« samedi 20h, ah non 20h30 » corrige l'heure, le jour reste samedi) ; un « non » isolé entre deux valeurs (« 20h, non, 21h ») est une correction ;
+    # une négation ne porte que sur ce qui la SUIT (ConText) : « samedi à 20h si c'est pas complet » garde samedi 20h.
     from api.services import contexte_de_la_parole as C
 
     gardees: list[tuple[int, str]] = []
+    non_isole = False
     for i, (a, b) in enumerate(C.propositions(texte or "")):
         p = (texte or "")[a:b]
+        if C._plat(p).strip(" ,;.!") == "non" and gardees and gardees[-1][0] == i - 1:
+            non_isole = True
+            continue
         ouverte = C.ouvre_par_une_correction(p)
+        if ouverte is None and non_isole:
+            ouverte = p
+        voisine = bool(gardees) and (non_isole or gardees[-1][0] == i - 1)
+        non_isole = False
         if ouverte is not None:
-            if gardees and gardees[-1][0] == i - 1:
+            if voisine and _mentionne(ouverte, genre):
                 gardees.pop()
             p = ouverte
         corrige, reparation = C.apres_la_correction(p)
         if corrige:
-            p = reparation
-        aplati = C._FAUX_AMIS.sub(" ", C._plat(p))
-        if not p.strip(" ,;.") or C._NEGATION.search(aplati):
+            p = reparation if _mentionne(reparation, genre) else corrige + " , " + reparation
+        sans_faux_amis = C._FAUX_AMIS.sub(lambda m: " " * len(m.group(0)), C._plat(p))
+        n = C._NEGATION.search(sans_faux_amis)
+        if n:
+            p = p[: n.start()]
+        if not p.strip(" ,;."):
             continue
         gardees.append((i, p.strip(" ,;.")))
     return " , ".join(p for _, p in gardees)
@@ -236,7 +261,7 @@ def resoudre_une_date(texte: str, maintenant: datetime) -> Resolution:
     if maintenant.tzinfo is None:
         raise ValueError("L'instant doit être aware.")
     aujourd_hui = maintenant.date()
-    t = normaliser(_en_chiffres(ce_qui_compte(texte)))
+    t = normaliser(_en_chiffres(ce_qui_compte(texte, "jour")))
     if not t:
         return Resolution(INTROUVABLE)
     trouvees, t = _mentions_relatives(t, aujourd_hui)
@@ -294,7 +319,7 @@ def resoudre_l_heure(texte: str) -> HeureResolue:
 
     if _HORODATAGE.search(texte or ""):
         return _l_heure_dite(texte)
-    utile = ce_qui_compte(texte)
+    utile = ce_qui_compte(texte, "heure")
     branches = C.alternatives(utile)
     if len(branches) > 1:
         heures = sorted({h for b in branches for h in _l_heure_dite(b).candidats})
