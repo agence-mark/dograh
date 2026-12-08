@@ -276,3 +276,77 @@ async def test_r4_le_prenom_n_est_jamais_efface_de_la_phrase(monkeypatch, faire_
     phrase = f"Merci Léa, c'est noté, ce sera prêt vers {quand}."
     d = _second_jet(partie, phrase)
     assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, phrase), d
+
+
+# --------------------------------------------------------------------------- U12 (suite) : la panne = le modèle muet deux fois, jamais une phrase retenue (case * × modèle muet)
+
+def _un_service_arme():
+    """Le geste du moteur (``poser_la_reponse_perdue``) sur un service de conversation d'essai ; le journal de l'appel est un faux qui garde les évènements."""
+    from types import SimpleNamespace
+
+    from api.services.analyse_run.incidents_appel import ATTRIBUT_JOURNAL
+    from api.services.panne.garde_modele import poser_la_reponse_perdue
+
+    evenements: list[dict] = []
+
+    class Journal:
+        async def append(self, evenement):
+            evenements.append(evenement)
+
+    moteur, llm = SimpleNamespace(), SimpleNamespace()
+    setattr(moteur, ATTRIBUT_JOURNAL, Journal())
+    poser_la_reponse_perdue(moteur, None, llm)
+    return moteur, llm, evenements
+
+
+async def test_u12_modele_muet_deux_fois_phrase_reglee_et_un_incident_en_deux_requetes_au_plus():
+    import asyncio
+    from types import SimpleNamespace
+
+    from api.services.pipecat.reponse_avalee import FluxRepris, phrase_de_panne, phrase_de_repli_par_defaut
+
+    moteur, llm, evenements = _un_service_arme()
+    requetes = {"n": 1}  # la première : le flux muet
+
+    async def flux():
+        return
+        yield  # pragma: no cover
+
+    async def relancer():
+        requetes["n"] += 1
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=None, tool_calls=None), finish_reason="stop")], usage=None)
+
+    repris = FluxRepris(flux(), relancer, lambda: True, lambda: phrase_de_panne(llm))
+    dit = "".join(m.choices[0].delta.content or "" for m in [m async for m in repris])
+    await asyncio.gather(*getattr(moteur, "_mark_taches_de_panne", ()))
+    assert dit == phrase_de_repli_par_defaut(), dit
+    assert requetes["n"] <= 2, requetes
+    assert len(evenements) == 1, evenements
+    assert evenements[0]["type"] == "mark-panne" and evenements[0]["brique"] == "modele" and evenements[0]["raison"] == "aucune_reponse" and evenements[0]["decision"] == "phrase_reglee", evenements
+
+
+async def test_u12_une_affirmation_retenue_dit_la_phrase_reglee_sans_aucun_incident():
+    import asyncio
+
+    from api.services.pipecat.reponse_avalee import RepliqueVerifiee, phrase_de_repli, phrase_de_repli_par_defaut
+    from api.services.workflow.verite_des_actions import Retenue
+
+    moteur, llm, evenements = _un_service_arme()
+
+    async def flux():
+        yield _morceau_de_texte("Je lance la commande.")
+
+    async def relancer(_retenue):
+        raise AssertionError("aucune requête de plus : la retenue n'a ni consigne ni outil")
+
+    verifie = RepliqueVerifiee(flux(), lambda texte: Retenue("silence", "", ""), relancer, None, None, None, lambda: phrase_de_repli(llm))
+    dit = "".join(m.choices[0].delta.content or "" for m in [m async for m in verifie])
+    await asyncio.gather(*getattr(moteur, "_mark_taches_de_panne", ()))
+    assert dit == phrase_de_repli_par_defaut(), dit
+    assert evenements == [], evenements  # une phrase retenue n'est jamais une panne
+
+
+def _morceau_de_texte(texte):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=texte, tool_calls=None))], usage=None)
