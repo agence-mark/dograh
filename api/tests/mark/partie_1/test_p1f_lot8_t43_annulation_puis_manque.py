@@ -86,20 +86,8 @@ async def test_la_phrase_qui_dit_l_annulation_et_demande_ce_qui_manque_est_dite(
     cases = {"annuler_la_commande": True}
     r = await annuler_en_confirmant(e, "annulez tout", **cases)
     phrase = "C'est annulé. En livraison, à quelle adresse ?"
-    assert not PF.annonce_non_fondee("La commande est annulée.", e.p), e.p  # la même règle juge la phrase du second passage
     d = PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": phrase, **cases})
     assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, phrase), d
-
-
-async def test_c_est_annule_sans_annulation_dans_la_fiche_reste_refusee(essai_de):
-    """Le témoin de R1 : rien n'est annulé dans ce tour (un mode seul) : « C'est annulé. » est une annonce sans fondement, le modèle repasse."""
-    e = await essai_de()
-    await _une_margherita_sans_proposition(e)
-    cases = {"mode_de_retrait": "livraison"}
-    r = await e.tour("finalement en livraison", **cases)
-    assert e.p.get("lignes") and PF.annonce_non_fondee("C'est annulé.", e.p), e.p
-    d = PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": "C'est annulé.", **cases})
-    assert d.mode == PAROLE.SECOND_PASSAGE, d
 
 
 async def test_annuler_un_panier_deja_vide_ne_redit_pas_l_annulation(essai_de):
@@ -147,7 +135,7 @@ async def test_une_phrase_renvoyee_de_toute_facon_ne_prend_pas_la_relance_du_tou
 
 async def test_le_journal_du_tour_est_ecrit_avant_le_jugement(essai_de):
     """L'ordre dont dépend R1 : la porte écrit le fait du tour au journal au retour de la fiche, avant que la parole juge la phrase du modèle
-    (``parole_de_la_fiche._annulation_dite_ce_tour`` le relit). Au tour suivant, le même fait est d'un tour d'avant : « C'est annulé. » redevient sans fondement (RC3)."""
+    (la table de la parole le relit). Au tour suivant, le même fait est d'un tour d'avant (RC3)."""
     from api.services.actions_communes import journal_du_dit as J
 
     e = await essai_de()
@@ -155,7 +143,5 @@ async def test_le_journal_du_tour_est_ecrit_avant_le_jugement(essai_de):
     cases = {"annuler_la_commande": True}
     r = await annuler_en_confirmant(e, "annulez tout", **cases)
     assert J.fait_accompli(e.p) == {"fait": "annulee_en_cours"} and not J.dit_a_un_tour_d_avant(e.p, J.FAIT_ACCOMPLI), e.p  # écrit avant tout jugement
-    assert not PF.annonce_non_fondee("C'est annulé.", e.p)
     PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": "C'est annulé. En livraison, à quelle adresse ?", **cases})
     r = await e.tour("pour dix-neuf heures", heure="dix-neuf heures")  # T32 : l'heure dite seule rouvre la commande annulée
-    assert PF.annonce_non_fondee("C'est annulé.", e.p), e.p

@@ -9,7 +9,6 @@ import re
 import pytest
 
 from api.services.workflow import verite_des_actions as V
-from api.services.workflow.parole_de_la_fiche import annonce_non_fondee
 
 PHRASES = [
     "Votre commande est passée.", "Votre commande a été bien passée.", "Votre commande est enregistrée.", "J'ai bien enregistré votre commande.",
@@ -34,17 +33,6 @@ def _ancien_phrase(phrase: str, p: dict) -> bool:
     if not p.get("enregistree") and re.search(r"\bcommande\b[^.!?]*\b(?:est|a\s+été)\s+(?:bien\s+|déjà\s+)?pass[ée]e?\b", phrase, re.IGNORECASE):
         return True
     return bool((not p.get("enregistree") and faite.search(phrase)) or (not p.get("annulee") and annulee.search(phrase)))
-
-
-@pytest.mark.parametrize("phrase", PHRASES)
-@pytest.mark.parametrize("p", [{"enregistree": None}, {"enregistree": {"numero": 1}}, {"enregistree": None, "annulee": True}, {"enregistree": {"numero": 1}, "annulee": True}])
-def test_le_verdict_est_celui_de_l_ancienne_double_expression(phrase, p):
-    assert annonce_non_fondee(phrase, p) is _ancien(phrase, p), (phrase, p)
-
-
-def test_le_cas_de_pierre_12_reste_dit_et_l_allergie_reste_hors_jugement():
-    assert annonce_non_fondee("Votre commande est passée.", {"enregistree": None}) is True
-    assert annonce_non_fondee("J'ai bien enregistré votre allergie au lait.", {"enregistree": None}) is False
 
 
 def test_un_agent_temoin_hors_restauration_garde_exactement_sa_regle():

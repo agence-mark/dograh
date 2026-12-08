@@ -967,12 +967,15 @@ def rc3(partie: Partie, o: Observation) -> list[Faute]:
     return []
 
 
+FAITS_DE_L_ANNULATION = ("annulee", "annulee_en_cours")  # les faits accomplis de l'annulation (``porte.textes_du_code``), écrits ici à la main
+
+
 def _annule_la_commande_rouverte(o: Observation) -> bool:
     """T47 (Pierre, 28/11 : option A) : « On vide et on annule, pour 19 h. » puis « On vide et on annule. » : l'heure a rouvert la commande annulée (8b-2), la fiche l'annule de
     nouveau. Le fait de l'annulation redit répond à cette nouvelle demande, ce n'est pas une redite : la fiche annule (case exécutée), la commande n'était pas annulée avant elle
     (rouverte depuis la dernière annulation) et l'est après. Rien de rouvert, l'annulation redite reste une faute."""
     fait = ((o.textes or {}).get("fait_accompli") or {}).get("fait")
-    return (fait in PF.FAITS_DE_L_ANNULATION and "annuler_la_commande" in ((o.retour or {}).get("cases_executees") or [])
+    return (fait in FAITS_DE_L_ANNULATION and "annuler_la_commande" in ((o.retour or {}).get("cases_executees") or [])
             and phase_deduite_des_drapeaux(o.avant) != "annulee" and phase_deduite_des_drapeaux(o.apres) == "annulee")
 
 

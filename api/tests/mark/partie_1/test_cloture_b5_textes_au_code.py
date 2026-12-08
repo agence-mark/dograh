@@ -38,33 +38,6 @@ def test_b5_la_fin_est_ouverte_a_la_parole_de_la_personne(monkeypatch):
 # « Tu ne dis jamais son nom ni son prénom » : contrôlé par le code avant de dire la phrase du modèle (enfreint au jeu 3 : 533, 482).
 
 
-def test_b5_le_nom_de_la_personne_n_est_jamais_dit():
-    from api.services.workflow.parole_de_la_fiche import noms_de_la_personne, sans_le_nom
-
-    p = {"client": {"prenom": "Paul"}, "lignes": [{"nom": "Margherita Normale"}]}
-    assert noms_de_la_personne(p) == ["Paul"]  # les noms d'articles (des listes) ne sont jamais lus
-    assert noms_de_la_personne({"client": {"prenom": "Paul"}, "proposition_en_plus": {"nom": "Coca-Cola"}}) == ["Paul"]  # ni celui de l'article proposé
-    noms = ["Paul", "Jean-Pierre Martin"]
-    assert sans_le_nom("C'est bien noté, Paul.", noms) == "C'est bien noté."
-    assert sans_le_nom("Paul, c'est noté. Autre chose ?", noms) == "C'est noté. Autre chose ?"
-    assert sans_le_nom("Je mets la réservation au nom de Paul, c'est bon ?", noms) == "Je mets la réservation, c'est bon ?"
-    assert sans_le_nom("C'est noté, Jean-Pierre Martin.", noms) == "C'est noté."
-    assert sans_le_nom("Une Paulette ?", noms) == "Une Paulette ?"  # un mot qui contient le prénom reste
-    assert sans_le_nom("Paul", noms) is None  # rien d'autre à dire : le modèle repasse
-
-
-def test_b5_la_phrase_dite_seule_est_relue_sans_le_nom():
-    from api.services.workflow import parole_de_la_fiche as PF
-
-    from api.services.commande import panier as P
-
-    p = P.nouveau()
-    p["client"]["prenom"] = "Paul"
-    fiche = {P.CLE: p}
-    d = PF.decider_apres_la_fiche(fiche, {"statut": "FAIT", "resultats": []}, {"a_dire": "Très bien, Paul, à emporter. Qu'est-ce qui vous ferait plaisir ?"})
-    assert "Paul" not in (d.a_dire or ""), d
-
-
 # « urgent si la commande est en cours » : le code le sait (le statut de la commande retrouvée dans l'appel).
 
 

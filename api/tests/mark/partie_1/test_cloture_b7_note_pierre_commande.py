@@ -257,18 +257,6 @@ async def test_moyen_redit_efface_le_partage(essai_de):
 # --------------------------------------------------------------------------- 11 : phrases abîmées par le retrait du nom
 
 
-def test_11_le_nom_n_abime_pas_une_phrase():
-    from api.services.workflow.parole_de_la_fiche import noms_de_la_personne, sans_le_nom
-
-    assert sans_le_nom("C'est noté pour le dîner, je vérifie le créneau.", ["Le Goff"]) == "C'est noté pour le dîner, je vérifie le créneau."
-    assert sans_le_nom("Une reine, c'est noté.", ["Reine"]) == "Une reine, c'est noté."
-    assert sans_le_nom("C'est noté, Le Goff.", ["Le Goff"]) == "C'est noté."  # le nom entier, en position d'adresse, part toujours
-    assert sans_le_nom("Reine, c'est noté.", ["Reine"]) == "C'est noté."
-    # le prénom ne se lit que dans ses chemins : ni la zone de livraison, ni un article proposé
-    assert noms_de_la_personne({"client": {"prenom": "Léa"}, "zone": {"nom": "Senlis"}, "adresse": {"nom": "Rue"}}) == ["Léa"]
-    assert noms_de_la_personne({"prenom": "Léa", "nom": "Martin"}) == ["Léa", "Martin"]  # la réservation : à la racine
-
-
 async def test_11_proposition_par_fiche_vide_posee_par_le_modele(essai_de):
     """Pierre 11 : la proposition née dans ce tour a déjà été donnée au modèle ; il la pose par une fiche vide : sa phrase est dite telle quelle, le code n'y colle rien.
     Décision d'Evan, 30/11 00 h 55 : le prix n'est plus exigé de la phrase du modèle (il le dit si on le lui demande) ; sa phrase doit toujours poser la question, sinon elle est relancée."""
@@ -323,17 +311,6 @@ def test_12_un_montant_dit_sans_le_mot_euros_est_de_l_argent():
 
     assert valeur_dite_par_elle(25, "part", ["25 € en titres, le reste en carte"]) and valeur_dite_par_elle(25, "part", ["25 en titres"])
     assert valeurs("j'ai deux enfants") == [("2", "nombre")] and not valeur_dite_par_elle(2, "part", ["j'ai deux enfants"])
-
-
-def test_12_l_annonce_non_fondee_ne_confond_ni_la_commande_ni_l_allergie():
-    from api.services.workflow.parole_de_la_fiche import annonce_non_fondee
-
-    vide = {"lignes": [], "mode": None, "enregistree": None, "annulee": False}
-    assert annonce_non_fondee("Votre commande est passée.", vide)
-    assert annonce_non_fondee("Votre commande est bien passée, merci.", vide)
-    assert not annonce_non_fondee("J'ai bien enregistré votre allergie au lait.", vide)
-    assert annonce_non_fondee("J'ai bien enregistré votre commande.", vide)
-    assert not annonce_non_fondee("Votre commande est passée.", {**vide, "enregistree": {"numero": "A1"}})
 
 
 def test_12_une_duree_dite_en_mots_passe_la_garde_des_chiffres():

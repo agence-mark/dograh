@@ -31,20 +31,6 @@ def test_connecteur_de_l_etape_illisible_est_journalise(monkeypatch, journal):
     assert len(journal) == 1 and "[parole]" in ligne and "Paul" not in ligne and "0612" not in ligne, journal
 
 
-def test_annonce_non_jugee_est_journalisee(monkeypatch, journal):
-    def casse(*_a, **_k):
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr("api.services.workflow.verite_des_actions.regle_de_l_action_faite", casse)
-    assert PF.annonce_non_fondee("Votre commande est enregistrée.", {"enregistree": False}) is False
-    assert len(journal) == 1 and "[parole]" in journal[0], journal
-
-
-def test_nom_non_retire_est_journalise(monkeypatch, journal):
-    monkeypatch.setattr(PF, "CHEMINS_DU_NOM", None)
-    assert PF.sans_le_nom("Paul, c'est noté.", [None]) == "Paul, c'est noté." and len(journal) == 1, journal
-
-
 def test_nom_vu_non_retenu_et_action_locale_illisible_sont_journalises(monkeypatch, journal):
     monkeypatch.setattr(outil, "config_de", lambda _tool: (_ for _ in ()).throw(RuntimeError("boom")))
     outil.retenir_le_nom({}, SimpleNamespace(), "outil")

@@ -70,10 +70,10 @@ async def _jusqu_a_la_relecture(e, parole: str, **cases) -> dict:
     return r
 
 
-def _total_suit(e, phrase: str, dit: str) -> None:
-    """La phrase du modèle part, puis la phrase réglée du total (le montant de la relecture), qui finit sur la question."""
-    reste = dit[len(phrase):] if dit.startswith(phrase) else ""
-    assert montant_en_lettres(e.p["relecture"]["total"]) in reste and reste.endswith("?"), dit
+def _total_suit(e, dit: str, attendu: str) -> None:
+    """Une seule voix : la phrase de Gemma dit elle-même le total de la relecture et finit sur la question ; le code ne dit rien après elle."""
+    assert dit == attendu and montant_en_lettres(e.p["relecture"]["total"]) in dit and dit.endswith("?"), dit
+    assert REGLEE not in dit, dit
 
 
 async def _oui_entendu(e) -> None:
@@ -89,9 +89,11 @@ async def test_remise_et_relecture_dans_le_meme_retour_le_total_suit_la_phrase(e
     r = await _jusqu_a_la_relecture(e, "c'est tout, et j'ai le code BIENVENUE", code_de_remise="BIENVENUE")
     assert r["faits"].get("remises_a_dire"), r["faits"]
     assert "remise" in str(r.get("a_faire")) and "relis" in str(r.get("a_faire")), r.get("a_faire")  # les deux consignes sont données ensemble
-    phrase = "C'est noté pour le code. Alors une margherita et une reine à emporter."
+    phrase = f"C'est noté pour le code. Alors une margherita et une reine à emporter, ça fait {montant_en_lettres(e.p['relecture']['total'])}, c'est bon ?"
     dit = await _voix(e, r, "C'est noté.", phrase)
-    _total_suit(e, phrase, dit)
+    _total_suit(e, dit, phrase)
+    faux = phrase.replace(montant_en_lettres(e.p["relecture"]["total"]), montant_en_lettres(e.p["relecture"]["total"] + 3))
+    assert await _voix(e, r, "C'est noté.", faux) == phrase  # un total faux est remplacé dans la phrase de Gemma, sans relance
     await _oui_entendu(e)
 
 
@@ -100,7 +102,8 @@ async def test_voisin_prix_au_poids_et_relecture_dans_le_meme_retour_le_total_su
     await e.tour("une pita", ajouter=[{"article": "pita", "quantite": 1}])
     r = await _jusqu_a_la_relecture(e, "et trois cents grammes de houmous, c'est tout", ajouter=[{"article": "houmous", "quantite": 1, "poids": "trois cents grammes"}])
     assert r["faits"].get("prix_au_poids"), r["faits"]
-    phrase = "Trois cents grammes de houmous, ça vous va ? Alors une pita et le houmous à emporter."  # décision d'Evan, 30/11 00 h 55 : le poids sans le prix, le total vient à la relecture
+    # décision d'Evan, 30/11 00 h 55 : le poids sans le prix, le total vient à la relecture
+    phrase = f"Trois cents grammes de houmous, ça vous va ? Alors une pita et le houmous à emporter, ça fait {montant_en_lettres(e.p['relecture']['total'])}, c'est bon ?"
     dit = await _voix(e, r, "C'est noté.", phrase)
-    _total_suit(e, phrase, dit)
+    _total_suit(e, dit, phrase)
     await _oui_entendu(e)
