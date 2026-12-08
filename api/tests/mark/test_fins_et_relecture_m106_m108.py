@@ -28,14 +28,11 @@ from unittest.mock import AsyncMock
 
 from api.services.actions_communes import parole as PAROLE
 from api.services.commande import moteur
-from api.services.commande.moteur import Reglages
-from api.services.commande.resultat import question_apres_enregistrement
 from api.services.mots_dits import numero_en_lettres
 from api.services.outils_mark.pour_la_voix import (
     noter_une_question_du_code,
     question_du_code_en_attente,
 )
-from api.services.phrases.catalogue import APRES_ENREGISTREMENT, MOTIFS
 from api.services.workflow.fiche_au_fil_de_leau import CLE_TOUR
 from api.services.workflow.fin_apres_question_du_code import (
     STATUT_REFUS,
@@ -57,52 +54,18 @@ QUESTION = "Puis-je faire autre chose pour vous ?"
 
 
 # --------------------------------------------------------------------------- #
-# M108 : la phrase du code réglable
+# M108 : la confirmation (une seule voix : le code ne dit plus « autre chose ? », Gemma le dit)
 # --------------------------------------------------------------------------- #
+# Supprimés : test_m108_le_motif_est_au_catalogue_et_se_regle, test_m108_la_question_reglee_ou_eteinte (le motif ``apres_enregistrement`` est retiré du catalogue, V1).
 
 
-def _regle(**plus):
-    return {"motif": APRES_ENREGISTREMENT, "portee": "agent", "variantes": ["Autre chose pour vous ?"], **plus}
-
-
-def test_m108_le_motif_est_au_catalogue_et_se_regle():
-    from api.schemas.phrases_du_code import ReglePhrase
-
-    motif = MOTIFS[APRES_ENREGISTREMENT]
-    assert motif.variantes_defaut == (QUESTION,) and motif.actif_par_defaut and motif.libelle_en and motif.quand_en
-    ReglePhrase.model_validate(_regle())
-    assert Reglages().question_apres_enregistrement == QUESTION
-    assert question_apres_enregistrement(None) == QUESTION
-    assert question_apres_enregistrement(SimpleNamespace(configurations={"phrases_regles": [_regle()]})) == "Autre chose pour vous ?"
-    assert question_apres_enregistrement(SimpleNamespace(configurations={"phrases_regles": [_regle(active=False, variantes=[])]})) is None
-
-
-async def test_m108_la_confirmation_de_la_commande_finit_par_la_question(commerce):
+async def test_m108_la_confirmation_de_la_commande_est_un_fait_sans_phrase_du_code(commerce):
     a = await Appel(commerce, vente_en_plus=False).pret()
     await a.jusqu_a_la_relecture()
     r = await a.confirmer()
-    # C6 n° 5 (décision d'Evan 25/11 9 h 30 ; P4) : le moteur rend le fait sans phrase (B9) ; la question M108 suit la phrase du modèle, posée par la porte
-    from api.services.commande.porte import textes_du_code
-
     assert r.statut == "ENREGISTREE" and r.suggestion == "" and r.faits["quand_dit"], r
-    assert textes_du_code({}, r, None, [], False, None, QUESTION)["suffixe"] == QUESTION
     deja = await a.confirmer()
     assert deja.statut == "DEJA_FAIT" and deja.suggestion == "", deja
-
-
-async def test_m108_la_question_reglee_ou_eteinte(commerce):
-    # C6 n° 5 (décision d'Evan 25/11 9 h 30) : la question réglée est dite par la porte après la phrase du modèle (``suffixe``) ; éteinte, rien ne suit
-    from api.services.commande.porte import textes_du_code
-
-    a = await Appel(commerce, vente_en_plus=False, question_apres_enregistrement="Autre chose pour vous ?").pret()
-    await a.jusqu_a_la_relecture()
-    r = await a.confirmer()
-    assert textes_du_code({}, r, None, [], False, None, a.regles.question_apres_enregistrement)["suffixe"] == "Autre chose pour vous ?"
-    b = await Appel(commerce, vente_en_plus=False, affiche="+33699999999", question_apres_enregistrement=None).pret(A("coca", 2))
-    await b.jusqu_a_la_relecture()
-    r = await b.confirmer()
-    assert r.statut == "ENREGISTREE" and "?" not in r.suggestion
-    assert textes_du_code({}, r, None, [], False, None, b.regles.question_apres_enregistrement)["suffixe"] == ""
 
 
 async def test_m108_la_confirmation_dite_par_le_code_rend_la_parole_et_note_la_question():
@@ -192,7 +155,7 @@ async def test_m106_une_vraie_correction_relit_toujours_ce_qui_change(commerce):
     r = await a.finaliser()
     # C6 n° 4 (décision d'Evan 25/11 9 h 30) : ce qui a changé est un fait que le modèle dit ; le code dira la phrase réglée du nouveau total
     assert r.manque == "relecture" and any(c["geste"] == "ajoutee" and "iramisu" in c["nom"] for c in r.faits["ce_qui_a_change"]), r
-    assert a.p["relecture"]["motif_du_total"] == "total_apres_correction"
+    assert a.p["relecture"]["motif_du_total"] == "relecture_d_ecart"  # une seule voix : valeur neutre, le code ne dit pas le total
     # lot 4 (M38, M39, D49) : le règlement vient après la relecture, un autre moyen ne la refait plus ; sens repris par partie_1/test_l04_cuisine.py::test_une_seule_relecture
 
 

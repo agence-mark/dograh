@@ -16,7 +16,7 @@ async def _relire(a):
 
 def _entendue(a) -> None:
     jeton = a.p["relecture"]["jeton"]
-    PAROLE.noter_le_total_dit(a.p, PAROLE.EtatDuTour(tour=1, total_a_dire={"jeton": jeton, "texte": "Cela fait un total."}), "Cela fait un total.")
+    PAROLE.noter_le_total_dit(a.p, PAROLE.EtatDuTour(tour=1, total_a_dire={"jeton": jeton, "texte": "", "exiges": {"total": "un total"}, "question": True}), "Cela fait un total ?")  # une seule voix : Gemma dit la valeur exigée et pose la question
 
 
 async def test_q_n21_une_correction_pas_entendue_puis_une_autre_se_relit_en_entier(kebab):

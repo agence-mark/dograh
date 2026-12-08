@@ -22,11 +22,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from api.schemas.phrases_du_code import ReglePhrase
-from api.services.commande.resultat import question_du_numero_affiche
 from api.services.mots_dits import numero_en_lettres
-from api.services.phrases.catalogue import MOTIFS, NUMERO_AFFICHE_GARDE
-from api.services.phrases.regles import resoudre
 from api.services.workflow import chiffres_sans_source as c
 from api.services.workflow.verite_des_actions import VerificateurDeReplique
 from api.tests.mark.test_base_client import base_essai, base_prete  # noqa: F401
@@ -35,7 +31,6 @@ from api.tests.mark.test_restauration_commande_finaliser import TEL, Appel
 from api.tests.mark.test_restauration_reservation import salle  # noqa: F401
 from api.tests.mark.test_verite_des_actions import Banc
 
-QUESTION = "Je note ce numéro de téléphone pour vous joindre en cas de problème, c'est bon ?"
 DIT_2569 = "zéro six, dix, vingt, trente, quarante"
 
 
@@ -119,22 +114,8 @@ def test_une_vraie_invention_reste_retenue():
 # --------------------------------------------------------------------------- #
 
 
-def _regle(**plus):
-    return {"motif": NUMERO_AFFICHE_GARDE, "portee": "agent", "variantes": ["Je garde ce numéro pour vous joindre, ça vous va ?"], **plus}
-
-
-def test_le_motif_est_au_catalogue_avec_son_texte_par_defaut_et_se_regle():
-    motif = MOTIFS[NUMERO_AFFICHE_GARDE]
-    assert motif.variantes_defaut == (QUESTION,) and motif.actif_par_defaut and motif.libelle_en
-    ReglePhrase.model_validate(_regle())  # la règle se pose comme les autres (``regler_phrases`` n'accepte que les motifs du catalogue)
-    assert question_du_numero_affiche(None) == QUESTION
-    assert question_du_numero_affiche(SimpleNamespace(configurations={"phrases_regles": [_regle()]})) == "Je garde ce numéro pour vous joindre, ça vous va ?"
-    assert question_du_numero_affiche(SimpleNamespace(configurations={"phrases_regles": [_regle(active=False, variantes=[])]})) is None
-    # l'endroit de l'appel (une règle d'étape résolue par le moteur) passe avant la configuration
-    etape = {"phrases_regles": [_regle(portee="etape", etape="Commande", variantes=["À l'étape : ce numéro vous va ?"])]}
-    resolue = resoudre(NUMERO_AFFICHE_GARDE, reglages_agent=etape, reglages_principal=etape, etape="Commande")
-    ctx = SimpleNamespace(configurations={"phrases_regles": [_regle()]}, phrase_du_code=lambda motif: resolue)
-    assert question_du_numero_affiche(ctx) == "À l'étape : ce numéro vous va ?"
+# Une seule voix : le motif « numero_affiche_garde » est retiré du catalogue (V1, T10) ; ses tests de réglage (catalogue, règle d'étape, règle éteinte) sont supprimés :
+# test_le_motif_est_au_catalogue_avec_son_texte_par_defaut_et_se_regle, test_f_la_phrase_reglee_remplace_le_texte_par_defaut, test_f_eteinte_la_question_du_numero_n_est_pas_posee.
 
 
 def test_l_outil_recoit_la_resolution_du_moteur():
@@ -147,7 +128,7 @@ def test_l_outil_recoit_la_resolution_du_moteur():
     trouve = outil._phrase_du_code(engine)
     action = connecteur("commande").actions[0]
     ctx = contexte_de(action, {}, {}, phrase_du_code=trouve)
-    assert ctx.phrase_du_code(NUMERO_AFFICHE_GARDE) == "résolue" and vue == [NUMERO_AFFICHE_GARDE]
+    assert ctx.phrase_du_code("un_motif") == "résolue" and vue == ["un_motif"]
     assert outil._phrase_du_code(SimpleNamespace()) is None and contexte_de(action, {}, {}).phrase_du_code is None
 
 
@@ -163,7 +144,7 @@ async def test_a_numero_affiche_une_seule_question_apres_le_reglement_qui_le_dit
 
     a = await Appel(commerce, vente_en_plus=False).pret()
     r = await a.jusqu_a_la_relecture()
-    assert r.suggestion == "" and a.p["relecture"]["motif_du_total"] == "total_relecture"  # C6 (décision d'Evan 25/11 9 h 30) : le modèle relit, le code dit le total et la question
+    assert r.suggestion == "" and a.p["relecture"]["motif_du_total"] == "relecture_entiere"  # une seule voix : le modèle relit et dit le total, le code ne dit rien (valeur neutre du motif)
     assert (await a.finaliser(confirmer=True, prenom="Alice")).manque == "paiement"
     r = await a.finaliser(moyen="carte", prenom="Alice")
     assert r.manque == "confirmer_numero" and r.suggestion == "", r.suggestion  # C6 n° 10 (décision d'Evan 25/11 9 h 30) : le modèle propose le numéro qui s'affiche, le code ne dit rien
@@ -184,7 +165,7 @@ async def test_b_numero_dicte_une_fois_relu_une_fois_par_le_code(commerce):
     await a.jusqu_a_la_relecture()
     assert (await a.finaliser(confirmer=True, prenom="Alice", moyen="carte")).manque == "telephone"
     r = await a.finaliser(telephone="0610203040", prenom="Alice", moyen="carte")
-    assert r.manque == "confirmer_numero_dicte" and r.suggestion == f"Je note le {DIT_2569}, c'est bon ?", r.suggestion
+    assert r.manque == "confirmer_numero_dicte" and r.suggestion == "" and r.faits["numero_dicte"] == DIT_2569, r  # une seule voix : le code ne dit rien, le fait porte le numéro en paires
     assert (await a.finaliser(confirmer=True, prenom="Alice", moyen="carte")).manque == "confirmer_numero_dicte"  # un « confirmer » ne vaut pas son « oui »
     moteur.repondre_au_numero_dicte(a.p, "accepte")
     assert (await a.finaliser(confirmer=True, prenom="Alice", moyen="carte")).statut == "ENREGISTREE"
@@ -196,7 +177,7 @@ async def test_c_numero_dicte_puis_corrige_seul_le_nouveau_est_relu_et_un_oui_ne
     await a.finaliser(confirmer=True, prenom="Alice", moyen="carte")
     await a.finaliser(telephone="0610203040", prenom="Alice", moyen="carte")
     r = await a.finaliser(telephone="0610203041", prenom="Alice", moyen="carte")
-    assert r.suggestion == f"Je note le {numero_en_lettres('+33610203041')}, c'est bon ?", r.suggestion
+    assert r.suggestion == "" and r.faits["numero_dicte"] == numero_en_lettres("+33610203041"), r
 
 
 async def test_d_numero_affiche_puis_un_autre_dit_relu_par_paires_sans_reposer_la_question(commerce):
@@ -207,31 +188,10 @@ async def test_d_numero_affiche_puis_un_autre_dit_relu_par_paires_sans_reposer_l
     assert r.manque == "confirmer_numero" and r.suggestion == ""  # C6 n° 10 (décision d'Evan 25/11 9 h 30) : le numéro qui s'affiche est proposé par le modèle
     r = await a.finaliser(telephone="zéro six, quatre-vingt-dix-huit, soixante-seize, cinquante-quatre, trente-deux", prenom="Alice", moyen="carte")
     dit = numero_en_lettres("+33698765432")
-    assert r.manque == "confirmer_numero_dicte" and r.suggestion == f"Je note le {dit}, c'est bon ?" and QUESTION not in r.suggestion, r.suggestion
+    assert r.manque == "confirmer_numero_dicte" and r.suggestion == "" and r.faits["numero_dicte"] == dit, r
 
 
 # test_e_second_numero_avec_le_numero_affiche_une_seule_question : supprimé au lot 4 (D49), rendu au lot 8 (PE-1, Q7-3 : la case est revenue) sur la porte : ``partie_1/test_p1f_lot8_pe_second_numero.py``
-
-
-async def test_f_la_phrase_reglee_remplace_le_texte_par_defaut(commerce):
-    reglee = question_du_numero_affiche(SimpleNamespace(configurations={"phrases_regles": [_regle()]}))
-    assert reglee == "Je garde ce numéro pour vous joindre, ça vous va ?"
-    a = await Appel(commerce, vente_en_plus=False).pret()
-    await a.jusqu_a_la_relecture()
-    await a.finaliser(confirmer=True, prenom="Alice")
-    r = await a.finaliser(moyen="carte", prenom="Alice")
-    assert r.manque == "confirmer_numero" and r.suggestion == ""  # C6 n° 10 (décision d'Evan 25/11 9 h 30) : le numéro qui s'affiche est proposé par le modèle ; le réglage ne vaut plus que pour la relecture de la réservation
-
-
-@pytest.mark.xfail(strict=True, reason="À trancher (a-trancher.md, nettoyeur passage 2) : la règle de phrase du numéro éteinte ne supprime plus la question (``moteur.py`` retombe sur « Je note le numéro qui s'affiche, c'est bon ? »)")
-async def test_f_eteinte_la_question_du_numero_n_est_pas_posee(commerce):
-    eteinte = question_du_numero_affiche(SimpleNamespace(configurations={"phrases_regles": [_regle(active=False, variantes=[])]}))
-    assert eteinte is None
-    b = await Appel(commerce, vente_en_plus=False).pret()
-    await b.jusqu_a_la_relecture()
-    await b.finaliser(confirmer=True, prenom="Alice")
-    r = await b.finaliser(moyen="carte", prenom="Alice")
-    assert r.manque != "confirmer_numero" and QUESTION not in r.suggestion
 
 
 # --------------------------------------------------------------------------- #
@@ -245,22 +205,16 @@ async def test_reservation_numero_affiche_une_question_et_dicte_relu_une_fois(sa
 
     base = {"jour": "samedi", "heure": "20h", "personnes": 2, "prenom": "Alice"}
     a = AppelResa(salle)
-    from types import SimpleNamespace
 
-    from api.services.phrases.catalogue import MOTIFS, NUMERO_DICTE_RELU
-    from api.services.reservation.porte import question_du_code
-
-    # C6 n° 8 (décision d'Evan 25/11 9 h 30 ; Q2 = A) : la relecture est dite par le modèle ; la porte dit après elle la question réglée du numéro, seule question, à la fin
-    ctx = SimpleNamespace()
+    # une seule voix : la porte ne dit plus aucune question ; la relecture et le numéro (qui s'affiche ou dicté) sont dits par Gemma d'après les faits
     r = await a.reserver(**base)
-    assert r.manque == "relecture" and not r.suggestion and question_du_code(ctx, r) == QUESTION, r
+    assert r.manque == "relecture" and not r.suggestion, r
     assert r.faits["numero_affiche_dit"] == numero_en_lettres(TEL_RESA)
     r = await a.reserver(telephone="0698765432")  # « non, plutôt le 06… »
-    relu = MOTIFS[NUMERO_DICTE_RELU].variantes_defaut[0].replace("{numero}", numero_en_lettres("+33698765432"))
-    assert question_du_code(ctx, r) == relu and QUESTION not in relu, r
+    assert not r.suggestion and r.faits["numero_retenu_dit"] == numero_en_lettres("+33698765432"), r
     assert "numero_affiche_dit" not in r.faits
     assert (await a.reserver(confirmer=True)).statut == "ENREGISTREE"
 
     d = AppelResa(salle, affiche=None)
     r = await d.reserver(**base, telephone="0610203040")
-    assert question_du_code(ctx, r).count(DIT_2569) == 1 and r.faits["numero_retenu_dit"] == DIT_2569, r
+    assert not r.suggestion and r.faits["numero_retenu_dit"] == DIT_2569, r

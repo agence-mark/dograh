@@ -19,7 +19,6 @@ from api.services.commande import etape as ETAPE
 from api.services.commande import porte as PORTE
 from api.services.commande import registre as RQ
 from api.services.mots_dits import montant_en_lettres
-from api.services.phrases.catalogue import MOTIFS, NUMERO_DE_COMMANDE_CHANGE, TOTAL_APRES_CORRECTION
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
 from api.tests.mark.partie_1 import combinaisons as C
 
@@ -44,11 +43,6 @@ def _faits(retour: dict) -> dict:
 
 def _textes(e) -> dict:
     return e.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}
-
-
-def _phrases_du_total(total: int) -> list[str]:
-    dit = montant_en_lettres(int(total))
-    return [v.replace("{total}", dit) for v in MOTIFS[TOTAL_APRES_CORRECTION].variantes_defaut]
 
 
 async def _enregistree(essai_de, **reglement):
@@ -180,9 +174,8 @@ async def test_f6_temoin_au_non_le_numero_qui_revient_sans_question_avant_lui(es
     r = await e2.tour("Non.", reponse={"question_id": q["id"], "sens": "refuse"})
     a_faire = str(r.get("a_faire") or "")
     assert RESTE_COMME_AVANT in a_faire and "demande-lui" not in a_faire, a_faire
-    phrase = MOTIFS[NUMERO_DE_COMMANDE_CHANGE].variantes_defaut[0].replace("{numero}", f"E{court}")
-    suffixe = str(_textes(e2).get("suffixe") or "")
-    assert suffixe.strip() == phrase.strip() and not PAROLE.pose_une_question(suffixe), suffixe
+    # une seule voix : le code ne dit plus le numéro de la commande d'avant ; la consigne du livreur le donne à Gemma
+    assert not _textes(e2).get("suffixe") and _textes(e2).get("a_faire_du_numero") == PORTE.A_DU_NUMERO_DE_COMMANDE_CHANGE, _textes(e2)
 
 
 async def test_f7_question_reposee_exige_l_heure(essai_de):
@@ -223,7 +216,7 @@ async def test_f8_non_et_le_meme_changement_le_total_est_dit(essai_de):
     q = _question_du_changement(e.p)
     await e.tour("Non, enfin si, mettez-en deux.", reponse={"question_id": q["id"], "sens": "refuse"}, changer_quantite=[{"ligne": n, "quantite": 2}])
     assert _question_du_changement(e.p).get("id"), _question(e.p)
-    assert _textes(e).get("suffixe") in _phrases_du_total(e.p["enregistree"]["total"]), _textes(e)
+    assert not _textes(e).get("suffixe") and (_textes(e).get("chiffres_exiges") or {}).get("montant") == montant_en_lettres(int(e.p["enregistree"]["total"])), _textes(e)  # une seule voix : le total est exigé de Gemma, le code ne le dit pas
 
 
 async def _a_faire_de_la_fusion(faire_monde, monkeypatch, codes):
@@ -315,12 +308,11 @@ async def test_f15_un_oui_au_numero_dicte_ne_vaut_que_pour_sa_relecture_entendue
     await e.tour("non, zéro six douze trente-quatre cinquante-six soixante-dix-neuf", reponse={"question_id": q["id"], "sens": "refuse"}, telephone="0612345679")
     q = _question(e.p)
     assert q.get("type") == RQ.TYPE_DU_NUMERO_DICTE, (q, e.retours[-1])
-    relecture = q["texte"]
     e.voix = True  # ce qui part à la voix à partir de ce tour (la relecture redite) : le « oui » suivant vaut ; celui de ce tour répond à une relecture jamais entendue
     r = await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
     tel = (e.p.get("client") or {}).get("telephone")
     assert tel and e.p.get("numero_dicte_accepte") != tel and not e.p.get("enregistree"), (e.p.get("numero_dicte_accepte"), r)
-    assert _question(e.p).get("type") == RQ.TYPE_DU_NUMERO_DICTE and _textes(e).get("suffixe") == relecture, (_question(e.p), _textes(e))
+    assert _question(e.p).get("type") == RQ.TYPE_DU_NUMERO_DICTE and not _textes(e).get("suffixe") and (_textes(e).get("chiffres_exiges") or {}).get("telephone"), (_question(e.p), _textes(e))  # une seule voix : le numéro redonné est exigé de Gemma
     await e.tour("oui", reponse={"question_id": _question(e.p)["id"], "sens": "accepte"})
     assert e.p.get("numero_dicte_accepte") == tel, e.retours[-1]
 
