@@ -253,3 +253,26 @@ async def test_u4_heure_en_lettres_egale_a_l_exigee_n_est_ni_retenue_ni_remplace
     phrase = f"Est-ce que {quand} vous convient ?"
     d = _decider(partie, phrase)
     assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, phrase), d
+
+
+# --------------------------------------------------------------------------- Règle 4 du registre : l'allergie et la donnée personnelle des tests retirés restent protégées, par un test vivant
+
+async def test_r4_l_allergie_dite_n_est_jamais_retenue_ni_reecrite(monkeypatch, faire_monde):
+    """Remplace ``test_12_l_annonce_non_fondee_ne_confond_ni_la_commande_ni_l_allergie`` et ``test_le_cas_de_pierre_12_reste_dit_et_l_allergie_reste_hors_jugement`` (filtre retiré, T6).
+    Sans commande enregistrée, « J'ai bien enregistré votre allergie au lait. » est dite telle quelle (aucune retenue, aucune réécriture) et la case allergie de la fiche reste « lait »."""
+    partie = await _partie(monkeypatch, faire_monde, *RELECTURE)
+    partie.e.p["allergie"] = "lait"
+    assert not partie.e.p.get("enregistree")
+    phrase = "J'ai bien enregistré votre allergie au lait."
+    d = _second_jet(partie, phrase)
+    assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, phrase), d
+    assert partie.e.p.get("allergie") == "lait", partie.e.p.get("allergie")
+
+
+async def test_r4_le_prenom_n_est_jamais_efface_de_la_phrase(monkeypatch, faire_monde):
+    """Remplace ``test_b5_le_nom_de_la_personne_n_est_jamais_dit`` et ``test_b5_la_phrase_dite_seule_est_relue_sans_le_nom`` (effacement du prénom retiré, T7) : la donnée personnelle reste dans la phrase de Gemma, mot pour mot."""
+    partie = await _partie(monkeypatch, faire_monde, *ENREGISTREMENT)
+    quand = (partie.e.p.get("enregistree") or {}).get("quand_dit")
+    phrase = f"Merci Léa, c'est noté, ce sera prêt vers {quand}."
+    d = _second_jet(partie, phrase)
+    assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, phrase), d
