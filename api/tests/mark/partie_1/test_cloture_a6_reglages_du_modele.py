@@ -19,7 +19,7 @@ def test_le_gabarit_porte_l_effort_et_une_seule_temperature():
     g = G.charger()
     surcharge = g.reglages["agent"]["model_overrides"]
     assert surcharge == {"llm": LLM}, surcharge
-    assert g.reglages["modele"]["greffier_llm"]["temperature"] == LLM["temperature"], "une seule température : celle du greffier et celle de l'agent"
+    assert "greffier_llm" not in g.reglages["modele"], "une seule voix (1t.6) : plus de second modèle, donc une seule température, celle de l'agent"
     assert not {"api_key", "provider", "base_url", "model"} & set(surcharge["llm"]), "jamais une clé ni un fournisseur dans le gabarit"
 
 

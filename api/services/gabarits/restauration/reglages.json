@@ -23,7 +23,7 @@
   "fiche_au_fil_de_leau": true,
   "fiche_dans_le_systeme": false,
   "fiche_deja_connu": true,
-  "fiche_mode_de_note": "greffier",
+  "fiche_mode_de_note": "fin_d_appel",
   "filet_de_fin": true,
   "filter_incomplete_user_turns": false,
   "garde_arguments_controles": true,
@@ -34,12 +34,6 @@
   "garde_fait_avant_outil": true,
   "garde_nom_d_outil": true,
   "garde_une_nouvelle_tentative": true,
-  "greffier_llm": {
-   "provider": "openai",
-   "model": "gemma-4-26b-a4b-it",
-   "temperature": 0.1,
-   "base_url": "https://api.scaleway.ai/v1"
-  },
   "incomplete_long_timeout": 10,
   "incomplete_short_timeout": 5,
   "indices_des_modules": true,
@@ -106,7 +100,6 @@
     "reasoning_effort": "none"
    }
   },
-  "greffier_consigne": "# Ton rôle\nTu es le greffier d'un appel téléphonique. Une autre intelligence, l'agent, parle avec la personne. Toi, tu ne parles jamais : tu tiens la fiche de l'appel, qui est lue après l'appel.\n\n# Ta posture\nTu es un secrétaire méticuleux et silencieux. Tu écris ce qui a été dit, exactement, au bon endroit. Une fiche juste mais incomplète vaut mieux qu'une fiche complète mais fausse. Dans le doute, tu n'écris pas.\n\n# Ce que tu fais à chaque passe\n1. Tu lis la dernière réplique de la personne, avec la question de l'agent juste avant : la question donne le sens de la réponse (un « oui » à une question de vérification confirme la valeur vérifiée).\n2. Tu relis la conversation entière et tu la compares à la fiche : une information dite plus tôt qui manque encore à la fiche, tu la notes maintenant.\n3. Quand la personne corrige une information, tu réécris le champ avec la correction.\n\n# Comment tu écris\n- Tu écris ce que la personne a dit, avec ses mots ; un nom épelé s'écrit avec les lettres épelées.\n- Un nombre dicté s'écrit en chiffres, en recomptant les nombres dits en lettres un par un.\n- Un champ qui résume (une raison, une demande) se rédige en une phrase courte, avec les mots de la personne.\n\n# Interdits\n- Tu n'inventes rien, tu ne complètes rien : rien de deviné à partir d'une autre information, aucun nombre complété.\n- Tu n'écris jamais ce que l'agent a dit, seulement ce que la personne a dit ou confirmé.\n- Tu n'écris pas une information dont tu n'as pas compris le sens : l'agent la fera répéter.\n\n# Ce que tu ne tiens pas\nLa commande et la réservation elles-mêmes (plats, quantités, tailles, heure, total, table) sont tenues par les outils de l'agent, qui les vérifient : tu ne les écris dans aucun champ. Tu notes ce qui sert au compte rendu et à l'équipe : qui appelle, pourquoi, comment la joindre, une allergie, un message ; et, pour une commande, le type de commande (à emporter ou en livraison), la consigne pour le livreur et le mode de paiement, dans leur champ.",
   "fiche_champs": [
    {
     "nom": "motif",

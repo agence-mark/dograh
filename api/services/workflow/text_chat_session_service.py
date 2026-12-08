@@ -500,6 +500,19 @@ async def execute_pending_text_chat_turn(
     feedback_events = build_text_chat_realtime_feedback_events(completed_session_data)
     text_chat_logs = {"realtime_feedback_events": feedback_events}
 
+    gathered_context = execution.gathered_context
+    if execution.is_completed:
+        # [.mark] V10 (1t.7) : une seule voix, la fiche d'après l'appel est relue aussi quand l'AGENT clôt (un appel au téléphone la relit à son raccrochage),
+        # comme ``complete_text_chat_session`` le fait quand la personne s'en va. Ne lève jamais.
+        extracted = await extract_text_chat_final_variables(
+            workflow_run_id=run_id,
+            workflow_id=workflow_id,
+            organization_id=text_session.workflow_run.workflow.organization_id,
+            checkpoint=execution.checkpoint,
+            session_data=completed_session_data,
+        )
+        gathered_context = {**(execution.gathered_context or {}), **extracted}
+
     try:
         if execution.is_completed:
             await db_client.complete_workflow_run_text_session(
@@ -509,7 +522,7 @@ async def execute_pending_text_chat_turn(
                 expected_revision=text_session.revision,
                 usage_info=merged_usage_info,
                 initial_context=execution.initial_context,
-                gathered_context=execution.gathered_context,
+                gathered_context=gathered_context,
                 logs=text_chat_logs,
                 state=execution.state,
             )

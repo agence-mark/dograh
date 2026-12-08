@@ -144,6 +144,12 @@ def texte_de_l_etat(moteur: Any, outils: Any) -> str | None:
                 continue
             if isinstance(t, str) and t.strip():
                 textes.append(t.strip())
+        # Une seule voix (1b.2) : la supposition du code pour ce tour, lue UNE fois (rangée par ``avant_la_requete``), jamais gardée ni enregistrée.
+        souffle = getattr(moteur, ATTRIBUT_SOUFFLE, None)
+        if souffle is not None:
+            setattr(moteur, ATTRIBUT_SOUFFLE, None)
+        if isinstance(souffle, str) and souffle.strip():
+            textes.append(souffle.strip())
         return "\n\n".join(x for x in (de_l_appel, *textes) if x) or None
     except Exception as erreur:  # noqa: BLE001
         logger.warning(f"[etat] état des connecteurs non calculé : {type(erreur).__name__}")

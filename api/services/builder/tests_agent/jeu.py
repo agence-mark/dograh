@@ -190,12 +190,14 @@ def moteur_texte() -> Moteur:
     from api.services.tests_rejouables.simulation import CLE_REJEU
     from api.services.workflow.run_creation import definition_to_run, prepare_workflow_run_inputs
     from api.services.workflow.text_chat_logs import build_text_chat_realtime_feedback_events
+    from api.services.workflow.text_chat_runner import extract_text_chat_final_variables
     from api.services.workflow.text_chat_session_service import (
         append_text_chat_user_message,
         default_text_chat_checkpoint,
         default_text_chat_session_data,
         execute_pending_text_chat_turn,
         initialize_text_chat_session,
+        normalize_text_chat_session_data,
     )
 
     def dit(session_data: dict[str, Any]) -> tuple[str, bool]:
@@ -259,7 +261,15 @@ def moteur_texte() -> Moteur:
         return verdict.observation_depuis_un_run(journal, gathered, session.noeuds_de_fin)
 
     async def clore(session: Session) -> None:
-        await db_client.update_workflow_run(session.run_id, is_completed=True, state=WorkflowRunState.COMPLETED.value)
+        # [.mark] V10 (1t.7) : l'essai quitté par la personne relit la fiche d'après l'appel, comme un raccrochage (``extract_text_chat_final_variables`` ne lève jamais).
+        s = session.etat["texte"]
+        organisation = s.workflow_run.workflow.organization_id
+        extraites = await extract_text_chat_final_variables(
+            workflow_run_id=session.run_id, workflow_id=session.etat["workflow"].id, organization_id=organisation,
+            checkpoint=s.checkpoint, session_data=normalize_text_chat_session_data(s.session_data),
+        )
+        fiche = {**(await _contexte_du_run(session.run_id, organisation)), **extraites}
+        await db_client.update_workflow_run(session.run_id, is_completed=True, state=WorkflowRunState.COMPLETED.value, gathered_context=fiche)
 
     return Moteur(ouvrir, tour, lire, clore)
 
