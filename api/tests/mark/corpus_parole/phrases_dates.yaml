@@ -1,0 +1,40 @@
+# Jours et heures. « Maintenant » = mardi 8 décembre 2026, 15 h (demain 09/12, samedi 12/12, dimanche 13/12, lundi 14/12).
+# attendu.jour : date ISO, « ambigu » ou « rien » ; attendu.heure : « HH:MM », « ambigu » ou « rien ». « a|b » = deux réponses acceptées (se taire de deux façons).
+# Une valeur sûre fausse est toujours un échec ; se taire n'en est un que quand la phrase est sans équivoque.
+- {id: DA001, phrase: 'pour samedi 20h', source: 'décision du coordinateur 08/12 (lot E)', attendu: {jour: "2026-12-12", heure: "20:00"}}
+- {id: DA002, phrase: 'je voudrais venir samedi à vingt heures', source: 'appel Casa Italia (scénario banc)', attendu: {jour: "2026-12-12", heure: "20:00"}}
+- {id: DA003, phrase: 'demain midi', source: 'scénario banc B', attendu: {jour: "2026-12-09", heure: "12:00"}}
+- {id: DA004, phrase: 'demain soir vers 19h30', source: 'scénario banc B', attendu: {jour: "2026-12-09", heure: "19:30"}}
+- {id: DA005, phrase: 'après-demain à midi et demi', source: 'cas tordu', attendu: {jour: "2026-12-10", heure: "12:30"}}
+- {id: DA006, phrase: 'vendredi 19h', source: 'scénario banc B', attendu: {jour: "2026-12-11", heure: "19:00"}}
+- {id: DA007, phrase: 'dimanche à dix-neuf heures trente', source: 'cas tordu', attendu: {jour: "2026-12-13", heure: "19:30"}}
+- {id: DA008, phrase: 'jeudi', source: 'scénario banc B', attendu: {jour: "2026-12-10", heure: rien}}
+- {id: DA009, phrase: 'samedi 20h non finalement dimanche', source: 'cas tordu (correction du jour)', attendu: {jour: "2026-12-13", heure: "20:00"}}
+- {id: DA010, phrase: '20h non 21h', source: 'cas tordu (correction de l''heure)', attendu: {jour: rien, heure: "21:00"}}
+- {id: DA011, phrase: 'samedi 20h ah non pardon 21h', source: 'cas tordu (correction de l''heure)', attendu: {jour: "2026-12-12", heure: "21:00"}}
+- {id: DA012, phrase: 'huit heures', source: 'cas tordu (huit du matin ou du soir)', attendu: {jour: rien, heure: "ambigu|rien"}}
+- {id: DA013, phrase: 'huit heures et demie', source: 'cas tordu (matin ou soir)', attendu: {jour: rien, heure: "ambigu|rien"}}
+- {id: DA014, phrase: 'huit heures du soir', source: 'cas tordu', attendu: {jour: rien, heure: "20:00"}}
+- {id: DA015, phrase: 'vingt heures trente', source: 'cas tordu', attendu: {jour: rien, heure: "20:30"}}
+- {id: DA016, phrase: 'à 20h15', source: 'scénario banc B', attendu: {jour: rien, heure: "20:15"}}
+- {id: DA017, phrase: 'vers midi', source: 'scénario banc B', attendu: {jour: rien, heure: "12:00"}}
+- {id: DA018, phrase: 'dans une demi-heure', source: 'cas tordu (une durée n''est pas une heure du jour)', attendu: {jour: rien, heure: rien}}
+- {id: DA019, phrase: 'dans deux heures', source: 'cas tordu (une durée)', attendu: {jour: rien, heure: rien}}
+- {id: DA020, phrase: 'aucun souci samedi 20h', source: 'cas tordu (un « aucun » ne doit pas masquer la date)', attendu: {jour: "2026-12-12", heure: "20:00"}}
+- {id: DA021, phrase: 'sauf erreur samedi à 20h', source: 'cas tordu', attendu: {jour: "2026-12-12", heure: "20:00"}}
+- {id: DA022, phrase: 'plutôt samedi que dimanche', source: 'cas tordu (« plutôt que » : le premier est le choix)', attendu: {jour: "2026-12-12", heure: rien}}
+- {id: DA023, phrase: 'samedi ou dimanche je sais pas', source: 'cas tordu (deux jours en balance)', attendu: {jour: "ambigu|rien", heure: rien}}
+- {id: DA024, phrase: 'pas samedi mais dimanche', source: 'cas tordu (négation du jour)', attendu: {jour: "2026-12-13", heure: rien}}
+- {id: DA025, phrase: 'pas samedi', source: 'cas tordu (jour refusé : jamais lu comme choisi)', attendu: {jour: "ambigu|rien", heure: rien}}
+- {id: DA026, phrase: 'est-ce que vous êtes ouverts samedi à 20h', source: 'cas tordu (question, pas un choix)', attendu: {jour: "ambigu|rien", heure: "ambigu|rien"}}
+- {id: DA027, phrase: 'lundi', source: 'scénario banc B', attendu: {jour: "2026-12-14", heure: rien}}
+- {id: DA028, phrase: 'mardi', source: 'cas tordu (aujourd''hui ou mardi prochain)', attendu: {jour: "ambigu|rien", heure: rien}}
+- {id: DA029, phrase: 'ce soir à 20h', source: 'décision du coordinateur 08/12', attendu: {jour: "2026-12-08", heure: "20:00"}}
+- {id: DA030, phrase: 'le 12 décembre à 19h', source: 'cas tordu', attendu: {jour: "2026-12-12", heure: "19:00"}}
+- {id: DA031, phrase: 'le douze à vingt heures', source: 'cas tordu', attendu: {jour: "2026-12-12", heure: "20:00"}}
+- {id: DA032, phrase: 'je sais pas encore', source: 'cas tordu (rien à lire)', attendu: {jour: rien, heure: rien}}
+- {id: DA033, phrase: 'bah samedi soir alors', source: "web : edu.gov.mb.ca (tournure « bah … alors » réécrite à notre carte)", attendu: {jour: "2026-12-12", heure: "rien|ambigu"}}
+- {id: DA034, phrase: 'c''est pour quelle heure ? 20h c''est bon pour moi', source: "web : trykaiwa.com (tournure réécrite)", attendu: {jour: rien, heure: "20:00"}}
+- {id: DA035, phrase: 'je voudrais passer le chercher vers 19h', source: "web : frenchpod101.com (tournure réécrite)", attendu: {jour: rien, heure: "19:00"}}
+- {id: DA036, phrase: 'pour 19h30 ce serait possible ?', source: "web : frenchpod101.com (tournure réécrite)", attendu: {jour: rien, heure: "19:30"}}
+- {id: DA037, phrase: 'euh vendredi non samedi', source: "web : icar.cnrs.fr (hésitation et reprise réécrites)", attendu: {jour: "2026-12-12", heure: rien}}

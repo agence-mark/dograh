@@ -1,0 +1,135 @@
+# Ville et numéro dictés : ce que la phrase AFFIRME. lu = valeurs que le décodeur a trouvées (valeur, entendu) ; attendu = celles qu'on garde, dans l'ordre, avec a_confirmer (supposée).
+# ou_rien : se taire est permis ; garder une valeur trop sûre reste un échec.
+- id: LN001
+  phrase: j'habite à Senlis
+  source: appel Casa Italia (scénario banc)
+  lu:
+  - {valeur: Senlis, entendu: senlis}
+  attendu:
+  - {valeur: Senlis, a_confirmer: false}
+- id: LN002
+  phrase: Senlis, non pardon Chantilly
+  source: décision du coordinateur 08/12 (lot E)
+  lu:
+  - {valeur: Senlis, entendu: senlis}
+  - {valeur: Chantilly, entendu: chantilly}
+  attendu:
+  - {valeur: Chantilly, a_confirmer: false}
+- id: LN003
+  phrase: vous livrez à Senlis ?
+  source: décision du coordinateur 08/12 (lot E)
+  lu:
+  - {valeur: Senlis, entendu: senlis}
+  attendu: []
+- id: LN004
+  phrase: je crois que c'est Senlis
+  source: décision du coordinateur 08/12 (lot E)
+  lu:
+  - {valeur: Senlis, entendu: senlis}
+  attendu:
+  - {valeur: Senlis, a_confirmer: true}
+- id: LN005
+  phrase: pas à Senlis, à Chantilly
+  source: cas tordu (négation)
+  lu:
+  - {valeur: Senlis, entendu: senlis}
+  - {valeur: Chantilly, entendu: chantilly}
+  attendu:
+  - {valeur: Chantilly, a_confirmer: false}
+- id: LN006
+  phrase: c'est pour Creil
+  source: appel Casa Italia (scénario banc)
+  lu:
+  - {valeur: Creil, entendu: creil}
+  attendu:
+  - {valeur: Creil, a_confirmer: false}
+- id: LN007
+  phrase: à Compiègne ou à Senlis je sais pas encore
+  source: cas tordu (deux villes en balance)
+  lu:
+  - {valeur: Compiègne, entendu: compiegne}
+  - {valeur: Senlis, entendu: senlis}
+  attendu:
+  - {valeur: Compiègne, a_confirmer: true}
+  - {valeur: Senlis, a_confirmer: true}
+  ou_rien: true
+- id: LN008
+  phrase: je suis à Senlis, vous livrez chez moi ?
+  source: 'web : trykaiwa.com (tournure réécrite à notre carte)'
+  lu:
+  - {valeur: Senlis, entendu: senlis}
+  attendu:
+  - {valeur: Senlis, a_confirmer: false}
+  ou_rien: true
+- id: LN009
+  phrase: oui c'est ça
+  source: cas tordu (la valeur vient d'un tour précédent)
+  lu:
+  - {valeur: Senlis, entendu: senlis}
+  attendu:
+  - {valeur: Senlis, a_confirmer: false}
+- id: LN010
+  phrase: non pas du tout
+  source: 'cas tordu (négation sans la valeur : dans le doute, rien)'
+  lu:
+  - {valeur: Senlis, entendu: senlis}
+  attendu: []
+- id: LN011
+  phrase: mon numéro c'est le 06 98 76 54 32
+  source: appel Casa Italia (scénario banc)
+  lu:
+  - {valeur: 0698765432, entendu: 06 98 76 54 32}
+  attendu:
+  - {valeur: 0698765432, a_confirmer: false}
+- id: LN012
+  phrase: zéro six quatre-vingt-dix-huit soixante-seize cinquante-quatre trente-deux
+  source: cas tordu (numéro dicté en mots)
+  lu:
+  - {valeur: 0698765432, entendu: zéro six quatre-vingt-dix-huit soixante-seize cinquante-quatre trente-deux}
+  attendu:
+  - {valeur: 0698765432, a_confirmer: false}
+- id: LN013
+  phrase: 06 98 76 54 32 non pardon 06 98 76 54 33
+  source: décision du coordinateur 08/12 (lot E)
+  lu:
+  - {valeur: 0698765432, entendu: 06 98 76 54 32}
+  - {valeur: 0698765433, entendu: 06 98 76 54 33}
+  attendu:
+  - {valeur: 0698765433, a_confirmer: false}
+- id: LN014
+  phrase: ce n'est pas le 06 98 76 54 32 c'est le 07 11 22 33 44
+  source: cas tordu (numéro refusé)
+  lu:
+  - {valeur: 0698765432, entendu: 06 98 76 54 32}
+  - {valeur: '0711223344', entendu: 07 11 22 33 44}
+  attendu:
+  - {valeur: '0711223344', a_confirmer: false}
+- id: LN015
+  phrase: c'est bien le 06 98 76 54 32 ?
+  source: 'cas tordu (question de confirmation : pas une affirmation)'
+  lu:
+  - {valeur: 0698765432, entendu: 06 98 76 54 32}
+  attendu: []
+- id: LN016
+  phrase: mon numéro c'est le 06 98 76 54 32 enfin je crois
+  source: cas tordu (supposition)
+  lu:
+  - {valeur: 0698765432, entendu: 06 98 76 54 32}
+  attendu:
+  - {valeur: 0698765432, a_confirmer: true}
+  ou_rien: true
+- id: LN017
+  phrase: je crois que c'est le 06 98 76 54 32
+  source: cas tordu (supposition)
+  lu:
+  - {valeur: 0698765432, entendu: 06 98 76 54 32}
+  attendu:
+  - {valeur: 0698765432, a_confirmer: true}
+- id: LN018
+  phrase: euh c'est le 06 98 76 54 32, ah non pardon le 06 98 76 54 33
+  source: 'web : icar.cnrs.fr (hésitation et reprise réécrites)'
+  lu:
+  - {valeur: 0698765432, entendu: 06 98 76 54 32}
+  - {valeur: 0698765433, entendu: 06 98 76 54 33}
+  attendu:
+  - {valeur: 0698765433, a_confirmer: false}

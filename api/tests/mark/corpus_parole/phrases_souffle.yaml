@@ -1,0 +1,86 @@
+# Ligne soufflée entière à Gemma (plats + allergie + ville + numéro) pour une phrase de client. Carte fixe : voir phrases_plats.yaml.
+# attendu : plats [« 2 × regina »], ville, numero (« sûr » ou « à confirmer »), allergie [codes]. Rien d'écrit = rien dans la ligne.
+- id: SO001
+  phrase: deux regina et une calzone, je suis allergique au gluten
+  source: décision du coordinateur 08/12 (lot E)
+  attendu:
+    plats: [2 × regina, 1 × calzone]
+    allergie: [gluten]
+- id: SO002
+  phrase: une regina pour Senlis, mon numéro c'est le 06 98 76 54 32
+  source: décision du coordinateur 08/12 (lot E)
+  lu:
+  - {type: ville, valeur: Senlis, entendu: senlis}
+  - {type: numero, valeur: 0698765432, entendu: 06 98 76 54 32}
+  attendu:
+    plats: [1 × regina]
+    ville: Senlis
+    numero: sûr
+- id: SO003
+  phrase: une regina, je suis allergique aux arachides, livraison à Chantilly
+  source: décision du coordinateur 08/12 (lot E)
+  lu:
+  - {type: ville, valeur: Chantilly, entendu: chantilly}
+  attendu:
+    plats: [1 × regina]
+    ville: Chantilly
+    allergie: [arachides]
+- id: SO004
+  phrase: pas d'allergie, une margherita
+  source: cas tordu (phrase entière)
+  attendu:
+    plats: [1 × margherita]
+- id: SO005
+  phrase: mon fils est allergique aux arachides, une regina
+  source: 'cas tordu (phrase entière) (un proche : on alerte)'
+  attendu:
+    plats: [1 × regina]
+    allergie: [arachides]
+- id: SO006
+  phrase: une regina non une calzone, mon numéro 06 98 76 54 32 enfin je crois
+  source: cas tordu (phrase entière)
+  lu:
+  - {type: numero, valeur: 0698765432, entendu: 06 98 76 54 32}
+  attendu:
+    plats: [1 × calzone]
+    numero: à confirmer
+- id: SO007
+  phrase: Senlis non pardon Chantilly, deux regina
+  source: décision du coordinateur 08/12 (lot E)
+  lu:
+  - {type: ville, valeur: Senlis, entendu: senlis}
+  - {type: ville, valeur: Chantilly, entendu: chantilly}
+  attendu:
+    plats: [2 × regina]
+    ville: Chantilly
+- id: SO008
+  phrase: bonjour
+  source: cas tordu (phrase entière) (rien à souffler)
+  attendu: {}
+- id: SO009
+  phrase: vous livrez à Senlis ? une regina
+  source: 'cas tordu (phrase entière) (ville demandée : jamais soufflée)'
+  lu:
+  - {type: ville, valeur: Senlis, entendu: senlis}
+  attendu:
+    plats: [1 × regina]
+- id: SO010
+  phrase: 06 98 76 54 32 non pardon 06 98 76 54 33 et une calzone
+  source: décision du coordinateur 08/12 (lot E)
+  lu:
+  - {type: numero, valeur: 0698765432, entendu: 06 98 76 54 32}
+  - {type: numero, valeur: 0698765433, entendu: 06 98 76 54 33}
+  attendu:
+    plats: [1 × calzone]
+    numero: sûr
+- id: SO011
+  phrase: je suis cœliaque, une margherita
+  source: cas tordu (phrase entière) (cœliaque = gluten)
+  attendu:
+    plats: [1 × margherita]
+    allergie: [gluten]
+- id: SO012
+  phrase: une regina plutôt qu'une calzone, pas de tiramisu
+  source: cas tordu (« plutôt que » + refus)
+  attendu:
+    plats: [1 × regina]
