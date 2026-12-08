@@ -25,10 +25,10 @@ def test_b3_une_ambiguite_nee_d_un_refus_n_a_plus_de_texte_et_garde_ses_candidat
     assert question_pour_la_relance(q)["choix"] == ["Regina", "Reine"]
 
 
-def test_b3_voisin_le_numero_dicte_que_le_code_dit_garde_son_texte():
-    """Voisin : la question du numéro dicté (``QUESTIONS_DITES_PAR_LE_CODE``, M108) garde son texte, dit par le code."""
+def test_b3_voisin_le_numero_dicte_n_a_plus_de_texte():
+    """Une seule voix : la question du numéro dicté n'a plus de texte non plus (le code ne dit rien, Gemma la pose) ; le type reste au registre."""
     r = Resultat("INCOMPLETE", {}, "Je note le zéro six, douze, trente-quatre, cinquante-six, soixante-dix-huit, c'est bon ?", "confirmer_numero_dicte")
-    assert porte._question_de(r, 1, 1)["texte"].startswith("Je note")
+    assert porte._question_de(r, 1, 1)["texte"] == "" and porte._question_de(r, 1, 1)["type"] == "numero_dicte"
 
 
 def _choix_de_la_base(groupe: str, nom: str, tour: int) -> dict:

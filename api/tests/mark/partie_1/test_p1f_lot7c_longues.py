@@ -61,7 +61,8 @@ async def test_rc3_la_phrase_du_total_tourne_d_une_relecture_a_l_autre(faire_mon
     partie = C.Partie(monde, monkeypatch)
     assert await partie.recette("E11")
     premiere, seconde = await partie.geste("G11"), await partie.geste("G11")
-    assert premiere.dit_par_le_code and seconde.dit_par_le_code and premiere.dit_par_le_code != seconde.dit_par_le_code, (premiere.dit_par_le_code, seconde.dit_par_le_code)
+    # une seule voix : le code ne dit plus la phrase du total, Gemma la dit (elle tourne par ses propres mots) ; il ne reste que la garde RC3
+    assert not premiere.dit_par_le_code and not seconde.dit_par_le_code, (premiere.dit_par_le_code, seconde.dit_par_le_code)
     assert not C.rc3(partie, seconde)
 
 

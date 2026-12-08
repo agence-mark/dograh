@@ -586,21 +586,20 @@ def test_le_rendu_de_monnaie_et_les_relectures_se_disent_par_les_phrases_du_code
     assert moteur.rendu_de_monnaie({"monnaie": 500, "rendu_sur": 2500}) == {"billet": 2500, "monnaie": 500}
     assert moteur.rendu_de_monnaie({"monnaie": 0, "rendu_sur": 2500}) is None
     # C6 n° 12 (décision d'Evan 25/11 9 h 30) : la relecture est dite par le modèle ; le code n'en dit que le total, par les motifs réglés de la liste fermée (le module des phrases d'avant est supprimé)
-    from api.services.phrases.catalogue import PHRASES_DU_CODE, RENDU_DE_MONNAIE, TOTAL_APRES_CORRECTION, TOTAL_RELECTURE
+    # une seule voix (V1) : plus aucune phrase du code ; les motifs du total et du rendu sont retirés du catalogue, le rendu reste un fait que Gemma dit
+    from api.services.phrases.catalogue import MOTIFS, PHRASES_DU_CODE
 
-    assert {TOTAL_RELECTURE, TOTAL_APRES_CORRECTION, RENDU_DE_MONNAIE} <= PHRASES_DU_CODE
+    assert PHRASES_DU_CODE == frozenset() and not {"total_relecture", "total_apres_correction", "rendu_de_monnaie"} & set(MOTIFS)
 
 
 async def test_la_relecture_entiere_puis_apres_changement_rendent_des_faits(appel):
     """Réécrit par C6 n° 3b et 4 (décision d'Evan 25/11 9 h 30) : la relecture ne compose plus de phrase ; elle rend des faits, et le motif du total que le code dira après le modèle."""
-    from api.services.phrases.catalogue import TOTAL_APRES_CORRECTION, TOTAL_RELECTURE
-
     await appel.ajouter("coca")
     await appel.mode()
     appel.p["heure_voulue_dite"] = "demain à vingt heures"
     r = reglement.poser_la_relecture(appel.source, appel.p, await prealables.chiffrer_le_panier(appel.source, appel.p, appel.regles))
     assert r.suggestion == "" and r.faits["heure"] == "demain à vingt heures" and r.faits["mode_dit"], r
-    assert [(l["nom"], l["quantite"]) for l in r.faits["lignes"]] == [("Coca-Cola", 1)] and appel.p["relecture"]["motif_du_total"] == TOTAL_RELECTURE, r
+    assert [(l["nom"], l["quantite"]) for l in r.faits["lignes"]] == [("Coca-Cola", 1)] and appel.p["relecture"]["motif_du_total"] == "relecture_entiere", r
     # décor, Q-N21 (06/12 02 h 00) : rien ne part à la voix ici ; la relecture d'avant est ENTENDUE à la main, sinon la suivante est entière (c'est la règle)
     from api.services.actions_communes import parole as PAROLE
 
@@ -608,7 +607,7 @@ async def test_la_relecture_entiere_puis_apres_changement_rendent_des_faits(appe
     await appel.ajouter("coca")
     r = reglement.poser_la_relecture(appel.source, appel.p, await prealables.chiffrer_le_panier(appel.source, appel.p, appel.regles))
     assert r.suggestion == "" and r.faits["ce_qui_a_change"] == [{"geste": reglement.QUANTITE, "nom": "Coca-Cola", "quantite": 2}], r
-    assert appel.p["relecture"]["motif_du_total"] == TOTAL_APRES_CORRECTION
+    assert appel.p["relecture"]["motif_du_total"] == "relecture_d_ecart"
 
 
 # ── commit 9 : lire la commande, les offres, retrouver une commande (lecture.py) ─────────────────────────────────────────
