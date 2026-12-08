@@ -119,5 +119,5 @@ async def souffler(source: Any, regles: Any, phrase: str, fiche: dict[str, Any] 
             morceaux.append(f"allergie possible : {dite}, à vérifier et noter")
         return DEBUT + " ; ".join(morceaux) if morceaux else None
     except Exception as erreur:  # noqa: BLE001 -- le tour doit partir sans ligne
-        logger.warning(f"[.mark] Souffle not built: {type(erreur).__name__} {erreur}")
+        logger.warning(f"[.mark] Souffle not built: {type(erreur).__name__}")
         return None

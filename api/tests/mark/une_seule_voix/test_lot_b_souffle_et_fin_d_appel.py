@@ -140,3 +140,56 @@ def test_u18_l_appel_clos_par_l_agent_releve_la_fiche():
 def test_u18_l_essai_quitte_releve_la_fiche():
     source = (SERVICES / "builder" / "tests_agent" / "jeu.py").read_text(encoding="utf-8")
     assert "extract_text_chat_final_variables" in source, "l'essai quitté par la personne n'écrit pas la fiche d'après l'appel (1t.7)"
+
+
+# --------------------------------------------------------------------------- Gestes du lot B : lecture unique du souffle, connexion abandonnée sur annulation
+
+def test_le_souffle_est_lu_une_seule_fois_par_l_etat(monkeypatch):
+    from types import SimpleNamespace
+
+    from api.services.workflow import etat_des_connecteurs as E
+
+    moteur = SimpleNamespace(_gathered_context={}, _call_context_vars={})
+    setattr(moteur, E.ATTRIBUT_SOUFFLE, "D'après ce que le code a lu (à vérifier, rien n'est noté) : 2 × Regina.")
+    monkeypatch.setattr(E, "connecteurs_de_la_requete", lambda m, o: ["commande"])
+    monkeypatch.setattr("api.services.integrations.connectors.catalogue.connecteur", lambda nom: None)
+    premier = E.texte_de_l_etat(moteur, [])
+    assert premier and "2 × Regina" in premier, premier
+    assert getattr(moteur, E.ATTRIBUT_SOUFFLE) is None
+    assert not E.texte_de_l_etat(moteur, []), "le souffle d'un tour ne se rejoue pas au tour suivant"
+
+
+async def test_une_connexion_annulee_pendant_le_geste_est_coupee():
+    import asyncio
+    from types import SimpleNamespace
+
+    from api.services.restauration.appel_et_memoire import memoire_de_l_appel as M
+
+    arret = []
+    connexion = SimpleNamespace(is_closed=lambda: False, terminate=lambda: arret.append(1))
+    appel = SimpleNamespace(verrou=asyncio.Lock(), instantane=SimpleNamespace(nouveau_geste=lambda: None), lieu=None, dernier_geste=0, nom_base="b")
+    ctx = SimpleNamespace(run_id=1, configurations=None)
+
+    async def prete(_a):
+        return connexion
+
+    async def rien(*_a, **_k):
+        return None
+
+    from pytest import MonkeyPatch
+
+    mp = MonkeyPatch()
+    try:
+        mp.setattr(M, "_cle", lambda r: "k")
+        mp.setitem(M._APPELS, "k", appel)
+        mp.setattr(M, "_attendre_le_chargement", rien)
+        mp.setattr(M, "_connexion_prete", prete)
+        mp.setattr(M, "_poser_le_lieu_et_l_instantane", rien)
+        try:
+            async with M.geste(ctx):
+                raise asyncio.CancelledError()
+        except asyncio.CancelledError:
+            pass
+        assert arret == [1], "la connexion d'un geste annulé doit être coupée"
+    finally:
+        mp.undo()
