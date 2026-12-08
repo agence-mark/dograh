@@ -61,8 +61,9 @@ def test_u14_la_requete_qui_suit_un_outil_ne_recoit_aucune_ligne():
 def test_u14_un_evenement_mark_souffle_sans_valeur():
     from api.services.commande import souffle as S
 
-    ev = S.evenement_du_souffle(duree_ms=7, coupe=False)
-    assert ev["type"] == "mark-souffle" and set(ev) <= {"type", "duree_ms", "coupe"}, ev
+    ev = S.evenement_du_souffle(ms=7, coupe=False, parties=2)
+    assert ev == {"type": "mark-souffle", "ms": 7, "coupe": False, "parties": 2}, ev
+    assert S.parties_du_souffle(S.DEBUT + "2 × Regina ; Senlis ; numéro zéro six") == 3 and S.parties_du_souffle(None) == 0
 
 
 # --------------------------------------------------------------------------- U15 : le numéro vient des chiffres lus (V9 ; case C-identité × numéro dicté)

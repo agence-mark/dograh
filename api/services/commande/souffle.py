@@ -23,9 +23,14 @@ TYPE_DE_L_EVENEMENT = "mark-souffle"
 _LIEU = re.compile(r"\s+(?:en|à|a|au|aux|pour|chez|dans|sur|vers|rue|avenue|boulevard)\s+", re.IGNORECASE)
 
 
-def evenement_du_souffle(duree_ms: int, coupe: bool) -> dict[str, Any]:
-    """L'événement de trace d'un souffle : sa durée et s'il a été coupé ; jamais une valeur lue (plat, ville, numéro)."""
-    return {"type": TYPE_DE_L_EVENEMENT, "duree_ms": int(duree_ms), "coupe": bool(coupe)}
+def parties_du_souffle(ligne: str | None) -> int:
+    """Le nombre de parties d'une ligne soufflée (plats, ville, numéro, allergie), sans en lire aucune."""
+    return ligne.count(" ; ") + 1 if ligne else 0
+
+
+def evenement_du_souffle(ms: int, coupe: bool, parties: int = 0) -> dict[str, Any]:
+    """L'événement de trace d'un souffle (1b.2) : sa durée, s'il a été coupé (garde ou panne), le nombre de parties trouvées ; jamais une valeur lue (plat, ville, numéro)."""
+    return {"type": TYPE_DE_L_EVENEMENT, "ms": int(ms), "coupe": bool(coupe), "parties": int(parties)}
 
 
 def _lecture_de_la_phrase(phrase: str) -> tuple[list[str], list[str]]:

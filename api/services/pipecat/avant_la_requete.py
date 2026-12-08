@@ -220,7 +220,7 @@ async def _souffler_avant_la_requete(moteur: Any, llm: Any, trame: LLMContextFra
         phrase = _phrase_de_la_personne(trame.context)
         if not phrase:
             return
-        from api.services.commande.souffle import evenement_du_souffle
+        from api.services.commande.souffle import evenement_du_souffle, parties_du_souffle
 
         depart = time.monotonic()
         coupe = False
@@ -233,7 +233,7 @@ async def _souffler_avant_la_requete(moteur: Any, llm: Any, trame: LLMContextFra
             coupe = True
             logger.warning(f"[souffle] tour sans souffle : {type(erreur).__name__}")
         setattr(moteur, etat.ATTRIBUT_SOUFFLE, ligne)
-        evenement = evenement_du_souffle(round((time.monotonic() - depart) * 1000), coupe)
+        evenement = evenement_du_souffle(round((time.monotonic() - depart) * 1000), coupe, parties_du_souffle(ligne))
         from api.services.analyse_run.incidents_appel import ATTRIBUT_JOURNAL
 
         journal = getattr(moteur, ATTRIBUT_JOURNAL, None)
