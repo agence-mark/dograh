@@ -1,0 +1,184 @@
+"""[.mark] Une seule voix, lot D : la barrière remplace le chiffre faux (R1, K11), le numéro, la panne, le choix dû (R4, K12) (U4, U8, U11, U12, U13, T4).
+
+Rouges sur ``ac84bf7f5`` (lot 0) : un chiffre faux fait relancer Gemma (motif ``CHIFFRE``) au lieu d'être remplacé ; le filtre d'annonce non fondée
+et l'effacement du prénom sont en place ; un choix dû que la question ne nomme pas passe ; ``outils_dits`` n'existe pas.
+Chaque test cite la case de ``tables-d-etats.md`` qu'il prouve.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+from api.services.actions_communes import parole as PAROLE
+from api.services.commande.etat_pour_le_modele import CLE_CONNU
+from api.services.mots_dits import montant_en_lettres, numero_en_lettres
+from api.services.workflow import parole_de_la_fiche as PF
+from api.tests.mark.partie_1 import combinaisons as C
+
+SERVICES = Path(__file__).resolve().parents[3] / "services"
+
+
+async def _partie(monkeypatch, faire_monde, avant: list[str], dernier: list[str]):
+    """``avant`` joué avec la voix de l'essai, ``dernier`` sans : le test donne lui-même la phrase de Gemma à la barrière."""
+    partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
+    for nom, pas in (("D-avant", avant), ("D-dernier", dernier)):
+        monkeypatch.setitem(C.RECETTES, nom, pas)
+        monkeypatch.setitem(C.ATTEINT, nom, lambda p: True)
+    if avant:
+        assert await partie.recette("D-avant"), "recette non atteinte"
+    partie.e.voix = False
+    assert await partie.recette("D-dernier"), "dernier pas non joué"
+    return partie
+
+
+def _decider(partie, phrase: str, **cases):
+    return PF.decider_apres_la_fiche(partie.e.fiche_de_l_appel, partie.e.retours[-1], {"a_dire": phrase, **cases})
+
+
+def _prix_unitaires(x):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            if k == "prix_unitaire" and isinstance(v, int):
+                yield v
+            else:
+                yield from _prix_unitaires(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from _prix_unitaires(v)
+
+
+RELECTURE = (["mode:emporter", "margherita", "G24", "regina"], ["fin"])
+
+
+# --------------------------------------------------------------------------- U4 : le chiffre faux remplacé, en un passage, sans rien ajouter (R1, K11)
+# Cases : C-A_RELIRE × phrase de Gemma (total faux, total juste, deux prix justes) ; C-ENREGISTREE × confirmation (heure juste, heure fausse).
+
+async def test_u4_total_faux_remplace_reste_mot_pour_mot(monkeypatch, faire_monde):
+    partie = await _partie(monkeypatch, faire_monde, *RELECTURE)
+    total = montant_en_lettres(partie.e.p["relecture"]["total"]) if partie.e.p.get("relecture") else None
+    assert total, partie.e.p.get("relecture")
+    faux = "quarante-deux euros"
+    phrase = f"Une margherita et une regina, ça fait {faux}, c'est bon pour vous ?"
+    d = _decider(partie, phrase)
+    assert d.mode == PAROLE.A_DIRE_SEUL, d  # une seule requête : jamais de relance pour un chiffre (R1)
+    assert d.a_dire == phrase.replace(faux, total), d
+
+
+async def test_u4_total_juste_et_deux_prix_justes_intacts(monkeypatch, faire_monde):
+    partie = await _partie(monkeypatch, faire_monde, *RELECTURE)
+    rel = partie.e.p["relecture"]
+    total = montant_en_lettres(rel["total"])
+    margherita = 1090  # le prix de la margherita normale du monde d'essai casa-italia (chiffrage relevé au lot 0)
+    prix = [montant_en_lettres(margherita), montant_en_lettres(rel["total"] - margherita)]  # deux lignes, deux prix justes
+    for phrase in (f"Ça fait {total}, c'est bon pour vous ?",
+                   f"Une pizza à {prix[0]} et une à {prix[1]}, soit {total}, c'est bon pour vous ?"):
+        d = _decider(partie, phrase)
+        assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, phrase), (phrase, d)
+
+
+ENREGISTREMENT = (["mode:emporter", "margherita", "G24", "fin", "relu_par_carte", "G23"], ["prenom"])
+
+
+async def test_u4_heure_juste_intacte_heure_fausse_remplacee(monkeypatch, faire_monde):
+    partie = await _partie(monkeypatch, faire_monde, *ENREGISTREMENT)
+    quand = (partie.e.p.get("enregistree") or {}).get("quand_dit")
+    assert quand, partie.e.p.get("enregistree")
+    juste = f"C'est enregistré, Léa, ce sera prêt vers {quand}. Bonne soirée !"
+    d = _decider(partie, juste)
+    assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, juste), d
+    faux = "vingt-trois heures cinquante" if quand != "vingt-trois heures cinquante" else "vingt-deux heures dix"
+    d = _decider(partie, juste.replace(quand, faux))
+    assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, juste), d  # l'heure exigée remise à sa place, rien d'ajouté
+
+
+# --------------------------------------------------------------------------- U8 : la liste fermée des retenues ; T6 et T7 retirés
+
+def test_u8_plus_de_filtre_d_annonce_ni_d_effacement_du_prenom():
+    source = (SERVICES / "workflow" / "parole_de_la_fiche.py").read_text(encoding="utf-8")
+    assert "def annonce_non_fondee" not in source and "ANNONCE_NON_FONDEE" not in source, "T6 : le filtre d'annonce non fondée est encore là"
+    assert "def sans_le_nom" not in source, "T7 : l'effacement du prénom est encore là"
+
+
+async def test_u8_merci_julie_passe_tel_quel(monkeypatch, faire_monde):
+    partie = await _partie(monkeypatch, faire_monde, ["mode:emporter", "margherita", "G24", "fin", "relu_par_carte", "G23"], ["prenom"])
+    phrase = "Merci Léa, c'est noté."
+    d = PF.decider_apres_la_fiche(partie.e.fiche_de_l_appel, partie.e.retours[-1], {"a_dire": phrase, "prenom": "Léa"})
+    assert d.a_dire is None or "Léa" in d.a_dire, d  # T7 : le prénom n'est jamais effacé de la phrase de Gemma
+
+
+def test_u8_le_motif_chiffre_n_est_plus_une_retenue():
+    source = (SERVICES / "actions_communes" / "parole.py").read_text(encoding="utf-8")
+    assert "RAPPELS[CHIFFRE]" not in source and "CHIFFRE_CORRIGE" in source, "R1 : un chiffre faux relance encore Gemma"
+
+
+# --------------------------------------------------------------------------- U11 : le numéro qui s'affiche (case C-identité × phrase de Gemma)
+
+async def test_u11_numero_affiche_juste_passe_faux_remplace_jamais_journalise(monkeypatch, faire_monde, caplog):
+    partie = await _partie(monkeypatch, faire_monde, ["mode:emporter", "margherita", "G24", "fin"], ["relu_par_carte"])
+    assert C.question(partie.e.p).get("type") == "numero_affiche", C.question(partie.e.p)
+    numero = (partie.e.ctx.appel or {}).get("caller_number")
+    assert numero, "numéro de l'appel introuvable dans l'essai"
+    en_lettres = numero_en_lettres(numero)
+    juste = f"Je note le {en_lettres}, c'est bien ça ?"
+    d = _decider(partie, juste)
+    assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, juste), d
+    paires = en_lettres.split(", ")
+    paires[-1] = "quatre-vingt-dix-neuf" if paires[-1] != "quatre-vingt-dix-neuf" else "onze"
+    with caplog.at_level(logging.DEBUG):
+        d = _decider(partie, f"Je note le {', '.join(paires)}, c'est bien ça ?")
+    assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, juste), d
+    assert numero[-4:] not in caplog.text and en_lettres not in caplog.text, "le numéro corrigé est journalisé"
+
+
+# --------------------------------------------------------------------------- U12 : la panne = seulement aucune réponse du modèle (case * × modèle muet)
+
+async def test_u12_deux_totaux_faux_de_suite_ni_panne_ni_relance(monkeypatch, faire_monde):
+    partie = await _partie(monkeypatch, faire_monde, *RELECTURE)
+    total = montant_en_lettres(partie.e.p["relecture"]["total"])
+    for faux in ("quarante-deux euros", "cinquante euros"):
+        d = _decider(partie, f"Ça fait {faux}, c'est bon pour vous ?")
+        assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, f"Ça fait {total}, c'est bon pour vous ?"), d
+        assert d.motif != "reponse_perdue", d
+
+
+def test_u12_le_gardien_ecrit_l_incident_d_un_modele_muet():
+    from api.services.panne import gardien as G
+
+    assert hasattr(G, "incident_modele_muet"), "le geste de la panne du modèle (aucune réponse) n'existe pas encore"
+    ev = G.incident_modele_muet()
+    assert ev["type"] == "mark-panne" and ev.get("brique") == "modele" and ev.get("raison") == "aucune_reponse", ev
+
+
+# --------------------------------------------------------------------------- U13 : le choix dû que la question ne nomme pas (R4, K12) (case C-EN_COURS × ligne à compléter)
+
+async def test_u13_taille_due_non_demandee_repasse_une_fois(monkeypatch, faire_monde):
+    partie = await _partie(monkeypatch, faire_monde, ["mode:emporter"], ["margherita_sans_taille"])
+    cases = {"ajouter": [{"article": "margherita", "quantite": 1}]}
+    d = _decider(partie, "C'est noté, autre chose ?", **cases)
+    assert (d.mode, d.motif) == (PAROLE.SECOND_PASSAGE, PAROLE.MANQUE), d
+    assert PAROLE.etat_du_tour(partie.e.fiche_de_l_appel).relance_du_fait, "la garde une relance par tour n'est pas posée"
+    d = _decider(partie, "C'est noté, autre chose ?", **cases)
+    assert d.mode == PAROLE.A_DIRE_SEUL, d  # une relance par tour, jamais deux
+
+
+async def test_u13_question_qui_nomme_le_choix_dite_seule(monkeypatch, faire_monde):
+    for phrase in ("En petite, moyenne ou grande ?", "Je vous la mets en moyenne ?"):
+        partie = await _partie(monkeypatch, faire_monde, ["mode:emporter"], ["margherita_sans_taille"])
+        d = _decider(partie, phrase, ajouter=[{"article": "margherita", "quantite": 1}])
+        assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, phrase), (phrase, d)
+
+
+# --------------------------------------------------------------------------- T4 : outils dits par le modèle, sur le seul gabarit restauration
+
+def test_t4_outils_dits_lu_par_l_agent():
+    from api.services.workflow import passage_unique as PU
+
+    assert hasattr(PU, "outils_dits"), "outils_dits n'existe pas encore (K8)"
+    assert PU.outils_dits({"outils_dits_par_le_modele": True}) is True
+    assert PU.outils_dits({}) is False and PU.outils_dits(None) is False
+
+
+def test_t4_l_enveloppe_ne_dit_plus_par_le_code_sur_ces_agents():
+    source = (SERVICES / "workflow" / "enveloppe_des_actions.py").read_text(encoding="utf-8")
+    assert "outils_dits(" in source, "l'enveloppe des actions ne lit pas outils_dits"

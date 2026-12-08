@@ -1,0 +1,140 @@
+"""[.mark] Une seule voix, lot B : le souffle (V8, V9), l'allergie sans greffier et la fiche d'après l'appel (V10, V11) (U14 à U18).
+
+Rouges sur ``ac84bf7f5`` (lot 0) : ``commande/souffle.py``, ``signalement_d_allergie`` et le mode ``fin_d_appel`` n'existent pas ; au clavier,
+un appel que l'agent clôt n'écrit pas la fiche d'après l'appel.
+Le montage (``_source_et_regles``) peut suivre la forme réelle de la source au lot B ; jamais une assertion.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from api.services.mots_dits import numero_en_lettres
+from api.tests.mark.partie_1 import combinaisons as C
+from api.tests.mark.test_clavier_porte_la_fiche import FICHE
+
+SERVICES = Path(__file__).resolve().parents[3] / "services"
+
+
+async def _partie_en_livraison(monkeypatch, faire_monde):
+    partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
+    monkeypatch.setitem(C.RECETTES, "B", ["mode:livraison"])
+    monkeypatch.setitem(C.ATTEINT, "B", lambda p: True)
+    assert await partie.recette("B")
+    return partie
+
+
+def _source_et_regles(partie):
+    return partie.e.source, getattr(partie.e, "regles", None) or {}
+
+
+async def _souffle(partie, phrase: str, tour: int = 99) -> str | None:
+    from api.services.commande.souffle import souffler
+
+    source, regles = _source_et_regles(partie)
+    return await souffler(source, regles, phrase, partie.e.p, tour)
+
+
+# --------------------------------------------------------------------------- U14 : le code souffle sa supposition (V8 ; case C-EN_COURS × phrase du client)
+
+async def test_u14_deux_regina_la_supposition_porte_plats_choix_du_et_ville(monkeypatch, faire_monde):
+    partie = await _partie_en_livraison(monkeypatch, faire_monde)
+    ligne = await _souffle(partie, "deux regina en livraison au 12 rue de la République à Senlis")
+    assert ligne and "à vérifier" in ligne and "rien n'est noté" in ligne, ligne
+    assert "2 × Regina" in ligne and "Senlis" in ligne, ligne
+    assert "taille" in ligne.lower() or "petite" in ligne.lower(), ligne  # le choix dû de la carte
+    assert not (partie.e.p.get("lignes") or []), "le souffle a noté dans le panier"
+
+
+async def test_u14_sans_plat_connu_aucune_ligne(monkeypatch, faire_monde):
+    partie = await _partie_en_livraison(monkeypatch, faire_monde)
+    assert not await _souffle(partie, "bonsoir, vous êtes ouverts ce soir ?")
+
+
+def test_u14_la_requete_qui_suit_un_outil_ne_recoit_aucune_ligne():
+    source = (SERVICES / "pipecat" / "avant_la_requete.py").read_text(encoding="utf-8")
+    assert "souffle" in source and "derniere_parole_de_la_personne" in source, "le souffle n'est pas branché avant la requête (1b.2)"
+
+
+def test_u14_un_evenement_mark_souffle_sans_valeur():
+    from api.services.commande import souffle as S
+
+    ev = S.evenement_du_souffle(duree_ms=7, coupe=False)
+    assert ev["type"] == "mark-souffle" and set(ev) <= {"type", "duree_ms", "coupe"}, ev
+
+
+# --------------------------------------------------------------------------- U15 : le numéro vient des chiffres lus (V9 ; case C-identité × numéro dicté)
+
+async def test_u15_le_numero_dicte_lu_par_le_code(monkeypatch, faire_monde):
+    partie = await _partie_en_livraison(monkeypatch, faire_monde)
+    ligne = await _souffle(partie, "C'est le 06 00 00 04 17")
+    assert ligne and numero_en_lettres("0600000417") in ligne, ligne
+    assert "06000000417" not in ligne.replace(" ", ""), "11 chiffres"
+
+
+# --------------------------------------------------------------------------- U16 : l'allergie sans greffier (V10 ; case * × allergie dite)
+
+def test_u16_signalement_d_allergie():
+    from api.services.restauration.carte_et_allergenes.signalements import signalement_d_allergie as S
+
+    assert S("une pizza au fromage") is None
+    assert S("je ne supporte pas le lait") == ["lait"]
+    noix = S("je suis allergique aux noix")
+    assert noix and len(noix) == 1, noix  # le code des fruits à coque
+    assert S("je suis allergique") == []
+    assert S("non, pas d'allergie") is None
+
+
+async def test_u16_le_souffle_dit_l_allergie_possible_sauf_case_remplie(monkeypatch, faire_monde):
+    partie = await _partie_en_livraison(monkeypatch, faire_monde)
+    ligne = await _souffle(partie, "je suis allergique aux noix")
+    assert ligne and "allergie possible" in ligne and "à vérifier" in ligne, ligne
+    partie.e.p["allergie"] = "noix"
+    ligne = await _souffle(partie, "je suis allergique aux noix")
+    assert not ligne or "allergie possible" not in ligne, ligne
+
+
+def test_u16_la_case_allergie_est_dans_l_outil_fiche():
+    source = (SERVICES / "commande" / "contrat.py").read_text(encoding="utf-8")
+    assert '"allergie"' in source, "la case allergie de l'outil fiche manque (1t.3)"
+
+
+# --------------------------------------------------------------------------- U17 : une seule requête par tour, aucun greffier (V10)
+
+def test_u17_le_mode_fin_d_appel_n_a_pas_de_greffier():
+    from api.services.pipecat.greffier import service_du_greffier
+    from api.services.workflow import fiche_au_fil_de_leau as F
+
+    assert "fin_d_appel" in F.MODES_JOUABLES, F.MODES_JOUABLES
+    reglages = F.ReglagesFiche.depuis({**FICHE, F.CLE_MODE: "fin_d_appel"})
+    assert reglages and reglages.mode == F.MODE_GREFFIER and reglages.sans_greffier is True, reglages
+    assert service_du_greffier(reglages, {}, None) == (None, None)
+
+
+def test_u17_le_gabarit_10_est_en_fin_d_appel():
+    import json
+
+    reglages = json.loads((SERVICES / "gabarits" / "restauration" / "reglages.json").read_text(encoding="utf-8"))
+    modele = reglages.get("modele") or {}
+    assert modele.get("fiche_mode_de_note") == "fin_d_appel", modele.get("fiche_mode_de_note")
+    assert "greffier_llm" not in modele and "greffier_consigne" not in (reglages.get("agent") or {})
+
+
+def test_u17_un_agent_greffier_garde_son_greffier():
+    from api.services.workflow import fiche_au_fil_de_leau as F
+
+    reglages = F.ReglagesFiche.depuis({**FICHE, F.CLE_MODE: F.MODE_GREFFIER})
+    assert reglages and reglages.mode == F.MODE_GREFFIER and not getattr(reglages, "sans_greffier", False)
+
+
+# --------------------------------------------------------------------------- U18 : la fiche d'après l'appel au clavier (V10 ; case CLOSE × fin par l'agent ou par la personne)
+
+def test_u18_l_appel_clos_par_l_agent_releve_la_fiche():
+    source = (SERVICES / "workflow" / "text_chat_session_service.py").read_text(encoding="utf-8")
+    debut = source.index("if execution.is_completed:")
+    assert "extract_text_chat_final_variables" in source[debut:debut + 2500], "un appel clos par l'agent n'écrit pas la fiche d'après l'appel (1t.7)"
+
+
+def test_u18_l_essai_quitte_releve_la_fiche():
+    source = (SERVICES / "builder" / "tests_agent" / "jeu.py").read_text(encoding="utf-8")
+    assert "extract_text_chat_final_variables" in source, "l'essai quitté par la personne n'écrit pas la fiche d'après l'appel (1t.7)"
