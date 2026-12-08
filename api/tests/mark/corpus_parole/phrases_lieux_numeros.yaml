@@ -104,6 +104,8 @@
   - {valeur: '0711223344', entendu: 07 11 22 33 44}
   attendu:
   - {valeur: '0711223344', a_confirmer: false}
+  ou_rien: true
+  decision: "D-14 (Evan, 08/12) : le silence est PERMIS sur phrase compliquée (D-13 pt 1) ; l'attendu juste reste celui-ci"
 - id: LN015
   phrase: c'est bien le 06 98 76 54 32 ?
   source: 'cas tordu (question de confirmation : pas une affirmation)'

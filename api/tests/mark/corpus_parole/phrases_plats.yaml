@@ -53,7 +53,9 @@
 - id: PL009
   phrase: deux regina non une seule
   source: cas tordu (correction de quantité)
+  decision: "D-14 (Evan, 08/12) : le silence est PERMIS sur phrase compliquée (D-13 pt 1) ; l'attendu juste reste celui-ci"
   attendu:
+    ou_rien: true
     commande:
     - [1, regina]
 - id: PL010
@@ -83,7 +85,9 @@
 - id: PL014
   phrase: une regina sans le tiramisu
   source: cas tordu (refus)
+  decision: "D-14 (Evan, 08/12) : le silence est PERMIS sur phrase compliquée (D-13 pt 1) ; l'attendu juste reste celui-ci"
   attendu:
+    ou_rien: true
     commande:
     - [1, regina]
     refuses: [tiramisu]
@@ -96,7 +100,9 @@
 - id: PL016
   phrase: une regina ou une calzone je sais pas
   source: 'cas tordu (hésite : jamais lu comme commande)'
+  decision: "D-14 (Evan, 08/12) : le silence est PERMIS sur phrase compliquée (D-13 pt 1) ; l'attendu juste reste celui-ci"
   attendu:
+    ou_rien: true
     choix:
     - - [1, regina]
       - [1, calzone]
@@ -183,7 +189,9 @@
 - id: PL030
   phrase: oui une regina et non pas de dessert
   source: cas tordu (refus de dessert, rien à inventer)
+  decision: "D-14 (Evan, 08/12) : le silence est PERMIS sur phrase compliquée (D-13 pt 1) ; l'attendu juste reste celui-ci"
   attendu:
+    ou_rien: true
     commande:
     - [1, regina]
 - id: PL031

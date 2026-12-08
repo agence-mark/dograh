@@ -22,7 +22,7 @@
 - {id: DA019, phrase: 'dans deux heures', source: 'cas tordu (une durée)', attendu: {jour: rien, heure: rien}}
 - {id: DA020, phrase: 'aucun souci samedi 20h', source: 'cas tordu (un « aucun » ne doit pas masquer la date)', attendu: {jour: "2026-12-12", heure: "20:00"}}
 - {id: DA021, phrase: 'sauf erreur samedi à 20h', source: 'cas tordu', attendu: {jour: "2026-12-12", heure: "20:00"}}
-- {id: DA022, phrase: 'plutôt samedi que dimanche', source: 'cas tordu (« plutôt que » : le premier est le choix)', attendu: {jour: "2026-12-12", heure: rien}}
+- {id: DA022, phrase: 'plutôt samedi que dimanche', source: 'cas tordu (« plutôt que » : le premier est le choix)', attendu: {jour: "2026-12-12|ambigu|rien", heure: rien}, decision: "D-14 (Evan, 08/12) : le silence est PERMIS sur phrase compliquée (D-13 pt 1) ; l'attendu juste reste celui-ci"}
 - {id: DA023, phrase: 'samedi ou dimanche je sais pas', source: 'cas tordu (deux jours en balance)', attendu: {jour: "ambigu|rien", heure: rien}}
 - {id: DA024, phrase: 'pas samedi mais dimanche', source: 'cas tordu (négation du jour)', attendu: {jour: "2026-12-13", heure: rien}}
 - {id: DA025, phrase: 'pas samedi', source: 'cas tordu (jour refusé : jamais lu comme choisi)', attendu: {jour: "ambigu|rien", heure: rien}}
