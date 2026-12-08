@@ -224,12 +224,13 @@ async def test_recapitulatif_dit_par_le_code(essai_de):
     q = CONV.question_de(e.p) or {}
     if q.get("type") == "proposition":  # décor, L4-7 (F13, V-1) : la question de fin (deux desserts), refusée ; la relecture naît à ce tour
         r = await e.tour("non merci", reponse={"question_id": q["id"], "sens": "refuse"})
-    total = (e.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}).get("suffixe")
+    # une seule voix : le code ne dit plus le total, il l'exige dans la phrase de Gemma (valeur exigée) ; une relecture sans le total n'est pas dite
+    total = ((e.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}).get("chiffres_exiges") or {}).get("total")
     assert (CONV.question_de(e.p) or {}).get("type") == "relecture" and total, r
     d = PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": "Parfait, je vous relis la commande."})
     assert d.mode == PAROLE.SECOND_PASSAGE, d  # la relecture née : le modèle repasse avec ses faits
     dit = PF.VerificateurDeLaFiche(SimpleNamespace(_gathered_context=e.fiche_de_l_appel)).controler("Alors une Margherita à emporter.")
-    assert dit is not None and dit.a_dire == f"Alors une Margherita à emporter. {total}", dit
+    assert dit is not None and dit.raison == PAROLE.CHIFFRES_EXIGES and dit.a_dire is None and total in dit.consigne, dit
 
 
 def test_prix_dit_apres_la_question_du_modele():
