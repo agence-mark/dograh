@@ -95,6 +95,11 @@
   "verification_voies": true
  },
  "agent": {
+  "outils_dits_par_le_modele": true,
+  "phrases_regles": [
+   {"motif": "impasse", "portee": "groupe", "active": false},
+   {"motif": "impasse_repetee", "portee": "groupe", "active": false}
+  ],
   "model_overrides": {
    "llm": {
     "temperature": 0.1,

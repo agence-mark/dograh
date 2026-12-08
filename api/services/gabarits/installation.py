@@ -368,6 +368,22 @@ async def _passages_de_l_accueil(organization_id: int, agents: dict[str, int]) -
     return passages
 
 
+CLE_PHRASES = "phrases_regles"
+
+
+def _cle_d_une_regle(regle: Any) -> tuple:
+    r = regle if isinstance(regle, dict) else {}
+    return (r.get("motif"), r.get("portee"), r.get("etape") or r.get("etape_id"))
+
+
+def _fondre_les_regles(de_l_agent: Any, du_gabarit: list[Any]) -> list[Any]:
+    """Les règles de phrases de l'agent gardées dans leur ordre ; une règle du gabarit de même clé (motif, portée, étape) remplace la sienne, les autres du gabarit s'ajoutent à la suite."""
+    propres = list(de_l_agent) if isinstance(de_l_agent, list) else []
+    imposees = {_cle_d_une_regle(r): r for r in du_gabarit}
+    deja = {_cle_d_une_regle(r) for r in propres}
+    return [imposees.get(_cle_d_une_regle(r), r) for r in propres] + [r for k, r in imposees.items() if k not in deja]
+
+
 async def appliquer_les_reglages(g: G.Gabarit, organization_id: int, agents: dict[str, int], cle: str) -> None:
     """Le gabarit de réglages sur chaque agent du groupe (brouillon), sections entières, puis la part propre à l'agent et son établissement.
     Le principal transmet ensuite ses réglages communs à ses collègues (même geste qu'un enregistrement)."""
@@ -381,7 +397,12 @@ async def appliquer_les_reglages(g: G.Gabarit, organization_id: int, agents: dic
         nouveau, _ = modeles.calculer_l_application(
             g.reglages["modele"], list(cl.SECTIONS), base, reglees_par_le_principal=modeles.cles_reglees_par_le_principal(base)
         )
-        nouveau.update(copy.deepcopy(g.reglages["agent"]))
+        # Une seule voix (T2) : les règles de phrases de l'agent ne sont jamais écrasées ; celles du gabarit s'y fondent par (motif, portée, étape).
+        du_gabarit = copy.deepcopy(g.reglages["agent"])
+        regles_du_gabarit = du_gabarit.pop(CLE_PHRASES, None)
+        nouveau.update(du_gabarit)
+        if regles_du_gabarit is not None:
+            nouveau[CLE_PHRASES] = _fondre_les_regles(base.get(CLE_PHRASES), regles_du_gabarit)
         nouveau["etablissement_id"] = cle
         await db_client.update_workflow(
             workflow_id=wid, name=None, workflow_definition=None, template_context_variables=None, workflow_configurations=nouveau,

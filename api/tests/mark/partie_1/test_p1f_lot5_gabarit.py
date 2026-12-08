@@ -134,7 +134,7 @@ def test_les_textes_ne_portent_plus_les_phrases_retirees_ni_le_mauvais_nom_de_so
 
 
 def test_le_gabarit_est_a_la_version_7_et_la_6_garde_son_empreinte():
-    assert G.charger().version == 9  # la 9 retire trois phrases fausses (récapitulatif dit, horaires libres, groupe refusé) ; D2-P1 : la 8 portait la ligne « jamais » et les lignes d'accueil d'après les étapes installées (la 7 était modifiée sans changer de version)
+    assert G.charger().version == 10  # la 10 : une seule voix (Gemma dit tout, l'impasse éteinte) ; la 9 retire trois phrases fausses (récapitulatif dit, horaires libres, groupe refusé) ; D2-P1 : la 8 portait la ligne « jamais » et les lignes d'accueil d'après les étapes installées (la 7 était modifiée sans changer de version)
     d, t, r = {"etapes": ["accueil"]}, {"accueil": "texte"}, {"modele": {}}
     assert G._empreinte(d, t, r, 6, "outils-a") == G._empreinte(d, t, r, 6, "outils-b")  # la version 6, figée, n'est jamais réécrite
 
