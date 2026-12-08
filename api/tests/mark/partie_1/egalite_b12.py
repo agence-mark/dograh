@@ -12,6 +12,10 @@ import json
 import re
 from pathlib import Path
 
+from api.services.actions_communes import conversation as CONV
+from api.services.commande import registre as RQ
+from api.services.workflow.parole_de_la_fiche import noter_la_consigne_demandee
+
 ICI = Path(__file__).parent
 REPONSES = json.loads((ICI / "reponses_b12" / "commande.json").read_text(encoding="utf-8"))
 CONVERSATIONS = [c["conversation"] for c in REPONSES["conversations"]]
@@ -73,6 +77,12 @@ async def ecarts_de_la_conversation(e, conversation: dict) -> list[str]:
             # le banc compte un refus de la fiche ET un refus du module (``REFUSE``, ``INTROUVABLE`` : ``appel_b12._executer_commande``) ;
             # au fork, le refus du module est le statut métier d'un résultat (hors zone, rupture…), la fiche restant appliquée
             refuse = refuse or bool(retour.get("refus")) or any(r.get("statut_du_module") in REFUS_DU_MODULE for r in retour.get("resultats") or [])
+        # K3 : l'agent du banc B12 demande la consigne du livreur une fois, puis passe à autre chose (réputée répondue) : le fork la note au journal quand la phrase du modèle sort du contrôle
+        noter_la_consigne_demandee(e.p, sortie=True)
+        # DC10 : au fork, le modèle relit le numéro dicté et attend le « oui » (ce n'est plus un réglage éteignable) ; l'agent du banc B12 n'a pas cette relecture : le « oui » est donné ici
+        q = CONV.question_de(e.p) or {}
+        if q.get("type") == RQ.TYPE_DU_NUMERO_DICTE:
+            await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
         annulee = bool(e.p.get("annulee"))
         obtenu = {"lignes": [] if annulee else [_sans_presentation(x) for x in _lignes(e)], "refus": refuse, "mode": e.p.get("mode"),
                   "enregistree": bool(e.p.get("enregistree")), "annulee": annulee}
