@@ -10,7 +10,7 @@ import logging
 from types import SimpleNamespace
 
 from api.services.actions_communes import parole as PAROLE
-from api.services.mots_dits import numero_en_lettres
+from api.services.mots_dits import montant_en_lettres, numero_en_lettres
 from api.services.workflow import parole_de_la_fiche as PF
 from api.tests.mark.une_seule_voix.test_lot_d_barriere import _partie
 
@@ -36,3 +36,57 @@ async def test_g1_la_retenue_ne_garde_ni_le_numero_ni_le_montant_de_la_phrase(mo
         assert morceau not in tracees, f"« {morceau} » est stocké dans la fiche"
         assert morceau not in caplog.text, f"« {morceau} » est journalisé"
     assert retenue.detail in ("", None) or phrase[:20] not in retenue.detail
+
+
+# --------------------------------------------------------------------------- G2 : frais inconnus (règle 4 : l'argent), ``LIGNE_DU_TOTAL_SANS_FRAIS`` lue par l'état donné au modèle (case C-A_RELIRE, C-ENREGISTREE × frais inconnus)
+
+HORS_FRAIS = "hors frais de livraison"
+
+
+def _etat(**p_en_plus) -> str:
+    from api.services.commande import panier as P
+    from api.services.commande.etat_pour_le_modele import texte
+
+    fiche: dict = {}
+    p = P.du_dossier(fiche)
+    p.update({"mode": "livraison", **p_en_plus})
+    return texte(fiche, {}) or ""
+
+
+def _ligne_du_total(etat: str) -> str:
+    ligne = next((l for l in etat.splitlines() if l.startswith("- Total de la commande")), None)
+    assert ligne, etat
+    return ligne
+
+
+def test_g2_relecture_a_frais_inconnus_porte_hors_frais_et_le_total_en_lettres():
+    ligne = _ligne_du_total(_etat(relecture={"total": 2380, "frais_inconnus": True}))
+    assert HORS_FRAIS in ligne and montant_en_lettres(2380) in ligne and "{total}" not in ligne, ligne
+
+
+def test_g2_temoin_relecture_a_frais_connus_ne_porte_pas_hors_frais():
+    ligne = _ligne_du_total(_etat(relecture={"total": 2380}))
+    assert HORS_FRAIS not in ligne and montant_en_lettres(2380) in ligne, ligne
+
+
+def test_g2_le_total_apres_ajout_dit_le_nouveau_total_hors_frais():
+    avant = _ligne_du_total(_etat(relecture={"total": 2380, "frais_inconnus": True}))
+    apres = _ligne_du_total(_etat(relecture={"total": 2880, "frais_inconnus": True}))
+    assert HORS_FRAIS in apres and montant_en_lettres(2880) in apres and montant_en_lettres(2380) not in apres, (avant, apres)
+    assert HORS_FRAIS not in _ligne_du_total(_etat(relecture={"total": 2880}))
+
+
+def test_g2_une_commande_enregistree_puis_changee_dit_hors_frais_au_nouveau_total():
+    enregistree = {"numero": "L11", "numero_court": "L11", "par_cet_appel": True, "remplace": "L11", "total": 2380}
+    ligne = _ligne_du_total(_etat(enregistree={**enregistree, "frais_inconnus": True}, version=3))
+    assert HORS_FRAIS in ligne and montant_en_lettres(2380) in ligne, ligne
+    assert HORS_FRAIS not in _ligne_du_total(_etat(enregistree=enregistree, version=3))
+
+
+def test_g2_le_rendu_de_monnaie_et_les_frais_inconnus_sont_dits_ensemble():
+    enregistree = {"numero": "A-123", "numero_court": "123", "par_cet_appel": True, "total": 2380, "frais_inconnus": True, "rendu": {"billet": 5000, "monnaie": 2620}}
+    etat = _etat(enregistree=enregistree)
+    assert HORS_FRAIS in _ligne_du_total(etat), etat
+    assert f"Rendu de monnaie : {montant_en_lettres(2620)} (sur un billet de {montant_en_lettres(5000)})" in etat, etat
+    sans = _etat(enregistree={**enregistree, "frais_inconnus": False})
+    assert HORS_FRAIS not in sans and montant_en_lettres(2620) in sans, sans
