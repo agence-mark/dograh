@@ -134,8 +134,15 @@ async def test_u8_merci_julie_passe_tel_quel(monkeypatch, faire_monde):
 
 
 def test_u8_le_motif_chiffre_n_est_plus_une_retenue():
-    source = (SERVICES / "actions_communes" / "parole.py").read_text(encoding="utf-8")
-    assert "RAPPELS[CHIFFRE]" not in source and "CHIFFRE_CORRIGE" in source, "R1 : un chiffre faux relance encore Gemma"
+    """Un chiffre faux d'un genre que le moteur connaît sort remplacé, sans retenue ; seul le repli K11 (aucune valeur du genre) reste retenu."""
+    from api.services.actions_communes.barriere_des_chiffres import remplacer_les_chiffres
+
+    for faits, retenue in (({"total": 2380}, None), ({"numero": "A-123"}, PAROLE.CHIFFRE)):
+        etat = PAROLE.etat_du_tour({})
+        etat.faits_du_refus = faits
+        corrigee = remplacer_les_chiffres("Ça fait vingt euros, c'est bon ?", etat.executees, [], faits, PAROLE.exiges_du_moment(etat))
+        assert PAROLE.phrase_libre_retenue(corrigee, etat, objet_en_cours=False, question_en_attente=False, paroles=[]) == retenue, (faits, corrigee)
+    assert "RAPPELS[CHIFFRE]" not in (SERVICES / "actions_communes" / "parole.py").read_text(encoding="utf-8"), "R1 : un chiffre faux relance encore Gemma"
 
 
 # --------------------------------------------------------------------------- U11 : le numéro qui s'affiche (case C-identité × phrase de Gemma)

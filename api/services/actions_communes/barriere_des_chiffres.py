@@ -277,11 +277,17 @@ def _genres_exiges(exiges: Mapping[str, Any] | None) -> dict[str, list[tuple[int
 
 def remplacer_les_chiffres(texte: str, fiches: Iterable[dict] = (), paroles: Iterable[str] = (), faits: Any = (), exiges: Mapping[str, Any] | None = None) -> str:
     """R1 (une seule voix, K11) : le chiffre faux d'une phrase de Gemma est remplacé, à sa place exacte, par la valeur exigée du même genre (la plus proche si plusieurs) ; rien d'autre
-    de la phrase ne bouge, et une valeur admise (``paroles``, ``faits``, les valeurs exigées elles-mêmes) reste telle quelle. Sans valeur exigée du même genre, la phrase reste : la barrière
-    la retient comme avant (le second passage de K11). La même lecture que ``sans_valeurs_dites`` et ``_retenue`` (``valeurs_et_places``). Le journal ne garde que le genre."""
-    if not texte or not exiges:
+    de la phrase ne bouge, et une valeur admise (``paroles``, ``faits``, les valeurs exigées elles-mêmes) reste telle quelle. Sans valeur exigée du même genre, la valeur du moteur (``faits``, ``paroles``) du même genre la plus proche ; sans aucune, la phrase reste : la barrière
+    la retient (le seul repli K11, le second passage). La même lecture que ``sans_valeurs_dites`` et ``_retenue`` (``valeurs_et_places``). Le journal ne garde que le genre."""
+    if not texte:
         return texte
+    exiges = exiges or {}
     attendues = _genres_exiges(exiges)
+    # K11 : sans valeur exigée d'un genre, la valeur du moteur (faits, paroles) du même genre ; s'il n'y en a aucune, la phrase reste et la barrière la retient (le seul repli)
+    du_moteur = _genres_exiges({n: v for n, v in enumerate((*(str(x) for x in (paroles or ())), *valeurs_des_faits(faits)))})
+    for genre, valeurs in attendues.items():
+        if not valeurs:
+            valeurs.extend(du_moteur[genre])
     if not any(attendues.values()):
         return texte
     brutes = (*(paroles or ()), *valeurs_des_faits(faits), *valeurs_des_faits(dict(exiges)))
