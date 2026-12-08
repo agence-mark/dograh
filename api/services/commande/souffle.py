@@ -1,6 +1,6 @@
 """[.mark] Une seule voix (V8, V9, V10) : le code SOUFFLE à Gemma ce qu'il vient de lire dans la phrase du client, en supposition, jamais en fait.
 
-Une ligne, ajoutée à l'état du tour : « D'après ce que le code a lu (à vérifier, rien n'est noté) : 2 × Regina, taille à choisir (petite, moyenne, grande) ;
+Une ligne, ajoutée à l'état du tour : « D'après ce que le code a lu (à vérifier, rien n'est noté) : 2 × Chemise, taille à choisir (petite, moyenne, grande) ;
 Senlis ; numéro zéro six, … ». Gemma la confirme ou la corrige avec sa fiche ; le code ne note JAMAIS lui-même (le panier n'est pas touché), et un plat
 dont la recherche n'est pas certaine (seul un ``RETENU`` compte) n'est pas soufflé : zéro faux sûr.
 
@@ -125,16 +125,16 @@ async def _article_retenu(source: Any, regles: Any, texte: str, mode: str) -> di
 
 async def _plats(source: Any, regles: Any, phrase: str, mode: str) -> list[str]:
     """Les plats que la phrase AFFIRME (lot E, E1) : chaque morceau est étiqueté (``contexte_de_la_parole``) avant d'être cherché.
-    Demandé (« vous avez des calzone ? ») : rien. Nié (« pas de calzone », « enlevez la regina ») : retiré de ce qui précède. Corrigé (« une 4 fromages
-    non pardon une reine », « deux regina, finalement trois ») : la réparation seule. Supposé (« peut-être une calzone ») : « peut-être ». Deux plats reliés
-    par « ou » : « hésite : 1 × Regina ou 1 × Calzone », seulement si les deux sont certains. ⛔ Zéro faux sûr : seul un ``RETENU`` est soufflé."""
+    Demandé (« vous avez des cravates ? ») : rien. Nié (« pas de cravate », « enlevez la chemise ») : retiré de ce qui précède. Corrigé (« une 4 fromages
+    non pardon une reine », « deux chemise, finalement trois ») : la réparation seule. Supposé (« peut-être une cravate ») : « peut-être ». Deux plats reliés
+    par « ou » : « hésite : 1 × Chemise ou 1 × Cravate », seulement si les deux sont certains. ⛔ Zéro faux sûr : seul un ``RETENU`` est soufflé."""
     from api.services import contexte_de_la_parole as C
     from api.services.commande.lecture import decouper, en_chiffres, une_quantite
     from api.services.commande.moteur.articles import question_ouverte
 
     texte = en_chiffres(phrase)
     lignes: list[list[Any]] = []  # [quantité, nom dit, préfixe, nom de l'article] ; quantité 0 = ligne d'hésitation déjà écrite
-    dernier_annule: list[Any] | None = None  # [quantité, nom de l'article] du dernier morceau nié (« deux regina, finalement trois »)
+    dernier_annule: list[Any] | None = None  # [quantité, nom de l'article] du dernier morceau nié (« deux chemise, finalement trois »)
     curseur = 0
     # d'abord les propositions (« mais », « par contre » coupent), puis les morceaux de commande de chacune
     morceaux = [m for a, b in C.propositions(texte) for m in decouper(texte[a:b])]
@@ -153,7 +153,7 @@ async def _plats(source: Any, regles: Any, phrase: str, mode: str) -> list[str]:
             reparation = reparation if corrige else ouvre
             nombre = _nombre_seul(reparation)
             if nombre is not None:
-                # « deux regina, non pardon trois » : la réparation ne dit qu'une quantité, elle vaut pour l'article corrigé
+                # « deux chemise, non pardon trois » : la réparation ne dit qu'une quantité, elle vaut pour l'article corrigé
                 cible = await _article_retenu(source, regles, une_quantite(corrige)[1], mode) if corrige else None
                 nom = cible["nom"] if cible else (dernier_annule[1] if dernier_annule else None)
                 if nom:
@@ -186,7 +186,7 @@ async def _plats(source: Any, regles: Any, phrase: str, mode: str) -> list[str]:
             continue
         quantite = morceau.quantite
         if etiquette == C.HESITE:
-            quantite = une_quantite(C._HESITATION.sub(" ", C._plat(morceau.brut)).strip())[0]  # « je crois deux regina » : 2
+            quantite = une_quantite(C._HESITATION.sub(" ", C._plat(morceau.brut)).strip())[0]  # « je crois deux chemise » : 2
         pris, du = _choix_du_morceau(article, morceau.texte, question_ouverte)
         lignes.append([quantite, " ".join([article["nom"], *pris]) + du, "peut-être " if etiquette == C.HESITE else "", article["nom"]])
     return [f"{prefixe}{dit}" if quantite == 0 else f"{prefixe}{quantite} × {dit}" for quantite, dit, prefixe, _ in lignes]
@@ -274,8 +274,9 @@ async def souffler(source: Any, regles: Any, phrase: str, fiche: dict[str, Any] 
             if not allergie:
                 allergie = None
         if allergie is not None:
+            ligne = getattr(source, "ligne_du_signalement", None)  # le mot du métier vient de la source, jamais d'ici
             dite = ", ".join(c.replace("_", " ") for c in allergie) or "non précisée"
-            morceaux.append(f"allergie possible : {dite}, à vérifier et noter")
+            morceaux.append(ligne(allergie) if callable(ligne) else f"signalement possible : {dite}, à vérifier et noter")
         return DEBUT + " ; ".join(morceaux) if morceaux else None
     except Exception as erreur:  # noqa: BLE001 -- le tour doit partir sans ligne
         logger.warning(f"[.mark] Souffle not built: {type(erreur).__name__}")

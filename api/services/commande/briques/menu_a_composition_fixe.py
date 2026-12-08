@@ -3,7 +3,7 @@
 Le prix d'une formule est le SIEN (celui de sa déclinaison : taille FOR6, nombre de personnes FOR10), plus les suppléments de ses lignes (FOR4) et ceux des choix du plat
 (un supplément payant du plat reste payant) ; jamais la somme des produits choisis. « le menu » quand la carte en a plusieurs : la seule formule dont les étapes
 acceptent tous les mots de ``composition`` (règle de valeur ; zéro ou plusieurs : le doute reste, rien n'est choisi). Sans composition, quand la recherche rend
-une formule et des choix certains de ses étapes (« menu avec un burger, des frites et un coca » écrit dans ``article``) : ce ne sont pas des possibilités, la
+une formule et des choix certains de ses étapes (« menu avec un blouson, des frites et un coca » écrit dans ``article``) : ce ne sont pas des possibilités, la
 formule est retenue et les autres candidats sont ses choix (conversation FOR1-A du lot 11).
 """
 

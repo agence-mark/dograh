@@ -141,6 +141,9 @@ class SourceAvecAllergies(FauxClient):
     def signalement_d_allergie(self, phrase):
         return [c for c, m in (("fruits_a_coque", "noix"), ("lait", "lait")) if m in phrase] if "allergi" in phrase else None
 
+    def ligne_du_signalement(self, dits):
+        return "allergie possible : " + ", ".join(dits)
+
     def signalements_dits(self, texte):
         return [c for c, m in (("fruits_a_coque", "noix"), ("lait", "lait")) if m in texte], False
 

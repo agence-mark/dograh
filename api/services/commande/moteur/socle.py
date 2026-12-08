@@ -142,14 +142,14 @@ def racines(texte: str) -> set[str]:
 
 
 def _meme_mot(nom: str) -> str:
-    """La forme comparée d'un nom de rubrique : sans espace, casse ni accent, chaque mot sans son « s » ou « x » final (« Burgers » et « burger », « Tartes salées » et « tarte salee », « Pâtes » et « pate »)."""
+    """La forme comparée d'un nom de rubrique : sans espace, casse ni accent, chaque mot sans son « s » ou « x » final (« Blousons » et « blouson », « Tartes salées » et « tarte salee », « Pâtes » et « pate »)."""
     return "".join(m[:-1] if len(m) > 3 and m[-1] in "sx" else m for m in _sans_accent(nom).split())
 
 
 def rubriques_retenues(rubrique: str | None, noms: Iterable[Any]) -> tuple[list[str], bool]:
     """Lot 9b (E9b-3) : les rubriques que nomme la case ``rubrique`` (une valeur de la liste fermée de l'appel), parmi ``noms`` : toutes celles de ce nom (deux catégories du
-    même nom sont une rubrique), comparé sans espace ni casse et au singulier comme au pluriel (coordinateur 05/12 20 h 44 : « burger » est « Burgers », même mot, ce n'est
-    pas deviner) ; jamais un autre mot (« pâtes » n'est aucune rubrique d'une carte Burgers + Desserts). ``[]`` : toute la carte. Vrai en second : la valeur n'est pas une
+    même nom sont une rubrique), comparé sans espace ni casse et au singulier comme au pluriel (coordinateur 05/12 20 h 44 : « blouson » est « Blousons », même mot, ce n'est
+    pas deviner) ; jamais un autre mot (« pâtes » n'est aucune rubrique d'une carte Blousons + Desserts). ``[]`` : toute la carte. Vrai en second : la valeur n'est pas une
     rubrique de la carte (``autre``, exactement, ou un texte que la liste n'offre pas) : toute la carte, et le fait le dit ; jamais une devinette."""
     from api.services.commande.contrat import AUTRE  # la valeur fermée du contrat ; import local : le contrat lit les textes du gabarit
 

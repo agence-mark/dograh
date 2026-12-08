@@ -81,6 +81,9 @@ class Source(Protocol):
     def signalement_d_allergie(self, texte: str) -> list[str] | None:
         """Une seule voix (1t.4) : les signalements d'une allergie SIGNALÉE dans la phrase (liste vide : signalée sans rien de reconnu), ``None`` : aucun signalement."""
 
+    def ligne_du_signalement(self, dits: list[str]) -> str:
+        """Lot R (8b) : la ligne soufflée pour des signalements lus (``dits`` : leurs codes, vide = rien de reconnu) ; le mot du métier vit dans la source."""
+
     async def chiffrer(self, mode: str, lignes: list[dict[str, Any]], zone_id: int | None, regles: dict[str, Any]) -> Resultat:
         """Le panier chiffré depuis le catalogue : ``OK`` (lignes, sous_total, frais, total) ou le refus fermé du premier défaut. ``regles["remplace"]`` (10B-c, second audit de Pierre, point 9) : la commande remplacée, dont les lignes déjà commandées ne repassent ni la rupture ni les conditions de vente."""
 

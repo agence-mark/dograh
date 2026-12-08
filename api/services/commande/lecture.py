@@ -10,8 +10,8 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
-# Lot E (E10) : « plus » après un verbe de commande ou une négation (« je veux plus de margherita », « je n'en prends plus ») est une
-# négation, pas un « et » : il ne coupe pas, et la lecture du contexte l'étiquette ``ANNULE``. « une regina plus une calzone » coupe toujours.
+# Lot E (E10) : « plus » après un verbe de commande ou une négation (« je veux plus de veste », « je n'en prends plus ») est une
+# négation, pas un « et » : il ne coupe pas, et la lecture du contexte l'étiquette ``ANNULE``. « une chemise plus une cravate » coupe toujours.
 _PLUS_QUI_AJOUTE = r"(?<!veux )(?<!veut )(?<!voulez )(?<!prends )(?<!prend )(?<!prenez )(?<!mets )(?<!mettez )(?<!ne )(?<!pas )\bplus\b"
 _SEPARATEURS = re.compile(r"\s*(?:,|;|\bet\b|\bpuis\b|" + _PLUS_QUI_AJOUTE + r"|\bainsi que\b)\s*", re.IGNORECASE)
 _UNITES = r"(?:cl|centilitres?|ml|l|litres?|g|grammes?|kg|cm|euros?|€)(?![a-zà-ÿ])"
@@ -44,7 +44,7 @@ class Morceau(NamedTuple):
 
 
 def une_quantite(morceau: str) -> tuple[int, str]:
-    """``"2 margherita"`` -> ``(2, "margherita")`` ; sans quantité : ``(1, morceau)``."""
+    """``"2 veste"`` -> ``(2, "veste")`` ; sans quantité : ``(1, morceau)``."""
     m = _QUANTITE.match(morceau.strip())
     if not m:
         return 1, morceau.strip()

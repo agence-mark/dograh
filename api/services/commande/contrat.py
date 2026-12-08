@@ -268,7 +268,7 @@ def cases_cachees(vue: VueDeLaCommande, retrouver_offerte: bool = True) -> set[s
         cachees |= set(CASES_DE_FIN)
     elif not billet_visible(vue):
         cachees.add("rendu_sur")
-    if not vue.lignes and not vue.visee_prete:  # prête : le client peut vouloir « enlever le tiramisu », le panier ne la charge pas ; la porte refuse et note
+    if not vue.lignes and not vue.visee_prete:  # prête : le client peut vouloir « enlever le gilet », le panier ne la charge pas ; la porte refuse et note
         cachees |= set(CASES_DES_LIGNES)
     cachees |= {"annuler_la_commande", "annuler_une_commande_enregistree"} - cases_d_annulation(vue, retrouver_offerte)
     if {"annuler_la_commande", "vider_le_panier"} <= cachees:

@@ -4,7 +4,7 @@ Ce module tient ce qui est COMMUN aux briques des formules ; chaque brique garde
 
 - **Une formule est un article à étapes** : chaque ligne de la formule devient un groupe ``role: "etape"`` (``min`` 1 si la ligne est obligatoire, ``max`` sa
   quantité) dont les options sont les déclinaisons des produits que la ligne accepte (FOR3 : ``inclus``, ``exclus``, ``prix_max``) ; une option d'étape porte le
-  supplément de la ligne pour ce produit (FOR4) et **l'article du produit choisi** : ses groupes (ses ``enfants`` : la sauce du burger reste demandée), ses retraits,
+  supplément de la ligne pour ce produit (FOR4) et **l'article du produit choisi** : ses groupes (ses ``enfants`` : la sauce du blouson reste demandée), ses retraits,
   son alcool, sa TVA. Une étape à un seul choix possible est posée d'office (FOR8, FOR14).
 - **Les tailles de la formule** (FOR6) et **le nombre de personnes** (FOR10) sont ses déclinaisons : un code par taille (``code_de_taille``), le prix de base plus
   l'écart, ou le prix pour N personnes.
@@ -217,7 +217,7 @@ def est_une_etape(groupe: dict[str, Any]) -> bool:
 
 
 def du_groupe(c: dict[str, Any], groupe: dict[str, Any]) -> bool:
-    """Ce choix est-il pris dans ce groupe ? Un choix d'étape porte son étape (``etape``) : deux étapes qui acceptent les mêmes produits (« Pizza 1 », « Pizza 2 »)
+    """Ce choix est-il pris dans ce groupe ? Un choix d'étape porte son étape (``etape``) : deux étapes qui acceptent les mêmes produits (« Chemise 1 », « Chemise 2 »)
     ne se confondent jamais ; un autre choix se reconnaît à son code."""
     if est_une_etape(groupe) and c.get("etape") is not None:
         return c["etape"] == groupe["id"]
@@ -238,7 +238,7 @@ def etapes_du_mot(article: dict[str, Any], morceau: str, ouvertes: list[dict[str
     """Où se range le mot dit : ``{"cible": id de l'étape}``, le refus (``raison``, ``choix``), ou ``None`` (aucune étape : un choix du plat, la cuisine le pose).
     Valeur seulement, jamais l'intention :
     - choix certain de deux étapes DIFFÉRENTES ou plus : ``choix_de_plusieurs_etapes`` (B10 : « demande-lui pour quelle étape ») ; deux étapes qui acceptent les
-      mêmes choix (« Pizza 1 », « Pizza 2 ») ne sont pas un doute : le mot va à la première qui a encore de la place ;
+      mêmes choix (« Chemise 1 », « Chemise 2 ») ne sont pas un doute : le mot va à la première qui a encore de la place ;
     - aucune étape ne l'a, mais il est écarté par le filtre d'une ligne : ``hors_sous_ensemble`` (FOR3), avec les choix de cette étape ;
     ``ouvertes`` : seulement ces étapes (la réponse à une question d'étape) ; ``choix`` : ce que la ligne a déjà pris."""
     etapes = [g for g in (ouvertes if ouvertes is not None else article["groupes"]) if est_une_etape(g)]

@@ -3,7 +3,7 @@
 Sans mot du métier : un MONTANT (« treize euros quarante et un », « 12,90 € ») ou une HEURE (« à vingt heures trente », « à 20 h ») que l'agent dit, et
 qu'aucun résultat d'outil de l'appel, aucune parole de la personne ni aucune consigne ne donne, est retenu ; le modèle est relancé UNE fois avec la
 consigne de ce qu'il a fait (même mécanisme que la date inconnue, ``verite_des_actions``). Seuls les chiffres qu'un outil de l'appel aurait dû rendre sont
-contrôlés ; une QUANTITÉ l'est aussi (« vous avez trois pizzas »), mais prudemment : deux ou plus, devant un nom qui n'est pas une unité de temps, de
+contrôlés ; une QUANTITÉ l'est aussi (« vous avez trois chemises »), mais prudemment : deux ou plus, devant un nom qui n'est pas une unité de temps, de
 somme ou de date (« deux minutes », « le 14 novembre » ne sont pas contrôlés), et un nombre qui apparaît n'importe où dans les sources compte comme donné.
 
 Deux clés d'agent, ÉTEINTES par défaut (seul ``True`` allume ; le modèle de réglages Restauration les allume) :
@@ -85,7 +85,7 @@ _NOMBRE = re.compile(r"(?<![\d,.])(\d{1,3})(?!\d)")
 
 
 def _en_chiffres(texte: str) -> str:
-    """Les nombres écrits en lettres passent en chiffres (M34) : « vingt-cinq euros », « trois pizzas », mais aussi « deux pizzas » et « treize euros un »."""
+    """Les nombres écrits en lettres passent en chiffres (M34) : « vingt-cinq euros », « trois chemises », mais aussi « deux chemises » et « treize euros un »."""
     try:
         from api.services.commande import lecture
 
@@ -215,7 +215,7 @@ def _sans_montants_ni_heures(texte: str) -> str:
 
 
 def quantites_dites(texte: Any) -> dict[int, str]:
-    """Les quantités ``n nom`` (n de 2 à 999) dites dans ``texte``, hors unités de temps, de somme et de date : ``{2: "pizzas"}``. ⛔ Ne lève jamais."""
+    """Les quantités ``n nom`` (n de 2 à 999) dites dans ``texte``, hors unités de temps, de somme et de date : ``{2: "chemises"}``. ⛔ Ne lève jamais."""
     try:
         if not isinstance(texte, str):
             texte = json.dumps(texte, ensure_ascii=False, default=str)

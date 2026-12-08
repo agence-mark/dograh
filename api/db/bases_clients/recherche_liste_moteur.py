@@ -195,7 +195,7 @@ def lire_la_demande(texte: str, mots_de_categorie: frozenset[str] = frozenset(),
         norme = (norme[: trouve.start()] + " " + norme[trouve.end():]).strip()
     jetons = _jetons(norme)
     if options or any(j in mots_de_variantes for j in jetons):
-        # SA-18 : « Regina taille normale » : le mot « taille » qui annonce la variante n'est pas un mot du nom (il rendait « Regina » ambigu avec elle-même).
+        # SA-18 : « Chemise taille normale » : le mot « taille » qui annonce la variante n'est pas un mot du nom (il rendait « Chemise » ambigu avec elle-même).
         jetons = tuple(j for j in jetons if j not in MOTS_QUI_ANNONCENT_UNE_TAILLE)
     for j in jetons:
         if j in CONTENANTS and "contenant" not in options:

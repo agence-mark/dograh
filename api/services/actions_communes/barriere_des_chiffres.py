@@ -575,7 +575,7 @@ def _condition_suit(mots: list[str], i: int) -> bool:
 def nombre_nu_apres_une_duree(texte: str, sources: Iterable[str] = ()) -> bool:
     """R-G (1) appliquée en attendant Pierre (coordinateur, 05/12 03 h) : un nombre NU (rien ne le suit dans sa proposition : ni unité, ni nom) dit après
     une durée de la même phrase se lit comme une durée : « Comptez soixante minutes, peut-être deux. » Un nombre des ``sources`` (faits, paroles :
-    ``valeur_dite_par_elle``) n'est jamais retenu ; une quantité nommée (« vos deux pizzas ») ou une autre phrase (« Vous êtes deux ? ») non plus."""
+    ``valeur_dite_par_elle``) n'est jamais retenu ; une quantité nommée (« vos deux chemises ») ou une autre phrase (« Vous êtes deux ? ») non plus."""
     sources = list(sources)
     places, mots = valeurs_et_places(texte)
     fins = _mots_de_valeur(texte, fins_de_phrase=True)
@@ -603,7 +603,7 @@ _MOTS_QUI_NE_NOMMENT_PAS = (ARTICLES - {"de"}) | frozenset({  # les articles vie
 
 
 def _compte_nomme(mots: list[str], debut: int, fin: int, apres_la_virgule: bool, apres: int) -> bool:
-    """Faibles agent 15 : la règle (3) ne vise que le nombre NU. Un compte d'articles (« vos deux pizzas », « pour deux pizzas », « deux pizzas ») est précédé d'un déterminant
+    """Faibles agent 15 : la règle (3) ne vise que le nombre NU. Un compte d'articles (« vos deux chemises », « pour deux chemises », « deux chemises ») est précédé d'un déterminant
     ou d'une préposition, ou suivi d'un nom (un mot qui n'est ni une unité, ni une condition, ni un mot de liaison, et sans virgule entre les deux)."""
     if debut > 0 and mots[debut - 1] in _MOTS_AVANT_UN_COMPTE:
         return True
@@ -613,7 +613,7 @@ def _compte_nomme(mots: list[str], debut: int, fin: int, apres_la_virgule: bool,
 def borne_de_fourchette_hors_des_faits(texte: str, sources: Iterable[str] = ()) -> bool:
     """L4-1 (faibles, audits 5 et 6) : « Comptez vingt à trente minutes. » avec un fait à trente : la borne basse, dans aucun fait, est lue comme une quantité et passait.
     Un nombre hors des faits et des paroles, suivi de « à », « ou », « voire » ou « jusqu'à » puis d'un nombre avec une unité de durée, est une durée que le code ne dit pas : retenu.
-    Une quantité nommée (« deux pizzas, trente minutes ») n'a pas de lien devant le second nombre : jamais retenue. Q-N25 : un nombre hors des faits suivi de « si » est retenu aussi."""
+    Une quantité nommée (« deux chemises, trente minutes ») n'a pas de lien devant le second nombre : jamais retenue. Q-N25 : un nombre hors des faits suivi de « si » est retenu aussi."""
     sources = list(sources)
     places, mots = valeurs_et_places(texte)
     if any(m in _APPROXIMATIONS and mots[i + 1:i + 2] in (["de"], ["d"]) and mots[i + 2:i + 3] and mots[i + 2] in _UNITES_D_UNE_DUREE for i, m in enumerate(mots)):
@@ -637,7 +637,7 @@ def borne_de_fourchette_hors_des_faits(texte: str, sources: Iterable[str] = ()) 
         lien = [m for m in mots[fin + 1:suivant[0]] if m != SEPARATEUR]
         avec_unite = suivant[3] == "nombre" and mots[suivant[1] + 1:suivant[1] + 2] and mots[suivant[1] + 1] in _UNITES_D_UNE_DUREE
         if avec_unite and (lien in _LIENS_D_UNE_FOURCHETTE or (not lien and apres_la_virgule and _une_duree_precede(mots, fins, debut))):
-            return True  # fourchette nue : « Comptez vingt, trente minutes » ; « Deux pizzas, trente minutes » (un nom entre les deux) n'en est pas une
+            return True  # fourchette nue : « Comptez vingt, trente minutes » ; « Deux chemises, trente minutes » (un nom entre les deux) n'en est pas une
     return False
 
 

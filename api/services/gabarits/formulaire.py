@@ -65,7 +65,7 @@ DONNEES: dict[str, Donnee] = {
         Donnee("allergenes", B, "Les allergènes, ou « renvoyer les questions d'allergie vers le restaurant »", si_missions=("prise_de_commande",)),
         # C : jamais bloquant (§ 2 bis du plan, et ce que les lots 15 et 16 et le lot des manques ont ajouté)
         Donnee("prenom_assistante", C, "Le prénom de l'assistante"),
-        Donnee("type_d_etablissement", C, "Le type d'établissement (« une pizzeria »)"),
+        Donnee("type_d_etablissement", C, "Le type d'établissement (« un commerce »)"),
         Donnee("style", C, "Le style de l'agent (liste fermée)"),
         Donnee("lieu_des_tables", C, "Où l'on mange (salle, terrasse)"),
         Donnee("minimum_general", C, "Le minimum de commande hors zone"),

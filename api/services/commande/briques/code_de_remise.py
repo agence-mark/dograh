@@ -2,7 +2,7 @@
 
 Deux cases de la fiche, présentes seulement quand l'établissement a une remise active à code (``objets_de_la_carte``) : ``code_de_remise`` (« Le code lui-même, tel qu'elle le dit ou
 l'épelle ») et ``reduction_annoncee`` (« Vrai quand elle dit avoir un code sans le dire »). Le CODE vérifie le code dit contre les codes des remises actives de l'établissement
-(``code_lu`` : « pizza cinq » vaut PIZZA5) ; il ne devine jamais : un code faux, expiré, d'une remise brouillon ou d'un autre établissement est le même refus, ``code_inconnu``.
+(``code_lu`` : « chemise cinq » vaut CHEMISE5) ; il ne devine jamais : un code faux, expiré, d'une remise brouillon ou d'un autre établissement est le même refus, ``code_inconnu``.
 Une remise à code n'est JAMAIS annoncée par l'agent (ni « qu'est-ce que vous avez », ni offre proposée) ; elle ne s'applique qu'avec son code dit.
 """
 

@@ -1,6 +1,6 @@
 """[.mark] Brique RET8 : la composition libre à l'unité (inventaire, famille 4).
 
-Une base à prix, chaque ingrédient facturé (pizza créative à 1 € l'ingrédient) : le total est la base plus la somme des ingrédients, relu avant de l'enregistrer ; chaque ingrédient part à la
+Une base à prix, chaque ingrédient facturé (chemise créative à 1 € l'ingrédient) : le total est la base plus la somme des ingrédients, relu avant de l'enregistrer ; chaque ingrédient part à la
 caisse à son prix.
 """
 

@@ -230,7 +230,7 @@ A_FAIRE_DES_FAITS = _FaitsDuModele({  # second audit de Pierre (point 14) : un f
 })
 # Coordinateur 03/12 23 h 05 bis (4e refus du juge E18 : on simplifie) : ces faits disent seulement le fait ; la seule question du tour est celle de l'outil (« c'est bon ? »,
 # la confirmation, la taille…), sinon le modèle enchaîne avec ses mots (Q-N4)
-# Coordinateur 03/12 22 h 58 : ce que le « non » a fait se dit AVANT ce que la même fiche change ensuite (« Je garde votre margherita… et j'ajoute une regina, 24,70 €, c'est bon ? »)
+# Coordinateur 03/12 22 h 58 : ce que le « non » a fait se dit AVANT ce que la même fiche change ensuite (« Je garde votre veste… et j'ajoute une chemise, 24,70 €, c'est bon ? »)
 FAITS_DITS_D_ABORD = ("version_d_avant_reste", CLE_HEURE_REVENUE, "version_d_avant_non_remise")
 FAITS_DITS_QUAND_FAUX = frozenset({"commande_rechargee", "delai_renseigne"})  # leur fait est « faux » : la commande n'a pas pu être rechargée ; le délai est vide (V-6)
 A_FAIRE_DE_LA_QUESTION = "puis pose la question, dans une même phrase naturelle"  # la question née dans ce tour se pose quel que soit le refus dit avant
@@ -448,7 +448,7 @@ def _objet_du_choix(r: Resultat) -> dict[str, str]:
         objet["groupe"] = str(groupe)  # C7 B3 : le choix à faire (le groupe de la base, la question de la carte), son objet au registre et dans la relance, jamais son texte
         groupe_id = r.faits["groupe"] if de_la_base else question_du_moteur.get("groupe")
         if groupe_id:
-            # l'identifiant du groupe (de la base, ou de la question du moteur : mineur de l'audit C7) : deux groupes de même nom (la sauce du burger, celle du wrap) restent
+            # l'identifiant du groupe (de la base, ou de la question du moteur : mineur de l'audit C7) : deux groupes de même nom (la sauce du blouson, celle du wrap) restent
             # deux questions ; jamais montré au modèle
             objet["groupe_id"] = str(groupe_id)
     if (r.faits or {}).get("article"):
@@ -681,7 +681,7 @@ async def _repondre_a_l_heure_proposee(source: Source, p: dict[str, Any], regles
     « non » sans heure : on demande laquelle. L'heure posée, la commande va à sa relecture (comme après « c'est tout »)."""
     heure = texte or (question.get("heure") if sens == "accepte" else None)
     if not heure and sens == "autre":
-        return Resultat("OK", {"rien_ajoute": True}, "")  # file d'attente : « autre » (elle dit ses pizzas) garde la question posée
+        return Resultat("OK", {"rien_ajoute": True}, "")  # file d'attente : « autre » (elle dit ses chemises) garde la question posée
     if not heure:
         faits = {"heure_manquante": True}
         return Resultat("INCOMPLETE", faits, "", "heure_voulue")  # C7 B5 : le modèle redemande le jour et l'heure d'après le manque et ``heure_manquante``
@@ -752,7 +752,7 @@ async def garde_article_deja_en_question(source: Source, p: dict[str, Any], regl
     """Lot 19, D01 (FOR10-B, OPT8-B, n7 de B12) : la fiche répond à la question ouverte sur un article ET remet ce même article dans ``ajouter`` :
     la réponse le complète déjà ; la case ``ajouter`` est refusée avec la raison, rien n'est ajouté deux fois. Critère sur l'état (la ligne en attente,
     les choix de la question), jamais sur les mots (D1) ; le code ne devine pas un second exemplaire, il se dit après avec sa quantité.
-    Rend le refus et les RANGS des articles refusés de ``ajouter`` : les autres articles de la case entrent (RC2 : « oui » + une margherita en doute + une regina, la regina n'est jamais perdue)."""
+    Rend le refus et les RANGS des articles refusés de ``ajouter`` : les autres articles de la case entrent (RC2 : « oui » + une veste en doute + une chemise, la chemise n'est jamais perdue)."""
     reponse = fiche.get("reponse")
     redit = await _article_redit_pendant_son_doute(source, regles, fiche, question) if p.get("mode") else None
     # une réponse DITE par le modèle (même « autre ») est le choix de ne pas répondre à la question et d'ajouter un autre article ; seule la fiche sans réponse
@@ -1120,7 +1120,7 @@ async def _lire_les_cases(ctx: Any, p: dict[str, Any], regles: Any, source: Any,
         return fiche, None, None, B.refus("cases_pas_ouvertes", ["*"], reste="les cases de ce tour ne sont pas connues"), set()
     sous_condition: set[str] = set()
     if contrat.CASE_RETROUVER in montrees and fiche.get(contrat.CASE_RETROUVER):
-        # R1 : la recherche de la commande est dans cette fiche : si elle retrouve une PRÊTE, « enlevez le tiramisu » dit juste après est une demande sur elle (refusée et notée par la porte
+        # R1 : la recherche de la commande est dans cette fiche : si elle retrouve une PRÊTE, « enlevez le gilet » dit juste après est une demande sur elle (refusée et notée par la porte
         # des cases du panier, comme au tour 2), jamais une case « sans objet » écartée en silence parce que le panier d'avant la fiche n'a pas de lignes
         # 10B-d (G2) : seulement si la recherche la retrouve PRÊTE : ces cases ne sont lues qu'ici, écartées après la recherche sinon (``_ecarter_les_cases_sous_condition``)
         sous_condition = {c for c in contrat.CASES_DES_LIGNES if fiche.get(c) not in (None, "", [], False) and not any(m.split("[")[0].split(".")[0] == c for m in montrees)}
@@ -1304,7 +1304,7 @@ def _cle_de_la_fiche(tour: Any, fiche: dict[str, Any]) -> str:
 
 def _fiche_dite(du_modele: dict[str, Any], lue: dict[str, Any], reponse_ecartee: dict | None, case_ecartee: dict | None) -> dict[str, Any]:
     """T31 : la fiche telle que le modèle l'a DITE, pour « la même au tour d'avant » : la fiche lue, plus ce qui en a été écarté seul (une case pas montrée dans ce tour, B4 ; une
-    réponse sans question, B1). Écartées, elles restent des mots de la personne : « encore une margherita, par carte, c'est Léa » n'est pas « une margherita ». La réponse écartée
+    réponse sans question, B1). Écartées, elles restent des mots de la personne : « encore une veste, par carte, c'est Léa » n'est pas « une veste ». La réponse écartée
     est marquée : celle qui visait la question du tour d'avant et ne vise plus rien n'est pas la même fiche (PE-1 R4)."""
     dite = dict(lue)
     for case in (case_ecartee or {}).get("cases") or []:
@@ -1324,8 +1324,8 @@ CASES_QUI_SUIVENT_UNE_ANNULATION = tuple(c for c in ORDRE_DES_CASES if (c in con
 
 
 def _annulation_ou_suite(fiche_du_modele: dict[str, Any], fiche: dict[str, Any]) -> dict[str, Any] | None:
-    """T32 (Evan, 29/11) : « Une regina, et annulez tout » : la fiche annule ET dit autre chose (un article, une valeur, une ligne changée, un règlement). On ne sait pas s'il garde la
-    regina ou s'il annule : rien n'est exécuté, ni l'annulation ni les autres cases, aucun état ne bouge, et le fait brut (les cases en conflit) revient au modèle, qui demande au client.
+    """T32 (Evan, 29/11) : « Une chemise, et annulez tout » : la fiche annule ET dit autre chose (un article, une valeur, une ligne changée, un règlement). On ne sait pas s'il garde la
+    chemise ou s'il annule : rien n'est exécuté, ni l'annulation ni les autres cases, aucun état ne bouge, et le fait brut (les cases en conflit) revient au modèle, qui demande au client.
     Les conflits se mesurent sur la fiche lue (cases sans objet déjà écartées), jamais sur ses mots ; l'annulation, sur la fiche du modèle : écartée parce que la commande est déjà
     enregistrée, elle a été DITE et l'ambiguïté reste. ``vider_le_panier``, la réponse et « c'est tout » ne sont pas un conflit. Rend l'enveloppe du refus, ou ``None``.
     10B-c (C4) : de même pour l'annulation d'une commande enregistrée (celle de cet appel ou la commande retrouvée) : « annulez ma commande et ajoutez un article »."""
@@ -1345,11 +1345,11 @@ def _fiche_redite(p: dict[str, Any], tour: Any, fiche: dict[str, Any]) -> bool:
     """Une fiche qui AJOUTE et que le tour d'avant a déjà lue. Seule une fiche dont un article a été PRIS
     compte (``_ranger_la_fiche_ajoutee`` la range, ``_ranger_l_article_redit`` aussi) : le même article inconnu redit n'est pas « un de plus », il reste refusé comme avant (journal des
     refus, sortie). ``fiche`` : la fiche DITE (``_fiche_dite``, T31 : ses cases écartées seules comprises). T34 (Pierre, 27/11 10 h 49) : la comparaison se fait sur les ARTICLES SEULS
-    (la case ``ajouter``), avec ou sans les autres cases (paiement, prénom, mode, réponse, « c'est tout ») : « une margherita, par carte » puis « une margherita » est la même fiche. La
-    fiche qui change aussi le panier (vider, annuler, retirer, changer une ligne : « annulez tout, une regina à la place ») se compare sur ce qu'elle FAIT au panier
+    (la case ``ajouter``), avec ou sans les autres cases (paiement, prénom, mode, réponse, « c'est tout ») : « une veste, par carte » puis « une veste » est la même fiche. La
+    fiche qui change aussi le panier (vider, annuler, retirer, changer une ligne : « annulez tout, une chemise à la place ») se compare sur ce qu'elle FAIT au panier
     (``_cle_du_changement`` : ses cases qui le changent et ses articles, L4-0b), avec ou sans les autres cases ; un remplacement n'est jamais pris pour une redite (coordinateur 04/12
-    13 h 01). La fiche entière (sans ``confirme``, réponse du client à « vous êtes sûr ? », T80, L4-0) redite à l'identique est la même aussi : « On recommence tout, une regina »,
-    confirmée, puis redite au tour suivant : le modèle demande « une deuxième regina, ou c'était la même ? »."""
+    13 h 01). La fiche entière (sans ``confirme``, réponse du client à « vous êtes sûr ? », T80, L4-0) redite à l'identique est la même aussi : « On recommence tout, une chemise »,
+    confirmée, puis redite au tour suivant : le modèle demande « une deuxième chemise, ou c'était la même ? »."""
     if not fiche.get("ajouter") or not isinstance(tour, int):
         return False
     ajoutees = CONV.de(p).get(CLE_DES_FICHES_AJOUTEES) or []
@@ -1363,8 +1363,8 @@ def _fiche_redite(p: dict[str, Any], tour: Any, fiche: dict[str, Any]) -> bool:
 
 def _cle_du_changement(tour: Any, fiche: dict[str, Any]) -> str | None:
     """L4-0b (T34, Pierre 27/11 10 h 49 ; coordinateur 04/12 13 h 01) : ce que la fiche qui change le panier FAIT au panier (ses cases qui le changent et ses articles), sans les autres
-    cases (paiement, prénom, mode, réponse, « c'est tout », ``confirme``). « Enlevez-la, une regina » puis « Enlevez-la, une regina, c'est tout » : le même changement redit, le modèle
-    demande (jamais deux reginas) ; « Une regina » puis « Remplacez la margherita par une regina » : un autre changement (un remplacement n'est jamais une redite). ``None`` : la fiche ne
+    cases (paiement, prénom, mode, réponse, « c'est tout », ``confirme``). « Enlevez-la, une chemise » puis « Enlevez-la, une chemise, c'est tout » : le même changement redit, le modèle
+    demande (jamais deux chemises) ; « Une chemise » puis « Remplacez la veste par une chemise » : un autre changement (un remplacement n'est jamais une redite). ``None`` : la fiche ne
     change pas le panier, ou n'ajoute rien."""
     changement = {c: fiche[c] for c in CASES_QUI_CHANGENT_LE_PANIER if fiche.get(c) not in (None, "", [], False)}
     if not changement or not fiche.get("ajouter"):
@@ -1382,10 +1382,10 @@ def _info_neuve(fiche: dict[str, Any]) -> bool:
     """T36 (Evan, 29/11 20 h 55) : la fiche apporte une information neuve (paiement, prénom, numéro, adresse, heure…) : une case dite en plus de l'article, hors ``reponse`` et ``c_est_tout`` (Pierre 4) ;
     une réponse sans valeur neuve ne justifie pas de prendre l'article pour le même.
     L4-0 : une ligne changée (vider, annuler, retirer, changer une ligne) n'est pas une information (T36 : paiement, prénom, adresse, heure) : refaite, elle viserait le panier
-    d'après (« mettez-en deux, et encore une margherita » redit : la ligne fusionnée à trois remise à deux, un article perdu). L4-0b (coordinateur 04/12 14 h 15, T36 et son sens
+    d'après (« mettez-en deux, et encore une veste » redit : la ligne fusionnée à trois remise à deux, un article perdu). L4-0b (coordinateur 04/12 14 h 15, T36 et son sens
     inverse, Pierre 27/11 11 h 22, P12) : la fiche qui change le panier, redite avec une vraie information neuve (paiement, prénom…), se traite comme une fiche d'articles seuls :
     l'information est prise, le changement n'est pas refait (``_lire``), fait ``article_deja_note``, aucune question."""
-    return any(c not in ("reponse", "c_est_tout", contrat.CASE_CONFIRME, *CASES_QUI_CHANGENT_LE_PANIER) for c in _cases_non_prises(fiche))  # Pierre 4 : « une autre margherita, c'est tout » n'apporte rien
+    return any(c not in ("reponse", "c_est_tout", contrat.CASE_CONFIRME, *CASES_QUI_CHANGENT_LE_PANIER) for c in _cases_non_prises(fiche))  # Pierre 4 : « une autre veste, c'est tout » n'apporte rien
 
 
 def _articles_redits(fiche: dict[str, Any], completes: set[int] = frozenset()) -> list[dict[str, Any]]:
@@ -1423,8 +1423,8 @@ def _ranger_l_article_redit(p: dict[str, Any], tour: Any, cle: str, dite: dict[s
 
 def _articles_completes_par_la_reponse(p: dict[str, Any], fiche: dict[str, Any], doubles: set[int]) -> set[int]:
     """T34 R1 (audit du 27/11) : les rangs de ``ajouter`` que la réponse de la fiche COMPLÈTE vraiment, ceux que D01 refuse (``garde_article_deja_en_question``) : une réponse dite par
-    le modèle (jamais ``implicite``), à la question posée sur un article (taille, options, étape), qui choisit quelque chose (des valeurs, ou ``accepte``). « Une regina. » / « Quelle
-    taille ? » / la regina redite avec « normale » : la regina est complétée, rien n'entre deux fois. Une réponse ``autre`` sans valeur (« euh, je sais pas ») ne complète rien : vide.
+    le modèle (jamais ``implicite``), à la question posée sur un article (taille, options, étape), qui choisit quelque chose (des valeurs, ou ``accepte``). « Une chemise. » / « Quelle
+    taille ? » / la chemise redite avec « normale » : la chemise est complétée, rien n'entre deux fois. Une réponse ``autre`` sans valeur (« euh, je sais pas ») ne complète rien : vide.
     ``doubles`` : les rangs que D01 refuse, calculés une seule fois dans ``_lire``."""
     reponse, question = fiche.get("reponse"), CONV.question_de(p)
     if not fiche.get("ajouter") or not isinstance(reponse, dict) or reponse.get("implicite") or (question or {}).get("type") not in QUESTIONS_SUR_UN_ARTICLE:
@@ -1441,14 +1441,14 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
     if entier is not None:
         return Enveloppe("REJETEE", raison=entier["raison"], a_faire=entier["a_faire"], plus={"refus": [entier], "cases_refusees": entier["cases"],
                                                                                               "fiche_appliquee": False}).vers_json()
-    ambigue = _annulation_ou_suite(fiche_du_modele, fiche)  # T32 : AVANT « article déjà noté » et toute question : une fiche « annule + regina » redite n'est pas une fiche identique
+    ambigue = _annulation_ou_suite(fiche_du_modele, fiche)  # T32 : AVANT « article déjà noté » et toute question : une fiche « annule + chemise » redite n'est pas une fiche identique
     if ambigue is not None:
         return ambigue
     dite = _fiche_dite(fiche_du_modele, fiche, reponse_ecartee, case_ecartee)
     cle = _cle_de_la_fiche(tour, dite)
     # T31 R1 : la fiche refaite dans le même tour, sa case ``ajouter`` déjà faite, n'ajoute rien : pas de question (l'article vient d'être pris), le chemin normal la range
     refaite = bool(dite.get("ajouter")) and case_deja_faite(p, tour, "ajouter", dite["ajouter"])
-    # T34 R1 : seule la fiche dont la réponse complète TOUS les articles redits est dispensée (la regina redite avec sa taille) ; un autre article redit à côté (la margherita
+    # T34 R1 : seule la fiche dont la réponse complète TOUS les articles redits est dispensée (la chemise redite avec sa taille) ; un autre article redit à côté (la veste
     # du tour d'avant) reste jugé sur les articles (T34) : la question, jamais un second exemplaire sans rien demander ; une réponse qui ne choisit rien ne dispense rien
     d01 = await garde_article_deja_en_question(ctx.source, p, ctx.regles, fiche, CONV.question_de(p), {l.get("ref") for l in P.a_completer(p)})
     completes = _articles_completes_par_la_reponse(p, fiche, d01[1])
@@ -1457,7 +1457,7 @@ async def _lire(fiche_du_modele: dict[str, Any], ctx: Any, ex: Execution) -> LaF
     identique = _fiche_identique_au_tour_d_avant(p, tour, dite) if en_double else None
     if identique is not None:
         if completes and isinstance(identique.get("faits"), dict):
-            # la regina que la réponse complète n'est pas « un de plus ou le même ? » : seuls les articles redits sans être complétés sont rendus au modèle
+            # la chemise que la réponse complète n'est pas « un de plus ou le même ? » : seuls les articles redits sans être complétés sont rendus au modèle
             identique["faits"]["articles"] = [{"article": a.get("article"), "quantite": a.get("quantite", 1)} for i, a in enumerate(fiche["ajouter"])
                                               if i not in completes and isinstance(a, dict)]
         return identique
@@ -2228,7 +2228,7 @@ def _textes_de_la_fiche(f: LaFiche, nee: dict[str, Any] | None) -> list[tuple[in
     faits = consignes_des_faits([*f.bruts, *([f.dernier] if f.dernier is not None else [])])  # point 14 : un fait de 10B-c n'est jamais sans consigne
     textes_d_abord = {A_FAIRE_DES_FAITS[k] for k in FAITS_DITS_D_ABORD}
     # coordinateur 03/12 22 h 58 : « reste comme avant » d'abord, puis « changée » avec son total. F9 : au rang d'un fait à dire (``REFUS_A_DIRE``, comme le minimum ou la remise), il
-    # passe aussi avant la question de l'annulation, du vidage ou d'un refus (``une_consigne`` range par rang) : « Je garde votre margherita. Vous voulez l'annuler ? »
+    # passe aussi avant la question de l'annulation, du vidage ou d'un refus (``une_consigne`` range par rang) : « Je garde votre veste. Vous voulez l'annuler ? »
     d_abord = [(C.REFUS_A_DIRE, texte) for _, texte in faits if texte in textes_d_abord]
     # F9 (coordinateur 04/12 02 h 14) : la sortie (« laisser un message à l'équipe ») remplace le rang « refus » ; la même consigne est aussi posée au dernier rang, que la sortie
     # garde : le client apprend toujours que sa commande reste comme avant (le doublon est retiré à l'assemblage, ``consignes.en_une_phrase``)

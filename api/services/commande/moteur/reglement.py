@@ -226,7 +226,7 @@ def poser_la_relecture(source: Source, p: dict[str, Any], chiffre: Resultat) -> 
     else:
         lignes = P.lignes_pretes(p)
         if not any(r.get("mecanisme") == "x_achetes_y_offert" for r in chiffre.faits.get("remises") or []):
-            # la ligne née de l'offre n'est « offerte » que tant que l'offre vaut (une pizza retirée : elle redevient payante, et se relit ainsi)
+            # la ligne née de l'offre n'est « offerte » que tant que l'offre vaut (une chemise retirée : elle redevient payante, et se relit ainsi)
             lignes = [{**l, "offerte_dite": False} for l in lignes]
         faits["lignes"] = [_ligne_a_relire(l) for l in lignes]
         if p["mode"]:

@@ -481,6 +481,10 @@ class SourceClasseur:
         """1t.4 : les allergènes d'une allergie SIGNALÉE dans la phrase (liste vide : signalée sans allergène reconnu), ``None`` : aucun signalement."""
         return signalement_d_allergie(texte)
 
+    def ligne_du_signalement(self, dits: list[str]) -> str:
+        """Lot R (8b) : la ligne soufflée pour une allergie lue (le mot « allergie » reste dans le module du métier)."""
+        return f"allergie possible : {', '.join(c.replace('_', ' ') for c in dits) or 'non précisée'}, à vérifier et noter"
+
     def codes_d_un_nom(self, nom: str) -> list[str]:
         """Lot 4 (C13) : les signalements que le NOM d'un ingrédient affirme (« thon » : poissons), pour chercher « du poisson »."""
         return codes_nommes(nom)

@@ -271,7 +271,7 @@ def _idee_dite(idees: list[dict[str, Any]], mots: list[str]) -> dict[str, Any] |
 
 
 def _ligne_dite(p: dict[str, Any], cibles: list[int], mots: list[str]) -> int | None:
-    """La ligne visée qu'une réponse nomme (« sur la regina »), parmi les cibles d'un supplément ; une seule cible : elle ; sinon ``None``."""
+    """La ligne visée qu'une réponse nomme (« sur la chemise »), parmi les cibles d'un supplément ; une seule cible : elle ; sinon ``None``."""
     if len(cibles) == 1:
         return cibles[0]
     normes = [n for n in (recherche_liste.normaliser(m) for m in mots) if n]

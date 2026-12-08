@@ -1,10 +1,10 @@
 """[.mark] La taille collée au nom (chantier Partie 1, lot 8 ; banc B12, décision 2 d'Evan, 18/11 soir). Règle de valeur du code, nommée ``lire_la_taille_collee_au_nom``.
 
 Un nom d'article dit sans variante qui, coupé, est exactement le nom d'un produit (lu par la recherche des noms, lexique compris) suivi ou précédé du nom d'UNE
-déclinaison de CE produit se lit comme le produit plus cette déclinaison : « reine normale » -> Regina, variante Normale. Tolérance sur la valeur, jamais
+déclinaison de CE produit se lit comme le produit plus cette déclinaison : « chemisette normale » -> Chemise, variante Normale. Tolérance sur la valeur, jamais
 sur l'intention (D1) :
 
-- le mot doit être le nom d'une déclinaison de CE produit (au pluriel près) ; « Regina géante » ne change rien : le code redemande la taille ;
+- le mot doit être le nom d'une déclinaison de CE produit (au pluriel près) ; « Chemise géante » ne change rien : le code redemande la taille ;
 - un nom qui est déjà, tel quel, le nom d'un produit n'est jamais coupé (« Petite salade verte » reste ce produit) ;
 - un reste qui mène à plusieurs produits, ou à aucun de façon certaine, ne change rien (``RETENU`` seulement : la recherche ne rend jamais un faux sûr) ;
 - une variante déjà dans la fiche n'est jamais remplacée (la règle ne s'applique pas) ;

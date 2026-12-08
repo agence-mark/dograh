@@ -96,7 +96,7 @@ async def revenir_a_la_version_d_avant(source: Source, p: dict[str, Any], regles
     revenue = commande_de_l_appel(p) or {}
     revenu = revenue.get("numero_court")
     # F16 (Q-N6, Pierre 04/12 10 h 19 : filets oui, rails non) : aucune phrase du code ; le fait du « non » porte les articles gardés (la version accordée, remise au panier),
-    # sans prix, et le modèle les dit avec ses mots (« D'accord, je garde votre margherita et votre coca. »)
+    # sans prix, et le modèle les dit avec ses mots (« D'accord, je garde votre veste et votre coca. »)
     faits = {CLE_VERSION_D_AVANT_RESTE: True, CLE_ARTICLES_GARDES: articles_gardes(p), "numero_court": revenu}
     if revenue.get("quand_dit") and revenue.get("heure_annoncee") != commande.get("heure_annoncee"):
         faits[CLE_HEURE_REVENUE] = revenue["quand_dit"]  # F13 : l'heure change avec le « non » : elle est redite
@@ -241,7 +241,7 @@ async def garder_la_commande(source: Source, p: dict[str, Any], appel_id: str | 
     Sans demande dans cet appel : ``case_sans_objet``. Une panne de base lève (la porte dit l'indisponibilité, jamais « retirée ») ; rien n'est retiré du panier avant.
     Audit de Pierre (R2) : gardée, elle redevient la commande de CET appel (``reprendre_la_commande_visee``) : un ajout dit ensuite la change (une seule commande en
     caisse, jamais une neuve à côté d'elle). Audit de Fable (D3) : ce que cet appel avait déjà changé (la neuve, gardée ``retenue`` au « oui ») est ce qui est rechargé, jamais
-    la commande d'avant : « ajoutez une regina », « annulez tout », « oui », « non, gardez-la » garde la regina. Audit de Fable (m3) : une commande qui ne se recharge plus est
+    la commande d'avant : « ajoutez une chemise », « annulez tout », « oui », « non, gardez-la » garde la chemise. Audit de Fable (m3) : une commande qui ne se recharge plus est
     un fait (``commande_rechargee`` faux), le modèle ne dit pas qu'elle peut encore changer."""
     demandee = p.get(ETAPE.CLE_ANNULATION_DEMANDEE)
     if not demandee:
@@ -370,7 +370,7 @@ def manque_pour_remplacer(source: Source, p: dict[str, Any]) -> str | None:
 
 
 async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, avant: dict[str, Any]) -> Resultat:
-    """La commande de CET appel, déjà enregistrée, vient d'être changée dans le panier (« finalement deux tiramisus », « mettez-la en mega ») : lot 8b-1b (E4 ; § 17 l.404),
+    """La commande de CET appel, déjà enregistrée, vient d'être changée dans le panier (« finalement deux gilets », « mettez-la en mega ») : lot 8b-1b (E4 ; § 17 l.404),
     sa ligne ``retenue`` est RÉÉCRITE en base, à sa place (même numéro) ; rien ne part ni ne s'annule en caisse pendant l'appel, la fin de l'appel enverra la dernière version.
     ``avant`` : le panier d'avant la fiche. Quand il manque quelque chose, que le nouveau panier ne se chiffre pas, que le règlement ne tient plus ou que la base refuse la
     nouvelle version (tout ou rien, Pierre A2), rien n'est changé et la raison est rendue : le panier redevient celui d'avant, ou la commande enregistrée quand la fiche
@@ -423,7 +423,7 @@ async def changer_commande_enregistree(source: Source, p: dict[str, Any], regles
 
 def _revenu_a_l_origine(p: dict[str, Any], commande: dict[str, Any]) -> bool:
     """10B-c (second audit de Pierre, point 12 ; contrat, cas 9) : cet appel a écrit une neuve qui remplace la commande d'un autre appel, et le panier est redevenu en tout
-    point celui de cette commande (« rajoutez une regina… non, finalement pas de regina »)."""
+    point celui de cette commande (« rajoutez une chemise… non, finalement pas de chemise »)."""
     origine = p.get(ETAPE.CLE_ORIGINE_DE_LA_REPRISE)
     return bool(origine) and ETAPE.ecrite_par_cet_appel(commande) and origine["numero"] == commande.get("remplace") and P.revenu_a_l_origine(p, origine)
 

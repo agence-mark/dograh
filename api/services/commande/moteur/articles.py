@@ -503,7 +503,7 @@ def _declinaison_dite(article: dict, trouve: dict) -> dict | None:
 
 
 async def un_seul_candidat(source: Source, trouve: Resultat, texte: str) -> tuple[Resultat, str | None]:
-    """Un seul article possible et des mots en plus (« tiramisu Classic ») : ce qui reste est le choix dit avec l'article, pas un doute sur
+    """Un seul article possible et des mots en plus (« gilet Classic ») : ce qui reste est le choix dit avec l'article, pas un doute sur
     l'article. Rend l'article retenu et ce qui reste dit ; sinon la recherche telle quelle et ``None``."""
     if trouve.statut != "AMBIGU" or len(trouve.faits.get("candidats", [])) != 1:
         return trouve, None
@@ -655,7 +655,7 @@ async def _un_article(
             choix = ", ".join(formule_et_choix[1])
             trouve = Resultat("RETENU", {**trouve.faits, "retenu": formule_et_choix[0]}, "")
     # B5 (N1) : la rustine du lot 20 (le nom exact retenu ici, après la recherche) est retirée : elle rendait sûr à tort ce que la recherche, mesurée
-    # à zéro faux sûr, demande (« pesto » : la pizza Pesto et les pâtes au pesto, deux rangements). La boucle « Kebab » se règle là où elle naissait :
+    # à zéro faux sûr, demande (« pesto » : la chemise Pesto et les pâtes au pesto, deux rangements). La boucle « Kebab » se règle là où elle naissait :
     # la réponse « Kebab » à « Vous voulez dire… ? » choisit le candidat de même nom (``porte._repondre_a_l_hesitation``).
     if trouve.statut == "AMBIGU":
         return _ambigu_de_la_carte(texte, trouve)
