@@ -169,3 +169,36 @@ async def test_r3_allergie_seule_sans_code_reste_tue_si_une_est_notee(recherche_
             return []
 
     assert not await souffler(Seule(), None, "je suis allergique", {"allergie": "noix"}, 1)
+
+
+# --------------------------------------------------------------------------- R4 : D-12 d'Evan, la vérité avant la latence
+
+
+def test_r4_un_total_faux_seul_est_remplace_comme_avant():
+    from api.services.actions_communes.barriere_des_chiffres import remplacer_les_chiffres
+    from api.services.mots_dits import montant_en_lettres
+
+    total = montant_en_lettres(2380)
+    assert remplacer_les_chiffres("Ça fait vingt euros, c'est bon ?", (), (), {"total": 2380}, {"total": total}) == f"Ça fait {total}, c'est bon ?"
+
+
+def test_r4_un_total_faux_et_un_supplement_inconnu_rien_n_est_remplace_et_la_phrase_est_retenue():
+    from api.services.actions_communes import parole as PAROLE
+    from api.services.actions_communes.barriere_des_chiffres import remplacer_les_chiffres
+    from api.services.mots_dits import montant_en_lettres
+
+    total = montant_en_lettres(2380)
+    phrase = "Ça fait vingt euros, avec un supplément de trois euros, c'est bon ?"
+    etat = PAROLE.etat_du_tour({})
+    etat.faits_du_refus = {"total": 2380}
+    corrigee = remplacer_les_chiffres(phrase, (), (), etat.faits_du_refus, {"total": total})
+    assert corrigee == phrase, corrigee
+    assert PAROLE.phrase_libre_retenue(corrigee, etat, objet_en_cours=False, question_en_attente=False, paroles=[]) == PAROLE.CHIFFRE
+
+
+def test_r4_un_chiffre_faux_sans_valeur_exigee_de_son_genre_n_est_plus_remplace_par_le_moteur():
+    from api.services.actions_communes.barriere_des_chiffres import remplacer_les_chiffres
+
+    phrase = "Ça fait vingt euros, pour vingt heures."
+    assert remplacer_les_chiffres(phrase, (), (), {"total": 2380}, {"heure": "vingt heures"}) == phrase  # D-11 le remplaçait par le montant du moteur
+    assert remplacer_les_chiffres("Ça fait vingt euros, c'est bon ?", (), (), {"total": 2380}, None) == "Ça fait vingt euros, c'est bon ?"

@@ -133,11 +133,11 @@ async def test_u8_merci_julie_passe_tel_quel(monkeypatch, faire_monde):
     assert d.a_dire is None or "Léa" in d.a_dire, d  # T7 : le prénom n'est jamais effacé de la phrase de Gemma
 
 
-def test_u8_le_motif_chiffre_n_est_plus_une_retenue():
-    """Un chiffre faux d'un genre que le moteur connaît sort remplacé, sans retenue ; seul le repli K11 (aucune valeur du genre) reste retenu."""
+def test_u8_un_chiffre_inconnu_reste_une_retenue_sans_remplacement():
+    """Lot R, point 4 (D-12) : un chiffre faux n'est plus remplacé par la valeur du moteur ; la phrase est retenue (repli K11), que le moteur connaisse un montant ou non."""
     from api.services.actions_communes.barriere_des_chiffres import remplacer_les_chiffres
 
-    for faits, retenue in (({"total": 2380}, None), ({"numero": "A-123"}, PAROLE.CHIFFRE)):
+    for faits, retenue in (({"total": 2380}, PAROLE.CHIFFRE), ({"numero": "A-123"}, PAROLE.CHIFFRE)):
         etat = PAROLE.etat_du_tour({})
         etat.faits_du_refus = faits
         corrigee = remplacer_les_chiffres("Ça fait vingt euros, c'est bon ?", etat.executees, [], faits, PAROLE.exiges_du_moment(etat))

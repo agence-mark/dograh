@@ -94,21 +94,23 @@ def test_g2_le_rendu_de_monnaie_et_les_frais_inconnus_sont_dits_ensemble():
 
 # --------------------------------------------------------------------------- M3 : jamais une relance pour un chiffre, sauf le repli K11 (I-4 ; K11 : valeur exigée, sinon valeur du moteur du même genre, sinon seulement alors le repli)
 
-def test_m3_un_montant_faux_sans_valeur_exigee_est_remplace_par_le_montant_du_moteur_sans_relance():
+def test_m3_un_montant_faux_sans_valeur_exigee_n_est_plus_remplace_la_phrase_est_retenue():
+    """Lot R, point 4 (D-12, Evan : la vérité avant la latence) : le repli « la valeur du moteur la plus proche » est retiré ; la phrase reste telle quelle et la barrière la retient."""
     from api.services.actions_communes.barriere_des_chiffres import chiffre_dans_la_phrase, remplacer_les_chiffres
 
     faits = {"total": 2380}
     phrase = "Ça fait vingt euros, c'est bon ?"
     corrigee = remplacer_les_chiffres(phrase, (), (), faits, None)
-    assert corrigee == f"Ça fait {montant_en_lettres(2380)}, c'est bon ?", corrigee
-    assert not chiffre_dans_la_phrase(corrigee, (), [], faits), "la phrase corrigée relance encore pour un chiffre"
+    assert corrigee == phrase, corrigee
+    assert chiffre_dans_la_phrase(corrigee, (), [], faits), "la phrase au chiffre inconnu doit être retenue"
 
 
-def test_m3_un_montant_faux_avec_une_autre_valeur_exigee_est_remplace_par_le_montant_du_moteur():
+def test_m3_un_montant_faux_avec_une_autre_valeur_exigee_n_est_plus_remplace():
+    """Lot R, point 4 (D-12) : une valeur exigée d'un AUTRE genre (l'heure) ne couvre pas le montant faux ; rien n'est remplacé."""
     from api.services.actions_communes.barriere_des_chiffres import remplacer_les_chiffres
 
-    corrigee = remplacer_les_chiffres("Ça fait vingt euros, pour vingt heures.", (), (), {"total": 2380}, {"heure": "vingt heures"})
-    assert corrigee == f"Ça fait {montant_en_lettres(2380)}, pour vingt heures.", corrigee
+    phrase = "Ça fait vingt euros, pour vingt heures."
+    assert remplacer_les_chiffres(phrase, (), (), {"total": 2380}, {"heure": "vingt heures"}) == phrase
 
 
 def test_m3_aucune_valeur_du_meme_genre_dans_le_moteur_reste_le_repli_k11():
@@ -120,10 +122,11 @@ def test_m3_aucune_valeur_du_meme_genre_dans_le_moteur_reste_le_repli_k11():
     assert chiffre_dans_la_phrase(phrase, (), [], faits), "le repli K11 ne retient plus"
 
 
-def test_m3_la_phrase_libre_ne_retient_le_chiffre_que_pour_le_repli_k11():
+def test_m3_la_phrase_libre_au_chiffre_inconnu_est_retenue_quel_que_soit_le_moteur():
+    """Lot R, point 4 (D-12) : plus de remplacement par le moteur, donc la retenue vaut aussi quand le moteur connaît un montant."""
     from api.services.actions_communes.barriere_des_chiffres import remplacer_les_chiffres
 
-    for faits, retenue in (({"total": 2380}, None), ({"numero": "A-123"}, PAROLE.CHIFFRE)):
+    for faits, retenue in (({"total": 2380}, PAROLE.CHIFFRE), ({"numero": "A-123"}, PAROLE.CHIFFRE)):
         etat = PAROLE.etat_du_tour({})
         etat.faits_du_refus = faits
         corrigee = remplacer_les_chiffres("Ça fait vingt euros, c'est bon ?", etat.executees, [], etat.faits_du_refus, PAROLE.exiges_du_moment(etat))

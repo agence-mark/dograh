@@ -280,18 +280,16 @@ def _genres_exiges(exiges: Mapping[str, Any] | None) -> dict[str, list[tuple[int
 
 
 def remplacer_les_chiffres(texte: str, fiches: Iterable[dict] = (), paroles: Iterable[str] = (), faits: Any = (), exiges: Mapping[str, Any] | None = None) -> str:
-    """R1 (une seule voix, K11) : le chiffre faux d'une phrase de Gemma est remplacé, à sa place exacte, par la valeur exigée du même genre (la plus proche si plusieurs) ; rien d'autre
-    de la phrase ne bouge, et une valeur admise (``paroles``, ``faits``, les valeurs exigées elles-mêmes) reste telle quelle. Sans valeur exigée du même genre, la valeur du moteur (``faits``, ``paroles``) du même genre la plus proche ; sans aucune, la phrase reste : la barrière
-    la retient (le seul repli K11, le second passage). La même lecture que ``sans_valeurs_dites`` et ``_retenue`` (``valeurs_et_places``). Le journal ne garde que le genre."""
+    """R1 (une seule voix, K11, D-12 d'Evan du 08/12) : « je préfère un tour de 1,5 seconde qui dit la vérité qu'un tour de 800 ms qui dit quelque chose de faux ». Un chiffre faux de la
+    phrase de Gemma n'est remplacé, à sa place exacte, que s'il tient SANS AMBIGUÏTÉ la place d'une valeur EXIGÉE du même genre (le total, l'heure) : il y a au plus autant de chiffres
+    faux de ce genre que de valeurs exigées de ce genre (la plus proche si plusieurs). Tout autre chiffre inconnu (un genre sans valeur exigée, plus de chiffres inconnus que de valeurs
+    exigées, un nombre hors de tout groupe) : AUCUN remplacement, plus de repli « la valeur du moteur la plus proche » (D-11, retirée) ; la phrase reste telle quelle, la barrière la retient
+    (``chiffre_dans_la_phrase``), et le second passage (``RAPPEL_DU_CHIFFRE``, puis la phrase de repli K11) tranche. Rien d'autre de la phrase ne bouge, et une valeur admise (``paroles``,
+    ``faits``, les valeurs exigées elles-mêmes) reste telle quelle. La même lecture que ``sans_valeurs_dites`` et ``_retenue`` (``valeurs_et_places``). Le journal ne garde que le genre."""
     if not texte:
         return texte
     exiges = exiges or {}
     attendues = _genres_exiges(exiges)
-    # K11 : sans valeur exigée d'un genre, la valeur du moteur (faits, paroles) du même genre ; s'il n'y en a aucune, la phrase reste et la barrière la retient (le seul repli)
-    du_moteur = _genres_exiges({n: v for n, v in enumerate((*(str(x) for x in (paroles or ())), *valeurs_des_faits(faits)))})
-    for genre, valeurs in attendues.items():
-        if not valeurs:
-            valeurs.extend(du_moteur[genre])
     if not any(attendues.values()):
         return texte
     brutes = (*(paroles or ()), *valeurs_des_faits(faits), *valeurs_des_faits(dict(exiges)))
@@ -330,9 +328,13 @@ def remplacer_les_chiffres(texte: str, fiches: Iterable[dict] = (), paroles: Ite
                 groupes.append(("numero", i, places[fin_r][1], set(range(r, fin_r + 1))))
                 r = fin_r
         r += 1
+    # D-12 : un chiffre inconnu hors de tout groupe, ou plus de chiffres inconnus d'un genre que de valeurs exigées de ce genre : rien n'est remplacé, la phrase est retenue entière
+    inconnus = [g for g, _, _, rangs in groupes if rangs & fausses]
+    if fausses - set().union(*(rangs for _, _, _, rangs in groupes)) or any(inconnus.count(g) > len(attendues[g]) for g in set(inconnus)):
+        return texte
     remplacements: list[tuple[int, int, str, str]] = []
     for genre, i, k, rangs in groupes:
-        if not rangs & fausses or not attendues[genre]:
+        if not rangs & fausses:
             continue
         valeur = next((int(places[x][2]) for x in sorted(rangs) if places[x][2].isdigit()), 0)
         _, par = min(attendues[genre], key=lambda c: abs(c[0] - valeur))

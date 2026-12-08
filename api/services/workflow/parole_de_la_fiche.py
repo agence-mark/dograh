@@ -103,7 +103,8 @@ class VerificateurDeLaFiche:
         connecteur = _connecteur_de_l_etape(self.moteur)
         p = dossier_de_la_parole(fiche, connecteur)
         paroles = [str(x) for x in (fiche or {}).get(CLE_DES_PAROLES) or []]
-        # R1 : un chiffre faux de la phrase est remplacé par la valeur exigée du même genre (K11), sans relancer ; tous les contrôles lisent la phrase corrigée
+        # R1 / D-12 (Evan, 08/12) : un chiffre faux qui tient sans ambiguïté la place d'une valeur exigée du même genre (total, heure) est remplacé, sans relancer ; tout autre chiffre inconnu
+        # laisse la phrase telle quelle : elle est retenue plus bas (CHIFFRE), le modèle repasse avec les faits, puis la phrase de repli K11. Tous les contrôles lisent la phrase corrigée
         corrigee = remplacer_les_chiffres(texte, etat.executees, paroles, etat.faits_du_refus, PAROLE.exiges_du_moment(etat))
         raison = PAROLE.phrase_libre_retenue(
             corrigee, etat, objet_en_cours=objet_en_cours(p, connecteur), question_en_attente=CONV.question_de(p) is not None, paroles=paroles, p=p,
