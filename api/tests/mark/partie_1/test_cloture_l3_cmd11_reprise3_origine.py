@@ -8,7 +8,6 @@ from __future__ import annotations
 import uuid
 
 from api.services.commande import porte as PORTE
-from api.services.phrases.catalogue import MOTIFS, NUMERO_DE_COMMANDE_CHANGE
 
 
 def _faits(retour: dict) -> dict:
@@ -18,10 +17,10 @@ def _faits(retour: dict) -> dict:
     return faits
 
 
-async def test_retour_a_l_origine_par_le_mode_le_code_dit_le_numero_qui_revient(essai_de):
+async def test_retour_a_l_origine_par_le_mode_le_modele_dit_le_numero_qui_revient(essai_de):
     """Famille du moyen 2 : réglage « numéro préfixé par le type », E… à emporter, reprise d'un autre appel / Client « Finalement en livraison. » (L…, « c'est bon ? ») / Client
     « Non, finalement à emporter. » (le panier redevient la commande d'origine : ``changement_annule``) / avant : le numéro revenait à E… sans être dit, et le fait disait L… /
-    après : le fait dit E… et le code dit la phrase du numéro du catalogue."""
+    après : le fait dit E… et le modèle le dit (consigne du numéro), le code ne dit rien."""
     from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import premiere_commande, retrouver, second_appel
 
     e1, ancienne, court = await premiere_commande(essai_de)
@@ -37,6 +36,6 @@ async def test_retour_a_l_origine_par_le_mode_le_code_dit_le_numero_qui_revient(
     assert faits.get("changement_annule") is True, r
     assert str((e2.p.get("enregistree") or {}).get("numero_court")) == f"E{court}", e2.p.get("enregistree")
     assert str(faits.get("numero_court")) == f"E{court}", faits
-    phrase = MOTIFS[NUMERO_DE_COMMANDE_CHANGE].variantes_defaut[0].replace("{numero}", f"E{court}")
     textes = e2.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}
-    assert phrase in str(textes.get("suffixe") or ""), textes
+    assert not textes.get("suffixe"), textes  # une seule voix : le code ne dit plus la phrase du numéro, le modèle le dit (consigne du numéro)
+    assert textes.get("a_faire_du_numero") == PORTE.A_DU_NUMERO_DE_COMMANDE_CHANGE, textes

@@ -4,8 +4,8 @@ Chaque cas est une suite que le test des combinaisons a vue rouge (état, gestes
 elle doit rendre zéro faute. Aucune règle n'est assouplie ; un cas est ajouté par défaut trouvé, jamais retiré.
 
 T12 (26/11, coordinateur 10 h 45) : trois cas de RC4 (la même fiche rejouée dans le tour sur une commande enregistrée). Une fiche rejouée qui ne change rien, une fois
-la relance du tour faite, est une relance ratée : le code dit la suite réglée (la phrase réglée gardée, M108) s'il en reste une, sinon la phrase réglée « pas compris »
-(P3) ; jamais « C'est noté. » (la phrase du modèle écrite avant l'exécution) dite seule. Ils reviennent dans ``CAS`` (RC4 inchangée) ;
+la relance du tour faite, est une relance ratée : le code dit la phrase réglée « pas compris »
+(P3 ; plus de suite réglée depuis le lot C) ; jamais « C'est noté. » (la phrase du modèle écrite avant l'exécution) dite seule. Ils reviennent dans ``CAS`` (RC4 inchangée) ;
 ``test_la_fiche_rejouee_apres_la_relance_est_une_relance_ratee`` dit ce que la personne entend.
 """
 
@@ -15,7 +15,7 @@ import pytest
 
 from api.services.actions_communes import parole as PAROLE
 from api.services.actions_communes.du import RIEN_CHANGE
-from api.services.phrases.catalogue import APRES_ENREGISTREMENT, MOTIFS, REPONSE_PERDUE
+from api.services.phrases.catalogue import REPONSE_PERDUE
 from api.tests.mark.partie_1 import combinaisons as C
 
 CAS = {
@@ -71,10 +71,9 @@ async def test_le_juge_ne_voit_plus_la_faute(faire_monde, monkeypatch, nom):
 
 
 # T12 : la commande est enregistrée ; le modèle joue dans le tour une fiche qui ne change rien, puis la rejoue. Ce que la personne entend à la fin du tour :
-# la suite réglée gardée (M108), ou la phrase réglée « pas compris » de l'agent (P3, ``None`` : dite par la voix, ``REPONSE_PERDUE``)
-M108 = MOTIFS[APRES_ENREGISTREMENT].variantes_defaut[0]
+# le code n'a plus de suite réglée (M108 retirée, lot C) : la phrase réglée « pas compris » de l'agent (P3, ``None`` : dite par la voix, ``REPONSE_PERDUE``)
 CAS_APRES_LA_RELANCE = {
-    "rc4_fiche_rejouee_deux_fois_e16": ("E16", ("G31", "G31"), M108),
+    "rc4_fiche_rejouee_deux_fois_e16": ("E16", ("G31", "G31"), None),
     "rc4_mode_puis_fiche_rejouee_e18": ("E18", ("G15", "G31", "G31"), None),  # la livraison sans adresse rend d'abord le fait bloquant (un tour de relance du code, non compté) ; la relance du tour est la première fiche rejouée
 }
 
@@ -83,7 +82,7 @@ CAS_APRES_LA_RELANCE = {
 async def test_la_fiche_rejouee_apres_la_relance_est_une_relance_ratee(faire_monde, monkeypatch, nom):
     """Client « Léa. » (E16 : commande enregistrée, M108 posée après la phrase du modèle) ou « Finalement en livraison. » / « D'accord. » (E18 : rien ne change).
     La première fiche qui ne change rien est retenue : la relance du tour (une seule). La fiche rejouée ne change rien non plus : relance ratée. Avant (``5328f550``) :
-    « C'est noté. » seul, M108 perdue (E16 : le tour finit sans question). Après : E16 « Puis-je faire autre chose pour vous ? » ; E18 : P3. Coordinateur 26/11 10 h 45."""
+    « C'est noté. » seul, M108 perdue (E16 : le tour finit sans question). Après : E16 et E18 : P3 (le code ne dit plus M108 ; le lot D réserve P3 au modèle muet). Coordinateur 26/11 10 h 45."""
     etat, suite, attendu = CAS_APRES_LA_RELANCE[nom]
     partie = C.Partie(await faire_monde("casa-italia"), monkeypatch)
     assert await partie.recette(etat), f"{etat} non atteint"
@@ -97,10 +96,8 @@ async def test_la_fiche_rejouee_apres_la_relance_est_une_relance_ratee(faire_mon
     assert (premiere.decision.mode, premiere.decision.motif) == (PAROLE.SECOND_PASSAGE, RIEN_CHANGE), premiere.decision  # la relance du tour
     assert seconde.decision.mode == PAROLE.A_DIRE_SEUL, seconde.decision  # jamais une seconde relance
     assert seconde.decision.a_dire != C.ANNONCE, seconde.decision  # jamais « C'est noté. » seul quand rien n'est noté
-    if attendu is None:
-        assert (seconde.decision.a_dire, seconde.decision.motif) == (None, REPONSE_PERDUE), seconde.decision  # P3, dite par la voix (jamais un tour muet)
-    else:
-        assert (seconde.decision.a_dire or "").endswith(attendu), seconde.decision  # la question en dernier
+    assert attendu is None
+    assert (seconde.decision.a_dire, seconde.decision.motif) == (None, REPONSE_PERDUE), seconde.decision  # P3, dite par la voix (jamais un tour muet) ; le code ne dit plus M108
     assert not (seconde.textes or {}).get("fait_accompli"), seconde.textes  # le code ne redit pas le fait accompli
 
 

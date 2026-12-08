@@ -16,7 +16,6 @@ from api.services.actions_communes import conversation as CONV
 from api.services.commande import contrat as K
 from api.services.commande import porte as PORTE
 from api.services.commande import registre as RQ
-from api.services.phrases.catalogue import MOTIFS, NUMERO_DE_COMMANDE_CHANGE
 from api.tests.mark.partie_1 import aides_de_la_commande as AC
 
 
@@ -76,7 +75,8 @@ async def test_q_n4_heure_seule_relance_ratee_le_oui_ne_vaut_pas(essai_de):
     e.voix = False  # décor : ce qui part à la voix est jugé par la vraie parole ci-dessous (la voix de l'essai, Q-N4, dirait la question comme un modèle obéissant)
     r = await e.tour("Plutôt pour dix-neuf heures.", heure="dix-neuf heures")
     dit, _ = await _voix_apres_la_fiche(e, r, "C'est noté.")
-    assert not str(dit).rstrip().endswith("?"), dit
+    # une seule voix : le code ne pose aucune question de lui-même ; ce qui sort est la phrase réglée de l'agent (P3), jamais « c'est bon ? »
+    assert "c'est bon" not in str(dit).lower(), dit
     q = _question_du_changement(e.p)
     assert q.get("id"), _question(e.p)
     await e.tour("Oui.", reponse={"question_id": q["id"], "sens": "accepte"})
@@ -112,9 +112,9 @@ async def test_q_n4_deux_changements_de_quantite_deux_identifiants(essai_de):
     assert q1.get("id") and q2.get("id") and q1["id"] != q2["id"], (q1, q2)
 
 
-async def test_numero_au_non_le_code_dit_le_numero_qui_revient(essai_de):
+async def test_numero_au_non_le_modele_dit_le_numero_qui_revient(essai_de):
     """Coordinateur 03/12 15 h 08, moyen 2 : réglage « numéro préfixé par le type », E… à emporter, reprise d'un autre appel / Client « Finalement en livraison. » / code « Votre numéro
-    de commande devient L…, …, c'est bon ? » / Client « Non. » / avant : le numéro revenait à E… sans être dit / après : le code dit la phrase du numéro du catalogue avec E…"""
+    de commande devient L…, …, c'est bon ? » / Client « Non. » / avant : le numéro revenait à E… sans être dit / après : le modèle dit le numéro E… (consigne du numéro), le code ne dit rien"""
     from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import premiere_commande, retrouver, second_appel
 
     e1, ancienne, court = await premiere_commande(essai_de)
@@ -129,9 +129,9 @@ async def test_numero_au_non_le_code_dit_le_numero_qui_revient(essai_de):
     r = await e2.tour("Non.", reponse={"question_id": q["id"], "sens": "refuse"})
     assert _faits(r).get("version_d_avant_reste") is True, r
     assert str((e2.p.get("enregistree") or {}).get("numero_court")) == f"E{court}", e2.p.get("enregistree")
-    phrase = MOTIFS[NUMERO_DE_COMMANDE_CHANGE].variantes_defaut[0].replace("{numero}", f"E{court}")
     textes = e2.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}
-    assert phrase in str(textes.get("suffixe") or ""), textes
+    assert not textes.get("suffixe"), textes  # une seule voix : le code ne dit plus la phrase du numéro, le modèle le dit (consigne du numéro)
+    assert textes.get("a_faire_du_numero") == PORTE.A_DU_NUMERO_DE_COMMANDE_CHANGE, textes
 
 
 async def test_numero_au_non_temoin_meme_numero_rien_de_plus(essai_de):

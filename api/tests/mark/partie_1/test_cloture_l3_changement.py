@@ -164,7 +164,7 @@ from api.services.actions_communes.du import RIEN_CHANGE  # noqa: E402
 from api.services.actions_communes import parole as PAROLE  # noqa: E402
 from api.services.commande import porte as PORTE  # noqa: E402
 from api.services.mots_dits import montant_en_lettres  # noqa: E402
-from api.services.phrases.catalogue import MOTIFS, NUMERO_DE_COMMANDE_CHANGE, REPONSE_PERDUE, TOTAL_APRES_CORRECTION  # noqa: E402
+from api.services.phrases.catalogue import REPONSE_PERDUE  # noqa: E402
 from api.services.workflow import parole_de_la_fiche as PF  # noqa: E402
 from api.tests.mark.partie_1 import aides_de_la_commande as AC  # noqa: E402
 
@@ -176,11 +176,6 @@ def _question_du_changement(p: dict) -> dict:
 
 def _lignes_en_base(base: dict | None) -> list[tuple[str, int]]:
     return sorted((str(l.get("nom")), int(l.get("quantite") or 0)) for l in (base or {}).get("lignes") or [])
-
-
-def _phrases_du_total(total: int) -> list[str]:
-    dit = montant_en_lettres(int(total))
-    return [v.replace("{total}", dit) for v in MOTIFS[TOTAL_APRES_CORRECTION].variantes_defaut]
 
 
 async def _enregistree_par_l_essai(essai_de):
@@ -213,19 +208,20 @@ async def test_cmd11_grave_reprise_d_un_autre_appel_au_non_un_seul_fait_la_versi
     assert [l["statut"] for l in await lignes_de_l_appel(e2)] == ["annulee"]  # la neuve écrite pour rien est annulée
 
 
-async def test_cmd11_le_code_dit_le_nouveau_total_et_la_question_le_modele_ne_le_dit_pas(essai_de):
+async def test_cmd11_le_modele_dit_le_nouveau_total_et_la_question_le_code_ne_dit_rien(essai_de):
     """Qui dit le total (C6 n° 6, décision d'Evan 25/11 9 h 30, 30-contrats ; coordinateur 03/12 13 h 12) : Client « Mettez-en deux. » / modèle « C'est changé. » / code « Ça fait
-    maintenant …, c'est bon ? » ; le modèle ne reçoit pas le total à dire."""
+    maintenant …, c'est bon ? » ; le modèle ne reçoit pas le total à dire.
+    Une seule voix (lot C) : le modèle dit le nouveau total et pose la question ; le code ne dit rien, il exige le montant de la phrase."""
     e = await _enregistree_par_l_essai(essai_de)
     r = await e.tour("finalement mettez-en deux", changer_quantite=[{"ligne": e.p["lignes"][0]["n"], "quantite": 2}])
     textes = e.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}
-    assert textes.get("suffixe") in _phrases_du_total(e.p["enregistree"]["total"]), textes
-    assert "montant" not in (textes.get("chiffres_exiges") or {}), textes
+    assert not textes.get("suffixe"), textes  # le code ne dit plus « Ça fait maintenant … »
+    assert (textes.get("chiffres_exiges") or {}).get("montant") == montant_en_lettres(int(e.p["enregistree"]["total"])), textes  # K2 : le montant exigé de la phrase du modèle
     assert "changement_a_relire" not in (r.get("faits") or {}), r.get("faits")
     assert _question_du_changement(e.p).get("id"), CONV.question_de(e.p)
 
 
-async def test_cmd11_le_numero_qui_change_avec_le_mode_est_dit_avec_la_question(essai_de):
+async def test_cmd11_le_numero_qui_change_avec_le_mode_est_dit_par_le_modele_avec_la_question(essai_de):
     """Numéro (coordinateur 03/12 13 h 12) : réglage « numéro préfixé par le type », E12 à emporter, reprise / Client « Finalement en livraison. » / avant : la question « c'est bon ? »
     perdait la phrase du nouveau numéro / après : le code dit « Votre numéro de commande devient L12. » puis le nouveau total et « c'est bon ? »."""
     from api.tests.mark.partie_1.test_p1f_lot10b_c_changer import premiere_commande, retrouver, second_appel
@@ -238,10 +234,8 @@ async def test_cmd11_le_numero_qui_change_avec_le_mode_est_dit_avec_la_question(
     await retrouver(e2)
     await e2.tour("finalement en livraison au 12 rue de la République à Senlis", mode_de_retrait="livraison", adresse="12 rue de la République", commune="Senlis")
     textes = e2.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}
-    numero = MOTIFS[NUMERO_DE_COMMANDE_CHANGE].variantes_defaut[0].replace("{numero}", f"L{court}")
-    suffixe = str(textes.get("suffixe") or "")
-    assert suffixe.startswith(numero), textes
-    assert suffixe.rstrip().endswith("?") and "autre chose" not in suffixe, textes  # la question « c'est bon ? », jamais M108
+    assert not textes.get("suffixe"), textes  # le code ne dit plus « Votre numéro de commande devient … » : le modèle le dit (consigne ``a_faire_du_numero``)
+    assert PORTE.A_DU_NUMERO_DE_COMMANDE_CHANGE == textes.get("a_faire_du_numero"), textes
     assert _question_du_changement(e2.p).get("id"), CONV.question_de(e2.p)
 
 
@@ -454,7 +448,11 @@ async def test_cmd11_non_et_on_recommence_tout_le_non_est_recu_d_abord(faire_mon
 import pytest  # noqa: E402
 
 RESTE_COMME_AVANT = "sa commande reste comme avant"  # le fait ``version_d_avant_reste`` (``porte.A_FAIRE_DES_FAITS``), écrit ici à la main
-CHANGEE = "sa commande est changée"  # le fait accompli « changée » (``porte.A_FAIRE_DU_CHANGEMENT`` et ses variantes), écrit ici à la main
+CHANGEES = ("sa commande est changée", "ce qui a changé et le nouveau total")  # le fait accompli « changée » (``porte.A_FAIRE_DU_CHANGEMENT`` et ses variantes), dit par le modèle ; écrit ici à la main
+
+
+def _rang_du_changement(a_faire: str) -> int:
+    return min((a_faire.index(c) for c in CHANGEES if c in a_faire), default=-1)
 QUESTION_EN_PLUS = "demande-lui ce qu'elle veut"
 
 
@@ -466,8 +464,8 @@ async def test_cmd11_non_puis_un_changement_reste_comme_avant_d_abord_et_une_seu
     partie, _, _ = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
     o, _ = await _apres_le_non(partie, codes)
     a_faire = str((o.retour or {}).get("a_faire") or "")
-    assert RESTE_COMME_AVANT in a_faire and CHANGEE in a_faire, a_faire
-    assert a_faire.index(RESTE_COMME_AVANT) < a_faire.index(CHANGEE), f"ordre inversé : {a_faire}"
+    assert RESTE_COMME_AVANT in a_faire and _rang_du_changement(a_faire) >= 0, a_faire
+    assert a_faire.index(RESTE_COMME_AVANT) < _rang_du_changement(a_faire), f"ordre inversé : {a_faire}"
     assert QUESTION_EN_PLUS not in a_faire, f"une question en plus du « c'est bon ? » : {a_faire}"
     assert _question_du_changement(partie.p).get("id"), CONV.question_de(partie.p)
 
@@ -491,7 +489,7 @@ async def test_cmd11_temoin_le_non_seul_dit_seulement_le_fait(faire_monde, monke
     partie, _, _ = await _e18_avec_sa_version_accordee(faire_monde, monkeypatch)
     o = await partie.geste("G24")
     a_faire = str((o.retour or {}).get("a_faire") or "")
-    assert RESTE_COMME_AVANT in a_faire and QUESTION_EN_PLUS not in a_faire and CHANGEE not in a_faire, a_faire
+    assert RESTE_COMME_AVANT in a_faire and QUESTION_EN_PLUS not in a_faire and _rang_du_changement(a_faire) < 0, a_faire
 
 # --------------------------------------------------------------------------- juge E18, coordinateur 03/12 23 h 05 bis : on simplifie, ces faits ne portent plus de question
 
