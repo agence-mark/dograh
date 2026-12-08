@@ -12,8 +12,6 @@ from types import SimpleNamespace
 
 from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes import parole as PAROLE
-from api.services.mots_dits import numero_en_lettres
-from api.services.phrases.catalogue import MOTIFS, NUMERO_AFFICHE_GARDE, NUMERO_DICTE_RELU
 from api.services.reservation import porte as PORTE
 from api.services.workflow import parole_de_la_fiche as PF
 from api.services.workflow.etat_des_connecteurs import ATTRIBUT
@@ -24,8 +22,7 @@ from api.tests.mark.partie_1 import aides_de_la_reservation as _RESA
 base_essai, base_prete, salle = _BASE.base_essai, _BASE.base_prete, _RESA.salle  # les fixtures de la base et de la salle, reprises sans import nu
 
 MOTS = "une table pour quatre samedi à vingt heures au nom de Paul"
-QUESTION_DU_NUMERO_GARDE = MOTIFS[NUMERO_AFFICHE_GARDE].variantes_defaut[0]
-RELUE = "Samedi vingt heures pour quatre, au nom de Paul."
+RELUE = "Samedi vingt heures pour quatre, au nom de Paul, c'est bon ?"
 
 
 def _textes(essai: EssaiReservation) -> dict:
@@ -59,11 +56,11 @@ async def _jusqu_a_la_relecture(salle, monkeypatch, **plus) -> tuple[EssaiReserv
     return essai, r
 
 
-async def test_la_relecture_rend_des_faits_le_code_ne_dit_que_la_question_du_numero_garde(salle, monkeypatch):
+async def test_la_relecture_rend_des_faits_le_code_ne_dit_rien(salle, monkeypatch):
     essai, r = await _jusqu_a_la_relecture(salle, monkeypatch)
     textes = _textes(essai)
     assert not textes.get("avant"), textes  # le code ne relit plus la réservation
-    assert textes.get("suffixe") == QUESTION_DU_NUMERO_GARDE, textes  # la question réglée du numéro gardé, seule question, à la fin (Q2 = A)
+    assert not textes.get("suffixe"), textes  # le code ne pose plus de question : Gemma dit tout (R1)
     assert textes.get("chiffres_exiges") == {"personnes": "4", "heure": "vingt heures"}, textes  # P2 : le code vérifie personnes et heure
     assert "Je vous réserve" not in str(r) and r["question"]["texte"] == "", r
     assert r["faits"]["personnes"] == 4 and r["faits"]["prenom"] == "Paul" and r["faits"]["heure"] == "vingt heures", r["faits"]
@@ -73,7 +70,7 @@ async def test_la_phrase_du_modele_part_suivie_de_la_question_puis_le_oui_reserv
     """Client « Une table pour quatre samedi à vingt heures au nom de Paul. » / modèle « Samedi vingt heures pour quatre, au nom de Paul. » + code « Je note ce numéro …, c'est bon ? »
     / « Oui. » → réservé."""
     essai, r = await _jusqu_a_la_relecture(salle, monkeypatch)
-    assert _dire(essai, r, RELUE) == f"{RELUE} {QUESTION_DU_NUMERO_GARDE}"
+    assert _dire(essai, r, RELUE) == RELUE
     r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
     assert r["statut"] == "ENREGISTREE", r
     assert await essai.nombre_de_reservations() == 1
@@ -82,13 +79,14 @@ async def test_la_phrase_du_modele_part_suivie_de_la_question_puis_le_oui_reserv
 async def test_une_relecture_sans_l_heure_est_relancee_et_jamais_dite(salle, monkeypatch):
     """P2 : « Pour quatre, au nom de Paul. » ne dit pas l'heure : relancée une fois ; la relance qui dit l'heure part, suivie de la question du code."""
     essai, r = await _jusqu_a_la_relecture(salle, monkeypatch)
-    assert _dire(essai, r, "Pour quatre, au nom de Paul.", relance=RELUE) == f"{RELUE} {QUESTION_DU_NUMERO_GARDE}"
+    assert _dire(essai, r, "Pour quatre, au nom de Paul.", relance=RELUE) == RELUE
 
 
 async def test_un_oui_sans_relecture_dite_ne_reserve_pas_la_relecture_se_repose(salle, monkeypatch):
     """La relance a échoué (ni les personnes ni l'heure dites) : seule la question du code est partie. Le « oui » n'enregistre rien ; la relecture est reposée (autre jeton)."""
     essai, r = await _jusqu_a_la_relecture(salle, monkeypatch)
-    assert _dire(essai, r, "C'est noté.", relance="Très bien.") == QUESTION_DU_NUMERO_GARDE  # jamais un tour muet
+    dit = _dire(essai, r, "C'est noté.", relance="Très bien.")
+    assert dit is None  # relance retenue : rien de dit par le code ici (le repli est traité au lot D) ; jamais la phrase du modèle sans les valeurs
     jeton = CONV.question_de(essai.etat)["jeton"]
     r = await essai.tour("oui", reponse={"question_id": r["question"]["id"], "sens": "accepte"})
     assert r["statut"] != "ENREGISTREE" and await essai.nombre_de_reservations() == 0, r
@@ -97,16 +95,15 @@ async def test_un_oui_sans_relecture_dite_ne_reserve_pas_la_relecture_se_repose(
     assert _textes(essai).get("chiffres_exiges") == {"personnes": "4", "heure": "vingt heures"}
 
 
-async def test_numero_dicte_le_code_le_relit_avec_la_question_apres_la_phrase_du_modele(salle, monkeypatch):
-    """Numéro masqué, dicté : modèle « … » + code « Je note le zéro six …, c'est bon ? » (motif réglé ``numero_dicte_relu`` : le numéro, puis la question, à la fin)."""
+async def test_numero_dicte_est_dans_les_faits_le_code_ne_le_relit_pas(salle, monkeypatch):
+    """Numéro masqué, dicté : le code ne relit plus le numéro (R1) ; Gemma le dit avec la relecture, le numéro dicté est dans les faits."""
     essai = EssaiReservation(salle, monkeypatch, appelant=None)
     essai.voix = False
     await essai.tour(MOTS, personnes=4, jour="samedi", heure="vingt heures", nom="Paul")
     r = await essai.tour("au zéro six dix vingt trente quarante", telephone="0610203040")
     assert (r.get("question") or {}).get("type") == "recapitulatif", r
-    attendue = MOTIFS[NUMERO_DICTE_RELU].variantes_defaut[0].replace("{numero}", numero_en_lettres("+33610203040"))
-    assert _textes(essai).get("suffixe") == attendue, _textes(essai)
-    assert _dire(essai, r, RELUE) == f"{RELUE} {attendue}"
+    assert not _textes(essai).get("suffixe"), _textes(essai)
+    assert _dire(essai, r, RELUE) == RELUE
 
 
 async def _reservee(salle, monkeypatch) -> EssaiReservation:
@@ -163,5 +160,5 @@ async def test_l_annulation_est_demandee_par_le_modele_avec_le_moment_et_les_per
 def test_la_reservation_n_a_plus_de_question_dite_par_le_code():
     from api.services.actions_communes.enveloppe import QUESTIONS_DITES_PAR_LE_CODE
 
-    assert QUESTIONS_DITES_PAR_LE_CODE == frozenset({"numero_dicte"})
+    assert QUESTIONS_DITES_PAR_LE_CODE == frozenset()
 

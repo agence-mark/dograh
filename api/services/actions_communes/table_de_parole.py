@@ -174,6 +174,8 @@ def _fait_accompli(e: Entrees) -> Decision:
         etat.relance_du_fait = True  # M3 : la relance du tour n'est prise que si elle a lieu pour le manque ; une phrase vide ou avec un chiffre repasse de toute façon
     _poser_la_phrase_reglee(e, suite)
     etat.exiges = exiges
+    if exiges and not etat.ancre:
+        etat.ancre = ancre_de_la_question(e.p)  # le code ne dit rien : ce sont les valeurs exigées que la question en attente porte (S1)
     etat.confirmation_reglee = e.confirmation or etat.confirmation_reglee
     return Decision(SECOND_PASSAGE, motif=FAIT_ACCOMPLI)
 
@@ -253,14 +255,16 @@ def _poser_la_phrase_reglee(e: Entrees, texte: str | None) -> None:
 
 def _la_question_qui_la_portait_attend(e: Entrees) -> bool:
     """C7 (a) : la question qui attend est celle qui portait la phrase réglée d'avant : même identité que l'ancre posée par la table avec elle. Une seule ancre, lue sur le dossier."""
-    return bool(e.suffixe_avant and e.ancre_avant and ancre_de_la_question(e.p) == e.ancre_avant)
+    a_dire = e.suffixe_avant or e.etat.exiges is not None or isinstance(e.etat.total_a_dire, dict)  # le code ne dit plus rien : ce qui est dû, ce sont les valeurs exigées
+    return bool(a_dire and e.ancre_avant and ancre_de_la_question(e.p) == e.ancre_avant)
 
 
 def _jeter_la_phrase_perimee(e: Entrees) -> None:
     """Reprise S1 de C6 : la phrase réglée d'un passage précédent (``suffixe_avant`` : le total d'une relecture, la question DC10) ne tient que si cette fiche n'a rien changé, ou si la
     question qui la portait attend toujours (``_la_question_qui_la_portait_attend``). Sinon elle est jetée, avec ce qui prouvait qu'elle était entendue (``etat.total_a_dire``, sauf s'il
     est celui de la question qui attend) et les valeurs exigées d'un passage précédent (``etat.exiges``, sauf si cette fiche en pose)."""
-    if not e.suffixe_avant or e.du.rien_change or _la_question_qui_la_portait_attend(e):
+    due = e.suffixe_avant or e.etat.exiges is not None or isinstance(e.etat.total_a_dire, dict)
+    if not due or e.du.rien_change or _la_question_qui_la_portait_attend(e):
         return
     e.suffixe_avant = None
     if e.exiges is None:

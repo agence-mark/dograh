@@ -15,16 +15,13 @@ from types import SimpleNamespace
 
 from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes import parole as PAROLE
-from api.services.mots_dits import montant_en_lettres, numero_en_lettres
-from api.services.phrases import catalogue as CAT
+from api.services.mots_dits import montant_en_lettres
 from api.services.pipecat.reponse_avalee import RepliqueVerifiee
 from api.services.workflow import parole_de_la_fiche as PF
 
 from .aides_de_la_commande import a_emporter, jusqu_au_numero, premier_article, question_posee
 from api.tests.mark.partie_1.aides_de_la_commande import casa_sans_dessert  # décor, L4-7
 
-DIT = numero_en_lettres("+33612345678")
-QUESTION_DC10 = CAT.MOTIFS[CAT.NUMERO_DICTE_RELU].variantes_defaut[0].replace("{numero}", DIT)
 # Une fiche qui ajoute et qui est identique à celle du tour d'avant est refusée, voulu (decisions-du-coordinateur.md:112, Pierre 26/11 ~17 h ; bilan-point-d-etape-7b-c.md, Q1/Q2 c corrigé) :
 # ces scénarios ajoutent donc un article DIFFÉRENT (une regina) de celui du premier tour (une margherita), pour que la fiche ajoute vraiment.
 REGINA = {"article": "regina", "quantite": 1, "variante": "Normale"}
@@ -60,40 +57,6 @@ async def _voix(e, retour, phrase: str, reponses: list[str]) -> str:
     return "".join(m.choices[0].delta.content or "" for m in [m async for m in verifie])
 
 
-async def _dc10_et_refus(essai_de):
-    e = await jusqu_au_numero(await essai_de("casa-italia"), appelant=False)
-    r = await e.tour("Léa, au zéro six douze trente-quatre cinquante-six soixante-dix-huit", telephone="0612345678", prenom="Léa", code_de_remise="BIDON")
-    assert (CONV.question_de(e.p) or {}).get("type") == "numero_dicte", r
-    return e, r
-
-
-async def test_dc10_et_refus_puis_une_fiche_vide_la_question_dc10_finit_le_tour(essai_de):
-    """Le modèle repasse après le refus et rappelle une fiche vide : la question DC10, posée au premier passage, suit sa phrase."""
-    e, r = await _dc10_et_refus(essai_de)
-    assert PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": "Merci Léa."}).mode == PAROLE.SECOND_PASSAGE
-    phrase = "Ce code de remise n'est pas ouvert maintenant, désolé."
-    dit = await _voix(e, await e.fiche(), phrase, [phrase])
-    assert dit == f"{phrase} {QUESTION_DC10}", dit
-
-
-async def test_voisin_la_question_dc10_n_est_dite_qu_une_fois_dans_le_tour(essai_de):
-    """Dite avec la phrase du modèle, elle ne revient pas sur une seconde fiche vide du même tour (une question à la fois)."""
-    e, r = await _dc10_et_refus(essai_de)
-    PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": "Merci Léa."})
-    phrase = "Ce code de remise n'est pas ouvert maintenant, désolé."
-    premiere = await _voix(e, await e.fiche(), phrase, [phrase])
-    assert premiere.endswith(QUESTION_DC10), premiere
-    seconde = await _voix(e, await e.fiche(), "Je vous écoute.", ["Je vous écoute."])
-    assert QUESTION_DC10 not in seconde, seconde
-
-
-async def test_voisin_sans_fiche_vide_la_question_dc10_part_seule_quand_le_modele_reste_retenu(essai_de):
-    """Refus de la fiche dans le tour : la phrase du modèle n'est jamais dite (repli A) ; la relance ratée laisse partir la suite réglée seule (reprise R1), jamais un tour muet."""
-    e, r = await _dc10_et_refus(essai_de)
-    dit = await _voix(e, r, "Merci Léa.", ["Merci Léa, ce code de remise n'est pas ouvert maintenant."])
-    assert dit == QUESTION_DC10, dit
-
-
 async def test_s1_un_article_ajoute_dans_le_tour_l_ancien_total_n_est_pas_dit(essai_de):
     """La relecture naît (son total suit la phrase du modèle) ; dans le même tour, une fiche ajoute une regina : l'ancien total et sa question ne sont pas dits."""
     e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
@@ -109,29 +72,6 @@ async def test_s1_un_article_ajoute_dans_le_tour_l_ancien_total_n_est_pas_dit(es
     dit = await _voix(e, r2, phrase, [phrase])
     assert ancien not in dit, dit
     assert dit == phrase and question_posee(e) == {}, (dit, question_posee(e))  # la relecture est tombée avec l'ajout : rien de réglé ne suit la phrase du modèle
-
-
-async def test_s1_voisin_le_numero_change_dans_le_tour_l_ancienne_question_dc10_n_est_pas_dite(essai_de):
-    """DC10 : le numéro dicté est relu (sa question suit la phrase du modèle) ; dans le même tour, une fiche donne un autre numéro : la question de l'ancien numéro n'est pas dite."""
-    e, r = await _dc10_et_refus(essai_de)
-    assert PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": "Merci Léa."}).mode == PAROLE.SECOND_PASSAGE
-    r2 = await e.dit("pardon, c'est le zéro six quatre-vingt-dix-huit soixante-seize cinquante-quatre trente-deux").fiche(telephone="0698765432")
-    phrase = "C'est noté, Léa."
-    dit = await _voix(e, r2, phrase, [phrase])
-    nouvelle = CAT.MOTIFS[CAT.NUMERO_DICTE_RELU].variantes_defaut[0].replace("{numero}", numero_en_lettres("+33698765432"))
-    assert QUESTION_DC10 not in dit and dit.endswith(nouvelle), dit
-
-
-async def test_s1_voisin_un_numero_refuse_dans_le_tour_la_question_dc10_qui_attend_reste_dite(essai_de):
-    """Le numéro de la seconde fiche n'est pas pris (rien de dicté) : la question DC10 attend toujours, au même ``question_id`` ; sa phrase réglée tient et finit le tour."""
-    e, r = await _dc10_et_refus(essai_de)
-    q = question_posee(e)
-    PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": "Merci Léa."})
-    r2 = await e.fiche(telephone="0698765432")
-    assert question_posee(e).get("id") == q["id"] and question_posee(e).get("texte") == q["texte"], question_posee(e)
-    phrase = "Ce code de remise n'est pas ouvert maintenant, désolé."
-    dit = await _voix(e, r2, phrase, [phrase])
-    assert dit.endswith(QUESTION_DC10), dit
 
 
 async def test_c7_b_article_ajoute_dans_le_tour_puis_c_est_tout_la_nouvelle_relecture_dit_son_total(essai_de):
@@ -151,9 +91,9 @@ async def test_c7_b_article_ajoute_dans_le_tour_puis_c_est_tout_la_nouvelle_rele
     assert question_posee(e).get("type") == "relecture" and e.p["relecture"]["jeton"] != jeton_ancien, (r3, question_posee(e))
     nouveau = montant_en_lettres(e.p["relecture"]["total"])
     assert nouveau != ancien
-    phrase = "Alors une margherita et une regina à emporter."
+    phrase = f"Alors une margherita et une regina à emporter, ça fait {nouveau}, c'est bon pour vous ?"  # Gemma dit le total, le code ne dit rien
     dit = await _voix(e, r3, phrase, [phrase])
-    assert dit.startswith(phrase) and nouveau in dit and ancien not in dit and dit.rstrip().endswith("?"), dit
+    assert dit == phrase and ancien not in dit, dit
     assert PAROLE.total_dit(e.p, e.p["relecture"]["jeton"]) and not PAROLE.total_dit(e.p, jeton_ancien), dit
 
 
@@ -200,9 +140,9 @@ async def test_s1_la_meme_margherita_redite_puis_c_etait_la_meme_le_total_est_di
     e, r2, ancien = await _relecture_puis_la_meme_margherita_redite(essai_de)
     assert await _la_question_du_modele_apres_le_refus(e, r2) == QUESTION_DU_MODELE
     r3 = await e.tour("c'était la même, c'est tout", c_est_tout=True)
-    phrase = "D'accord, une seule margherita alors."
+    phrase = f"D'accord, une seule margherita alors, ça fait {ancien}, c'est bon pour vous ?"  # Gemma dit le total de la relecture restée en attente
     dit = await _voix(e, r3, phrase, [phrase])
-    assert dit.startswith(phrase) and ancien in dit and dit.rstrip().endswith("?"), dit
+    assert dit == phrase, dit
     assert question_posee(e).get("type") == "relecture" and PAROLE.total_dit(e.p, e.p["relecture"]["jeton"]), dit
 
 
@@ -215,10 +155,10 @@ async def test_s1_la_meme_margherita_redite_puis_c_etait_la_meme_seul_le_total_e
     jeton = e.p["relecture"]["jeton"]
     assert not PAROLE.total_dit(e.p, jeton)
     r3 = await e.tour("c'était la même")
-    phrase = "D'accord, une seule margherita alors."
+    phrase = f"D'accord, une seule margherita alors, ça fait {ancien}, c'est bon pour vous ?"
     dit = await _voix(e, r3, phrase, [phrase])
-    # la phrase réglée du total tourne d'une relecture à l'autre (Q3 = A) : la forme est tenue (la phrase du modèle, le total, une seule question à la fin), jamais le mot à mot
-    assert dit.startswith(phrase) and ancien in dit and dit.rstrip().endswith("?") and dit.count("?") == 1, dit
+    # Gemma dit tout : le total, une seule question à la fin ; le code ne l'ajoute plus
+    assert dit == phrase and dit.count("?") == 1, dit
     assert question_posee(e).get("type") == "relecture" and PAROLE.total_dit(e.p, e.p["relecture"]["jeton"]), dit
 
 
@@ -235,9 +175,9 @@ async def test_s1_c_est_tout_puis_une_seconde_fiche_qui_appelle_la_fin_un_seul_t
     total = montant_en_lettres(e.p["relecture"]["total"])
     assert PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": "Alors une margherita."}).mode == PAROLE.SECOND_PASSAGE
     r2 = await e.fiche(c_est_tout=True)
-    phrase = "Alors une margherita à emporter."
+    phrase = f"Alors une margherita à emporter, ça fait {total}, c'est bon pour vous ?"
     dit = await _voix(e, r2, phrase, [phrase])
-    assert dit.count(total) == 1 and dit.rstrip().endswith("?"), dit
+    assert dit == phrase and dit.count(total) == 1, dit
     jeton = e.p["relecture"]["jeton"]
     assert question_posee(e).get("type") == "relecture" and PAROLE.total_dit(e.p, jeton), dit
     r3 = await e.tour("oui", reponse={"question_id": question_posee(e)["id"], "sens": "accepte"})

@@ -2192,6 +2192,8 @@ def _question_a_entendre(fiche: dict[str, Any], p: dict[str, Any], nee: dict[str
         return
     if nee is None or nee.get("type") not in (*RQ.QUESTIONS_A_ENTENDRE, moteur.TYPE_DE_LA_QUESTION_DU_NUMERO, "relecture") or not nee.get("jeton"):
         return  # Q-N6 : la question du numéro qui s'affiche, posée par le modèle avec ses mots, est entendue comme celles du changement et de l'annulation
+    if exiges is None and nee.get("type") == "relecture" and (total := _total_de_la_relecture(p)):
+        exiges = {"total": total}  # I-5 : la relecture reposée (la fiche a été refusée, rien n'a changé) n'est entendue que si la phrase dit son total
     etat.total_a_dire = {"jeton": nee["jeton"], "texte": "", "exiges": exiges, "question": True}
     PAROLE.garder(fiche, etat)
     ouverte = (CONV.de(p).get(RQ.CLE_DES_QUESTIONS) or {}).get(nee.get("objet"))
