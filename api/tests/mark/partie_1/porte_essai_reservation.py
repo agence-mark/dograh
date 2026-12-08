@@ -72,7 +72,7 @@ class EssaiReservation:
         textes = self.fiche_de_l_appel.get(porte.CLE_TEXTES_DU_CODE) or {}
         if self.voix and isinstance(textes.get("chiffres_exiges"), dict):
             etat = PAROLE.etat_du_tour(self.fiche_de_l_appel)
-            PAROLE.noter_le_total_dit(self.etat, etat, " ".join(["Relue :", *(f"{k} {v} puis" for k, v in textes["chiffres_exiges"].items()), str(textes.get("suffixe") or "")]))
+            PAROLE.noter_le_total_dit(self.etat, etat, " ".join(["Relue :", *(f"{k} {v} puis" for k, v in textes["chiffres_exiges"].items()), "c'est bon ?"]))  # V1 : Gemma dit les valeurs exigées et pose la question (le code ne dit rien)
             PAROLE.garder(self.fiche_de_l_appel, etat)
         return retour
 

@@ -15,7 +15,6 @@ from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes import parole as PAROLE
 from api.services.commande import porte as PORTE
 from api.services.mots_dits import montant_en_lettres
-from api.services.phrases.catalogue import MOTIFS, TOTAL_APRES_CORRECTION
 from api.services.workflow import parole_de_la_fiche as PF
 
 from .aides_de_la_commande import a_emporter, jusqu_a_l_enregistrement, premier_article, refuser_la_proposition
@@ -35,11 +34,6 @@ async def _changee(essai_de):
     return e, r
 
 
-def _phrases_du_total_et_de_la_question(e) -> list[str]:
-    total = montant_en_lettres(e.p["enregistree"]["total"])
-    return [v.replace("{total}", total) for v in MOTIFS[TOTAL_APRES_CORRECTION].variantes_defaut]
-
-
 def _dire(e, r, phrase: str) -> str | None:
     d = PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": phrase})
     if d.mode == PAROLE.A_DIRE_SEUL:
@@ -48,26 +42,21 @@ def _dire(e, r, phrase: str) -> str | None:
     return retenue.a_dire if retenue is not None else phrase
 
 
-async def test_le_changement_est_dit_par_le_modele_le_code_dit_le_nouveau_total_et_la_question_c_est_bon(essai_de):
-    """Attendu changé par décision (règle 2) : décisions du coordinateur du 03/12 (CMD-11, P8 ; puis 13 h 12, « qui dit le total » : C6 n° 6, décision d'Evan du 25/11 9 h 30 et
-    ``30-contrats.md`` tiennent). L'ancien test voulait « le code dit le nouveau total, puis M108 » ; la reprise 1 de CMD-11 faisait dire le total au modèle, ce qui est retiré.
-    Maintenant : le modèle dit que c'est changé, sans prix ; le code dit le nouveau total ET pose la question « c'est bon ? » (``total_apres_correction``) ; la question du changement
-    est ouverte (un id) ; M108 n'est pas dit (une seule question). Vérification de remplacement : la phrase dite est la phrase du modèle puis la phrase réglée, mot pour mot."""
+async def test_le_changement_est_dit_par_le_modele_seul_le_nouveau_total_est_exige(essai_de):
+    """Réécrit (V1, une seule voix) : le code ne dit plus le nouveau total ni « c'est bon ? ». Gemma dit tout ; le code garde la valeur exigée (``montant``) et ouvre la question
+    du changement (un id), puis la barrière ne vérifie que le chiffre. La phrase de Gemma part telle quelle."""
     e, r = await _changee(essai_de)
     textes = e.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}
-    assert not textes.get("avant"), textes  # le code ne dit plus « C'est changé »
-    assert "montant" not in (textes.get("chiffres_exiges") or {}) and "changement_a_relire" not in (r.get("faits") or {}), (textes, r.get("faits"))  # le modèle ne dit pas le total
-    dit = _dire(e, r, CHANGEE_PAR_LE_MODELE) or ""
-    assert dit.startswith(CHANGEE_PAR_LE_MODELE), dit
-    reste = dit[len(CHANGEE_PAR_LE_MODELE):].strip()
-    assert reste in _phrases_du_total_et_de_la_question(e), dit
+    assert not textes.get("avant") and not textes.get("suffixe"), textes  # le code ne dit rien
+    assert "montant" in (textes.get("chiffres_exiges") or {}), textes  # le total exigé est tenu par le code
     ouverte = CONV.question_de(e.p) or {}
     assert ouverte.get("id") and ouverte.get("type") == "changement_a_relire", ouverte
 
 
-async def test_le_total_dit_par_le_modele_est_retenu_la_phrase_du_code_le_dit(essai_de):
-    """Le modèle qui dit le nouveau total : sa phrase n'est pas dite (barrière des chiffres) ; le total ne part que par la phrase réglée."""
+async def test_le_modele_qui_dit_le_bon_total_est_dit_tel_quel(essai_de):
+    """Réécrit (V1) : le total dit par Gemma, égal au total exigé, passe sans changement (aucune phrase du code ne se met à sa place)."""
     e, r = await _changee(essai_de)
     total = montant_en_lettres(e.p["enregistree"]["total"])
-    dit = _dire(e, r, f"C'est changé, ça fait {total}.") or ""
-    assert not dit.startswith("C'est changé, ça fait"), dit
+    phrase = f"C'est changé, ça fait {total}, c'est bon ?"
+    dit = _dire(e, r, phrase) or ""
+    assert dit == phrase, dit

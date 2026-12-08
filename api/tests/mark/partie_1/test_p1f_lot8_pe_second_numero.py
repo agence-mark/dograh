@@ -1,6 +1,6 @@
 """[.mark] Lot 8, PE-1, Q7-3 (Pierre, 26/11 : « rendre la case ; le second numéro est gardé et transmis au restaurant ») : la case ``second_numero`` de la fiche de la commande.
 
-Elle s'ouvre avec les autres cases de fin (``CASES_DE_FIN``), est notée dans la commande (``client``) au tour où elle est dite, dite par le code tel que retenu (comme le numéro),
+Elle s'ouvre avec les autres cases de fin (``CASES_DE_FIN``), est notée dans la commande (``client``) au tour où elle est dite, portée dans les faits tel que retenu (Gemma le dit, V1),
 écrite en base et jointe à la commande envoyée. Ce sont les tests supprimés au lot 4 (D49), rendus sur la porte :
 ``test_le_second_numero_retenu_est_dit_aussi``, ``test_le_second_numero_est_garde_avec_qui_et_pourquoi_et_joint_a_la_commande`` (devenu « sans qui ni pourquoi » : la case est un numéro),
 ``test_e_second_numero_avec_le_numero_affiche_une_seule_question``.
@@ -14,8 +14,6 @@ from api.services.actions_communes import conversation as CONV
 from api.services.commande import contrat
 from api.services.gabarits.restauration import textes as TX
 from api.services.mots_dits import numero_en_lettres
-from api.services.phrases import catalogue as CAT
-from api.services.phrases.regles import CLE_REGLES
 from api.services.commande import porte as PORTE
 
 from .aides_de_la_commande import jusqu_au_numero, jusqu_au_recapitulatif, premier_article, a_emporter, refuser_la_proposition
@@ -23,7 +21,7 @@ from .aides_de_la_commande import jusqu_au_numero, jusqu_au_recapitulatif, premi
 SECOND = "+33711223344"
 DIT_SECOND = numero_en_lettres(SECOND)
 DIT = numero_en_lettres("+33612345678")
-DC10_ETEINT = {CLE_REGLES: [{"motif": CAT.NUMERO_DICTE_RELU, "portee": "agent", "active": False}]}
+DC10_ETEINT = {"commande_relire_le_numero_dicte": False}
 
 
 def test_la_case_est_une_case_de_fin_du_contrat_et_de_la_fiche_montree_au_modele():
@@ -49,7 +47,11 @@ async def test_le_second_numero_est_note_dit_par_le_code_et_joint_a_la_commande(
     assert e.p.get("enregistree"), r
     assert e.p["client"]["second_numero"]["numero"] == SECOND
     textes = e.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}
-    assert DIT in textes["suffixe"] and DIT_SECOND in textes["suffixe"], textes  # le numéro et le second, tels que retenus
+    assert not textes.get("suffixe"), textes  # V1 : le code ne dit rien ; Gemma dit les deux numéros d'après les faits (réécrit)
+    faits = {}
+    for x in r.get("resultats") or []:
+        faits.update(x.get("faits") or {})
+    assert faits.get("numero_retenu_dit") == DIT and faits.get("second_numero_retenu_dit") == DIT_SECOND, faits  # le numéro et le second, tels que retenus, en lettres par paires
     base = await commande_complete(e.monde.c, e.monde.a, e.p["enregistree"]["numero"])
     assert (base["client"]["second_numero"] or {}).get("numero") == SECOND, base["client"]
     assert e.source.prise.recues == []  # § 17 (plan final, l.403) : la caisse ne reçoit rien pendant l'appel
@@ -102,8 +104,10 @@ async def test_un_second_numero_egal_au_premier_n_est_pas_garde_deux_fois(essai_
     e = await jusqu_au_numero(await essai_de("casa-italia"), appelant=False, configurations=DC10_ETEINT)
     await e.tour("Léa, au zéro six douze trente-quatre cinquante-six soixante-dix-huit, et sinon le même", telephone="0612345678", prenom="Léa", second_numero="0612345678")
     assert e.p["client"]["telephone"] == "+33612345678" and not e.p["client"].get("second_numero"), e.p["client"]
-    textes = e.fiche_de_l_appel.get(PORTE.CLE_TEXTES_DU_CODE) or {}
-    assert (textes.get("suffixe") or "").count(DIT) <= 1, textes
+    faits = {}
+    for x in e.retours[-1].get("resultats") or []:
+        faits.update(x.get("faits") or {})
+    assert not faits.get("second_numero_retenu_dit"), faits  # réécrit (V1) : rien n'est porté pour le second, Gemma ne le dit pas deux fois
 
 
 async def test_la_seule_case_du_second_numero_sur_une_commande_accordee_sans_question_declenche_l_enregistrement(essai_de):

@@ -62,6 +62,7 @@ def reglages_de_la_commande(configurations: Mapping | None) -> Reglages | None:
         fois_avant_la_sortie=seuil_de_sortie(configs, CLE_FOIS_AVANT_LA_SORTIE, DEFAULT_COMMANDE_FOIS_AVANT_LA_SORTIE),
         mentions_de_remise=_entier(configs, "commande_mentions_de_remise", DEFAULT_COMMANDE_MENTIONS_DE_REMISE, 0, 5),
         mots_de_taille=_mots_de_taille(configs),
+        relire_le_numero_dicte=_booleen(configs, "commande_relire_le_numero_dicte", True),  # DC10 : réglage de moteur (plus un motif d'écran depuis « une seule voix »)
     )
 
 
