@@ -66,12 +66,46 @@ async def _plats(source: Any, regles: Any, phrase: str, mode: str) -> list[str]:
         article = await source.article(trouve.faits["retenu"], mode)
         if not article:
             continue
-        question = _question(article, {})
-        dû = ""
-        if question and question.get("options"):
-            dû = f", {question.get('nom') or 'choix'} à choisir ({', '.join(question['options'])})"
-        dits.append(f"{morceau.quantite} × {article['nom']}{dû}")
+        pris, dû = _choix_du_morceau(article, morceau.texte, _question)
+        dits.append(f"{morceau.quantite} × {' '.join([article['nom'], *pris])}{dû}")
     return dits
+
+
+def _sans_accents(texte: str) -> str:
+    import unicodedata
+
+    return "".join(c for c in unicodedata.normalize("NFD", texte.lower()) if unicodedata.category(c) != "Mn")
+
+
+def _choix_du_morceau(article: dict[str, Any], texte: str, question_de: Any) -> tuple[list[str], str]:
+    """Appel d'essai 669 : les choix que la phrase NOMME (« en mega ») ou qui n'ont qu'une option (« Unique ») sont lus, en supposition, sur une ligne
+    d'essai jamais notée ; le premier choix encore dû est soufflé. Seul le premier niveau de la ligne est lu (un choix imbriqué reste une question)."""
+    ligne: dict[str, Any] = {"choix": []}
+    pris: list[str] = []
+    mots = f" {re.sub(r'[^a-z0-9]+', ' ', _sans_accents(texte))} "
+    for _ in range(4):
+        question = question_de(article, ligne)
+        if not question or not question.get("options"):
+            return pris, ""
+        options = question["options"]
+        nommees = [o for o in options if f" {re.sub(r'[^a-z0-9]+', ' ', _sans_accents(o)).strip()} " in mots]
+        retenue = options[0] if len(options) == 1 else (nommees[0] if len(nommees) == 1 else None)
+        if retenue is None or question.get("chemin"):
+            return pris, f", {question.get('nom') or 'choix'} à choisir ({', '.join(options)})"
+        if question.get("type") == "declinaison":
+            d = next((d for d in article.get("declinaisons") or [] if d.get("nom") == retenue), None)
+            if d is None:
+                return pris, ""
+            ligne["code"] = d["code"]
+        else:
+            groupe = next((g for g in article.get("groupes") or [] if g.get("id") == question.get("groupe")), None)
+            o = next((o for o in (groupe or {}).get("options") or [] if o.get("nom") == retenue), None)
+            if o is None:
+                return pris, ""
+            ligne["choix"].append({"option_code": o["code"], "nom": o["nom"], "quantite": 1, "choix": []})
+        if len(options) > 1:
+            pris.append(retenue)
+    return pris, ""
 
 
 def _panier(fiche: dict[str, Any] | None) -> dict[str, Any]:

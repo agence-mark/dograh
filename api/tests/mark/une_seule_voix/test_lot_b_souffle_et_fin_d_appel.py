@@ -342,3 +342,16 @@ async def test_traces_du_tour_vides_aucune_ville_ni_numero_meme_si_la_phrase_en_
     ligne = await souffler(source, regles, "deux regina au 12 rue de la République à Senlis, le 06 00 00 04 17", {}, 7)
     assert ligne and "2 × Regina" in ligne, ligne
     assert "Senlis" not in ligne and "numéro" not in ligne, ligne
+
+
+# --------------------------------------------------------------------------- appel d'essai 669 : le choix nommé et le choix à une seule option
+
+async def test_u14_appel_669_la_taille_dite_est_lue_et_le_choix_a_une_option_saute(monkeypatch, faire_monde):
+    """Appel 669 : « une margherita en mega et un tiramisu » soufflait « taille à choisir (Normale, Mega) » et « taille à choisir (Unique) ».
+    La taille dite est lue (en supposition), la taille à une seule option est passée, le vrai choix dû (le parfum) est soufflé."""
+    partie = await _partie_en_livraison(monkeypatch, faire_monde)
+    ligne = await _souffle(partie, "une margherita en mega et un tiramisu")
+    assert ligne and "Margherita Mega" in ligne, ligne
+    assert "(Normale, Mega)" not in ligne and "(Unique)" not in ligne, ligne
+    assert "Parfum à choisir" in ligne, ligne
+    assert not (partie.e.p.get("lignes") or []), "le souffle a noté dans le panier"
