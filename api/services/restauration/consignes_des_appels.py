@@ -44,7 +44,7 @@ TEXTES: dict[str, str] = {
     ),
     # P5 bis : les trois consignes de la porte de la commande (``commande/porte.py``), un fait que le modèle dit avec ses mots, et la demande sur une commande prête.
     C.A_FAIRE_FRAIS_INCONNUS: (
-        "dis-lui avec tes mots que les frais de livraison lui seront confirmés par le restaurant (le code dit lui-même la mention des frais dans la phrase du total et du rendu de monnaie : ne la redis pas) : ne dis jamais qu'ils sont gratuits ni qu'il n'y en a pas, et ne donne aucun montant de frais"
+        "dis-lui avec tes mots que les frais de livraison lui seront confirmés par le restaurant : ne dis jamais qu'ils sont gratuits ni qu'il n'y en a pas, et ne donne aucun montant de frais ; tu lui dis le total comme l'état te le donne, hors frais, avant de lui demander si c'est bon"
     ),
     C.A_FAIRE_MINIMUM_INCONNU: (
         "si le client te demande le minimum de commande, dis-lui avec tes mots que le restaurant le lui confirmera : ne dis jamais qu'il n'y en a pas, et n'en donne aucun montant"

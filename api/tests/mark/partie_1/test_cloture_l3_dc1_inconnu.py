@@ -379,9 +379,10 @@ def test_temoin_le_rendu_de_monnaie_a_frais_saisis_est_inchange():
     assert "frais" not in _rendu_dit(False)
 
 
-def test_la_consigne_des_frais_inconnus_ne_demande_plus_de_dire_hors_frais():
+def test_la_consigne_des_frais_inconnus_laisse_le_total_hors_frais_a_gemma():
     consigne = PORTE.A_FAIRE_DES_FAITS["frais_inconnus"]
-    assert "hors frais" not in consigne and "gratuit" in consigne and "aucun montant" in consigne, consigne  # le code dit « hors frais » dans la phrase du total (DC-1, P8)
+    # une seule voix (T5) : Gemma dit le total hors frais (la ligne de l'état le lui donne), plus aucune phrase « dite par le code »
+    assert "le code dit" not in consigne and "gratuit" in consigne and "aucun montant" in consigne, consigne
 
 
 async def test_un_oui_donne_a_frais_saisis_ne_vaut_plus_quand_les_frais_deviennent_inconnus(kebab):
