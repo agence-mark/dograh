@@ -76,3 +76,33 @@ def morceaux_d_options(texte: str) -> list[Morceau]:
             quantite, reste = une_quantite(m)
             sortie.append(Morceau(quantite, reste, m.strip()))
     return sortie
+
+
+# Lot R3 (C) : aides propres au souffle, qui ne dit une quantité que si elle est CERTAINE. ``une_quantite`` et ``decouper`` restent tels quels (le moteur
+# de commande les lit) ; ces deux aides servent au souffle à se taire dès qu'un nombre n'est pas expliqué.
+_NOMBRE = re.compile(rf"(?<![\w-])(?:\d{{1,2}}(?!\d)(?!\s*{_UNITES})|{'|'.join(_MOTS)})(?![\w-])", re.IGNORECASE)
+_NOMBRE_EN_TETE = re.compile(rf"^{_AMORCE}{_NOMBRE_REPRIS}(?P<avec>(?P<nb>\d{{1,2}}(?!\d)(?!\s*{_UNITES})|{'|'.join(_MOTS)})\s+.+)$", re.IGNORECASE)
+
+
+def _valeur(nombre: str) -> int:
+    return int(nombre) if nombre.isdecimal() else _MOTS[nombre.casefold()]
+
+
+def nombres_de(texte: str) -> set[int]:
+    """Les nombres dits dans un texte (« 4 Fromages » -> {4}), hors des mesures (« 33 cl »)."""
+    return {_valeur(n) for n in _NOMBRE.findall(en_chiffres(texte or ""))}
+
+
+def nombre_en_tete(morceau: str) -> tuple[int, str] | None:
+    """C.1 : un morceau qui commence (après l'amorce) par un nombre rend ce nombre et le texte À PARTIR de lui (« je voudrais 4 fromages » ->
+    ``(4, "4 fromages")``), pour chercher d'abord le nom entier ; sans nombre en tête : ``None``."""
+    m = _NOMBRE_EN_TETE.match(morceau.strip())
+    return (_valeur(m["nb"]), m["avec"].strip()) if m else None
+
+
+def nombre_en_trop(reste: str, nom: str, *, quantite_lue: bool = True) -> bool:
+    """C.2 à C.4 : le texte cherché porte-t-il un nombre que le nom de l'article n'explique pas ? (« oui 2 chemise », « minutes pour choisir une chemise »,
+    « 3 chemise » après « euh 2 » : oui ; « 4 fromages » pour « 4 Fromages » : non). Le souffle se tait alors pour ce morceau.
+    Quantité non lue (1 par défaut) : « un », « une » ne la contredisent pas (« je prendrais bien une veste » : 1)."""
+    en_trop = nombres_de(reste) - nombres_de(nom)
+    return bool(en_trop if quantite_lue else en_trop - {1})

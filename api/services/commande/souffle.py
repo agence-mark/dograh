@@ -26,15 +26,17 @@ def souffle_permis(version_du_gabarit: int | None) -> bool:
 
 
 _PREPOSITIONS_DE_LIEU = frozenset(("en", "à", "a", "au", "aux", "pour", "chez", "dans", "sur", "vers", "rue", "avenue", "boulevard"))
+# Lot R3 (C) : un nombre APRÈS un lieu (« au 12 rue … ») n'est pas une quantité ; « pour » ne coupe pas ici (« deux minutes pour choisir une chemise »).
+_LIEU_DES_NOMBRES = _PREPOSITIONS_DE_LIEU - {"pour"}
 
 
-def _avant_le_lieu(texte: str) -> str:
+def _avant_le_lieu(texte: str, prepositions: frozenset[str] = _PREPOSITIONS_DE_LIEU) -> str:
     """Le texte jusqu'à la première préposition d'un lieu (mot entier, entouré de blancs), sans expression régulière ; le texte entier s'il n'y en a pas."""
     curseur = 0
     for morceau in texte.split():
         debut = texte.index(morceau, curseur)
         curseur = debut + len(morceau)
-        if debut > 0 and texte[debut - 1].isspace() and curseur < len(texte) and texte[curseur].isspace() and morceau.casefold() in _PREPOSITIONS_DE_LIEU:
+        if debut > 0 and texte[debut - 1].isspace() and curseur < len(texte) and texte[curseur].isspace() and morceau.casefold() in prepositions:
             return texte[:debut].strip()
     return texte.strip()
 
@@ -124,6 +126,31 @@ async def _article_retenu(source: Any, regles: Any, texte: str, mode: str) -> di
     return article or None
 
 
+async def _lu_sur(source: Any, regles: Any, dit: str, mode: str) -> tuple[int, dict[str, Any], str] | None:
+    """La quantité, l'article et le texte cherché d'un morceau dit, seulement si les trois sont CERTAINS (lot R3, C) ; ``None`` sinon (se taire).
+    C.1 : un nombre en tête est d'abord cherché AVEC le nom (« quatre fromages » -> 1 × 4 Fromages, « deux quatre fromages » -> 2 × 4 Fromages).
+    C.2 à C.4 : un nombre que ni la quantité lue ni le nom de l'article n'expliquent (« oui deux chemise », « deux minutes pour choisir une chemise »,
+    « euh deux trois chemise ») : rien."""
+    from api.services.commande.lecture import (
+        nombre_en_tete,
+        nombre_en_trop,
+        nombres_de,
+        une_quantite,
+    )
+
+    tete = nombre_en_tete(dit)
+    if tete:
+        nombre, avec = tete
+        article = await _article_retenu(source, regles, avec, mode)
+        if article and nombre in nombres_de(article["nom"]) and not nombre_en_trop(_avant_le_lieu(avec, _LIEU_DES_NOMBRES), article["nom"]):
+            return 1, article, avec
+    quantite, reste = une_quantite(dit)
+    article = await _article_retenu(source, regles, reste, mode)
+    if not article or nombre_en_trop(_avant_le_lieu(reste, _LIEU_DES_NOMBRES), article["nom"], quantite_lue=reste != dit.strip()):
+        return None
+    return quantite, article, reste
+
+
 async def _plats(source: Any, regles: Any, phrase: str, mode: str) -> list[str]:
     """Les plats que la phrase AFFIRME (lot E, E1) : chaque morceau est étiqueté (``contexte_de_la_parole``) avant d'être cherché.
     Demandé (« vous avez des cravates ? ») : rien. Nié (« pas de cravate », « enlevez la chemise ») : retiré de ce qui précède. Corrigé (« une 4 fromages
@@ -161,9 +188,9 @@ async def _plats(source: Any, regles: Any, phrase: str, mode: str) -> list[str]:
                     lignes = [ligne for ligne in lignes if ligne[3] != nom]
                     lignes.append([nombre, nom, "", nom])
                 continue
-            quantite, reste = une_quantite(reparation)
-            article = await _article_retenu(source, regles, reste, mode)
-            if article and etiquette != C.ANNULE:
+            lu = await _lu_sur(source, regles, reparation, mode)
+            if lu and etiquette != C.ANNULE:
+                quantite, article, reste = lu
                 pris, du = _choix_du_morceau(article, reste, question_ouverte)
                 lignes.append([quantite, " ".join([article["nom"], *pris]) + du, "", article["nom"]])
             continue
@@ -172,23 +199,23 @@ async def _plats(source: Any, regles: Any, phrase: str, mode: str) -> list[str]:
         if len(branches) > 1:
             lues = []
             for branche in branches:
-                quantite, reste = une_quantite(branche)
-                article = await _article_retenu(source, regles, reste, mode)
-                lues.append((quantite, article["nom"] if article else None))
+                lu = await _lu_sur(source, regles, branche, mode)
+                lues.append((lu[0], lu[1]["nom"]) if lu else (0, None))
             if all(nom for _, nom in lues) and etiquette != C.ANNULE:
                 lignes.append([0, " ou ".join(f"{q} × {nom}" for q, nom in lues), "hésite : ", None])
             continue
-        article = await _article_retenu(source, regles, morceau.texte, mode)
-        if not article:
-            continue
         if etiquette == C.ANNULE:
-            lignes = [ligne for ligne in lignes if ligne[3] != article["nom"]]
-            dernier_annule = [morceau.quantite, article["nom"]]
+            article = await _article_retenu(source, regles, morceau.texte, mode)
+            if article:
+                lignes = [ligne for ligne in lignes if ligne[3] != article["nom"]]
+                dernier_annule = [morceau.quantite, article["nom"]]
             continue
-        quantite = morceau.quantite
-        if etiquette == C.HESITE:
-            quantite = une_quantite(C._HESITATION.sub(" ", C._plat(morceau.brut)).strip())[0]  # « je crois deux chemise » : 2
-        pris, du = _choix_du_morceau(article, morceau.texte, question_ouverte)
+        # « je crois deux chemise » : la quantité se lit sans l'hésitation (2)
+        lu = await _lu_sur(source, regles, C._HESITATION.sub(" ", C._plat(morceau.brut)).strip() if etiquette == C.HESITE else morceau.brut, mode)
+        if not lu:
+            continue
+        quantite, article, reste = lu
+        pris, du = _choix_du_morceau(article, reste, question_ouverte)
         lignes.append([quantite, " ".join([article["nom"], *pris]) + du, "peut-être " if etiquette == C.HESITE else "", article["nom"]])
     return [f"{prefixe}{dit}" if quantite == 0 else f"{prefixe}{quantite} × {dit}" for quantite, dit, prefixe, _ in lignes]
 
