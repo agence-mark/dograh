@@ -20,8 +20,12 @@ _MOTS = {
     "un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8, "neuf": 9, "dix": 10,
     "onze": 11, "douze": 12, "treize": 13, "quatorze": 14, "quinze": 15, "seize": 16, "vingt": 20,
 }
+# Lot R2 : la quantité se lit aussi après un verbe de commande (« donnez-moi 3 chemises », « je voudrais deux vestes ») et après une hésitation sur le nombre
+# (« euh deux… trois chemises » : le dernier nombre dit remplace le premier). Liste fermée : un mot inconnu devant le nombre n'en fait pas une quantité.
+_AMORCE = r"(?:(?:euh+|hum+|bah|ben|donnez|donne|mettez|mets|ajoutez|ajoute|je\s+voudrais|je\s+veux|je\s+prends|je\s+prendrai|je\s+vais\s+prendre|il\s+me\s+faut)(?:[\s-]+moi)?[\s,]+)*"
+_NOMBRE_REPRIS = rf"(?:(?:\d{{1,2}}|{'|'.join(_MOTS)})\s*(?:\.{{2,}}|…)\s*)*"
 _QUANTITE = re.compile(
-    rf"^(?:(?P<n>\d{{1,2}})(?!\s*{_UNITES})\s*(?:x|fois)?\s+|(?P<mot>{'|'.join(_MOTS)})\s+)(?P<reste>.+)$", re.IGNORECASE
+    rf"^{_AMORCE}{_NOMBRE_REPRIS}(?:(?P<n>\d{{1,2}})(?!\s*{_UNITES})\s*(?:x|fois)?\s+|(?P<mot>{'|'.join(_MOTS)})\s+)(?P<reste>.+)$", re.IGNORECASE
 )
 
 
