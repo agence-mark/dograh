@@ -99,7 +99,8 @@ def allergie_non_transmise(fiche: dict | None) -> tuple[str, str] | None:
     if ETAPE.ecrite_par_cet_appel(enregistree) or p.get("annulee") or p.get(ETAPE.CLE_ANNULATION_DEMANDEE):
         return None  # la commande de cet appel porte son allergie, ou l'annulation est réglée à part
     reprise = enregistree or p.get(ETAPE.CLE_DE_LA_REPRISE)
-    dite = str((p.get(CLE_NOTES_DU_GREFFIER) or {}).get("allergie") or "").strip()
+    # Une seule voix (1t.3) : la case ``allergie`` de la fiche (gabarit sans greffier) réunie avec l'ancienne note du greffier (agents hors gabarit)
+    dite = (reunir_les_allergies(p.get("allergie"), (p.get(CLE_NOTES_DU_GREFFIER) or {}).get("allergie")) or "").strip()
     if not reprise or not reprise.get("remplace") or not dite or reunir_les_allergies(dite, p.get(ETAPE.CLE_ALLERGIE_DE_LA_REPRISE)) == p.get(ETAPE.CLE_ALLERGIE_DE_LA_REPRISE):
         return None
     return str(reprise["remplace"]), dite

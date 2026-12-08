@@ -3867,6 +3867,12 @@ CONSIGNE_AGENT_DU_GREFFIER = (
     "qu'il faut faire confirmer à la personne."
 )
 
+# Une seule voix (V10) : en mode « fin d'appel » il n'y a pas de greffier ; la fiche est relevée par le code à la fin de l'appel.
+CONSIGNE_AGENT_FIN_D_APPEL = (
+    "La fiche de l'appel est relevée par le code à la fin de l'appel : tu ne notes rien toi-même et tu n'appelles aucun outil "
+    "pour la remplir. Tu parles."
+)
+
 
 def consigne_du_mode(reglages: ReglagesFiche | None) -> str | None:
     """D3 : le bloc que le CODE ajoute à la fin du prompt système selon le mode,
@@ -3882,9 +3888,8 @@ def consigne_du_mode(reglages: ReglagesFiche | None) -> str | None:
     if reglages is not None and reglages.mode == MODE_GREFFIER:
         if reglages.parcours_lisible:
             return None
-        return "\n".join(
-            [DEBUT_PRISE_DE_NOTES, CONSIGNE_AGENT_DU_GREFFIER, FIN_PRISE_DE_NOTES]
-        )
+        consigne = CONSIGNE_AGENT_FIN_D_APPEL if reglages.sans_greffier else CONSIGNE_AGENT_DU_GREFFIER
+        return "\n".join([DEBUT_PRISE_DE_NOTES, consigne, FIN_PRISE_DE_NOTES])
     if reglages is None or reglages.mode != MODE_POST_SCRIPTUM:
         return None
     champs = "\n".join(
@@ -3965,7 +3970,7 @@ DELAI_DU_GREFFIER = 15.0
 
 def delai_des_notes(reglages: ReglagesFiche | None) -> float:
     """Combien attendre les notes encore en cours, selon le mode joué."""
-    if reglages is not None and reglages.mode == MODE_GREFFIER:
+    if reglages is not None and reglages.mode == MODE_GREFFIER and not reglages.sans_greffier:
         return DELAI_DU_GREFFIER
     return DELAI_DES_NOTES_EN_COURS
 
@@ -4020,6 +4025,12 @@ ENTETE_ETAT_GREFFIER = (
 )
 
 
+ENTETE_ETAT_FIN_D_APPEL = (
+    "[Fiche de l'appel : pour toi seulement, tu ne la lis jamais à voix haute. "
+    "Elle est relevée par le code à la fin de l'appel.]"
+)
+
+
 ENTETE_ETAT_NOTE_D_ABORD = (
     "[Fiche de l'appel : pour toi seulement, tu ne la lis jamais à voix haute. "
     f"Elle se remplit par tes notes, écrites avant {SEPARATEUR}. Elle montre ce qui "
@@ -4039,7 +4050,7 @@ def entete_etat(reglages: ReglagesFiche) -> str:
     if reglages.mode == MODE_POST_SCRIPTUM:
         return ENTETE_ETAT_POST_SCRIPTUM
     if reglages.mode == MODE_GREFFIER:
-        return ENTETE_ETAT_GREFFIER
+        return ENTETE_ETAT_FIN_D_APPEL if reglages.sans_greffier else ENTETE_ETAT_GREFFIER
     return ENTETE_ETAT
 
 
@@ -4168,7 +4179,7 @@ def etat_de_la_fiche(
     retour = _ligne_des_notices(
         notices,
         ENTETE_NOTICES_GREFFIER
-        if reglages.mode == MODE_GREFFIER
+        if reglages.mode == MODE_GREFFIER and not reglages.sans_greffier
         else ENTETE_NOTICES_NOTE_D_ABORD
         if reglages.note_d_abord
         else ENTETE_NOTICES,
@@ -4193,7 +4204,7 @@ def etat_de_la_fiche(
         )
     if retour:
         lignes.append(retour)
-    if reglages.mode == MODE_GREFFIER:
+    if reglages.mode == MODE_GREFFIER and not reglages.sans_greffier:
         lignes.extend(
             _confirmations_du_greffier(reglages, fiche, a_confirmer, retour, parole)
         )
@@ -4254,7 +4265,7 @@ def confirmation_en_attente(reglages: ReglagesFiche, fiche: dict) -> bool:
     """Mode greffier : l'agent a quelque chose à faire confirmer maintenant. Le souffle
     de l'étape ne dit alors pas « prends ta porte » (relecture : au run 1144, la porte
     a été prise sans confirmation)."""
-    return reglages.mode == MODE_GREFFIER and bool(
+    return reglages.mode == MODE_GREFFIER and not reglages.sans_greffier and bool(
         _epellations_douteuses_du_tour(fiche) or _a_confirmer_depuis_peu(reglages, fiche)
     )
 
@@ -4353,6 +4364,7 @@ def en_forme_courte(texte: str | None) -> str | None:
             ENTETE_ETAT,
             ENTETE_ETAT_POST_SCRIPTUM,
             ENTETE_ETAT_GREFFIER,
+            ENTETE_ETAT_FIN_D_APPEL,
             ENTETE_ETAT_NOTE_D_ABORD,
         ):
             texte = texte.replace(long, ENTETE_ETAT_COURT)

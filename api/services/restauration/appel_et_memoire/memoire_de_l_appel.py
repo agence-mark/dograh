@@ -401,6 +401,12 @@ async def fiches_aux_notes_en_base(organization_id: int, depuis: datetime) -> li
     try:
         candidats = await db_client.get_workflow_runs_with_context_value(
             organization_id=organization_id, depuis=depuis, cle_de_la_fiche=P.CLE, cle_de_la_valeur=CLE_NOTES_DU_GREFFIER)
+        # Une seule voix (1t.3) : sur le gabarit sans greffier l'allergie est la case ``allergie`` du dossier, pas une note du greffier : le filet voit les deux
+        deja = {int(c[0]) for c in candidats}
+        candidats = sorted(
+            [*candidats, *(c for c in await db_client.get_workflow_runs_with_context_value(
+                organization_id=organization_id, depuis=depuis, cle_de_la_fiche=P.CLE, cle_de_la_valeur="allergie") if int(c[0]) not in deja)],
+            key=lambda c: (c[3], int(c[0])))
         etats = await etats_des_appels_en_base([str(i) for i, *_ in candidats], organization_id)
     except (SQLAlchemyError, OSError):
         logger.exception("[.mark] Catch-up net: the calls' sheets with notes could not be read")  # la pile sort, jamais le message (R-EV6)
