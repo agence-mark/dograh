@@ -30,7 +30,7 @@ from api.services.commande import panier as P
 from api.services.commande.phrases_du_manque import Manque
 from api.services.commande.source import Source
 from api.services.commande.contrat import CASES_DE_FIN
-from api.services.mots_dits import liste_dite, liste_dite_et, montant_en_lettres
+from api.services.mots_dits import liste_dite, liste_dite_et, montant_en_lettres, numero_en_lettres
 
 CLE_CONNU = "connu"  # dans le panier : ce que la source a dit pendant les gestes de l'appel
 ENTETE = "[État de la commande, tenu par le code]"
@@ -376,7 +376,14 @@ def _annonce_de_l_enregistree(enregistree: dict[str, Any], numero: Any, *, mode_
     return lignes
 
 
-def _question(q: dict[str, Any]) -> str:
+def _numero_dit(numero: Any) -> str:
+    """Un numéro de téléphone retenu (E.164) en lettres par paires, pour être relu ; une valeur qui n'en est pas un (« gardée par le code ») reste telle quelle.
+    ⛔ K10 : donné au modèle pour qu'il le relise, jamais écrit dans un journal."""
+    texte_du_numero = str(numero or "")
+    return numero_en_lettres(texte_du_numero) if sum(c.isdigit() for c in texte_du_numero) >= 9 else texte_du_numero
+
+
+def _question(q: dict[str, Any], telephone_affiche: str | None = None) -> str:
     if q.get("type") == "proposition" and q.get("article_propose") and q.get("ecart_par_article"):
         # Q-N19 : la taille au-dessus : un écart PAR ARTICLE (la quantité dans le fait), jamais le prix de l'article ; à dire seulement si la personne le demande
         return (f"- Question en attente : {q['id']} (proposition) : {q['article_propose']}, {montant_en_lettres(int(q['ecart_par_article']))} de plus par article "
@@ -390,9 +397,10 @@ def _question(q: dict[str, Any]) -> str:
     nom = NOMS_DES_QUESTIONS.get(q.get("type"), q.get("type"))
     if q.get("type") == "numero_affiche":
         # Appel d'essai 665 (07/12) : la ligne nue « Q-4 (numéro qui s'affiche) » ne disait pas de quoi parlait la question : le modèle demandait de dicter
-        # le numéro et classait « celui d'où j'appelle » en « autre ». Le fait seul, jamais le numéro lui-même (M110 : il n'est dit qu'à la demande).
-        return (f"- Question en attente : {q['id']} ({nom}) : garder pour la commande le numéro d'où elle appelle ; réponses : accepte (ce numéro-là), refuse, "
-                "autre (un autre numéro qu'elle dit, dans la case telephone).")
+        # le numéro et classait « celui d'où j'appelle » en « autre ». Une seule voix (T10) : le numéro est dans l'état, en paires, pour que Gemma le relise.
+        d_ou_elle_appelle = f" ({_numero_dit(telephone_affiche)})" if telephone_affiche else ""
+        return (f"- Question en attente : {q['id']} ({nom}) : garder pour la commande le numéro d'où elle appelle{d_ou_elle_appelle}, que tu lui relis ; réponses : accepte (ce numéro-là), "
+                "refuse, autre (un autre numéro qu'elle dit, dans la case telephone).")
     if q.get("type") in QUESTIONS_DITES_PAR_LE_CODE:
         return f"- Question en attente : {q['id']} ({nom}) : « {q.get('texte') or ''} » ; réponses : accepte, refuse, autre."
     objet = _objet_de_la_question(q)
@@ -537,7 +545,7 @@ def texte(fiche: dict | None, appel: dict | None = None) -> str | None:
         client = p.get("client") or {}
         moyen = _au_code(_moyen_pose(p), gardees.get("moyen") and LIBELLES_POUR_LE_MODELE.get(gardees["moyen"], gardees["moyen"]))
         telephone = _au_code(client.get("telephone"), gardees.get("telephone"))
-        infos = [f"moyen de paiement {moyen}" if moyen else None, f"numéro de téléphone {telephone}" if telephone else None,
+        infos = [f"moyen de paiement {moyen}" if moyen else None, f"numéro de téléphone {_numero_dit(telephone)}" if telephone else None,
                  f"prénom {_au_code(client['prenom'], gardees.get('prenom'))}" if client.get("prenom") else None]
         infos = [i for i in infos if i]
         if infos:
@@ -545,7 +553,7 @@ def texte(fiche: dict | None, appel: dict | None = None) -> str | None:
         if note := _au_code(p.get("note"), gardees.get("note")):
             lignes_de_l_etat.append(f"- Notes de la commande : {note if note == GARDEE_AU_CODE else f'« {note} »'}.")
         q = CONV.question_de(p)
-        lignes_de_l_etat.append(_question(q) if q else "- Question en attente : aucune.")
+        lignes_de_l_etat.append(_question(q, (appel or {}).get("caller_number")) if q else "- Question en attente : aucune.")
         manque = ce_qui_manque_ensuite(p, connu)
         if manque and not q:
             lignes_de_l_etat.append(f"- Ce qui manque ensuite : {manque}.")
