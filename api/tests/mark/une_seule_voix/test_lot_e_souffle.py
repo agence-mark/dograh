@@ -2,7 +2,7 @@
 
 Plan : Labo-agent-vocal/plans/une-seule-voix/lot-e/2026-12-08-plan-lot-e-lecture-sure.md. Cas recopiés de ``lot-e/essais/``.
 Rouges sur ``6dcb55c2a`` : ``_plats``, ``_garder`` et ``_lu_au_tour`` lisent encore chaque nom comme dit ; ``_garder`` n'existe pas.
-E6, E9 et E12 : sans base (source fausse, ``chercher_l_article`` et ``_question`` remplacés) ; E11 : la vraie route, base Casa.
+E6, E9 et E12 : sans base (source fausse, ``chercher_l_article`` et ``question_ouverte`` remplacés) ; E11 : la vraie route, base Casa.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def recherche_fausse(monkeypatch):
         return SimpleNamespace(statut=t["statut"], faits={"retenu": t["retenu"]})
 
     monkeypatch.setattr(articles, "chercher_l_article", chercher_l_article)
-    monkeypatch.setattr(articles, "_question", lambda article, ligne: None)
+    monkeypatch.setattr(articles, "question_ouverte", lambda article, ligne: None)
 
 
 CAS_PLATS = [

@@ -51,8 +51,9 @@ def evenement_du_souffle(ms: int, coupe: bool, parties: int = 0) -> dict[str, An
     return {"type": TYPE_DE_L_EVENEMENT, "ms": int(ms), "coupe": bool(coupe), "parties": int(parties)}
 
 
-def _lu_au_tour(fiche: dict[str, Any] | None, tour: int | None) -> tuple[list[str], list[str]] | None:
-    """Ce que la lecture de l'appelant a déjà consigné à CE tour (``communes_verifiees``, ``nombres_lus``) ; ``None`` quand rien n'y est."""
+def _lu_au_tour(fiche: dict[str, Any] | None, tour: int | None) -> tuple[list[tuple[str, str]], list[tuple[str, str]]] | None:
+    """Ce que la lecture de l'appelant a déjà consigné à CE tour (``communes_verifiees``, ``nombres_lus``) ; ``None`` quand rien n'y est.
+    Lot E (E6) : chaque valeur vient avec son ``entendu`` (le texte de la phrase d'où elle a été lue), pour que ``_garder`` l'étiquette dans la phrase."""
     if not isinstance(fiche, dict) or tour is None:
         return None
     communes = [e for e in fiche.get("communes_verifiees") or [] if isinstance(e, dict) and e.get("tour") == tour]
@@ -64,30 +65,125 @@ def _lu_au_tour(fiche: dict[str, Any] | None, tour: int | None) -> tuple[list[st
         sure = e.get("statut") == "sure" and isinstance(e.get("commune_retenue"), dict)
         lecture = e["commune_retenue"] if sure else next(iter(e.get("propositions") or []), None)
         if isinstance(lecture, dict) and lecture.get("nom"):
-            villes.append(lecture["nom"] + ("" if sure else " (à confirmer)"))
-    numeros = [c for e in nombres if e.get("type") == "telephone" and len(c := _chiffres_seuls(e.get("ecrit"))) == 10]
+            villes.append((lecture["nom"] + ("" if sure else " (à confirmer)"), str(e.get("entendu") or "")))
+    numeros = [(c, str(e.get("entendu") or "")) for e in nombres if e.get("type") == "telephone" and len(c := _chiffres_seuls(e.get("ecrit"))) == 10]
     return villes, numeros
 
 
-async def _plats(source: Any, regles: Any, phrase: str, mode: str) -> list[str]:
-    from api.services.commande.lecture import decouper
-    from api.services.commande.moteur.articles import chercher_l_article, question_ouverte
+def _garder(phrase: str, entrees: list[tuple[str, str]]) -> list[tuple[str, bool]]:
+    """Lot E (E6) : les valeurs lues (ville, numéro) que la phrase AFFIRME, dans l'ordre : (valeur, à confirmer). Chaque ``entendu`` est retrouvé dans
+    la phrase et étiqueté (``contexte_de_la_parole``) : niée ou corrigée (« Senlis, non pardon Chantilly » : Senlis) ou demandée (« vous livrez Senlis ? »)
+    = écartée ; supposée (« je crois Senlis ») = à confirmer. Un ``entendu`` introuvable dans la phrase est gardé, sauf si la phrase porte une correction
+    ou une négation (zéro faux sûr : dans le doute, rien)."""
+    from api.services import contexte_de_la_parole as C
 
-    dits: list[str] = []
-    for morceau in decouper(phrase):
-        trouve = await chercher_l_article(source, morceau.texte, regles)
-        if trouve.statut != "RETENU":
-            # la phrase entière porte aussi le mode, l'adresse : le texte jusqu'à la première préposition d'un lieu est essayé ; la recherche tranche toujours
-            avant = _avant_le_lieu(morceau.texte)
-            trouve = await chercher_l_article(source, avant, regles) if avant and avant != morceau.texte else trouve
-        if trouve.statut != "RETENU":
+    plat = C._plat(phrase)
+    douteuse = bool(C._CORRECTION.search(plat) or C._NEGATION.search(C._FAUX_AMIS.sub(" ", plat)))
+    gardees: list[tuple[str, bool]] = []
+    curseur = 0
+    for valeur, entendu in entrees:
+        cle = C._plat(entendu).strip()
+        i = plat.find(cle, curseur) if cle else -1
+        if i < 0:
+            if not douteuse:
+                gardees.append((valeur, False))
             continue
-        article = await source.article(trouve.faits["retenu"], mode)
+        curseur = i + len(cle)
+        e = C.etiquette(phrase, i, i + len(cle))
+        if e in (C.ANNULE, C.QUESTION):
+            continue
+        gardees.append((valeur, e == C.HESITE))
+    return gardees
+
+
+def _nombre_seul(texte: str) -> int | None:
+    """Un nombre de un ou deux chiffres, seul dans le texte (sans expression régulière) ; ``None`` sinon."""
+    seul = texte.strip()
+    return int(seul) if 0 < len(seul) <= 2 and seul.isascii() and seul.isdecimal() else None
+
+
+async def _article_retenu(source: Any, regles: Any, texte: str, mode: str) -> dict[str, Any] | None:
+    """L'article d'un texte dit, seulement si la recherche est CERTAINE (``RETENU``), sinon ``None``."""
+    from api.services.commande.moteur.articles import chercher_l_article
+
+    trouve = await chercher_l_article(source, texte, regles)
+    if trouve.statut != "RETENU":
+        # la phrase entière porte aussi le mode, l'adresse : le texte jusqu'à la première préposition d'un lieu est essayé ; la recherche tranche toujours
+        avant = _avant_le_lieu(texte)
+        trouve = await chercher_l_article(source, avant, regles) if avant and avant != texte.strip() else trouve
+    if trouve.statut != "RETENU":
+        return None
+    article = await source.article(trouve.faits["retenu"], mode)
+    return article or None
+
+
+async def _plats(source: Any, regles: Any, phrase: str, mode: str) -> list[str]:
+    """Les plats que la phrase AFFIRME (lot E, E1) : chaque morceau est étiqueté (``contexte_de_la_parole``) avant d'être cherché.
+    Demandé (« vous avez des calzone ? ») : rien. Nié (« pas de calzone », « enlevez la regina ») : retiré de ce qui précède. Corrigé (« une 4 fromages
+    non pardon une reine », « deux regina, finalement trois ») : la réparation seule. Supposé (« peut-être une calzone ») : « peut-être ». Deux plats reliés
+    par « ou » : « hésite : 1 × Regina ou 1 × Calzone », seulement si les deux sont certains. ⛔ Zéro faux sûr : seul un ``RETENU`` est soufflé."""
+    from api.services import contexte_de_la_parole as C
+    from api.services.commande.lecture import decouper, en_chiffres, une_quantite
+    from api.services.commande.moteur.articles import question_ouverte
+
+    texte = en_chiffres(phrase)
+    lignes: list[list[Any]] = []  # [quantité, nom dit, préfixe, nom de l'article] ; quantité 0 = ligne d'hésitation déjà écrite
+    dernier_annule: list[Any] | None = None  # [quantité, nom de l'article] du dernier morceau nié (« deux regina, finalement trois »)
+    curseur = 0
+    # d'abord les propositions (« mais », « par contre » coupent), puis les morceaux de commande de chacune
+    morceaux = [m for a, b in C.propositions(texte) for m in decouper(texte[a:b])]
+    for morceau in morceaux:
+        debut = texte.find(morceau.brut, curseur)
+        debut = curseur if debut < 0 else debut
+        fin = debut + len(morceau.brut)
+        curseur = fin
+        etiquette = C.etiquette(texte, debut, fin, morceau=True)
+        if etiquette == C.QUESTION:
+            continue
+        # 1. une correction DANS le morceau, ou qui l'ouvre : seule la réparation compte
+        corrige, reparation = C.apres_la_correction(morceau.brut)
+        ouvre = C.ouvre_par_une_correction(morceau.brut)
+        if corrige or ouvre:
+            reparation = reparation if corrige else ouvre
+            nombre = _nombre_seul(reparation)
+            if nombre is not None:
+                # « deux regina, non pardon trois » : la réparation ne dit qu'une quantité, elle vaut pour l'article corrigé
+                cible = await _article_retenu(source, regles, une_quantite(corrige)[1], mode) if corrige else None
+                nom = cible["nom"] if cible else (dernier_annule[1] if dernier_annule else None)
+                if nom:
+                    lignes = [ligne for ligne in lignes if ligne[3] != nom]
+                    lignes.append([nombre, nom, "", nom])
+                continue
+            quantite, reste = une_quantite(reparation)
+            article = await _article_retenu(source, regles, reste, mode)
+            if article and etiquette != C.ANNULE:
+                pris, du = _choix_du_morceau(article, reste, question_ouverte)
+                lignes.append([quantite, " ".join([article["nom"], *pris]) + du, "", article["nom"]])
+            continue
+        # 2. une alternative « X ou Y » : toutes les branches certaines, sinon rien
+        branches = C.alternatives(morceau.brut)
+        if len(branches) > 1:
+            lues = []
+            for branche in branches:
+                quantite, reste = une_quantite(branche)
+                article = await _article_retenu(source, regles, reste, mode)
+                lues.append((quantite, article["nom"] if article else None))
+            if all(nom for _, nom in lues) and etiquette != C.ANNULE:
+                lignes.append([0, " ou ".join(f"{q} × {nom}" for q, nom in lues), "hésite : ", None])
+            continue
+        article = await _article_retenu(source, regles, morceau.texte, mode)
         if not article:
             continue
-        pris, dû = _choix_du_morceau(article, morceau.texte, question_ouverte)
-        dits.append(f"{morceau.quantite} × {' '.join([article['nom'], *pris])}{dû}")
-    return dits
+        if etiquette == C.ANNULE:
+            lignes = [ligne for ligne in lignes if ligne[3] != article["nom"]]
+            dernier_annule = [morceau.quantite, article["nom"]]
+            continue
+        quantite = morceau.quantite
+        if etiquette == C.HESITE:
+            quantite = une_quantite(C._HESITATION.sub(" ", C._plat(morceau.brut)).strip())[0]  # « je crois deux regina » : 2
+        pris, du = _choix_du_morceau(article, morceau.texte, question_ouverte)
+        lignes.append([quantite, " ".join([article["nom"], *pris]) + du, "peut-être " if etiquette == C.HESITE else "", article["nom"]])
+    return [f"{prefixe}{dit}" if quantite == 0 else f"{prefixe}{quantite} × {dit}" for quantite, dit, prefixe, _ in lignes]
 
 
 def _sans_accents(texte: str) -> str:
@@ -152,10 +248,15 @@ async def souffler(source: Any, regles: Any, phrase: str, fiche: dict[str, Any] 
         lu = _lu_au_tour(fiche, tour)
         # D-5 : ville et numéro viennent des seules traces du tour ; traces vides = ni ville ni numéro (aucune relecture de la phrase)
         villes, numeros = lu if lu is not None else ([], [])
-        if villes:
-            morceaux.append(villes[-1])
-        if numeros:
-            morceaux.append(f"numéro {numero_en_lettres(numeros[-1])}")
+        # lot E (E6) : seules les valeurs que la phrase affirme ; la dernière gardée (« Senlis, non pardon Chantilly » : Chantilly)
+        villes_gardees = _garder(phrase, villes)
+        numeros_gardes = _garder(phrase, numeros)
+        if villes_gardees:
+            ville, a_confirmer = villes_gardees[-1]
+            morceaux.append(ville + (" (à confirmer)" if a_confirmer and "(à confirmer)" not in ville else ""))
+        if numeros_gardes:
+            numero, a_confirmer = numeros_gardes[-1]
+            morceaux.append(f"numéro {numero_en_lettres(numero)}" + (" (à confirmer)" if a_confirmer else ""))
         signaler = getattr(source, "signalement_d_allergie", None)
         allergie = signaler(phrase) if callable(signaler) else None
         if allergie is not None and not str(panier.get("allergie") or (fiche or {}).get("allergie") or "").strip():
