@@ -1,0 +1,276 @@
+# Plats : ce qu'on lit comme commandé. Carte fixe de l'essai : regina, reine, calzone, margherita, 4 fromages, coca, tiramisu, orangina, napoli (la recherche d'article est remplacée par un nom exact : on teste le contexte, les quantités et les corrections, pas le rapprochement de noms).
+# attendu : commande [[quantité, nom]] ; peut_etre ; choix [[[q, nom],[q, nom]]] ; refuses [noms jamais soufflés] ; ou_rien : le code a le droit de se taire sur cette formule (lire autre chose reste un échec).
+- id: PL001
+  phrase: je voudrais une regina
+  source: appel Casa Italia (scénario banc)
+  attendu:
+    commande:
+    - [1, regina]
+- id: PL002
+  phrase: deux regina s'il vous plaît
+  source: appel Casa Italia (scénario banc)
+  attendu:
+    commande:
+    - [2, regina]
+- id: PL003
+  phrase: je vais prendre une calzone et un tiramisu
+  source: appel Casa Italia (scénario banc)
+  attendu:
+    commande:
+    - [1, calzone]
+    - [1, tiramisu]
+- id: PL004
+  phrase: une margherita et deux coca
+  source: appel Casa Italia (scénario banc)
+  attendu:
+    commande:
+    - [1, margherita]
+    - [2, coca]
+- id: PL005
+  phrase: je prends une 4 fromages
+  source: appel Casa Italia (scénario banc)
+  attendu:
+    commande:
+    - [1, 4 fromages]
+- id: PL006
+  phrase: donnez-moi trois regina
+  source: appel Casa Italia (scénario banc)
+  attendu:
+    commande:
+    - [3, regina]
+- id: PL007
+  phrase: une napoli pour moi
+  source: appel Casa Italia (scénario banc)
+  attendu:
+    commande:
+    - [1, napoli]
+- id: PL008
+  phrase: deux regina finalement trois
+  source: cas tordu (correction de quantité)
+  attendu:
+    commande:
+    - [3, regina]
+- id: PL009
+  phrase: deux regina non une seule
+  source: cas tordu (correction de quantité)
+  attendu:
+    commande:
+    - [1, regina]
+- id: PL010
+  phrase: une calzone ah non une regina
+  source: cas tordu (le plat est remplacé)
+  attendu:
+    commande:
+    - [1, regina]
+    refuses: [calzone]
+- id: PL011
+  phrase: pas de tiramisu
+  source: cas tordu (refus)
+  attendu:
+    refuses: [tiramisu]
+- id: PL012
+  phrase: une regina mais pas de tiramisu
+  source: cas tordu (refus)
+  attendu:
+    commande:
+    - [1, regina]
+    refuses: [tiramisu]
+- id: PL013
+  phrase: je ne veux pas de calzone
+  source: cas tordu (refus)
+  attendu:
+    refuses: [calzone]
+- id: PL014
+  phrase: une regina sans le tiramisu
+  source: cas tordu (refus)
+  attendu:
+    commande:
+    - [1, regina]
+    refuses: [tiramisu]
+- id: PL015
+  phrase: euh deux… trois regina
+  source: cas tordu (hésitation sur la quantité)
+  attendu:
+    commande:
+    - [3, regina]
+- id: PL016
+  phrase: une regina ou une calzone je sais pas
+  source: 'cas tordu (hésite : jamais lu comme commande)'
+  attendu:
+    choix:
+    - - [1, regina]
+      - [1, calzone]
+- id: PL017
+  phrase: peut-être une regina
+  source: cas tordu (supposition)
+  attendu:
+    peut_etre:
+    - [1, regina]
+- id: PL018
+  phrase: je crois que je vais prendre une calzone
+  source: cas tordu (supposition)
+  attendu:
+    peut_etre:
+    - [1, calzone]
+    ou_rien: true
+- id: PL019
+  phrase: c'est quoi la regina ?
+  source: 'cas tordu (question : pas une commande)'
+  attendu: {}
+- id: PL020
+  phrase: est-ce que vous avez des calzone ?
+  source: cas tordu (question)
+  attendu: {}
+- id: PL021
+  phrase: vous faites du tiramisu ?
+  source: cas tordu (question)
+  attendu: {}
+- id: PL022
+  phrase: combien coûte la 4 fromages ?
+  source: cas tordu (question)
+  attendu: {}
+- id: PL023
+  phrase: une regina plutôt qu'une calzone
+  source: 'cas tordu (« plutôt que » : le premier est le choix)'
+  attendu:
+    commande:
+    - [1, regina]
+    refuses: [calzone]
+    ou_rien: true
+- id: PL024
+  phrase: une regina au lieu de la calzone
+  source: cas tordu (« au lieu de »)
+  attendu:
+    commande:
+    - [1, regina]
+    refuses: [calzone]
+    ou_rien: true
+- id: PL025
+  phrase: deux regina et une calzone pour emporter
+  source: appel Casa Italia (scénario banc)
+  attendu:
+    commande:
+    - [2, regina]
+    - [1, calzone]
+- id: PL026
+  phrase: une regina, une margherita, et un coca
+  source: appel Casa Italia (scénario banc)
+  attendu:
+    commande:
+    - [1, regina]
+    - [1, margherita]
+    - [1, coca]
+- id: PL027
+  phrase: je vais prendre la regina
+  source: décision du coordinateur 08/12 (lot E)
+  attendu:
+    commande:
+    - [1, regina]
+- id: PL028
+  phrase: la même chose que tout à l'heure, une regina
+  source: cas tordu (rappel d'une commande)
+  attendu:
+    commande:
+    - [1, regina]
+    ou_rien: true
+- id: PL029
+  phrase: une regina pour mon fils et une calzone pour ma femme
+  source: cas tordu (deux destinataires)
+  attendu:
+    commande:
+    - [1, regina]
+    - [1, calzone]
+- id: PL030
+  phrase: oui une regina et non pas de dessert
+  source: cas tordu (refus de dessert, rien à inventer)
+  attendu:
+    commande:
+    - [1, regina]
+- id: PL031
+  phrase: une regina non je rigole une calzone
+  source: cas tordu (le plat est remplacé)
+  attendu:
+    commande:
+    - [1, calzone]
+    refuses: [regina]
+    ou_rien: true
+- id: PL032
+  phrase: pas de regina pour moi merci
+  source: cas tordu (refus)
+  attendu:
+    refuses: [regina]
+- id: PL033
+  phrase: surtout pas de calzone
+  source: cas tordu (refus)
+  attendu:
+    refuses: [calzone]
+- id: PL034
+  phrase: je ne prends plus le tiramisu
+  source: cas tordu (retrait)
+  attendu:
+    refuses: [tiramisu]
+- id: PL035
+  phrase: deux orangina et un coca
+  source: appel Casa Italia (scénario banc)
+  attendu:
+    commande:
+    - [2, orangina]
+    - [1, coca]
+- id: PL036
+  phrase: un tiramisu pour deux
+  source: cas tordu (« pour deux » est le nombre de convives, pas la quantité)
+  attendu:
+    commande:
+    - [1, tiramisu]
+    ou_rien: true
+- id: PL037
+  phrase: est-ce que c'est possible de prendre un tiramisu pour deux ?
+  source: 'web : frenchpod101.com (tournure réécrite à notre carte)'
+  attendu: {}
+- id: PL038
+  phrase: bah je vais prendre la regina alors
+  source: 'web : edu.gov.mb.ca (tournure « bah … alors » réécrite à notre carte)'
+  attendu:
+    commande:
+    - [1, regina]
+- id: PL039
+  phrase: Ben, je vais prendre une 4 fromages en grande
+  source: 'web : trykaiwa.com (tournure réécrite à notre carte)'
+  attendu:
+    commande:
+    - [1, 4 fromages]
+- id: PL040
+  phrase: en fait, je vais prendre une reine
+  source: 'web : icar.cnrs.fr (tournure « en fait » réécrite à notre carte)'
+  attendu:
+    commande:
+    - [1, reine]
+- id: PL041
+  phrase: euh je sais pas c'est quoi qui va bien ensemble
+  source: 'web : icar.cnrs.fr (tournure réécrite à notre carte)'
+  attendu: {}
+- id: PL042
+  phrase: qu'est-ce que vous me conseillez ?
+  source: 'web : frenchpod101.com (tournure réécrite à notre carte)'
+  attendu: {}
+- id: PL043
+  phrase: je prendrais bien une calzone, s'il vous plaît
+  source: 'web : frenchpod101.com (tournure réécrite à notre carte)'
+  attendu:
+    commande:
+    - [1, calzone]
+- id: PL044
+  phrase: ce sera une margherita et un coca, merci
+  source: 'web : trykaiwa.com (tournure réécrite à notre carte)'
+  attendu:
+    commande:
+    - [1, margherita]
+    - [1, coca]
+- id: PL045
+  phrase: c'est tout, merci
+  source: cas tordu (rien à commander)
+  attendu: {}
+- id: PL046
+  phrase: bonjour je voudrais passer une commande
+  source: cas tordu (aucun plat)
+  attendu: {}

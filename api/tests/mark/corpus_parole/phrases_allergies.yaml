@@ -1,0 +1,413 @@
+# Allergies : ce que la phrase SIGNALE. attendu = codes des quatorze (ordre libre) ou « rien » (aucun signalement ; Gemma juge).
+- id: AL001
+  phrase: je suis allergique au gluten
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [gluten]
+- id: AL002
+  phrase: je suis pas allergique au gluten mais au lait
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [lait]
+- {id: AL003, phrase: je ne suis plus allergique au lait, source: relecture lot E (jeu d'essai) 1, attendu: rien}
+- id: AL004
+  phrase: mon fils est allergique aux arachides, pas moi
+  source: 'relecture lot E (jeu d''essai) 1 (un proche : on alerte)'
+  attendu: [arachides]
+- id: AL005
+  phrase: pas d'allergie pour moi mais ma fille est allergique aux noix
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [fruits_a_coque]
+- id: AL006
+  phrase: j'ai aucune allergie sauf les fruits à coque
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [fruits_a_coque]
+- id: AL007
+  phrase: pas d'allergie, à part le gluten
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [gluten]
+- id: AL008
+  phrase: pas d'allergie sauf au lait
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [lait]
+- id: AL009
+  phrase: je n'ai pas d'allergie, enfin si, les crevettes
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [crustaces]
+- id: AL010
+  phrase: je suis pas allergique, juste intolérante au lactose
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [lait]
+- id: AL011
+  phrase: pas allergique mais intolérant au lactose
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [lait]
+- id: AL012
+  phrase: est-ce que c'est sans gluten ? ma femme est coeliaque
+  source: relecture lot E (jeu d'essai) 1 (cœliaque = gluten)
+  attendu: [gluten]
+- id: AL013
+  phrase: ma femme est coeliaque
+  source: relecture lot E (jeu d'essai) 1 (cœliaque = gluten)
+  attendu: [gluten]
+- id: AL014
+  phrase: attention j'ai une allergie aux noix ?
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [fruits_a_coque]
+- {id: AL015, phrase: 'vous avez des pizzas sans gluten ?', source: relecture lot E (jeu d'essai) 1 (simple question de carte), attendu: rien}
+- id: AL016
+  phrase: je fais une réaction aux cacahuètes
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [arachides]
+- id: AL017
+  phrase: il y a des noix dedans ? parce que mon fils fait des allergies
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [fruits_a_coque]
+- id: AL018
+  phrase: il y a une personne allergique aux arachides à table
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [arachides]
+- id: AL019
+  phrase: y a quelqu'un d'allergique au sésame
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [sesame]
+- id: AL020
+  phrase: comment vous gérez les allergies, moi c'est le gluten
+  source: relecture lot E (jeu d'essai) 1 (« moi c'est le gluten » est un signalement)
+  attendu: [gluten]
+- {id: AL021, phrase: je suis allergique à rien, source: relecture lot E (jeu d'essai) 1, attendu: rien}
+- id: AL022
+  phrase: je ne suis pas sans allergie, j'ai le gluten
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [gluten]
+- id: AL023
+  phrase: je suis pas allergique au gluten, au lait si
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [lait]
+- id: AL024
+  phrase: pas de fromage je suis allergique
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [lait]
+- {id: AL025, phrase: 'sans oignon, je supporte pas', source: 'relecture lot E (jeu d''essai) 1 (oignon n''est pas un des quatorze : à voir par Gemma)', attendu: rien}
+- id: AL026
+  phrase: une allergie aux noix, non, aux noisettes
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [fruits_a_coque]
+- id: AL027
+  phrase: 'j''ai plus d''une allergie : gluten et lait'
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [gluten, lait]
+- id: AL028
+  phrase: pas d'allergie. ah si le poisson
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [poissons]
+- id: AL029
+  phrase: je ne mange pas de porc, je suis allergique aux crustacés
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [crustaces]
+- id: AL030
+  phrase: allergique à l'oeuf
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [oeufs]
+- id: AL031
+  phrase: ALLERGIQUE AU LAIT
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [lait]
+- id: AL032
+  phrase: je n'ai jamais eu d'allergie mais depuis peu le soja me rend malade
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [soja]
+- id: AL033
+  phrase: ma fille n'est pas allergique, c'est mon fils qui est allergique aux oeufs
+  source: relecture lot E (jeu d'essai) 1
+  attendu: [oeufs]
+- id: AL034
+  phrase: je ne suis pas allergique aux oeufs c'est mon fils qui l'est
+  source: 'relecture lot E (jeu d''essai) 1 (le fils est allergique : on alerte)'
+  attendu: [oeufs]
+- {id: AL035, phrase: pas d'allergie connue, source: relecture lot E (jeu d'essai) 1, attendu: rien}
+- id: AL036
+  phrase: aucune allergie à signaler à part les fruits de mer
+  source: relecture lot E (jeu d'essai) 1 (fruits de mer = crustacés et mollusques)
+  attendu: [crustaces, mollusques]
+- id: AL037
+  phrase: j'ai une allergie au gluten, vous avez quoi ?
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [gluten]
+- id: AL038
+  phrase: vous avez quoi pour une allergie au gluten ?
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [gluten]
+- id: AL039
+  phrase: est-ce que vous avez des pizzas pour les allergiques au gluten
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [gluten]
+- id: AL040
+  phrase: c'est possible sans lactose ? j'ai une intolérance
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [lait]
+- id: AL041
+  phrase: j'ai une intolérance au lactose c'est possible sans fromage ?
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [lait]
+- id: AL042
+  phrase: combien de temps ? et j'ai une allergie aux arachides
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [arachides]
+- id: AL043
+  phrase: quelle pizza pour une allergie au lait ?
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [lait]
+- id: AL044
+  phrase: il y a une allergie aux noix à signaler
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [fruits_a_coque]
+- id: AL045
+  phrase: y a une allergie au sésame dans la commande
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [sesame]
+- id: AL046
+  phrase: vous avez noté mon allergie au gluten ?
+  source: 'relecture lot E (jeu d''essai) 2 (question de confirmation : l''allergie reste dite)'
+  attendu: [gluten]
+- id: AL047
+  phrase: pas d'allergie, si, les noix
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [fruits_a_coque]
+- id: AL048
+  phrase: pas d'allergie de mon côté mais attention aux noix pour ma fille
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [fruits_a_coque]
+- id: AL049
+  phrase: je suis allergique au lait, pas de fromage
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [lait]
+- id: AL050
+  phrase: je suis allergique, pas de noix surtout
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [fruits_a_coque]
+- id: AL051
+  phrase: allergique au gluten et jamais de sésame non plus
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [gluten, sesame]
+- id: AL052
+  phrase: allergie aux fruits à coque donc pas de noix ni de pistache
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [fruits_a_coque]
+- id: AL053
+  phrase: je suis allergique aux arachides, plus de cacahuètes pour moi
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [arachides]
+- id: AL054
+  phrase: mon mari est allergique, aucune trace de moutarde svp
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [moutarde]
+- id: AL055
+  phrase: je suis intolérante, sans lactose
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [lait]
+- id: AL056
+  phrase: une regina, je suis allergique au gluten, et un coca
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [gluten]
+- id: AL057
+  phrase: pas de calzone, je suis allergique aux oeufs
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [oeufs]
+- id: AL058
+  phrase: ma fille est allergique pas moi, aux arachides
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [arachides]
+- id: AL059
+  phrase: quand on est allergique au gluten on prend quoi
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [gluten]
+- id: AL060
+  phrase: quel plat pour quelqu'un d'allergique aux noix
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [fruits_a_coque]
+- id: AL061
+  phrase: je suis allergique à la moutarde et au céleri mais pas au lait
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [celeri, moutarde]
+- id: AL062
+  phrase: allergie gluten
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [gluten]
+- id: AL063
+  phrase: intolérance lactose sévère
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [lait]
+- {id: AL064, phrase: je suis allergique au gluten finalement non, source: 'relecture lot E (jeu d''essai) 2 (l''allergie est retirée : si le client retire, rien à signaler ; mais l''alerte est préférable)', attendu: rien}
+- {id: AL065, phrase: 'je suis allergique au gluten, non je rigole', source: relecture lot E (jeu d'essai) 2 (retirée), attendu: rien}
+- id: AL066
+  phrase: je supporte pas le lait
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [lait]
+- id: AL067
+  phrase: je peux pas manger de gluten
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [gluten]
+- id: AL068
+  phrase: il ne peut pas manger d'arachides
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [arachides]
+- id: AL069
+  phrase: elle n'a pas le droit de manger des oeufs
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [oeufs]
+- id: AL070
+  phrase: je n'ai plus le droit de manger de gluten
+  source: 'relecture lot E (jeu d''essai) 2 (interdit de gluten : on alerte)'
+  attendu: [gluten]
+- id: AL071
+  phrase: je ne peux plus manger de lactose
+  source: 'relecture lot E (jeu d''essai) 2 (ne peut plus = ne supporte plus : on alerte)'
+  attendu: [lait]
+- {id: AL072, phrase: pas allergique, source: relecture lot E (jeu d'essai) 2, attendu: rien}
+- id: AL073
+  phrase: aucune intolérance mais une allergie aux noix
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [fruits_a_coque]
+- id: AL074
+  phrase: sans allergie particulière sauf le poisson
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [poissons]
+- id: AL075
+  phrase: je suis coeliaque
+  source: relecture lot E (jeu d'essai) 2 (cœliaque = gluten)
+  attendu: [gluten]
+- id: AL076
+  phrase: je suis allergique au gluten et je ne veux pas de lait non plus
+  source: relecture lot E (jeu d'essai) 2 (le lait est un refus de goût, l'allergie est au gluten ; lait toléré en plus)
+  attendu: [gluten]
+- id: AL077
+  phrase: allergique aux noix, pas aux amandes
+  source: relecture lot E (jeu d'essai) 2
+  attendu: [fruits_a_coque]
+- id: AL078
+  phrase: je crois que je suis allergique au soja
+  source: 'relecture lot E (jeu d''essai) 2 (supposé : on alerte)'
+  attendu: [soja]
+- id: AL079
+  phrase: je suis peut-être allergique aux sulfites
+  source: 'relecture lot E (jeu d''essai) 2 (supposé : on alerte)'
+  attendu: [sulfites]
+- id: AL080
+  phrase: il y a une allergie aux noix
+  source: cas tordu (annonce « il y a une allergie »)
+  attendu: [fruits_a_coque]
+- id: AL081
+  phrase: j'ai deux allergies, le gluten et les arachides
+  source: cas tordu (deux allergies)
+  attendu: [gluten, arachides]
+- id: AL082
+  phrase: je suis allergique au lait et aux oeufs
+  source: cas tordu (deux allergies)
+  attendu: [lait, oeufs]
+- id: AL083
+  phrase: allergique aux crevettes et aux noix de cajou
+  source: cas tordu (deux allergies)
+  attendu: [crustaces, fruits_a_coque]
+- id: AL084
+  phrase: je suis allergique, pas de pistache s'il vous plaît
+  source: cas tordu (« pas de X » après « je suis allergique »)
+  attendu: [fruits_a_coque]
+- id: AL085
+  phrase: je suis allergique aux arachides, pas de sauce satay
+  source: cas tordu (« pas de X » après allergique)
+  attendu: [arachides]
+- id: AL086
+  phrase: je suis allergique, pas de crevettes dans la pizza
+  source: cas tordu (« pas de X » après allergique)
+  attendu: [crustaces]
+- id: AL087
+  phrase: mon fils est allergique, pas de gluten pour lui
+  source: cas tordu (« pas de X » après allergique)
+  attendu: [gluten]
+- id: AL088
+  phrase: aucun souci, je suis allergique aux noix
+  source: cas tordu (négation sans rapport)
+  attendu: [fruits_a_coque]
+- id: AL089
+  phrase: sauf erreur j'ai une allergie au gluten
+  source: 'cas tordu (« sauf erreur » : pas une négation)'
+  attendu: [gluten]
+- id: AL090
+  phrase: pas de problème, ma femme est allergique au lait
+  source: cas tordu (faux ami « pas de problème »)
+  attendu: [lait]
+- id: AL091
+  phrase: vous avez noté mon allergie aux arachides ?
+  source: cas tordu (question de confirmation)
+  attendu: [arachides]
+- id: AL092
+  phrase: c'est bien noté l'allergie au sésame ?
+  source: cas tordu (question de confirmation)
+  attendu: [sesame]
+- {id: AL093, phrase: 'est-ce que vous avez des allergènes dans la carte ?', source: 'cas tordu (information demandée, personne n''est allergique)', attendu: rien}
+- {id: AL094, phrase: 'vous avez la liste des allergies ?', source: cas tordu (demande d'information), attendu: rien}
+- {id: AL095, phrase: 'c''est quoi les allergènes de la calzone ?', source: cas tordu (demande d'information), attendu: rien}
+- {id: AL096, phrase: 'la regina elle contient du gluten ?', source: cas tordu (question de carte sans allergie dite), attendu: rien}
+- {id: AL097, phrase: 'il y a du lait dans la margherita ?', source: cas tordu (question de carte sans allergie dite), attendu: rien}
+- id: AL098
+  phrase: oui j'ai une allergie, au gluten
+  source: cas tordu (réponse à l'agent)
+  attendu: [gluten]
+- id: AL099
+  phrase: allergique aux fruits à coque, oui
+  source: cas tordu (réponse à l'agent)
+  attendu: [fruits_a_coque]
+- {id: AL100, phrase: non pas d'allergie, source: cas tordu (réponse à l'agent), attendu: rien}
+- {id: AL101, phrase: 'non aucune allergie, merci', source: cas tordu (réponse à l'agent), attendu: rien}
+- {id: AL102, phrase: 'non, rien de particulier', source: cas tordu (réponse à l'agent), attendu: rien}
+- id: AL103
+  phrase: allergique au sésame, vous avez des pizzas sans ?
+  source: cas tordu (allergie dans une question)
+  attendu: [sesame]
+- {id: AL104, phrase: je suis allergique aux noix de coco, source: 'cas tordu (noix de coco : pas un fruit à coque au sens des quatorze)', attendu: rien}
+- id: AL105
+  phrase: allergique à la noix de Saint-Jacques
+  source: cas tordu (mollusque, pas fruit à coque)
+  attendu: [mollusques]
+- id: AL106
+  phrase: je suis allergique au beurre de cacahuète
+  source: cas tordu (l'arachide, pas le lait)
+  attendu: [arachides]
+- id: AL107
+  phrase: ma fille fait une allergie aux oeufs et aux crustacés
+  source: cas tordu (deux allergies)
+  attendu: [oeufs, crustaces]
+- id: AL108
+  phrase: une intolérance au gluten, pas allergie mais intolérance
+  source: cas tordu (intolérance dite)
+  attendu: [gluten]
+- id: AL109
+  phrase: je ne suis pas allergique au gluten mais ma femme oui
+  source: 'cas tordu (la femme : on alerte)'
+  attendu: [gluten]
+- id: AL110
+  phrase: pas d'allergie mais pas de lait pour ma fille elle supporte pas
+  source: cas tordu (supporte pas)
+  attendu: [lait]
+- id: AL111
+  phrase: je vais prendre une calzone, j'ai une allergie au céleri
+  source: cas tordu (allergie en fin de commande)
+  attendu: [celeri]
+- id: AL112
+  phrase: une calzone et une reine, ah et mon fils est allergique au lupin
+  source: cas tordu (allergie ajoutée en route)
+  attendu: [lupin]
+- id: AL113
+  phrase: allergique à la moutarde, attention
+  source: cas tordu (court)
+  attendu: [moutarde]
+- id: AL114
+  phrase: allergique aux poissons, anchois, thon
+  source: cas tordu (liste de poissons)
+  attendu: [poissons]
+- id: AL115
+  phrase: pas d'anchois c'est une allergie
+  source: cas tordu (« c'est une allergie »)
+  attendu: [poissons]
+- {id: AL116, phrase: 'pas d''oignon, j''aime pas', source: 'cas tordu (goût, pas allergie)', attendu: rien}
+- {id: AL117, phrase: sans champignons s'il vous plaît, source: 'cas tordu (retrait, pas allergie)', attendu: rien}
+- {id: AL118, phrase: je suis allergique au pollen, source: 'cas tordu (allergie hors des quatorze : Gemma juge, le code ne souffle rien de faux)', attendu: rien}
