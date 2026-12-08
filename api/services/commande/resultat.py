@@ -15,13 +15,8 @@ from api.services.actions_communes.resultat import (  # noqa: F401
     avec_numero_affiche,
     avec_numeros_retenus,
     numero_est_dit,
-    phrase_du_numero_retenu,
-    question_apres_enregistrement,
-    question_du_numero_affiche,
-    question_du_numero_dicte,
 )
 
 __all__ = [
-    "STATUTS", "Resultat", "avec_le_fait_du_numero_affiche", "avec_numero_affiche", "avec_numeros_retenus", "phrase_du_numero_retenu", "question_apres_enregistrement", "question_du_numero_affiche",
-    "question_du_numero_dicte",
+    "STATUTS", "Resultat", "avec_le_fait_du_numero_affiche", "avec_numero_affiche", "avec_numeros_retenus", "numero_est_dit",
 ]

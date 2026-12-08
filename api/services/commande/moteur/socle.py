@@ -18,7 +18,6 @@ from api.services.commande import panier as P
 from api.services.commande.etape import CLE_ALLERGIE_DE_LA_REPRISE, CLE_DONNEES_GARDEES_AU_CODE
 from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
-from api.services.phrases.catalogue import APRES_ENREGISTREMENT, MOTIFS as MOTIFS_DES_PHRASES, NUMERO_DICTE_RELU
 
 
 
@@ -35,10 +34,7 @@ class Reglages:
     notes_libres: bool = True  # E-35 : « bien cuite », « sauce à part » : une note de ligne, sans prix
     fois_avant_la_sortie: int = DEFAULT_COMMANDE_FOIS_AVANT_LA_SORTIE  # M6 : combien de fois la même chose se redit avant la sortie (message à l'équipe) ; réglage du restaurant, défaut du schéma
     mentions_de_remise: int = 1  # T-08 : combien de fois par appel l'agent parle d'une remise de lui-même (0 : seulement sur demande)
-    # M108 : la question qui finit la confirmation d'une commande enregistrée (phrase du code réglable, lue par l'action à l'endroit de l'appel) ;
-    # ``None`` ou vide : la confirmation est dite seule.
-    question_apres_enregistrement: str | None = MOTIFS_DES_PHRASES[APRES_ENREGISTREMENT].variantes_defaut[0]
-    question_numero_dicte: str | None = MOTIFS_DES_PHRASES[NUMERO_DICTE_RELU].variantes_defaut[0]  # DC10 ; None : éteinte
+    relire_le_numero_dicte: bool = True  # DC10 : un numéro dicté est relu avant l'enregistrement (Gemma le dit, le code vérifie le chiffre) ; faux : enregistré dès qu'il est dit
     # M118 : la surcouche de l'agent sur la table standard des mots de taille (``tailles.py``) : ``{mot: rang}``, ``None`` retire un mot.
     mots_de_taille: dict[str, Any] | None = None
     # DC-2, RE-9 (clôture lot 3, écart 9) : deux chiffres du métier, RÉGLAGES DU SITE (``resto_reglage``), posés par ``porte.regles_avec_le_site`` ; le défaut est la valeur d'avant

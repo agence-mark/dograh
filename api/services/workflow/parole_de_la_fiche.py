@@ -16,7 +16,7 @@ from loguru import logger
 from api.services.actions_communes import du as DU
 from api.services.actions_communes import parole as PAROLE
 from api.services.actions_communes.barriere_des_chiffres import porte_les_chiffres
-from api.services.actions_communes.repli import consigne_de_ce_que_le_code_dit, consigne_des_chiffres_exiges, consigne_de_relance
+from api.services.actions_communes.repli import consigne_des_chiffres_exiges, consigne_de_relance
 from api.services.commande import panier as P
 from api.services.phrases.catalogue import REPONSE_PERDUE
 from api.services.workflow.verite_des_actions import Retenue, tracer_une_retenue
@@ -70,6 +70,18 @@ def _suite_reglee(fiche: Any, p: dict, etat: PAROLE.EtatDuTour) -> str | None:
     return a_dire
 
 
+def noter_la_consigne_demandee(p: dict, sortie: bool) -> None:
+    """K3, U7 : la demande de la consigne pour le livreur n'est NOTÉE (journal du dit, avec le tour) que lorsque la phrase de Gemma qui la porte SORT du contrôle : une phrase retenue
+    (relancée, remplacée) n'a pas été entendue, elle ne compte pas parmi les deux demandes (B3). Rien à noter si la consigne n'est pas due."""
+    if not sortie or not isinstance(p, dict):
+        return
+    from api.services.actions_communes import journal_du_dit as J
+    from api.services.commande.etat_pour_le_modele import CLE_CONNU, CLE_CONSIGNE_DEMANDEE, manque_de_la_consigne
+
+    if manque_de_la_consigne(p, p.get(CLE_CONNU) or {}) is not None:
+        J.noter(p, CLE_CONSIGNE_DEMANDEE, J.tour_de_l_appel(p))
+
+
 class VerificateurDeLaFiche:
     """Le contrôle de la phrase libre d'une étape qui porte la fiche ; ``autre`` : le contrôle d'avant, pour toute autre étape."""
 
@@ -96,16 +108,6 @@ class VerificateurDeLaFiche:
 
             PAROLE.garder(fiche, etat)
             return Retenue(RAISON_ACTION_NON_FAITE, texte[:80], CONSIGNE_ACTION)
-        if raison is None and PAROLE.dit_ce_que_le_code_dit(texte, etat):
-            # C6 : le code dit la question après la phrase (la relecture) ; une phrase du modèle qui la pose déjà est relancée une fois ; si la relance la pose encore,
-            # la phrase du modèle n'est pas dite et seule la phrase réglée du code part (R0 : jamais un tour muet), sans nouvelle requête
-            consigne = consigne_de_ce_que_le_code_dit(etat)
-            a_dire = None
-            if not consigne:
-                a_dire = PAROLE.la_suite_reglee(etat)  # la suite réglée seule (PE-2 : précédée de la confirmation réglée de la commande), la question du modèle attend
-                PAROLE.noter_le_total_dit(p, etat, a_dire)  # la phrase du total est dite, seule : la relecture est entendue
-            PAROLE.garder(fiche, etat)
-            return Retenue(PAROLE.CE_QUE_LE_CODE_DIT, texte[:80], consigne or "", a_dire=a_dire)
         due = etat.exiges is not None and PAROLE.question_due_sans_suite(texte, etat.suffixe, CONV.question_de(p) is not None)
         if raison is None and etat.exiges is not None and (due or not porte_les_chiffres(texte, etat.exiges, etat.faits_du_refus)):
             # C6 n° 5 : la confirmation du modèle ne dit pas l'heure (valeur exigée), ou (R2) la phrase ne pose pas la question qui attend alors que le code ne dit rien après elle :
@@ -117,6 +119,7 @@ class VerificateurDeLaFiche:
         if raison is None:
             # la phrase est dite ; la phrase réglée du code la suit (le total de la relecture, ou le rendu et la question après la confirmation : C6)
             etat.exiges = None
+            noter_la_consigne_demandee(p, sortie=True)  # U7 : la phrase sort du contrôle, la consigne due est demandée
             dit = PAROLE.avec_le_suffixe(texte, etat, p)
             if not dit and PAROLE.question_oubliee(texte, etat, p) and (consigne := consigne_de_relance(p, fiche, etat, connecteur)):
                 # Lot 20 : rien n'a changé dans ce tour et une question attend, la phrase (« je n'ai pas compris ») ne la pose pas : le modèle repasse avec elle (C5)
@@ -338,6 +341,7 @@ def decider_apres_la_fiche(fiche_de_l_appel: Any, retour: Any, arguments: Any, c
 
             noter_les_faits_donnes(p)
         if decision.mode == PAROLE.A_DIRE_SEUL:
+            noter_la_consigne_demandee(p, sortie=bool(decision.a_dire))
             PAROLE.noter_le_total_dit(p, etat, decision.a_dire)  # C6 : la phrase du total part avec celle du modèle (question déjà donnée) : la relecture est entendue
         PAROLE.garder(fiche_de_l_appel, etat)
         return decision

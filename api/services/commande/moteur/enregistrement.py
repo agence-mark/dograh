@@ -14,7 +14,7 @@ from api.services.commande import panier as P
 from api.services.commande.resultat import Resultat, avec_numero_affiche, avec_numeros_retenus
 from api.services.commande.source import Source
 from api.services.actions_communes import journal_du_dit as J
-from api.services.commande.etat_pour_le_modele import manque_de_l_identite
+from api.services.commande.etat_pour_le_modele import CLE_CONNU, manque_de_la_consigne, manque_de_l_identite
 from api.services.commande.note import est_aucune
 from api.services.commande.phrases_du_manque import Manque
 from api.services.commande.moteur.socle import prealable_du_metier, Appelant, CLE_NOTES_DU_GREFFIER, Reglages, allergie_de_la_commande, avec_le_panier, _r
@@ -99,14 +99,14 @@ async def identifier(source: Source, p: dict[str, Any], regles: Reglages, appela
 
 def _relire_le_numero_dicte(p: dict[str, Any], regles: Reglages, appelant: Appelant) -> Resultat | None:
     """DC10 (Evan, 22/11) : un numéro DICTÉ (pas celui qui s'affiche) est relu par paires avant l'enregistrement et attend son « oui » ; réglable
-    (motif ``numero_dicte_relu``), allumé par défaut ; éteint : enregistré dès qu'il est dit, comme avant. ``None`` : rien à relire."""
+    (réglage ``relire_le_numero_dicte``), allumé par défaut ; éteint : enregistré dès qu'il est dit, comme avant. Une seule voix : le code ne dit pas la question, Gemma relit le numéro et la
+    pose (le manque ``confirmer_numero_dicte``), le code vérifie les chiffres. ``None`` : rien à relire."""
     from api.services.actions_communes.resultat import numero_en_lettres
 
     tel = (p.get("client") or {}).get("telephone")
-    question = (regles.question_numero_dicte or "").strip()
-    if not question or not tel or tel == appelant.telephone_affiche or p.get("numero_dicte_accepte") == tel:
+    if not regles.relire_le_numero_dicte or not tel or tel == appelant.telephone_affiche or p.get("numero_dicte_accepte") == tel:
         return None
-    return avec_le_panier(_r("INCOMPLETE", {}, question.replace("{numero}", numero_en_lettres(tel)), "confirmer_numero_dicte"), p)
+    return avec_le_panier(_r("INCOMPLETE", {"numero_dicte": numero_en_lettres(tel)}, "", "confirmer_numero_dicte"), p)
 
 
 def repondre_au_numero_dicte(p: dict[str, Any], sens: str | None, appelant: Appelant | None = None) -> Resultat:
@@ -122,14 +122,13 @@ def repondre_au_numero_dicte(p: dict[str, Any], sens: str | None, appelant: Appe
     return Resultat("OK", {"rien_ajoute": True}, "")
 
 
-def demander_la_consigne_livreur(source: Source, p: dict[str, Any], r: Resultat) -> Resultat:
-    """Lot 4 (C7) : un mode qui exige une adresse demande UNE fois une consigne pour le livreur, avec le récapitulatif (le fait
-    ``consigne_livreur: a_demander`` dans son retour) ; elle ne bloque jamais l'enregistrement (B12, conversation 1 : la commande s'enregistre sans
-    elle) ; « aucune » est une réponse (rien n'est noté). Une consigne déjà dite (avec l'adresse, ou par le greffier) n'est jamais redemandée."""
-    # B6 (rustine 37) : demandée une fois par appel, au journal de ce qui est dit
-    if not p.get("mode") or not source.exige_une_zone(p["mode"]) or p.get("consigne_livreur") or not J.une_fois(p, "consigne_livreur"):
-        return r
-    return Resultat(r.statut, {**r.faits, "consigne_livreur": "a_demander"}, r.suggestion, r.manque)
+def consigne_a_obtenir(p: dict[str, Any]) -> Resultat | None:
+    """K3 : un mode qui exige une adresse demande la consigne pour le livreur APRÈS le règlement et AVANT le numéro (le manque ``consigne_livreur``, comme le règlement et le numéro) ;
+    Gemma la pose, « aucune » est une réponse. Au plus deux demandes (B3), puis elle est réputée répondue (R2) : elle ne bloque jamais l'enregistrement. ``None`` : rien à demander.
+    La demande est NOTÉE au journal du dit seulement quand la phrase de Gemma sort du contrôle (``parole_de_la_fiche.noter_la_consigne_demandee``, U7), jamais ici."""
+    if manque_de_la_consigne(p, p.get(CLE_CONNU) or {}) is None:
+        return None
+    return avec_le_panier(_r("INCOMPLETE", {"consigne_livreur": "a_demander"}, "", "consigne_livreur"), p)
 
 
 async def retenir_une_habitude(source: Source, telephone: str, texte: str) -> bool:
@@ -292,7 +291,7 @@ def _avec_les_numeros_retenus(r: Resultat, p: dict[str, Any], regles: Reglages, 
     if dit and r.manque == "confirmer_numero_dicte":
         client["numero_dit"] = dit  # DC10 : la question de relecture dit le numéro ; il n'est pas redit après
         dit = None
-    elif dit and (regles.question_numero_dicte or "").strip():
+    elif dit and regles.relire_le_numero_dicte:
         dit = None  # DC10 allumé : la question de relecture du numéro le dira, une seule fois
     if dit is None and second_dit is None:
         return r
@@ -376,11 +375,14 @@ async def _finaliser(
         elif dit and relecture_entendue(p):
             return _relecture_deja_dite(p, total)  # ``dit`` sans entendue : la phrase du total n'est jamais partie à la voix (fiche refusée, PE-1) : la relecture se repose, son total se dit
         else:
-            return demander_la_consigne_livreur(source, p, poser_la_relecture(source, p, chiffre))
+            return poser_la_relecture(source, p, chiffre)
     # 2. Le règlement, 3. le numéro et le prénom, 4. l'enregistrement (la consigne pour le livreur est demandée avec le récapitulatif)
     paiement, refus = await regler(source, p, total, moyen=moyen, rendu_sur=rendu_sur, part=part, moyen_reste=moyen_reste)  # les faits du règlement : le dit, validé par la source
     if refus is not None:
         return refus  # la question ou le refus du règlement est celui de ``regler`` (sans moyen dit, il pose lui-même la question)
+    consigne = consigne_a_obtenir(p)  # K3 : après le règlement, avant le numéro
+    if consigne is not None:
+        return consigne
     manque = await identifier(source, p, regles, appelant, telephone=telephone, prenom=prenom)
     if manque is not None:
         return manque

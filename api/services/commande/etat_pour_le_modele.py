@@ -17,7 +17,7 @@ Le connecteur de la commande le déclare (``Connecteur.etat_pour_le_modele``) ; 
 from __future__ import annotations
 
 from api.services.actions_communes import conversation as CONV
-from api.services.actions_communes.enveloppe import QUESTIONS_DITES_PAR_LE_CODE
+from api.services.actions_communes import journal_du_dit as J
 import hashlib
 import json
 from typing import Any, get_protocol_members
@@ -234,9 +234,23 @@ def _notes(fiche: Any) -> dict[str, Any]:
     return notes if isinstance(notes, dict) else fiche
 
 
-def _consigne_a_demander(p: dict[str, Any], connu: dict[str, Any], notes: dict[str, Any] | None) -> bool:
-    """Le mode exige une adresse, elle est retenue, et le greffier n'a noté aucune consigne pour le livreur (pas même « aucune »)."""
-    return bool(p.get("mode") in (connu.get("modes_a_adresse") or []) and p.get("zone") and not (notes or {}).get("consigne_livreur"))
+CLE_CONSIGNE_DEMANDEE = "consigne_demandee"  # au journal du dit : la phrase de Gemma qui demande la consigne est SORTIE du contrôle (U7), avec le numéro du tour (K3)
+DEMANDES_DE_LA_CONSIGNE = 2  # B3 : au plus deux demandes, puis la consigne est réputée répondue (R2)
+
+
+def _consigne_a_demander(p: dict[str, Any], connu: dict[str, Any], notes: dict[str, Any] | None = None) -> bool:
+    """K3 : la condition UNIQUE de la consigne pour le livreur (lue par ``ce_qui_manque``, par la fin et par la fiche de l'état) : le mode exige une adresse, elle est retenue, ni la
+    commande ni le greffier n'ont de consigne (pas même « aucune »), et elle n'est pas déjà réputée répondue : demandée deux fois (B3), ou une fois puis la personne a parlé d'autre chose (R2)."""
+    notes = notes if notes is not None else (p.get("notes_du_greffier") or {})
+    if not (p.get("mode") in (connu.get("modes_a_adresse") or ["livraison"]) and p.get("zone")) or p.get("consigne_livreur") or notes.get("consigne_livreur"):
+        return False
+    demandee = J.fois(p, CLE_CONSIGNE_DEMANDEE)
+    return demandee == 0 or (demandee < DEMANDES_DE_LA_CONSIGNE and not J.dit_a_un_tour_d_avant(p, CLE_CONSIGNE_DEMANDEE))
+
+
+def manque_de_la_consigne(p: dict[str, Any], connu: dict[str, Any]) -> Manque | None:
+    """K3 : après le règlement et avant le numéro, la consigne pour le livreur (jamais en emporter) ; elle ne bloque jamais l'enregistrement une fois répondue ou réputée répondue."""
+    return Manque.CONSIGNE_LIVREUR if _consigne_a_demander(p, connu) else None
 
 
 def _a_la_fin(p: dict[str, Any], notes: dict[str, Any] | None = None) -> list[str]:
@@ -245,10 +259,10 @@ def _a_la_fin(p: dict[str, Any], notes: dict[str, Any] | None = None) -> list[st
     client = p.get("client") or {}
     notes = notes or {}
     manque = []
-    if _consigne_a_demander(p, p.get(CLE_CONNU) or {}, notes):
-        manque.append("une consigne pour le livreur")
     if not p.get("paiement") and not notes.get("moyen_de_paiement"):
         manque.append("règlement")
+    if _consigne_a_demander(p, p.get(CLE_CONNU) or {}, notes):
+        manque.append("une consigne pour le livreur")
     if not client.get("telephone") and not client.get("telephone_affiche") and not notes.get("telephone"):
         manque.append("numéro de téléphone")
     if not client.get("prenom") and not notes.get("prenom"):
@@ -393,7 +407,7 @@ def numero_dit(numero: Any) -> str:
     return numero_en_lettres(texte_du_numero) if sum(c.isdigit() for c in texte_du_numero) >= 9 else texte_du_numero
 
 
-def _question(q: dict[str, Any], telephone_affiche: str | None = None) -> str:
+def _question(q: dict[str, Any], telephone_affiche: str | None = None, telephone_dicte: str | None = None) -> str:
     if q.get("type") == "proposition" and q.get("article_propose") and q.get("ecart_par_article"):
         # Q-N19 : la taille au-dessus : un écart PAR ARTICLE (la quantité dans le fait), jamais le prix de l'article ; à dire seulement si la personne le demande
         return (f"- Question en attente : {q['id']} (proposition) : {q['article_propose']}, {montant_en_lettres(int(q['ecart_par_article']))} de plus par article "
@@ -411,8 +425,10 @@ def _question(q: dict[str, Any], telephone_affiche: str | None = None) -> str:
         d_ou_elle_appelle = f" ({numero_dit(telephone_affiche)})" if telephone_affiche else ""
         return (f"- Question en attente : {q['id']} ({nom}) : garder pour la commande le numéro d'où elle appelle{d_ou_elle_appelle}, que tu lui relis ; réponses : accepte (ce numéro-là), "
                 "refuse, autre (un autre numéro qu'elle dit, dans la case telephone).")
-    if q.get("type") in QUESTIONS_DITES_PAR_LE_CODE:
-        return f"- Question en attente : {q['id']} ({nom}) : « {q.get('texte') or ''} » ; réponses : accepte, refuse, autre."
+    if q.get("type") == "numero_dicte":
+        # Une seule voix (DC10, K2) : le numéro qu'elle a dicté est dans l'état, en paires, pour que Gemma le relise et pose la question ; le code ne dit rien
+        le_numero = f" ({numero_dit(telephone_dicte)})" if telephone_dicte else ""
+        return f"- Question en attente : {q['id']} ({nom}) : le numéro qu'elle vient de dicter{le_numero}, que tu lui relis par paires ; réponses : accepte, refuse, autre."
     objet = _objet_de_la_question(q)
     debut = f"- Question en attente : {q['id']} ({nom})" + (f" : {objet}" if objet else "")
     return debut + (" ; sa réponse : son choix, dans valeurs." if q.get("type") == "etape" else " ; réponses : accepte, refuse, autre.")
@@ -464,7 +480,7 @@ def ce_qui_manque(p: dict[str, Any], connu: dict[str, Any]) -> tuple[Manque | No
     de_la_relecture = manque_de_la_relecture(p)
     if de_la_relecture is not None:
         return de_la_relecture, ()
-    de_la_fin = manque_du_reglement(p) or manque_de_l_identite(p)
+    de_la_fin = manque_du_reglement(p) or manque_de_la_consigne(p, connu) or manque_de_l_identite(p)
     return de_la_fin, ()
 
 
@@ -566,7 +582,7 @@ def texte(fiche: dict | None, appel: dict | None = None) -> str | None:
         if note := _au_code(p.get("note"), gardees.get("note")):
             lignes_de_l_etat.append(f"- Notes de la commande : {note if note == GARDEE_AU_CODE else f'« {note} »'}.")
         q = CONV.question_de(p)
-        lignes_de_l_etat.append(_question(q, (appel or {}).get("caller_number")) if q else "- Question en attente : aucune.")
+        lignes_de_l_etat.append(_question(q, (appel or {}).get("caller_number"), (p.get("client") or {}).get("telephone")) if q else "- Question en attente : aucune.")
         manque = ce_qui_manque_ensuite(p, connu)
         if manque and not q:
             lignes_de_l_etat.append(f"- Ce qui manque ensuite : {manque}.")

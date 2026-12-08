@@ -31,8 +31,6 @@ from api.services.apres_appel.rappels import CLE_RAPPEL, ORIGINE_AGENT
 from api.services.commande.resultat import (
     Resultat,
     avec_numeros_retenus,
-    numero_est_dit,
-    phrase_du_numero_retenu,
 )
 from api.services.equipe.appel import cles_de_lappel
 from api.services.integrations.connectors import mesures
@@ -179,12 +177,8 @@ async def laisser_un_message(arguments: dict[str, Any], ctx: Any) -> dict[str, A
     if relire:
         m["numero_dit"] = relire
         r = avec_numeros_retenus(r, relire)
-        numero_dit = phrase_du_numero_retenu(ctx, r.faits)  # C6 n° 10 : le motif réglé ``numero_retenu``, en tête de ce que le code dit (le résultat ne compose plus la phrase)
-        r = Resultat(r.statut, r.faits, " ".join(x for x in (numero_dit, r.suggestion) if x), r.manque)
-    retour = _retour(r.statut, r.faits, r.suggestion, r.manque)
-    if numero_est_dit(r.faits):
-        retour["_restitution"] = "dit_par_le_code"  # le numéro retenu se dit tel quel, jamais de mémoire (comme la commande et la réservation)
-    return retour
+    # Une seule voix : le numéro dicté part en faits, en lettres ; le modèle le relit, le code ne dit rien.
+    return _retour(r.statut, r.faits, r.suggestion, r.manque)
 
 
 async def passage_de_main(arguments: dict[str, Any], ctx: Any) -> dict[str, Any]:

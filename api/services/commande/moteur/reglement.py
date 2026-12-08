@@ -17,7 +17,9 @@ from api.services.commande.resultat import Resultat
 from api.services.commande.source import Source
 from api.services.commande.moteur.socle import avec_le_panier, _r, remises_tombees
 from api.services.mots_dits import montant_en_lettres
-from api.services.phrases.catalogue import TOTAL_APRES_CORRECTION, TOTAL_RELECTURE
+
+RELECTURE_ENTIERE = "relecture_entiere"  # le genre d'une relecture (``p["relecture"]["motif_du_total"]``) : tout la première fois,
+RELECTURE_D_ECART = "relecture_d_ecart"  # seulement ce qui a changé après une correction ; plus aucune phrase du code n'en dépend (une seule voix)
 
 
 def _numero_dit(texte: str | None) -> str | None:
@@ -197,7 +199,7 @@ def poser_la_relecture(source: Source, p: dict[str, Any], chiffre: Resultat) -> 
     """Lot 4 (M38) : LA relecture, la seule (le récapitulatif et le total, avant le règlement, le numéro et le prénom ; appel 2631, Evan, 18/11).
     Tout la première fois, seulement ce qui a changé après une correction. Un jeton en prouve la lecture.
     C6 (décision d'Evan 25/11 9 h 30) : le CODE ne compose plus la phrase. Il rend les faits (lignes, mode, heure, offerts, ou ce qui a changé) ; le modèle relit avec ses mots ;
-    le code dit ensuite la phrase réglée du total (``motif_du_total`` : « total_relecture » ou « total_apres_correction »), avec la question.
+    Gemma dit le total et pose la question ; le code ne dit rien, il exige le total (K1, K2) et garde le genre de la relecture (``motif_du_total``).
     10B-c (audit de Pierre, point 6) : la commande d'un autre appel reprise puis gardée après une allergie (``ETAPE.CLE_DE_LA_REPRISE``) : une remise qu'elle avait et que le
     panier n'a plus est un fait (``remise_ne_s_applique_plus``), comme au changement d'une commande enregistrée."""
     avant, maintenant = p.get("derniere_lecture"), _instantane(p)
@@ -214,13 +216,13 @@ def poser_la_relecture(source: Source, p: dict[str, Any], chiffre: Resultat) -> 
     if p.get("derniere_lecture_jeton"):
         jamais_entendue = not PAROLE.a_ete_dit(p, p["derniere_lecture_jeton"])
     else:  # un appel ouvert avant le déploiement n'a pas le jeton : l'ancienne condition (relecture entière posée et pas entendue)
-        jamais_entendue = (p.get("relecture") or {}).get("motif_du_total") == TOTAL_RELECTURE and not relecture_entendue(p)
+        jamais_entendue = (p.get("relecture") or {}).get("motif_du_total") == RELECTURE_ENTIERE and not relecture_entendue(p)
     if avant and p.get("derniere_lecture_mode") == p["mode"] and not jamais_entendue:
         changes = _ce_qui_a_change(avant, maintenant)
         if p.get("heure_voulue_dite") and p.get("heure_voulue_dite") != p.get("derniere_lecture_heure"):
             changes.append({"geste": HEURE, "heure": p["heure_voulue_dite"]})  # B3 (RC10) : l'heure fait partie de la relecture ; changée, elle se redit
         faits["ce_qui_a_change"] = changes
-        motif_du_total = TOTAL_APRES_CORRECTION
+        motif_du_total = RELECTURE_D_ECART
     else:
         lignes = P.lignes_pretes(p)
         if not any(r.get("mecanisme") == "x_achetes_y_offert" for r in chiffre.faits.get("remises") or []):
@@ -235,7 +237,7 @@ def poser_la_relecture(source: Source, p: dict[str, Any], chiffre: Resultat) -> 
         if offerts:
             faits["offerts"] = [{"nom": o["nom"], "quantite": o["quantite"]} for o in offerts]
         # L06-41 (``banc-b2/guichet_candidat.py`` ``recap``) : la relecture ne nomme pas la remise ; le total la compte, la ligne offerte le dit.
-        motif_du_total = TOTAL_RELECTURE
+        motif_du_total = RELECTURE_ENTIERE
     ancienne = p.get("relecture") or {}
     # B3 (M5, C3 b, RC10) : un accord vaut pour la relecture que la personne a entendue ; une relecture qui repart (l'heure, un article changés
     # après le « oui ») se pose et se dit, jamais validée en silence par le « oui » suivant
@@ -244,7 +246,7 @@ def poser_la_relecture(source: Source, p: dict[str, Any], chiffre: Resultat) -> 
     ETAPE.transition(p, ETAPE.RELECTURE_POSEE, l_accord_vaut=meme_relecture, relecture={
         "empreinte": P.empreinte(p), "jeton": uuid.uuid4().hex, "version": p["version"], "telephone": p["client"].get("telephone"),
         "recapitulatif": True, "total": total, "motif_du_total": motif_du_total,
-        **({"frais_inconnus": True} if chiffre.faits.get("frais_inconnus") else {}),  # DC-1 : le code dit la variante « hors frais » du total
+        **({"frais_inconnus": True} if chiffre.faits.get("frais_inconnus") else {}),  # DC-1 : le total est dit hors frais
     })
     p["derniere_lecture"], p["derniere_lecture_mode"], p["derniere_lecture_heure"] = maintenant, p["mode"], p.get("heure_voulue_dite")
     p["derniere_lecture_jeton"] = p["relecture"]["jeton"]

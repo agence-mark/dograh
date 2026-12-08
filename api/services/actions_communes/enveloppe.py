@@ -86,10 +86,9 @@ def rangee(raison: str) -> str | None:
     return None
 
 
-# Les questions que le code dit lui-même, mot pour mot, après la phrase du modèle (``suffixe``, C6 n° 12) (le numéro dicté ; C6 : la relecture de la commande, les récapitulatifs et l'annulation de la réservation n'y sont
-# plus, le modèle les dit, n° 3b et 8) : seules elles rendent leur texte au modèle. Toute autre question lui est donnée par son type, sans phrase (7b-C4, R = A) ; son texte reste au
-# registre (identité de la question : sa structure et son jeton, jamais son texte, C5 n° 10).
-QUESTIONS_DITES_PAR_LE_CODE = frozenset({"numero_dicte"})
+# Les questions que le code dit lui-même, mot pour mot : AUCUNE depuis « une seule voix » (le numéro dicté, le dernier, est relu par Gemma d'après l'état ; K1 : le code ne pose plus de texte).
+# Toute question est donnée au modèle par son type, sans phrase (7b-C4, R = A) ; son texte reste au registre, vide (identité de la question : sa structure et son jeton, jamais son texte, C5 n° 10).
+QUESTIONS_DITES_PAR_LE_CODE: frozenset[str] = frozenset()
 
 
 @dataclass

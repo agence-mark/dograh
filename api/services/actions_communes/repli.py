@@ -123,17 +123,7 @@ CONSIGNE_DE_RELANCE = (
     "- Ta réponse précédente n'a pas dit ce qui est dû à la personne : elle n'a pas été dite. Réponds-lui avec tes mots d'après ces faits (JSON, ne les recopie pas) : "
     "``a_dire`` est ce que tu lui dis d'abord, ``puis`` ce que tu lui demandes ensuite, en une seule question : "
 )
-# C6 (décision d'Evan 25/11 9 h 30) : après certaines phrases du modèle (la relecture), le CODE dit la phrase du total et la question. Une phrase du modèle qui les dit déjà est relancée UNE fois, par la même relance du fait que
-# ci-dessus (``etat.relance_du_fait``) : un seul mécanisme.
-CONSIGNE_DE_CE_QUE_LE_CODE_DIT = (
-    "- Ta réponse précédente disait ce que le code dit lui-même juste après ta phrase (le total, ou la question) : elle n'a pas été dite. Redis-la sans prix et sans question : "
-    "ta phrase seule, le code ajoute le reste."
-)
-
-
 CONSIGNE_DES_CHIFFRES_EXIGES = "- Ta réponse précédente n'a pas été dite : elle ne disait pas ces valeurs. Redis-la avec ces valeurs, telles que les faits les donnent"
-# Seulement quand le code dit une suite après la phrase (le rendu, M108) : une question posée par le modèle (DC4, la proposition) garde sa question
-SANS_LA_SUITE_DU_CODE = ", sans autre prix et sans question (le code dit la suite juste après ta phrase)"
 # Reprise R2 de C6 : le code ne dit rien après la phrase et une question attend (DC4, la proposition, la relecture de la réservation) : la phrase doit la poser, à la fin
 CONSIGNE_DE_LA_QUESTION_DUE_SANS_VALEUR = ("- Ta réponse précédente n'a pas été dite : elle ne posait pas la question en attente. Redis-la en posant cette question à la fin "
                                            "(ta phrase finit par « ? »)")
@@ -151,13 +141,8 @@ def consigne_des_chiffres_exiges(etat: Any, question_due: bool = False) -> str |
         return None
     if question_due and not etat.exiges:
         return CONSIGNE_DE_LA_QUESTION_DUE_SANS_VALEUR
-    tete = CONSIGNE_DE_LA_QUESTION_DUE if question_due else CONSIGNE_DES_CHIFFRES_EXIGES + (SANS_LA_SUITE_DU_CODE if etat.suffixe else "")
+    tete = CONSIGNE_DE_LA_QUESTION_DUE if question_due else CONSIGNE_DES_CHIFFRES_EXIGES
     return tete + " : " + json.dumps(etat.exiges or {}, ensure_ascii=False, default=str)
-
-
-def consigne_de_ce_que_le_code_dit(etat: Any) -> str | None:
-    """La consigne qui relance le modèle quand sa phrase dit ce que le code dit après elle ; ``None`` quand la relance du tour est déjà faite. L'appelant garde l'état."""
-    return CONSIGNE_DE_CE_QUE_LE_CODE_DIT if _prendre_la_relance_du_tour(etat) else None
 
 
 def _prendre_la_relance_du_tour(etat: Any) -> bool:
