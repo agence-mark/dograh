@@ -328,6 +328,16 @@ async def dire_par_le_code(moteur: Any, resultat: Any) -> Any:
     return sortie
 
 
+async def dire_ou_laisser_au_modele(moteur: Any, resultat: Any, reglages: Any) -> tuple[Any, bool]:
+    """Une seule voix (K8) : sur un agent dont ``outils_dits_par_le_modele`` est posé, le code ne dit rien et le texte de l'outil est reformulé par le modèle ;
+    sinon ``dire_par_le_code_et_rendre_la_parole``."""
+    from api.services.workflow.passage_unique import outils_dits
+
+    if outils_dits(reglages):
+        return avec_restitution(resultat, {}, "reformule"), False
+    return await dire_par_le_code_et_rendre_la_parole(moteur, resultat)
+
+
 async def dire_par_le_code_et_rendre_la_parole(moteur: Any, resultat: Any) -> tuple[Any, bool]:
     """Rend ``(résultat pour le modèle, la parole revient à la personne)``. Le second est vrai quand le texte que le code vient de dire
     pour ce résultat se termine par une question (SA-40, M92) : le tour de l'agent s'arrête là, l'appelant de cette fonction ne demande

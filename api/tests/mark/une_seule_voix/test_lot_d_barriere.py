@@ -210,4 +210,24 @@ def test_t4_outils_dits_lu_par_l_agent():
 
 def test_t4_l_enveloppe_ne_dit_plus_par_le_code_sur_ces_agents():
     source = (SERVICES / "workflow" / "enveloppe_des_actions.py").read_text(encoding="utf-8")
-    assert "outils_dits(" in source, "l'enveloppe des actions ne lit pas outils_dits"
+    pour_la_voix = (SERVICES / "outils_mark" / "pour_la_voix.py").read_text(encoding="utf-8")
+    assert "outils_dits(" in pour_la_voix, "le choix du dit ne lit pas outils_dits"
+    assert "dire_ou_laisser_au_modele(" in source and "reglages" in source, "l'enveloppe ne passe pas les réglages de l'agent au choix du dit"
+
+
+async def test_t4_le_code_ne_dit_rien_quand_l_agent_le_demande(monkeypatch):
+    """Réglage posé : le texte de l'outil est reformulé par le modèle, ``dire_par_le_code_et_rendre_la_parole`` n'est jamais appelé ; réglage absent : l'ancien chemin."""
+    from api.services.outils_mark import pour_la_voix as V
+
+    appels: list[str] = []
+
+    async def dit_par_le_code(moteur, resultat):
+        appels.append("code")
+        return resultat, True
+
+    monkeypatch.setattr(V, "dire_par_le_code_et_rendre_la_parole", dit_par_le_code)
+    resultat = {"texte_a_dire": "Votre commande est notée."}
+    _, rend = await V.dire_ou_laisser_au_modele(None, resultat, {"outils_dits_par_le_modele": True})
+    assert appels == [] and rend is False
+    _, rend = await V.dire_ou_laisser_au_modele(None, resultat, {})
+    assert appels == ["code"] and rend is True
