@@ -82,6 +82,10 @@ def noter_la_consigne_demandee(p: dict, sortie: bool) -> None:
         J.noter(p, CLE_CONSIGNE_DEMANDEE, J.tour_de_l_appel(p))
 
 
+# G1 (relecture C/D) : ``Retenue.detail`` est écrit dans la fiche de l'appel (``retenues_verite``), que la file de tri lit : jamais la phrase de Gemma (numéro, montant), seul le motif (``raison``) dit pourquoi.
+SANS_LE_TEXTE = ""
+
+
 class VerificateurDeLaFiche:
     """Le contrôle de la phrase libre d'une étape qui porte la fiche ; ``autre`` : le contrôle d'avant, pour toute autre étape."""
 
@@ -111,7 +115,7 @@ class VerificateurDeLaFiche:
             consigne = consigne_des_chiffres_exiges(etat, question_due=due)
             a_dire = None if consigne else PAROLE.la_suite_reglee(etat)
             PAROLE.garder(fiche, etat)
-            return Retenue(PAROLE.CHIFFRES_EXIGES, texte[:80], consigne or "", a_dire=a_dire)
+            return Retenue(PAROLE.CHIFFRES_EXIGES, SANS_LE_TEXTE, consigne or "", a_dire=a_dire)
         if raison is None:
             # la phrase est dite ; la phrase réglée du code la suit (le total de la relecture, ou le rendu et la question après la confirmation : C6)
             etat.exiges = None
@@ -119,22 +123,22 @@ class VerificateurDeLaFiche:
             if PAROLE.pose_une_question(corrigee) and not PAROLE.demande_ce_qui_est_du(corrigee, p) and (consigne := consigne_de_relance(p, fiche, etat, connecteur)):
                 # R4 / K12 : la question de la phrase ne nomme aucun des choix que la question en attente attend : le modèle repasse une fois avec elle
                 PAROLE.garder(fiche, etat)
-                return Retenue(PAROLE.MANQUE, texte[:80], consigne)
+                return Retenue(PAROLE.MANQUE, SANS_LE_TEXTE, consigne)
             dit = PAROLE.avec_le_suffixe(corrigee, etat, p)
             if not dit and PAROLE.question_oubliee(corrigee, etat, p) and (consigne := consigne_de_relance(p, fiche, etat, connecteur)):
                 # Lot 20 : rien n'a changé dans ce tour et une question attend, la phrase (« je n'ai pas compris ») ne la pose pas : le modèle repasse avec elle (C5)
                 PAROLE.garder(fiche, etat)
-                return Retenue(PAROLE.REPRISE, texte[:80], consigne)
+                return Retenue(PAROLE.REPRISE, SANS_LE_TEXTE, consigne)
             if not dit:
                 PAROLE.noter_le_total_dit(p, etat, corrigee)  # C6 n° 8 : la relecture de la réservation part seule (sans phrase réglée après elle) : entendue si elle dit les valeurs exigées
             PAROLE.garder(fiche, etat)
             if dit:
-                return Retenue(PAROLE.SUFFIXE, texte[:80], "", a_dire=dit)
-            return Retenue(PAROLE.CHIFFRE_CORRIGE, texte[:80], "", a_dire=corrigee) if corrigee != texte else None  # dite sans relance : la phrase de Gemma, son chiffre remis juste
+                return Retenue(PAROLE.SUFFIXE, SANS_LE_TEXTE, "", a_dire=dit)
+            return Retenue(PAROLE.CHIFFRE_CORRIGE, SANS_LE_TEXTE, "", a_dire=corrigee) if corrigee != texte else None  # dite sans relance : la phrase de Gemma, son chiffre remis juste
         PAROLE.garder(fiche, etat)
         if relance or raison == PAROLE.REPLI_A and etat.retenues.count(PAROLE.REPLI_A) > 1:
             return self._au_bout(raison, texte, relance, p, connecteur)
-        return Retenue(raison, texte[:80], PAROLE.RAPPELS[raison])
+        return Retenue(raison, SANS_LE_TEXTE, PAROLE.RAPPELS[raison])
 
     def _au_bout(self, raison: str, texte: str, relance: bool, p: dict, connecteur: Any) -> Retenue:
         """Au bout (une relance retenue, ou le repli A redit) : C5, décision d'Evan 25/11 8 h 45, le code ne dit pas la question ni le refus ; il relance le modèle UNE fois
@@ -144,9 +148,9 @@ class VerificateurDeLaFiche:
         consigne = consigne_de_relance(p, fiche, etat, connecteur)
         if consigne:
             PAROLE.garder(fiche, etat)
-            return Retenue(raison, texte[:80], consigne)
+            return Retenue(raison, SANS_LE_TEXTE, consigne)
         a_dire = _suite_reglee(fiche, p, etat)
-        return Retenue(raison, texte[:80], "" if relance else PAROLE.RAPPELS[raison], a_dire=a_dire)
+        return Retenue(raison, SANS_LE_TEXTE, "" if relance else PAROLE.RAPPELS[raison], a_dire=a_dire)
 
     def controler(self, texte: str, messages: Any = None) -> Retenue | None:
         try:
