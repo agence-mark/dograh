@@ -121,7 +121,10 @@ _FORTE = (
 )
 _FAIBLE = (
     r"supporte\s+pas|dig[èe]re\s+pas|peu[xt]\s+(?:pas|plus)\s+manger|(?:pas|plus)\s+le\s+droit\s+de\s+manger|(?:me|lui|la)\s+rend\s+malade|"
-    r"dangereux\s+pour|attention(?=\s+(?:aux?|[àa])(?!\w))"
+    r"dangereux\s+pour|attention(?=\s+(?:aux?|[àa])(?!\w))|"
+    # Lot R4 (Evan, 09/12) : les mots du corps et du régime, comptés seulement avec un des quatorze ; jamais « sans » seul (« une regina sans fromage »)
+    r"anaphylacti\w*|(?:œ|oe)d[èe]mes?|sensibles?(?=\s+(?:aux?|[àa])(?!\w))|r[ée]gime\s+sans|[ée]vit(?:e|es|ent|er|ons|ez)|dig[èe]re\s+mal|"
+    r"surtout\s+pas"
 )
 _FAMILLE = re.compile(rf"(?<!\w)(?:(?P<forte>{_FORTE})|(?P<faible>{_FAIBLE}))(?!\w)")
 # La négation qui précède un mot de la famille forte (« pas d'allergie », « jamais été allergique », « personne n'est allergique ») ; « plus d'une allergie »

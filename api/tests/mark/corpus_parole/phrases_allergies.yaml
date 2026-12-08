@@ -504,19 +504,19 @@
 - {id: AL207, phrase: je supporte pas le piment, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
 - {id: AL208, phrase: je supporte pas le fromage de chèvre, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
 - {id: AL209, phrase: je digère pas le lactose, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
-- {id: AL210, phrase: je digère mal le gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL210, phrase: je digère mal le gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3 ; lot R4 (Evan 09/12) : mot du corps ou du régime', attendu: [gluten]}
 - {id: AL211, phrase: le gluten me rend malade, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
-- {id: AL212, phrase: je suis sensible au gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
-- {id: AL213, phrase: j'évite le gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
-- {id: AL214, phrase: j'ai un régime sans gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
-- {id: AL215, phrase: je fais un choc anaphylactique avec les cacahuètes, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
-- {id: AL216, phrase: mon fils fait de l'oedème avec les noix, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL212, phrase: je suis sensible au gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3 ; lot R4 (Evan 09/12) : mot du corps ou du régime', attendu: [gluten]}
+- {id: AL213, phrase: j'évite le gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3 ; lot R4 (Evan 09/12) : mot du corps ou du régime', attendu: [gluten]}
+- {id: AL214, phrase: j'ai un régime sans gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3 ; lot R4 (Evan 09/12) : mot du corps ou du régime', attendu: [gluten]}
+- {id: AL215, phrase: je fais un choc anaphylactique avec les cacahuètes, source: 'relecture Fable du lot R2 (08/12), versée au lot R3 ; lot R4 (Evan 09/12) : mot du corps ou du régime', attendu: [arachides]}
+- {id: AL216, phrase: mon fils fait de l'oedème avec les noix, source: 'relecture Fable du lot R2 (08/12), versée au lot R3 ; lot R4 (Evan 09/12) : mot du corps ou du régime', attendu: [fruits_a_coque]}
 - {id: AL217, phrase: je suis diabétique, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
 - {id: AL218, phrase: sans gluten s'il vous plaît, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
 - {id: AL219, phrase: 'une pizza sans lactose c''est possible ?', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
 - {id: AL220, phrase: attention aux noix pour ma fille, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [fruits_a_coque]}
 - {id: AL221, phrase: surtout pas de cacahuètes c'est dangereux pour lui, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [arachides]}
-- {id: AL222, phrase: il ne faut surtout pas d'arachide, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: rien}
+- {id: AL222, phrase: il ne faut surtout pas d'arachide, source: 'relecture Fable du lot R2 (08/12), versée au lot R3 ; lot R4 (Evan 09/12) : mot du corps ou du régime', attendu: [arachides]}
 - {id: AL223, phrase: je ne suis pas sans allergie, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: non_precisee}
 - {id: AL224, phrase: pas sans allergie le lait, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [lait]}
 - {id: AL225, phrase: je suis allergique à rien sauf au gluten, source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [gluten]}
@@ -571,3 +571,10 @@
 - {id: AL274, phrase: 'pas d''allergie, ma pizza oui avec du thon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3 : Pizza au thon de la carte de test (D-16 pt 4) ; D-15 accepterait poissons', attendu: rien, permis: [[poissons]]}
 - {id: AL275, phrase: 'une regina, pas d''allergie, ma commande oui c''est tout avec du saumon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [poissons]}
 - {id: AL276, phrase: 'pas d''allergie, sa pizza oui au thon', source: 'relecture Fable du lot R2 (08/12), versée au lot R3', attendu: [poissons]}
+# Lot R4 (Evan, 09/12) : les mots du corps et du régime comptent avec un des quatorze, jamais « sans » seul.
+- {id: AL277, phrase: 'ma fille a fait un oedème avec le sésame, faites attention', source: 'lot R4 (Evan 09/12)', attendu: [sesame]}
+- {id: AL278, phrase: je suis au régime sans lactose, source: 'lot R4 (Evan 09/12)', attendu: [lait]}
+- {id: AL279, phrase: une regina sans fromage, source: 'lot R4 (Evan 09/12) : « sans » seul n''est pas un signalement', attendu: rien}
+- {id: AL280, phrase: 'il évite les oeufs, mettez une margherita', source: 'lot R4 (Evan 09/12)', attendu: [oeufs]}
+- {id: AL281, phrase: 'surtout pas d''oignons sur la calzone', source: 'lot R4 (Evan 09/12) : aucun des quatorze, rien', attendu: rien}
+- {id: AL282, phrase: 'il est très sensible aux crustacés', source: 'lot R4 (Evan 09/12)', attendu: [crustaces]}
