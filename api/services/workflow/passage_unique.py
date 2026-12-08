@@ -29,6 +29,14 @@ def actif(reglages: Any) -> bool:
     return bool(isinstance(reglages, Mapping) and reglages.get(REGLAGE))
 
 
+REGLAGE_OUTILS_DITS = "outils_dits_par_le_modele"
+
+
+def outils_dits(reglages: Any) -> bool:
+    """Une seule voix (K8) : sur ce gabarit, le texte d'un outil est une proposition que le modèle reformule, le code ne le dit jamais."""
+    return bool(isinstance(reglages, Mapping) and reglages.get(REGLAGE_OUTILS_DITS))
+
+
 def cible_de(outil: Any) -> str:
     config = ((getattr(outil, "definition", None) or {}).get("config")) or {}
     cible = config.get("cible") if isinstance(config, Mapping) else None

@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes import parole as PAROLE
 from api.services.commande.etat_pour_le_modele import CLE_CONNU
 from api.services.mots_dits import montant_en_lettres, numero_en_lettres
@@ -179,18 +180,21 @@ def test_u12_le_gardien_ecrit_l_incident_d_un_modele_muet():
 
 async def test_u13_taille_due_non_demandee_repasse_une_fois(monkeypatch, faire_monde):
     partie = await _partie(monkeypatch, faire_monde, ["mode:emporter"], ["margherita_sans_taille"])
-    cases = {"ajouter": [{"article": "margherita", "quantite": 1}]}
-    d = _decider(partie, "C'est noté, autre chose ?", **cases)
+
+    d = _second_jet(partie, "C'est noté, autre chose ?")
     assert (d.mode, d.motif) == (PAROLE.SECOND_PASSAGE, PAROLE.MANQUE), d
     assert PAROLE.etat_du_tour(partie.e.fiche_de_l_appel).relance_du_fait, "la garde une relance par tour n'est pas posée"
-    d = _decider(partie, "C'est noté, autre chose ?", **cases)
+    d = _second_jet(partie, "C'est noté, autre chose ?")
     assert d.mode == PAROLE.A_DIRE_SEUL, d  # une relance par tour, jamais deux
 
 
 async def test_u13_question_qui_nomme_le_choix_dite_seule(monkeypatch, faire_monde):
-    for phrase in ("En petite, moyenne ou grande ?", "Je vous la mets en moyenne ?"):
+    partie = await _partie(monkeypatch, faire_monde, ["mode:emporter"], ["margherita_sans_taille"])
+    choix = CONV.question_de(partie.e.p)["choix"]  # les choix du monde d'essai (Normale, Mega), lus dans la question en attente : le plan disait petite, moyenne, grande
+    assert len(choix) >= 2, choix
+    for phrase in (f"En {choix[0]} ou {choix[1]} ?", f"Je vous la mets en {choix[1]} ?"):
         partie = await _partie(monkeypatch, faire_monde, ["mode:emporter"], ["margherita_sans_taille"])
-        d = _decider(partie, phrase, ajouter=[{"article": "margherita", "quantite": 1}])
+        d = _second_jet(partie, phrase)
         assert (d.mode, d.a_dire) == (PAROLE.A_DIRE_SEUL, phrase), (phrase, d)
 
 

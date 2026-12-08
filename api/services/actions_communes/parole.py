@@ -23,6 +23,7 @@ from api.services.actions_communes import journal_du_dit as J
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from api.services.actions_communes.forme import norm
 from api.services.actions_communes.barriere_des_chiffres import RAPPEL_DU_CHIFFRE, chiffre_dans_la_phrase, porte_les_chiffres, sans_balisage
 from api.services.actions_communes.repli import RAPPEL_APRES_REFUS, refus_de_la_fiche, refuse
 
@@ -270,6 +271,20 @@ def pose_une_question(phrase: str) -> bool:
     return sans_balisage(phrase).rstrip(" .!…").endswith("?")
 
 
+def demande_ce_qui_est_du(phrase: str, p: Any = None) -> bool:
+    """R4 / K12 : la phrase pose une question ET, quand la question qui attend a des choix (une taille, une cuisson), elle en nomme au moins un. Une question qui ne nomme aucun choix dû
+    (« autre chose ? » alors que la taille manque) ne demande pas ce qui est dû : Gemma repasse une fois. Forme et faits du dossier (les choix), jamais une liste de mots."""
+    if not pose_une_question(phrase):
+        return False
+    q = CONV.question_de(p) if isinstance(p, dict) else None
+    choix = [c.get("libelle") if isinstance(c, dict) else c for c in (q or {}).get("choix") or []]
+    choix = [norm(c) for c in choix if c]
+    if not choix:
+        return True
+    dite = f" {norm(sans_balisage(phrase))} "
+    return any(f" {c} " in dite for c in choix)
+
+
 MANQUE = "manque_a_demander"  # motif : ce qui manque est dû, la phrase du modèle ne le demande pas ; il repasse avec lui (B2, M3)
 
 
@@ -295,10 +310,10 @@ def la_suite_reglee(etat: EtatDuTour) -> str | None:
     return dit
 
 
-def question_due_sans_suite(phrase: str, suite: str | None, en_attente: bool) -> bool:
+def question_due_sans_suite(phrase: str, suite: str | None, en_attente: bool, p: Any = None) -> bool:
     """Reprise R2 de C6 (ordre de « C6 révisée » : la question est la dernière) : le code ne dit rien après la phrase du modèle (``suite`` vide) et une question attend (DC4, la proposition,
     la relecture de la réservation sans numéro à relire) : la phrase doit la poser. Vrai quand elle ne la pose pas. Forme seulement (le « ? »), jamais les mots."""
-    return not suite and en_attente and not pose_une_question(phrase)
+    return not suite and en_attente and not demande_ce_qui_est_du(phrase, p)
 
 
 def suite_sans_question(suite: str | None) -> bool:
@@ -319,7 +334,7 @@ def question_oubliee(texte: str, etat: EtatDuTour, p: dict | None) -> bool:
     """Lot 20 (Evan, 21/11 : « l'agent dit "je n'ai pas compris", puis reprend ce qu'il faisait ») : une question attend, rien n'a changé dans ce tour (aucune fiche) et la phrase du modèle
     n'en pose aucune (une question à la fois). C5 (décision d'Evan 25/11 8 h 45) : le code ne la redit plus, le modèle est relancé avec elle. Critère sur l'état du tour et la forme de la phrase,
     jamais sur ses mots."""
-    return not etat.fiches and isinstance(p, dict) and CONV.question_de(p) is not None and not pose_une_question(texte)
+    return not etat.fiches and isinstance(p, dict) and CONV.question_de(p) is not None and not demande_ce_qui_est_du(texte, p)
 
 
 def phrase_libre_retenue(texte: str, etat: EtatDuTour, *, objet_en_cours: bool, question_en_attente: bool, paroles: list[str], p: dict | None = None) -> str | None:

@@ -21,7 +21,7 @@ from api.services.phrases.catalogue import REPONSE_PERDUE
 from api.services.actions_communes.repli import refus_qui_attend_le_client
 from api.services.actions_communes.parole import (
     A_DIRE_SEUL, FAITS_A_DIRE, FORMULE_AJOUTEE, MANQUE, QUESTION_DEJA_DONNEE, SANS_OUTIL, SECOND_PASSAGE, SUFFIXE, Decision, EtatDuTour,
-    apres_un_refus, exiges_du_moment, la_suite_reglee, pose_une_question, question_due_sans_suite, question_nee_dans_ce_tour, suite_sans_question,
+    apres_un_refus, demande_ce_qui_est_du, exiges_du_moment, la_suite_reglee, pose_une_question, question_due_sans_suite, question_nee_dans_ce_tour, suite_sans_question,
 )
 
 FAIT_ACCOMPLI = "fait_accompli_du_modele"  # motif : le modèle dit le fait accompli (C6 n° 5), le code dit la suite après sa phrase
@@ -89,7 +89,7 @@ def _du_a_reposer(e: Entrees) -> bool:
     PE-2 (Q5, choix A) : quand le code dit une suite sans question après la phrase (le rendu), la question qui attend n'est pas due avant elle : elle reste au registre pour le tour suivant ;
     un manque reste dû."""
     question_qui_attend = e.en_attente and _suite_du_code_sans_question(e) is None
-    return not pose_une_question(e.phrase) and (question_qui_attend or bool(e.du.manque))
+    return not demande_ce_qui_est_du(e.phrase, e.p) and (question_qui_attend or bool(e.du.manque))
 
 
 def _dite_seule(e: Entrees, motif: str) -> Decision:
@@ -163,9 +163,9 @@ def _fait_accompli(e: Entrees) -> Decision:
     etat, phrase, suite = e.etat, e.phrase, e.suffixe_du_code
     exiges = e.exiges or {}
     en_double = bool(suite) and pose_une_question(phrase)  # PE-2 (Q5) : une question du modèle viendrait avant la suite du code (le rendu) ou en ferait deux : elle attend le tour suivant
-    due = question_due_sans_suite(phrase, suite, e.en_attente)
+    due = question_due_sans_suite(phrase, suite, e.en_attente, e.p)
     # T43 : annulée dans la fiche, la commande continue (un mode, une adresse) : ce qui manque est dû comme ailleurs ; le modèle repasse une fois par tour (C5)
-    manque_du = bool(e.du.manque) and not pose_une_question(phrase) and not etat.relance_du_fait
+    manque_du = bool(e.du.manque) and not demande_ce_qui_est_du(phrase, e.p) and not etat.relance_du_fait
     dite = bool(phrase) and not apres_un_refus(etat) and not e.chiffre and not en_double and not due and porte_les_chiffres(phrase, exiges, etat.faits_du_refus)
     if dite and not manque_du:
         etat.jetee = None
@@ -188,7 +188,7 @@ def _formule(e: Entrees) -> Decision:
 def _dite_ou_due(e: Entrees) -> Decision:
     """La phrase du modèle n'est dite seule que si rien n'est dû : ce qui manque, quand elle ne pose aucune question, est dû (elle est jetée, le modèle repasse). 7c (C5, décision
     d'Evan 25/11 8 h 45) : la question qui attend est due comme le manque (``_du_a_reposer``) ; le modèle repasse une fois par tour, ensuite sa phrase est dite seule."""
-    if e.du.manque and not pose_une_question(e.phrase):
+    if e.du.manque and not demande_ce_qui_est_du(e.phrase, e.p) and not e.etat.relance_du_fait:
         return Decision(SECOND_PASSAGE, motif=MANQUE)
     e.etat.jetee = None
     if (relance := _relancer_le_fait(e, MANQUE)) is not None:

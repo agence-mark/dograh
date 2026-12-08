@@ -104,7 +104,7 @@ class VerificateurDeLaFiche:
         raison = PAROLE.phrase_libre_retenue(
             corrigee, etat, objet_en_cours=objet_en_cours(p, connecteur), question_en_attente=CONV.question_de(p) is not None, paroles=paroles, p=p,
         )
-        due = etat.exiges is not None and PAROLE.question_due_sans_suite(corrigee, etat.suffixe, CONV.question_de(p) is not None)
+        due = etat.exiges is not None and PAROLE.question_due_sans_suite(corrigee, etat.suffixe, CONV.question_de(p) is not None, p)
         if raison is None and etat.exiges is not None and (due or not porte_les_chiffres(corrigee, etat.exiges, etat.faits_du_refus)):
             # C6 n° 5 : la confirmation du modèle ne dit pas l'heure (valeur exigée), ou (R2) la phrase ne pose pas la question qui attend alors que le code ne dit rien après elle :
             # relancée une fois ; ensuite la suite réglée seule, sinon P3 (R1 : jamais le fait accompli)
@@ -116,6 +116,10 @@ class VerificateurDeLaFiche:
             # la phrase est dite ; la phrase réglée du code la suit (le total de la relecture, ou le rendu et la question après la confirmation : C6)
             etat.exiges = None
             noter_la_consigne_demandee(p, sortie=True)  # U7 : la phrase sort du contrôle, la consigne due est demandée
+            if PAROLE.pose_une_question(corrigee) and not PAROLE.demande_ce_qui_est_du(corrigee, p) and (consigne := consigne_de_relance(p, fiche, etat, connecteur)):
+                # R4 / K12 : la question de la phrase ne nomme aucun des choix que la question en attente attend : le modèle repasse une fois avec elle
+                PAROLE.garder(fiche, etat)
+                return Retenue(PAROLE.MANQUE, texte[:80], consigne)
             dit = PAROLE.avec_le_suffixe(corrigee, etat, p)
             if not dit and PAROLE.question_oubliee(corrigee, etat, p) and (consigne := consigne_de_relance(p, fiche, etat, connecteur)):
                 # Lot 20 : rien n'a changé dans ce tour et une question attend, la phrase (« je n'ai pas compris ») ne la pose pas : le modèle repasse avec elle (C5)

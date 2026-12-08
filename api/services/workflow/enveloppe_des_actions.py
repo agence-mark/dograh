@@ -517,9 +517,14 @@ def envelopper_l_action(
                     # Lot 8 (K16) : une annulation dit son issue réelle au modèle (faite, échouée, non confirmée).
                     resultat = avec_l_issue_d_annulation(resultat, ecrits + retenus)
                 # [.mark] W17 : un texte « dit par le code » part à la voix ici, APRÈS le journal des actions (qui a lu le résultat entier).
-                from api.services.outils_mark.pour_la_voix import dire_par_le_code_et_rendre_la_parole
+                from api.services.outils_mark.pour_la_voix import avec_restitution, dire_par_le_code_et_rendre_la_parole
+                from api.services.workflow.passage_unique import outils_dits
 
-                resultat, rend_la_parole = await dire_par_le_code_et_rendre_la_parole(moteur, resultat)
+                if outils_dits(getattr(agent, "reglages", None)):
+                    # Une seule voix (K8) : sur ce gabarit le code ne dit rien, le texte de l'outil est reformulé par le modèle.
+                    resultat, rend_la_parole = avec_restitution(resultat, {}, "reformule"), False
+                else:
+                    resultat, rend_la_parole = await dire_par_le_code_et_rendre_la_parole(moteur, resultat)
                 if rend_la_parole:
                     # [.mark] SA-40 (M92) : le code a fini sur une question à la personne : le tour de l'agent s'arrête là, aucune
                     # génération n'est demandée au modèle (``run_llm=False``, le reste des propriétés gardé). Même chemin au clavier
