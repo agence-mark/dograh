@@ -376,7 +376,7 @@ def _annonce_de_l_enregistree(enregistree: dict[str, Any], numero: Any, *, mode_
     return lignes
 
 
-def _numero_dit(numero: Any) -> str:
+def numero_dit(numero: Any) -> str:
     """Un numéro de téléphone retenu (E.164) en lettres par paires, pour être relu ; une valeur qui n'en est pas un (« gardée par le code ») reste telle quelle.
     ⛔ K10 : donné au modèle pour qu'il le relise, jamais écrit dans un journal."""
     texte_du_numero = str(numero or "")
@@ -398,7 +398,7 @@ def _question(q: dict[str, Any], telephone_affiche: str | None = None) -> str:
     if q.get("type") == "numero_affiche":
         # Appel d'essai 665 (07/12) : la ligne nue « Q-4 (numéro qui s'affiche) » ne disait pas de quoi parlait la question : le modèle demandait de dicter
         # le numéro et classait « celui d'où j'appelle » en « autre ». Une seule voix (T10) : le numéro est dans l'état, en paires, pour que Gemma le relise.
-        d_ou_elle_appelle = f" ({_numero_dit(telephone_affiche)})" if telephone_affiche else ""
+        d_ou_elle_appelle = f" ({numero_dit(telephone_affiche)})" if telephone_affiche else ""
         return (f"- Question en attente : {q['id']} ({nom}) : garder pour la commande le numéro d'où elle appelle{d_ou_elle_appelle}, que tu lui relis ; réponses : accepte (ce numéro-là), "
                 "refuse, autre (un autre numéro qu'elle dit, dans la case telephone).")
     if q.get("type") in QUESTIONS_DITES_PAR_LE_CODE:
@@ -545,7 +545,7 @@ def texte(fiche: dict | None, appel: dict | None = None) -> str | None:
         client = p.get("client") or {}
         moyen = _au_code(_moyen_pose(p), gardees.get("moyen") and LIBELLES_POUR_LE_MODELE.get(gardees["moyen"], gardees["moyen"]))
         telephone = _au_code(client.get("telephone"), gardees.get("telephone"))
-        infos = [f"moyen de paiement {moyen}" if moyen else None, f"numéro de téléphone {_numero_dit(telephone)}" if telephone else None,
+        infos = [f"moyen de paiement {moyen}" if moyen else None, f"numéro de téléphone {numero_dit(telephone)}" if telephone else None,
                  f"prénom {_au_code(client['prenom'], gardees.get('prenom'))}" if client.get("prenom") else None]
         infos = [i for i in infos if i]
         if infos:

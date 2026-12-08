@@ -14,7 +14,7 @@ from typing import Any
 
 from loguru import logger
 
-from api.services.commande.etat_pour_le_modele import LIGNE_B, ligne_du_greffier
+from api.services.commande.etat_pour_le_modele import LIGNE_B, ligne_du_greffier, numero_dit
 from api.services.reservation import moteur
 from api.services.reservation.moteur import personnes_dites
 
@@ -109,7 +109,8 @@ def texte(fiche: dict | None, appel: dict | None = None) -> str | None:
                 f"nom {b['prenom']}" if b.get("prenom") else "nom pas encore dit"]) + ".")
         if etat.get("modification"):
             lignes.append("- Changement en cours : " + ", ".join(f"{ {'prenom': 'nom'}.get(k, k)} {v}" for k, v in etat["modification"].items()) + ".")
-        lignes.append("- Numéro de téléphone : " + ("celui d'où elle appelle, gardé." if affiche else (f"dicté : {b['telephone_dit']}." if b.get("telephone_dit") else "masqué : à demander quand l'état le dit.")))
+        # Une seule voix (T11, K10) : le numéro de rappel est dans l'état, en lettres par paires, pour que Gemma le relise ; jamais écrit dans un journal.
+        lignes.append("- Numéro de téléphone : " + (f"celui d'où elle appelle ({numero_dit((appel or {}).get('caller_number'))}), gardé." if affiche else (f"dicté : {numero_dit(b['telephone_dit'])}." if b.get("telephone_dit") else "masqué : à demander quand l'état le dit.")))
         if q:
             lignes.append(_question(q))
         else:
