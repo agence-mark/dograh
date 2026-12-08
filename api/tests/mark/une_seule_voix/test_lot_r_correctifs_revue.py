@@ -70,8 +70,9 @@ async def test_r1_plutot_que_plats(recherche_fausse, phrase, attendu):  # noqa: 
 
 
 # --------------------------------------------------------------------------- R2 : les allergies de la revue (48 phrases ; résultat de l avant-lot E, sauf le changement voulu du lot E : négation vraie, contraste)
+# Lot R2 (D-13 pt 2) : les neuf phrases qui restaient muettes (renvoi à soi ou à un proche, « ah si », cœliaque, « plus le droit de manger ») signalent maintenant une allergie.
 # Changements voulus : « pas d allergie de mon côté mais ... noix pour ma fille », « ... céleri mais pas au lait », « sans allergie particulière sauf le poisson » ; une demande
-# d information sans allergène (« comment vous gérez les allergies, moi c est le gluten ») reste muette : Gemma juge.
+# d information sans allergène seule reste muette : Gemma juge.
 CAS_ALLERGIE_REVUE = [
     ("attention j'ai une allergie aux noix ?", ['fruits_a_coque']),
     ("j'ai une allergie au gluten, vous avez quoi ?", ['gluten']),
@@ -79,17 +80,17 @@ CAS_ALLERGIE_REVUE = [
     ('est-ce que vous avez des pizzas pour les allergiques au gluten', ['gluten']),
     ("c'est possible sans lactose ? j'ai une intolérance", ['lait']),
     ("j'ai une intolérance au lactose c'est possible sans fromage ?", ['lait']),
-    ("comment vous gérez les allergies, moi c'est le gluten", None),
+    ("comment vous gérez les allergies, moi c'est le gluten", ['gluten']),
     ("combien de temps ? et j'ai une allergie aux arachides", ['arachides']),
     ('quelle pizza pour une allergie au lait ?', ['lait']),
     ('il y a une allergie aux noix à signaler', ['fruits_a_coque']),
     ('y a une allergie au sésame dans la commande', ['sesame']),
     ('vous avez noté mon allergie au gluten ?', ['gluten']),
-    ("je ne suis pas allergique aux oeufs c'est mon fils qui l'est", None),
-    ("pas d'allergie. ah si le poisson", None),
-    ("je n'ai pas d'allergie, enfin si, les crevettes", None),
-    ("je n'ai pas d'allergie, ah si, les crevettes", None),
-    ("pas d'allergie, si, les noix", None),
+    ("je ne suis pas allergique aux oeufs c'est mon fils qui l'est", ['oeufs']),
+    ("pas d'allergie. ah si le poisson", ['poissons']),
+    ("je n'ai pas d'allergie, enfin si, les crevettes", ['crustaces']),
+    ("je n'ai pas d'allergie, ah si, les crevettes", ['crustaces']),
+    ("pas d'allergie, si, les noix", ['fruits_a_coque']),
     ("pas d'allergie de mon côté mais attention aux noix pour ma fille", ['fruits_a_coque']),
     ('je suis allergique au lait, pas de fromage', ['lait']),
     ('je suis allergique, pas de noix surtout', ['fruits_a_coque']),
@@ -112,12 +113,12 @@ CAS_ALLERGIE_REVUE = [
     ('je peux pas manger de gluten', ['gluten']),
     ("il ne peut pas manger d'arachides", ['arachides']),
     ("elle n'a pas le droit de manger des oeufs", ['oeufs']),
-    ("je n'ai plus le droit de manger de gluten", None),
-    ('je ne peux plus manger de lactose', None),
+    ("je n'ai plus le droit de manger de gluten", ['gluten']),
+    ('je ne peux plus manger de lactose', ['lait']),
     ('pas allergique', None),
     ('aucune intolérance mais une allergie aux noix', ['fruits_a_coque']),
     ('sans allergie particulière sauf le poisson', ['poissons']),
-    ('je suis coeliaque', None),
+    ('je suis coeliaque', ['gluten']),
     ('je suis allergique au gluten et je ne veux pas de lait non plus', ['gluten', 'lait']),
     ('allergique aux noix, pas aux amandes', ['fruits_a_coque']),
     ('je crois que je suis allergique au soja', ['soja']),

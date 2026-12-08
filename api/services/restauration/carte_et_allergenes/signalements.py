@@ -28,6 +28,16 @@ LES_QUATORZE: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 
+# Ce que l'APPELANT dit en plus des mots de la fiche produit : « cœliaque » dit le gluten, « fruits de mer » dit crustacés et mollusques. Seulement pour
+# LIRE sa parole (``codes_dits``) : un nom d'option « cœliaque » n'affirme pas du gluten (``codes_nommes`` reste sur les mots de la fiche).
+_MOTS_DE_L_APPELANT: dict[str, tuple[str, ...]] = {
+    "gluten": ("cœliaque", "coeliaque"),
+    "crustaces": ("fruits de mer", "fruit de mer"),
+    "mollusques": ("fruits de mer", "fruit de mer"),
+}
+_MOTS_PARLES: dict[str, tuple[str, ...]] = {c: mots + _MOTS_DE_L_APPELANT.get(c, ()) for c, (_, mots) in LES_QUATORZE.items()}
+
+
 def signalements_de(allergenes: list[str] | None) -> list[dict[str, Any]] | None:
     """``None`` : la fiche ne dit rien (inconnu). Sinon la liste, vide quand le produit n'en porte aucun."""
     if allergenes is None:
@@ -84,12 +94,12 @@ def codes_dits(texte: str) -> tuple[list[str], bool]:
     dans l'ordre de la carte des quatorze ; et si une partie de ce qu'il dit n'est PAS reconnue (« gluten et kiwi ») : alors le fait est « à confirmer par l'équipe »
     (jamais une allergie passée sous silence). Une phrase sans aucun code est ``([], True)`` seulement quand elle porte un mot autre que de liaison."""
     bas = _sans_faux_amis(texte.casefold())
-    trouves = [code for code, (_, mots) in LES_QUATORZE.items() if any(_mot_present(m, bas) for m in mots)]
+    trouves = [code for code, mots in _MOTS_PARLES.items() if any(_mot_present(m, bas) for m in mots)]
     inconnu = False
     for morceau in _COUPURES.split(bas):
         if not morceau.strip():
             continue
-        if any(_mot_present(m, morceau) for _, mots in LES_QUATORZE.values() for m in mots):
+        if any(_mot_present(m, morceau) for mots in _MOTS_PARLES.values() for m in mots):
             continue
         # un morceau sans code reconnu : il compte seulement s'il porte autre chose que des mots de liaison (« allergique à » seul ne dit rien)
         if [m for m in re.findall(r"[\w'’-]+", morceau) if m.replace("'", "").replace("’", "") not in _MOTS_VIDES and m not in _MOTS_VIDES]:
@@ -97,12 +107,16 @@ def codes_dits(texte: str) -> tuple[list[str], bool]:
     return trouves, inconnu
 
 
-_SIGNALE_UNE_ALLERGIE = re.compile(
-    r"(?<!\w)(?:allergies?|allergiques?|intol[ée]rant(?:e|es|s)?|intol[ée]rances?|ne supporte pas|supporte pas|peu[xt] pas manger|pas le droit de manger)(?!\w)"
+# Lot R2 : « cœliaque », « réaction aux X », « plus le droit de manger » et « ne peux plus manger » signalent une allergie actuelle (« je ne suis PLUS
+# allergique » reste une négation : ``_NIE_UNE_ALLERGIE``, plus bas, la lit avant).
+_VOCABULAIRE_FORT = (
+    r"allergiques?|intol[ée]rant(?:e|es|s)?|c(?:œ|oe)liaques?|ne supporte pas|supporte pas|peu[xt] pas manger|peu[xt] plus manger|pas le droit de manger|"
+    r"plus le droit de manger|r[ée]actions?\s+(?:allergiques?\s+)?(?:aux?|à)"
 )
+_SIGNALE_UNE_ALLERGIE = re.compile(r"(?<!\w)(?:allergies?|intol[ée]rances?|" + _VOCABULAIRE_FORT + r")(?!\w)")
 # Lot E (E5) : un signalement FORT (la personne parle d'elle ou d'un proche), qui compte même dans une question (« vous avez quoi sans gluten je suis allergique »).
 # « allergie(s) » seul, dans une question, est une demande d'information (« vous avez la liste des allergies ? ») : pas un signalement.
-_SIGNALE_FORT = re.compile(r"(?<!\w)(?:allergiques?|intol[ée]rant(?:e|es|s)?|ne supporte pas|supporte pas|peu[xt] pas manger|pas le droit de manger)(?!\w)")
+_SIGNALE_FORT = re.compile(r"(?<!\w)(?:" + _VOCABULAIRE_FORT + r")(?!\w)")
 # E4 : « plus » (« je ne suis plus allergique ») et « jamais été » s'ajoutent à la négation.
 _NIE_UNE_ALLERGIE = re.compile(
     r"(?<!\w)(?:pas|plus|aucune?|sans|jamais)\s+(?:(?:été|ete)\s+)?(?:d['e]\s*|de\s+|d\s+)?(?:allergies?|allergiques?|intol[ée]rant(?:e|es|s)?|intol[ée]rances?)(?!\w)"
@@ -111,23 +125,38 @@ _NIE_UNE_ALLERGIE = re.compile(
 # « sans » n'en est pas : la personne allergique nomme justement ce qu'elle veut sans (« vous avez quoi sans gluten ? je suis allergique »).
 _NIE_SIMPLEMENT = re.compile(r"(?<!\w)(?:pas|plus|jamais|ni|aucune?|non plus)(?!\w)")
 # Les coupures d'une phrase (ConText) ; celles de CONTRASTE rouvrent ce qu'une négation avait fermé (« pas au gluten MAIS au lait »).
-_CONTRASTE = r"(?<!\w)(?:mais|par contre|en revanche|alors que|sauf)(?!\w)"
-_COUPE_PROPOSITIONS = re.compile(r"([,;.!?])|(" + _CONTRASTE + r")")
+# Lot R2 : « à part » agit comme « sauf » (« pas d'allergie, à part le gluten »).
+_CONTRASTE = r"(?<!\w)(?:mais|par contre|en revanche|alors que|sauf|[àa] part)(?!\w)"
+# Lot R2 : « c'est mon fils qui l'est » ouvre une proposition même sans virgule (le renvoi à un proche).
+_RENVOI_COUPE = r"(?<!\w)c'est\s+(?:mon|ma|mes|son|sa|ses)\s+\w+\s+qui\s+(?:l'est|l'a|en\s+(?:a|souffre))(?!\w)"
+_COUPE_PROPOSITIONS = re.compile(r"([,;.!?])|(" + _CONTRASTE + r")|(" + _RENVOI_COUPE + r")")
 _FINIT_PAR_UN_OUI = re.compile(r"(?<!\w)(?:si|oui)\s*[.!]?\s*$")
+# Lot R2 : un « si » (« si », « ah si », « enfin si ») qui OUVRE une proposition après une négation de l'allergie la rouvre, elle et la suite (« pas d'allergie, enfin si,
+# les crevettes »). Pas un « si » de condition (« si vous pouvez », « si j'ai le choix »).
+_ROUVRE_PAR_UN_SI = re.compile(
+    r"^\s*(?:(?:ah|enfin|bah|ben|euh|oh)\s+)*si(?!\w)(?!\s+(?:(?:vous|tu|on|je|il|elle|ils|elles|nous|ça|ca|cela|y)(?!\w)|j'|c'|l'))"
+)
+# Lot R2 : le renvoi à soi ou à un proche (« c'est mon fils qui l'est », « ma femme oui », « moi c'est le gluten ») : l'allergène nommé juste avant, dans une
+# proposition niée ou une question, compte.
+_RENVOI = re.compile(
+    r"^\s*(?:c'est\s+(?:mon|ma|mes|son|sa|ses)\s+\w+\s+qui\s+(?:l'est|l'a|en\s+(?:a|souffre))|moi\s+c'est|(?:mon|ma|mes|son|sa|ses)\s+\w+(?:\s+\w+)?\s+(?:oui|l'est|aussi))(?!\w)"
+)
+# Lot R2 : « pas sans allergie » est une double négation, pas une négation (« je ne suis pas sans allergie, j'ai le gluten »).
+_PAS_SANS = re.compile(r"(?<!\w)pas\s+sans\s+(?=allergi|intol[ée]ran)")
 _QUESTION_EN_TETE = re.compile(
     r"^\s*(?:est[- ]ce qu(?:e|')|qu'est[- ]ce|c'est quoi|c'est combien|combien|vous avez|vous faites|avez[- ]vous|y a[- ]t[- ]il|vous g[ée]rez|quel(?:le)?s?|comment)(?!\w)"
 )
 
 
 def _propositions(bas: str) -> list[tuple[str, bool]]:
-    """(texte, ouverte par un contraste) pour chaque proposition ; le « ? » reste dans la proposition qu'il ferme."""
+    """(texte, ouverte par un contraste) pour chaque proposition ; le « ? » reste dans la proposition qu'il ferme, un renvoi (« c'est mon fils qui ») ouvre la sienne."""
     sortie, debut, contraste = [], 0, False
     for m in _COUPE_PROPOSITIONS.finditer(bas):
         fin = m.end() if m.group(1) else m.start()
         if bas[debut:fin].strip(" ,;."):
             sortie.append((bas[debut:fin], contraste))
         contraste = bool(m.group(2))
-        debut = m.end()
+        debut = m.start() if m.group(3) else m.end()
     if bas[debut:].strip(" ,;."):
         sortie.append((bas[debut:], contraste))
     return sortie
@@ -155,15 +184,20 @@ def signalement_d_allergie(texte: str) -> list[str] | None:
     Lu proposition par proposition (ConText) : une proposition NIÉE ne compte pas ; une proposition-QUESTION ne compte que si elle porte un signalement fort ;
     après un signalement affirmé, toute proposition non niée compte (en rater une est dangereux, une fausse alerte coûte une question) ; après un
     signalement seulement nié, seule une proposition ouverte par un contraste (« mais », « par contre ») ou finie par « si » compte."""
-    bas = (texte or "").casefold().replace("’", "'")
+    bas = _PAS_SANS.sub("avec ", (texte or "").casefold().replace("’", "'"))
     propositions = _propositions(bas)
     affirme = any(_signale(p) and not _NIE_UNE_ALLERGIE.search(p) for p, _ in propositions)
     retenues: list[str] = []
-    nie_vu = False
+    nie_vu = rouvert = False
+    avant: str | None = None  # la proposition d'avant, si elle parlait d'allergie (niée, question ou affirmée) : un renvoi lui rend son allergène
     for p, contraste in propositions:
         porte = _SIGNALE_UNE_ALLERGIE.search(p)
+        precedente, avant = avant, (p if porte else None)
+        if precedente and _RENVOI.search(p):
+            retenues += [precedente, p]
+            continue
         if _NIE_UNE_ALLERGIE.search(p):
-            nie_vu = True
+            nie_vu, rouvert = True, False
             continue
         if _est_une_question(p) and not affirme:
             continue
@@ -174,8 +208,10 @@ def signalement_d_allergie(texte: str) -> list[str] | None:
             if affirme and not contraste and _EVITE.search(p) and not codes_dits(" , ".join(retenues))[0]:
                 retenues.append(p)
             continue
-        elif affirme or (nie_vu and (contraste or _FINIT_PAR_UN_OUI.search(p))):
+        elif affirme or rouvert or (nie_vu and (contraste or _FINIT_PAR_UN_OUI.search(p) or _ROUVRE_PAR_UN_SI.search(p))):
             retenues.append(p)
+            if nie_vu and (_FINIT_PAR_UN_OUI.search(p) or _ROUVRE_PAR_UN_SI.search(p)):
+                rouvert = True
     if not affirme and not retenues:
         return None
     return codes_dits(" , ".join(retenues))[0]
