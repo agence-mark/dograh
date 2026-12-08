@@ -33,4 +33,4 @@ def test_aucun_des_deux_metiers_ne_dit_plus_rien_avant_la_phrase_du_modele():
     assert not hasattr(PC, "premier_cas")
     ok = Resultat("OK", {}, "")
     textes = commande.textes_du_code({}, ok, {"type": "numero_dicte", "texte": "Je note le zéro six, c'est bon ?"}, [], False)
-    assert "avant" not in textes and textes["suffixe"] == "Je note le zéro six, c'est bon ?" and textes["chiffres_exiges"] == {}, textes
+    assert "avant" not in textes and "suffixe" not in textes and textes["chiffres_exiges"] == {} and textes["a_faire"], textes  # une seule voix : le code ne dit plus la question du numéro dicté, la consigne la demande au modèle

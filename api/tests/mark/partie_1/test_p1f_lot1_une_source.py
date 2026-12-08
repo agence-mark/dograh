@@ -197,11 +197,8 @@ def test_la_decision_autre_chose_lit_le_membre_pas_un_texte():
 # le remplace : le total, le numéro, le rendu, et les phrases déjà réglées (numéro dicté relu, numéro affiché gardé, M108) (garde : test_p1f_lot7c6_phrases_du_code.py).
 
 def test_chaque_phrase_du_code_est_un_motif_regle_de_la_liste_fermee():
-    assert CAT.PHRASES_DU_CODE == {
-        CAT.TOTAL_RELECTURE, CAT.TOTAL_APRES_CORRECTION, CAT.TOTAL_APRES_CHANGEMENT, CAT.RENDU_DE_MONNAIE, CAT.NUMERO_RETENU,
-        CAT.NUMERO_DICTE_RELU, CAT.NUMERO_AFFICHE_GARDE, CAT.APRES_ENREGISTREMENT, CAT.CONFIRMATION_REGLEE,  # PE-2 Q4 (bilan Q4, choix C) : « C'est enregistré. », services/phrases/catalogue.py:125 et :671
-        CAT.NUMERO_DE_COMMANDE_CHANGE,  # reprise R1 de 8b-1b (décisions du coordinateur 27/11 1 h 54, à confirmer par Pierre) : le numéro de commande changé
-    }
+    # une seule voix (V1) : le code ne dit plus aucune phrase de la commande ni de la réservation ; la liste fermée reste, vide
+    assert CAT.PHRASES_DU_CODE == frozenset()
     assert all(CAT.MOTIFS[m].variantes_defaut for m in CAT.PHRASES_DU_CODE)
     # ni DC5, ni le repli de panne (audit du lot 1)
     assert not [k for k in CAT.PHRASES_DU_CODE if "panne" in k or "nouvelle" in k]
