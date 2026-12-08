@@ -93,6 +93,9 @@ def _question(article: dict, ligne: dict) -> dict | None:
     return None
 
 
+question_ouverte = _question  # la porte publique du module : la première question encore ouverte d'une ligne (lue aussi par le souffle)
+
+
 def choix_obligatoire(faits: dict) -> Resultat:
     """La question ouverte d'un choix (taille, groupe, étape) : ses faits portent ``question`` et ``article_de_la_carte`` (le nom de l'article, sans la taille de la ligne) ;
     le modèle la pose avec ses mots (C7 B3), aucun texte de secours."""

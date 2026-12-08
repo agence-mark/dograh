@@ -441,6 +441,54 @@ async def complete_text_chat_session(
     return await _reload_text_chat_session(run_id)
 
 
+def _session_data_with_completed_turn(
+    text_session: WorkflowRunTextSessionModel, execution: Any
+) -> dict[str, Any]:
+    """The session data with its pending turn closed by the execution's result."""
+    completed_session_data = normalize_text_chat_session_data(text_session.session_data)
+    completed_turns = list(completed_session_data.get("turns") or [])
+    if not completed_turns or completed_turns[-1].get("status") != "pending":
+        raise TextChatPendingTurnLostError(
+            "Text chat session lost its pending turn before completion"
+        )
+
+    completed_turns[-1]["status"] = "completed"
+    completed_turns[-1]["assistant_message"] = (
+        {
+            "text": execution.assistant_text,
+            "created_at": execution.assistant_created_at,
+        }
+        if execution.assistant_text
+        else None
+    )
+    completed_turns[-1]["events"] = execution.events
+    completed_turns[-1]["usage"] = execution.usage
+    completed_turns[-1]["checkpoint_after_turn"] = execution.checkpoint
+    completed_session_data["turns"] = completed_turns
+    completed_session_data["status"] = "completed" if execution.is_completed else "idle"
+    return completed_session_data
+
+
+async def _gathered_context_after_the_call(
+    *,
+    workflow_id: int,
+    run_id: int,
+    text_session: WorkflowRunTextSessionModel,
+    execution: Any,
+    session_data: dict[str, Any],
+) -> dict[str, Any]:
+    """[.mark] V10 (1t.7) : une seule voix, la fiche d'après l'appel est relue aussi quand l'AGENT clôt (un appel au téléphone la relit à son raccrochage),
+    comme ``complete_text_chat_session`` le fait quand la personne s'en va. Ne lève jamais."""
+    extracted = await extract_text_chat_final_variables(
+        workflow_run_id=run_id,
+        workflow_id=workflow_id,
+        organization_id=text_session.workflow_run.workflow.organization_id,
+        checkpoint=execution.checkpoint,
+        session_data=session_data,
+    )
+    return {**(execution.gathered_context or {}), **extracted}
+
+
 async def execute_pending_text_chat_turn(
     *,
     workflow_id: int,
@@ -468,27 +516,7 @@ async def execute_pending_text_chat_turn(
             f"Failed to execute text chat assistant turn: {e}"
         ) from e
 
-    completed_session_data = normalize_text_chat_session_data(text_session.session_data)
-    completed_turns = list(completed_session_data.get("turns") or [])
-    if not completed_turns or completed_turns[-1].get("status") != "pending":
-        raise TextChatPendingTurnLostError(
-            "Text chat session lost its pending turn before completion"
-        )
-
-    completed_turns[-1]["status"] = "completed"
-    completed_turns[-1]["assistant_message"] = (
-        {
-            "text": execution.assistant_text,
-            "created_at": execution.assistant_created_at,
-        }
-        if execution.assistant_text
-        else None
-    )
-    completed_turns[-1]["events"] = execution.events
-    completed_turns[-1]["usage"] = execution.usage
-    completed_turns[-1]["checkpoint_after_turn"] = execution.checkpoint
-    completed_session_data["turns"] = completed_turns
-    completed_session_data["status"] = "completed" if execution.is_completed else "idle"
+    completed_session_data = _session_data_with_completed_turn(text_session, execution)
 
     completed_at = datetime.now(UTC)
     existing_usage_info = text_session.workflow_run.usage_info or {}
@@ -502,16 +530,10 @@ async def execute_pending_text_chat_turn(
 
     gathered_context = execution.gathered_context
     if execution.is_completed:
-        # [.mark] V10 (1t.7) : une seule voix, la fiche d'après l'appel est relue aussi quand l'AGENT clôt (un appel au téléphone la relit à son raccrochage),
-        # comme ``complete_text_chat_session`` le fait quand la personne s'en va. Ne lève jamais.
-        extracted = await extract_text_chat_final_variables(
-            workflow_run_id=run_id,
-            workflow_id=workflow_id,
-            organization_id=text_session.workflow_run.workflow.organization_id,
-            checkpoint=execution.checkpoint,
-            session_data=completed_session_data,
+        gathered_context = await _gathered_context_after_the_call(
+            workflow_id=workflow_id, run_id=run_id, text_session=text_session,
+            execution=execution, session_data=completed_session_data,
         )
-        gathered_context = {**(execution.gathered_context or {}), **extracted}
 
     try:
         if execution.is_completed:

@@ -303,21 +303,8 @@ class ReglagesFiche:
         run_configs = run_configs or {}
         if is_realtime or not run_configs.get(CLE_INTERRUPTEUR):
             return None
-        champs: list[ChampFiche] = []
-        for brut in run_configs.get(CLE_CHAMPS) or []:
-            try:
-                champs.append(ChampFiche.model_validate(brut))
-            except Exception as erreur:  # noqa: BLE001 -- un champ illisible ne coûte pas l'appel
-                logger.warning(f"[fiche] champ illisible ignoré : {brut!r} ({type(erreur).__name__})")
-        try:
-            verifier_champs(champs)
-        except ValueError as erreur:
-            logger.warning(f"[fiche] fiche refusée, outil non proposé : {type(erreur).__name__}")
-            return None
-        if not champs:
-            logger.warning(
-                "[fiche] interrupteur allumé mais aucun champ : outil non proposé"
-            )
+        champs = _champs_lisibles(run_configs)
+        if champs is None:
             return None
         termes = _termes(lexique)
         if not termes:
@@ -385,6 +372,25 @@ class ReglagesFiche:
                 or (mode == MODE_GREFFIER and indices is True)
             ),
         )
+
+
+def _champs_lisibles(run_configs: dict) -> list[ChampFiche] | None:
+    """Les champs de la fiche lus dans les réglages (un champ illisible est ignoré), ou ``None`` : fiche refusée ou aucun champ, l'outil n'est pas proposé."""
+    champs: list[ChampFiche] = []
+    for brut in run_configs.get(CLE_CHAMPS) or []:
+        try:
+            champs.append(ChampFiche.model_validate(brut))
+        except Exception as erreur:  # noqa: BLE001 -- un champ illisible ne coûte pas l'appel
+            logger.warning(f"[fiche] champ illisible ignoré : {brut!r} ({type(erreur).__name__})")
+    try:
+        verifier_champs(champs)
+    except ValueError as erreur:
+        logger.warning(f"[fiche] fiche refusée, outil non proposé : {type(erreur).__name__}")
+        return None
+    if not champs:
+        logger.warning("[fiche] interrupteur allumé mais aucun champ : outil non proposé")
+        return None
+    return champs
 
 
 def _ordre_de_la_reponse(run_configs: dict, mode: str) -> str:

@@ -304,6 +304,28 @@ def _avec_les_numeros_retenus(r: Resultat, p: dict[str, Any], regles: Reglages, 
     return avec_numeros_retenus(r, dit, second_dit)
 
 
+async def _fermeture_ou_none(source: Source, p: dict[str, Any], etat: dict[str, Any]) -> Resultat | None:
+    """Fermé et sans heure voulue : le fait de la fermeture (ou la question de l'heure, D15), sinon ``None``."""
+    if not etat["ouvert"] and not p.get("heure_voulue"):
+        faits_fermes = {k: etat.get(k) for k in CLES_DE_L_ETAT}
+        if etat.get("planifiee_permise"):
+            # D15 : fermé, mais le réglage du type permet de commander pour plus tard : l'heure voulue est LA question (une seule).
+            p["a_planifier"] = True
+            prochaine = etat.get("prochaine_ouverture")
+            if isinstance(prochaine, datetime):
+                # Lot 19, aparté d'Evan (20/11) : « le plus naturel, c'est de proposer une commande pour le prochain service qui commence à telle heure,
+                # et de faire confirmer par le client » : l'heure de la réouverture est proposée, la personne la confirme (question ``heure_proposee``).
+                faits = {**faits_fermes, "a_planifier": True, "heure_proposee": prochaine.isoformat(), "heure_proposee_dite": await source.quand_dit(prochaine)}
+                noter_la_fermeture(p)
+                return avec_le_panier(_r("FERME_PLANIFIABLE", faits, "", "heure_proposee"), p)
+            faits = {**faits_fermes, "a_planifier": True}
+            noter_la_fermeture(p)
+            return avec_le_panier(_r("FERME_PLANIFIABLE", faits, "", "heure_voulue"), p)
+        noter_la_fermeture(p)
+        return avec_le_panier(_r(etat["statut"], faits_fermes, ""), p)
+    return None
+
+
 async def _finaliser(
     source: Source, p: dict[str, Any], regles: Reglages, appelant: Appelant, *, confirmer: bool = False, prenom: str | None = None,
     telephone: str | None = None, moyen: str | None = None, rendu_sur: Any = None, part: Any = None, moyen_reste: str | None = None,
@@ -337,23 +359,9 @@ async def _finaliser(
         return avec_le_panier(chiffre, p)
     total = chiffre.faits["total"]
     etat = await source.etat(p["mode"])
-    if not etat["ouvert"] and not p.get("heure_voulue"):
-        faits_fermes = {k: etat.get(k) for k in CLES_DE_L_ETAT}
-        if etat.get("planifiee_permise"):
-            # D15 : fermé, mais le réglage du type permet de commander pour plus tard : l'heure voulue est LA question (une seule).
-            p["a_planifier"] = True
-            prochaine = etat.get("prochaine_ouverture")
-            if isinstance(prochaine, datetime):
-                # Lot 19, aparté d'Evan (20/11) : « le plus naturel, c'est de proposer une commande pour le prochain service qui commence à telle heure,
-                # et de faire confirmer par le client » : l'heure de la réouverture est proposée, la personne la confirme (question ``heure_proposee``).
-                faits = {**faits_fermes, "a_planifier": True, "heure_proposee": prochaine.isoformat(), "heure_proposee_dite": await source.quand_dit(prochaine)}
-                noter_la_fermeture(p)
-                return avec_le_panier(_r("FERME_PLANIFIABLE", faits, "", "heure_proposee"), p)
-            faits = {**faits_fermes, "a_planifier": True}
-            noter_la_fermeture(p)
-            return avec_le_panier(_r("FERME_PLANIFIABLE", faits, "", "heure_voulue"), p)
-        noter_la_fermeture(p)
-        return avec_le_panier(_r(etat["statut"], faits_fermes, ""), p)
+    ferme = await _fermeture_ou_none(source, p, etat)
+    if ferme is not None:
+        return ferme
     refus = await verifier_le_creneau(source, p)
     if refus is not None:
         return refus

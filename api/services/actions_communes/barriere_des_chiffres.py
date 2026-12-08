@@ -218,7 +218,11 @@ _PONCTUATION_DE_FIN = ",;.!?:)»\"'…"
 
 def _morceaux(texte: str) -> list[tuple[int, int, list[str]]] | None:
     """Les morceaux du texte coupés aux espaces, avec leur place (début, fin) et leurs mots de valeur (``_mots_de_valeur``) ; ``None`` si leur somme ne redonne pas la lecture du texte entier."""
-    morceaux = [(m.start(), m.end(), _mots_de_valeur(m.group())) for m in re.finditer(r"\S+", texte)]
+    morceaux, curseur = [], 0
+    for morceau in texte.split():  # coupe aux blancs, sans lire de mots : la place de chaque morceau est suivie au fil du texte
+        debut = texte.index(morceau, curseur)
+        curseur = debut + len(morceau)
+        morceaux.append((debut, curseur, _mots_de_valeur(morceau)))
     return morceaux if [w for _, _, ws in morceaux for w in ws] == _mots_de_valeur(texte) else None
 
 

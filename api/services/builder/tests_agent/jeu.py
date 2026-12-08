@@ -182,22 +182,46 @@ async def jouer_une_conversation(
 # --- le vrai moteur : le chemin texte existant --------------------------------------------------------------------------------
 
 
+def _noeuds_de_fin(definition: Any) -> set[str]:
+    """Les identifiants des nœuds qui terminent l'appel (``endCall``) dans la définition jouée."""
+    return {
+        str(n["id"])
+        for n in ((getattr(definition, "workflow_json", None) or {}).get("nodes") or [])
+        if isinstance(n, dict) and n.get("type") == "endCall"
+    }
+
+
+async def _clore_apres_relecture(session: Session) -> None:
+    """[.mark] V10 (1t.7) : l'essai quitté par la personne relit la fiche d'après l'appel, comme un raccrochage (``extract_text_chat_final_variables`` ne lève jamais)."""
+    from api.db import db_client
+    from api.enums import WorkflowRunState
+    from api.services.workflow.text_chat_runner import extract_text_chat_final_variables
+    from api.services.workflow.text_chat_session_service import normalize_text_chat_session_data
+
+    s = session.etat["texte"]
+    organisation = s.workflow_run.workflow.organization_id
+    extraites = await extract_text_chat_final_variables(
+        workflow_run_id=session.run_id, workflow_id=session.etat["workflow"].id, organization_id=organisation,
+        checkpoint=s.checkpoint, session_data=normalize_text_chat_session_data(s.session_data),
+    )
+    fiche = {**(await _contexte_du_run(session.run_id, organisation)), **extraites}
+    await db_client.update_workflow_run(session.run_id, is_completed=True, state=WorkflowRunState.COMPLETED.value, gathered_context=fiche)
+
+
 def moteur_texte() -> Moteur:
     """Le chemin clavier du fork (``text_chat_session_service``), outils sortants simulés (``CLE_REJEU``)."""
     from api.db import db_client
-    from api.enums import WorkflowRunMode, WorkflowRunState
+    from api.enums import WorkflowRunMode
     from api.services.tests_rejouables.environnement import contexte_initial, fiche_du_rejeu, horloge
     from api.services.tests_rejouables.simulation import CLE_REJEU
     from api.services.workflow.run_creation import definition_to_run, prepare_workflow_run_inputs
     from api.services.workflow.text_chat_logs import build_text_chat_realtime_feedback_events
-    from api.services.workflow.text_chat_runner import extract_text_chat_final_variables
     from api.services.workflow.text_chat_session_service import (
         append_text_chat_user_message,
         default_text_chat_checkpoint,
         default_text_chat_session_data,
         execute_pending_text_chat_turn,
         initialize_text_chat_session,
-        normalize_text_chat_session_data,
     )
 
     def dit(session_data: dict[str, Any]) -> tuple[str, bool]:
@@ -228,11 +252,7 @@ def moteur_texte() -> Moteur:
         )
         await db_client.update_workflow_run(run.id, annotations={"tester": {"source": "test_agent", "modality": "text", "test": test.get("slug")}})
         definition = await definition_to_run(db_client, workflow, use_draft=True)
-        fins = {
-            str(n["id"])
-            for n in ((getattr(definition, "workflow_json", None) or {}).get("nodes") or [])
-            if isinstance(n, dict) and n.get("type") == "endCall"
-        }
+        fins = _noeuds_de_fin(definition)
         # Le moteur lit la fiche dans le POINT DE REPRISE de la session, pas dans celle du run : sans elle, le drapeau de rejeu
         # (``CLE_REJEU``) n'y serait pas et les outils sortants de la copie partiraient pour de bon (constaté au sous-lot 5).
         point = default_text_chat_checkpoint()
@@ -261,15 +281,7 @@ def moteur_texte() -> Moteur:
         return verdict.observation_depuis_un_run(journal, gathered, session.noeuds_de_fin)
 
     async def clore(session: Session) -> None:
-        # [.mark] V10 (1t.7) : l'essai quitté par la personne relit la fiche d'après l'appel, comme un raccrochage (``extract_text_chat_final_variables`` ne lève jamais).
-        s = session.etat["texte"]
-        organisation = s.workflow_run.workflow.organization_id
-        extraites = await extract_text_chat_final_variables(
-            workflow_run_id=session.run_id, workflow_id=session.etat["workflow"].id, organization_id=organisation,
-            checkpoint=s.checkpoint, session_data=normalize_text_chat_session_data(s.session_data),
-        )
-        fiche = {**(await _contexte_du_run(session.run_id, organisation)), **extraites}
-        await db_client.update_workflow_run(session.run_id, is_completed=True, state=WorkflowRunState.COMPLETED.value, gathered_context=fiche)
+        await _clore_apres_relecture(session)
 
     return Moteur(ouvrir, tour, lire, clore)
 

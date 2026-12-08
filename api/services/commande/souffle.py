@@ -10,7 +10,6 @@ si elle l'a). La ligne ne se dit jamais telle quelle à la personne : c'est une 
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from loguru import logger
@@ -19,7 +18,27 @@ DEBUT = "D'après ce que le code a lu (à vérifier, rien n'est noté) : "
 TYPE_DE_L_EVENEMENT = "mark-souffle"
 
 
-_LIEU = re.compile(r"\s+(?:en|à|a|au|aux|pour|chez|dans|sur|vers|rue|avenue|boulevard)\s+", re.IGNORECASE)
+_PREPOSITIONS_DE_LIEU = frozenset(("en", "à", "a", "au", "aux", "pour", "chez", "dans", "sur", "vers", "rue", "avenue", "boulevard"))
+
+
+def _avant_le_lieu(texte: str) -> str:
+    """Le texte jusqu'à la première préposition d'un lieu (mot entier, entouré de blancs), sans expression régulière ; le texte entier s'il n'y en a pas."""
+    curseur = 0
+    for morceau in texte.split():
+        debut = texte.index(morceau, curseur)
+        curseur = debut + len(morceau)
+        if debut > 0 and texte[debut - 1].isspace() and curseur < len(texte) and texte[curseur].isspace() and morceau.casefold() in _PREPOSITIONS_DE_LIEU:
+            return texte[:debut].strip()
+    return texte.strip()
+
+
+def _chiffres_seuls(valeur: Any) -> str:
+    return "".join(c for c in str(valeur or "") if c.isdecimal())
+
+
+def _mots_a_plat(texte: str) -> str:
+    """Le texte sans accent, en minuscules, réduit à ses lettres et chiffres séparés d'un seul blanc (pour retrouver un mot entier dans une phrase)."""
+    return " ".join("".join(c if c.isascii() and c.isalnum() else " " for c in _sans_accents(texte)).split())
 
 
 def parties_du_souffle(ligne: str | None) -> int:
@@ -46,27 +65,27 @@ def _lu_au_tour(fiche: dict[str, Any] | None, tour: int | None) -> tuple[list[st
         lecture = e["commune_retenue"] if sure else next(iter(e.get("propositions") or []), None)
         if isinstance(lecture, dict) and lecture.get("nom"):
             villes.append(lecture["nom"] + ("" if sure else " (à confirmer)"))
-    numeros = [c for e in nombres if e.get("type") == "telephone" and len(c := re.sub(r"\D", "", str(e.get("ecrit") or ""))) == 10]
+    numeros = [c for e in nombres if e.get("type") == "telephone" and len(c := _chiffres_seuls(e.get("ecrit"))) == 10]
     return villes, numeros
 
 
 async def _plats(source: Any, regles: Any, phrase: str, mode: str) -> list[str]:
     from api.services.commande.lecture import decouper
-    from api.services.commande.moteur.articles import _question, chercher_l_article
+    from api.services.commande.moteur.articles import chercher_l_article, question_ouverte
 
     dits: list[str] = []
     for morceau in decouper(phrase):
         trouve = await chercher_l_article(source, morceau.texte, regles)
         if trouve.statut != "RETENU":
             # la phrase entière porte aussi le mode, l'adresse : le texte jusqu'à la première préposition d'un lieu est essayé ; la recherche tranche toujours
-            avant = _LIEU.split(morceau.texte, maxsplit=1)[0].strip()
+            avant = _avant_le_lieu(morceau.texte)
             trouve = await chercher_l_article(source, avant, regles) if avant and avant != morceau.texte else trouve
         if trouve.statut != "RETENU":
             continue
         article = await source.article(trouve.faits["retenu"], mode)
         if not article:
             continue
-        pris, dû = _choix_du_morceau(article, morceau.texte, _question)
+        pris, dû = _choix_du_morceau(article, morceau.texte, question_ouverte)
         dits.append(f"{morceau.quantite} × {' '.join([article['nom'], *pris])}{dû}")
     return dits
 
@@ -82,13 +101,13 @@ def _choix_du_morceau(article: dict[str, Any], texte: str, question_de: Any) -> 
     d'essai jamais notée ; le premier choix encore dû est soufflé. Seul le premier niveau de la ligne est lu (un choix imbriqué reste une question)."""
     ligne: dict[str, Any] = {"choix": []}
     pris: list[str] = []
-    mots = f" {re.sub(r'[^a-z0-9]+', ' ', _sans_accents(texte))} "
+    mots = f" {_mots_a_plat(texte)} "
     for _ in range(4):
         question = question_de(article, ligne)
         if not question or not question.get("options"):
             return pris, ""
         options = question["options"]
-        nommees = [o for o in options if f" {re.sub(r'[^a-z0-9]+', ' ', _sans_accents(o)).strip()} " in mots]
+        nommees = [o for o in options if f" {_mots_a_plat(o)} " in mots]
         retenue = options[0] if len(options) == 1 else (nommees[0] if len(nommees) == 1 else None)
         if retenue is None or question.get("chemin"):
             return pris, f", {question.get('nom') or 'choix'} à choisir ({', '.join(options)})"

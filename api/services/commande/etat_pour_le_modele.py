@@ -397,7 +397,8 @@ def _numero_lu_dans_la_parole(fiche: Any) -> str | None:
         from api.services.pipecat.relecture_numeros import numero_de_reference
 
         return numero_de_reference(fiche if isinstance(fiche, dict) else None)
-    except Exception:  # noqa: BLE001
+    except Exception as erreur:  # noqa: BLE001
+        logger.debug(f"[commande] numéro lu non retenu : {type(erreur).__name__}")  # le type seulement, jamais le numéro (K10)
         return None
 
 
