@@ -41,6 +41,8 @@ from loguru import logger
 
 # L'attribut du service où le moteur pose la phrase de repli de son agent (``brancher_les_phrases``).
 ATTRIBUT_PHRASE_DE_REPLI = "mark_phrase_de_repli"
+# L'attribut du service où le moteur pose le geste qui écrit l'incident d'un modèle muet (D3) : appelé quand la phrase de repli part, jamais ailleurs.
+ATTRIBUT_SIGNALER_LA_PANNE = "mark_signaler_la_panne"
 
 
 def phrase_de_repli_par_defaut() -> str:
@@ -64,6 +66,18 @@ def phrase_de_repli(service: Any) -> str | None:
     except Exception as erreur:  # noqa: BLE001
         logger.warning(f"[cerveau] phrase de repli illisible : {type(erreur).__name__}")
         return None
+
+
+def phrase_de_panne(service: Any) -> str | None:
+    """D3 : le cerveau n'a rien rendu, deux fois : la phrase de repli part ET l'incident ``mark-panne`` s'écrit (``aucune_reponse``), par le geste que le moteur a posé sur ``service``.
+    Sans ce geste (un service seul), seule la phrase part. ⛔ Ne lève jamais."""
+    try:
+        signaler = getattr(service, ATTRIBUT_SIGNALER_LA_PANNE, None)
+        if callable(signaler):
+            signaler()
+    except Exception as erreur:  # noqa: BLE001
+        logger.warning(f"[cerveau] incident du modèle muet non écrit : {type(erreur).__name__}")
+    return phrase_de_repli(service)
 
 
 def dernier_message_est_un_resultat_a_reprendre(messages: Any) -> bool:
@@ -1078,8 +1092,8 @@ class RepriseSansFluxMixin:
             )
 
         def texte_de_repli() -> str | None:
-            # Lot 8d : à défaut de relance, la phrase réglée « réponse perdue », jamais le texte d'un outil.
-            return phrase_de_repli(self)
+            # Lot 8d : à défaut de relance, la phrase réglée « réponse perdue », jamais le texte d'un outil. D3 : le modèle est muet, l'incident s'écrit.
+            return phrase_de_panne(self)
 
         repris = FluxRepris(flux, relancer, l_appelant_attend, texte_de_repli)
         # Lot 5 (K7) : seulement sur une étape qui offre un outil d'action (case allumée) ; sinon le flux est

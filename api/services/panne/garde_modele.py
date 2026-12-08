@@ -229,11 +229,39 @@ class GardeDuModele:
 def poser_la_reponse_perdue(moteur: Any, agent: Any, llm: Any) -> None:
     from api.services.phrases.catalogue import REPONSE_PERDUE
     from api.services.phrases.diseur import DiseurDePhrases
-    from api.services.pipecat.reponse_avalee import ATTRIBUT_PHRASE_DE_REPLI
+    from api.services.pipecat.reponse_avalee import ATTRIBUT_PHRASE_DE_REPLI, ATTRIBUT_SIGNALER_LA_PANNE
 
     diseur = getattr(moteur, "phrases", None)
     if isinstance(diseur, DiseurDePhrases):
         setattr(llm, ATTRIBUT_PHRASE_DE_REPLI, lambda: diseur.prendre(REPONSE_PERDUE, agent))
+    setattr(llm, ATTRIBUT_SIGNALER_LA_PANNE, lambda: _ecrire_l_incident_du_modele_muet(moteur))
+
+
+def _ecrire_l_incident_du_modele_muet(moteur: Any) -> None:
+    """D3 : le modèle n'a rien rendu, deux fois : l'incident s'écrit au journal de l'appel, en tâche gardée (jamais perdue par le ramasse-miettes), sans attendre ni lever."""
+    try:
+        from api.services.analyse_run.incidents_appel import ATTRIBUT_JOURNAL
+        from api.services.panne.gardien import incident_modele_muet
+
+        journal = getattr(moteur, ATTRIBUT_JOURNAL, None)
+        if journal is None:
+            return
+        evenement = incident_modele_muet()
+
+        async def ecrire() -> None:
+            try:
+                await journal.append(evenement)
+            except Exception as erreur:  # noqa: BLE001
+                logger.warning(f"[garde] incident du modèle muet non journalisé : {type(erreur).__name__}")
+
+        import asyncio
+
+        tache = asyncio.get_running_loop().create_task(ecrire())
+        ensemble = moteur.__dict__.setdefault("_mark_taches_de_panne", set())
+        ensemble.add(tache)
+        tache.add_done_callback(ensemble.discard)
+    except Exception as erreur:  # noqa: BLE001
+        logger.warning(f"[garde] incident du modèle muet non écrit : {type(erreur).__name__}")
 
 
 async def garder_l_agent(

@@ -85,7 +85,7 @@ from api.services.pipecat.reponse_avalee import (
     ATTRIBUT_DECLENCHEUR,
     ATTRIBUT_VERITE,
     FluxEnErreur,
-    phrase_de_repli,
+    phrase_de_panne,
 )
 from api.services.pipecat.replique_inachevee import ReflexionDeRelanceMixin
 from api.services.pipecat.texte_du_cerveau import ATTRIBUT_DERNIERS_OUTILS, ATTRIBUT_OUTIL_ECRIT, FluxNettoye, _noms_des_outils
@@ -610,7 +610,7 @@ class RepriseSansFluxResponsesMixin:
             return bool(messages) and messages[-1].get("role") == "user"
 
         repris = FluxReprisResponses(
-            flux, relancer, l_appelant_attend, lambda: phrase_de_repli(self)
+            flux, relancer, l_appelant_attend, lambda: phrase_de_panne(self)
         )
         # F-13 : la case « Vérité des actions » et la position « relance », comme ``RepriseSansFluxMixin``.
         verificateur = getattr(self, ATTRIBUT_VERITE, None)

@@ -46,6 +46,13 @@ ISSUE = "panne_technique"
 PARIS = ZoneInfo("Europe/Paris")
 
 
+def incident_modele_muet() -> dict:
+    """D3 (une seule voix) : l'incident d'un cerveau qui n'a rien rendu, deux fois (``aucune_reponse``). Seule cette panne s'écrit : un chiffre faux ou une phrase retenue n'en est jamais une.
+    Les champs sont à plat et repris dans ``payload`` (la forme des autres évènements du journal de l'appel). Jamais de valeur ni de numéro."""
+    champs = {"raison": "aucune_reponse", "brique": "modele", "decision": "phrase_de_repli", "heure": datetime.now(PARIS).isoformat()}
+    return {"type": TYPE_EVENEMENT, **champs, "payload": {**champs}}
+
+
 def _vide(valeur) -> bool:
     return valeur is None or (isinstance(valeur, str) and not valeur.strip())
 
