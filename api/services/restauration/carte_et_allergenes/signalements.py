@@ -87,14 +87,18 @@ _SIGNALE_UNE_ALLERGIE = re.compile(
 )
 _NIE_UNE_ALLERGIE = re.compile(r"(?<!\w)(?:pas|aucune?|sans|jamais)\s+(?:d['e]\s*|de\s+|d\s+)?(?:allergies?|allergiques?|intol[ée]rant(?:e|es|s)?|intol[ée]rances?)(?!\w)")
 
+_SEGMENT_NIE = re.compile(_NIE_UNE_ALLERGIE.pattern + r"[^,;.]*?(?=\bmais\b|\bsauf\b|\bpar contre\b|\ben revanche\b|\balors que\b|[,;.]|$)")
+
 
 def signalement_d_allergie(texte: str) -> list[str] | None:
     """1t.4 (une seule voix) : un client SIGNALE-t-il une allergie ? ``None`` : la phrase ne porte aucun mot de signalement (ou elle le nie : « pas d'allergie »,
     Gemma juge, le code ne souffle rien). Sinon les codes de ``codes_dits`` : liste vide quand aucun allergène n'est reconnu (« je suis allergique » seul compte)."""
     bas = (texte or "").casefold().replace("’", "'")
-    if _NIE_UNE_ALLERGIE.search(bas) or not _SIGNALE_UNE_ALLERGIE.search(bas):
+    # seul le segment nié est retiré (de la négation à la prochaine coupure) : « je ne suis pas allergique mais ma fille l'est aux noix » signale encore les noix
+    reste = _SEGMENT_NIE.sub(" ", bas)
+    if not _SIGNALE_UNE_ALLERGIE.search(reste):
         return None
-    return codes_dits(texte)[0]
+    return codes_dits(reste)[0]
 
 
 def code_dit(texte: str) -> str | None:

@@ -81,3 +81,12 @@ def test_c2_fin_d_appel_rien_n_attend_une_confirmation_du_greffier(monkeypatch):
     assert F.confirmation_en_attente(greffier, {}) is True  # témoin : le greffier attend bien sa confirmation
     assert F.confirmation_en_attente(fin, {}) is False
     assert F.delai_des_notes(fin) == F.DELAI_DES_NOTES_EN_COURS and F.delai_des_notes(greffier) == F.DELAI_DU_GREFFIER
+
+
+def test_c6_le_segment_nie_seul_est_retire():
+    from api.services.restauration.carte_et_allergenes.signalements import signalement_d_allergie as sig
+
+    assert sig("je ne suis pas allergique mais ma fille est allergique aux noix") == ["fruits_a_coque"]
+    assert sig("je ne suis pas allergique aux noix mais allergique au lait") == ["lait"]
+    assert sig("je ne suis pas allergique") is None
+    assert sig("pas d'allergie aux noix") is None
