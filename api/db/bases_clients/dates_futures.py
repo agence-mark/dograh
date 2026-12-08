@@ -207,12 +207,36 @@ def _mentions_de_dates(t: str, aujourd_hui: date) -> tuple[list[tuple[date, ...]
     return trouvees, contradiction
 
 
+def ce_qui_compte(texte: str) -> str:
+    """Lot E (E2) : le texte d'un jour ou d'une heure, sans ce que la personne a nié, ou corrigé (ConText, puis la réparation de la parole).
+    « pas 20h, 21h » → « 21h » ; « 20h non pardon 21h » → « 21h » ; « samedi, non pardon dimanche » → « dimanche » ; « pas ce samedi, l'autre » → « l'autre »
+    (rien de sûr) ; « pas avant 20h » garde « 20h » (faux ami). Une question garde son jour (« vous êtes ouverts samedi ? » : samedi). Une proposition ouverte par une correction remplace la précédente si elle était gardée."""
+    from api.services import contexte_de_la_parole as C
+
+    gardees: list[tuple[int, str]] = []
+    for i, (a, b) in enumerate(C.propositions(texte or "")):
+        p = (texte or "")[a:b]
+        ouverte = C.ouvre_par_une_correction(p)
+        if ouverte is not None:
+            if gardees and gardees[-1][0] == i - 1:
+                gardees.pop()
+            p = ouverte
+        corrige, reparation = C.apres_la_correction(p)
+        if corrige:
+            p = reparation
+        aplati = C._FAUX_AMIS.sub(" ", C._plat(p))
+        if not p.strip(" ,;.") or C._NEGATION.search(aplati):
+            continue
+        gardees.append((i, p.strip(" ,;.")))
+    return " , ".join(p for _, p in gardees)
+
+
 def resoudre_une_date(texte: str, maintenant: datetime) -> Resolution:
     """La date dite dans ``texte``, vue d'``maintenant`` (aware, déjà à l'heure du lieu). Voir l'en-tête du module."""
     if maintenant.tzinfo is None:
         raise ValueError("L'instant doit être aware.")
     aujourd_hui = maintenant.date()
-    t = normaliser(_en_chiffres(texte))
+    t = normaliser(_en_chiffres(ce_qui_compte(texte)))
     if not t:
         return Resolution(INTROUVABLE)
     trouvees, t = _mentions_relatives(t, aujourd_hui)
@@ -265,6 +289,21 @@ _HORODATAGE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def resoudre_l_heure(texte: str) -> HeureResolue:
+    """Lot E (E2) : l'heure de ce qui compte (``ce_qui_compte``) ; deux heures différentes reliées par « ou » (« 19h30 ou 20h ») : ``AMBIGU``."""
+    from api.services import contexte_de_la_parole as C
+
+    if _HORODATAGE.search(texte or ""):
+        return _l_heure_dite(texte)
+    utile = ce_qui_compte(texte)
+    branches = C.alternatives(utile)
+    if len(branches) > 1:
+        heures = sorted({h for b in branches for h in _l_heure_dite(b).candidats})
+        if len(heures) > 1:
+            return HeureResolue(AMBIGU, None, tuple(heures))
+    return _l_heure_dite(utile)
+
+
+def _l_heure_dite(texte: str) -> HeureResolue:
     """L'heure dite : « 19 h 30 », « sept heures et demie du soir », « midi », « 20 heures moins le quart ». ⛔ Zéro faux sûr : « sept heures » sans
     « du matin » ni « du soir » vaut sept ou dix-neuf heures, donc ``AMBIGU`` ; au-delà de douze, ou avec le moment dit, elle est sûre."""
     t = normaliser(_en_chiffres(texte))
