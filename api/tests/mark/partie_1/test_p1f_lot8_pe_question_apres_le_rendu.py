@@ -7,7 +7,6 @@ Avant : le client entend la question du modèle, puis le rendu (deux phrases, la
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 from api.services.actions_communes import conversation as CONV
 from api.services.actions_communes import parole as PAROLE
@@ -65,14 +64,6 @@ def test_une_question_qui_attend_ne_force_pas_la_question_avant_le_rendu_d_un_pa
     assert (decision.mode, decision.a_dire) == (PAROLE.A_DIRE_SEUL, f"C'est noté. {RENDU}"), decision
 
 
-def test_le_modele_qui_pose_encore_sa_question_apres_la_relance_le_rendu_part_seul():
-    """Au second passage le modèle pose encore une question : sa phrase n'est pas dite (la question avant le rendu), le rendu part seul, jamais un tour muet."""
-    fiche = _fiche_avec_la_question()
-    etat = PAROLE.etat_du_tour(fiche)
-    etat.fiches, etat.suffixe, etat.exiges = 1, RENDU, {}  # la fiche de ce tour est jouée, le fait accompli attend sa suite : la phrase du modèle est celle de son second passage
-    PAROLE.garder(fiche, etat)
-    verificateur = PF.VerificateurDeLaFiche(SimpleNamespace(_gathered_context=fiche))
-    premiere = verificateur.controler(f"C'est noté. {QUESTION_DU_MODELE}")
-    assert premiere is not None and premiere.consigne and premiere.a_dire is None, premiere  # relancé une fois, sans question
-    seconde = verificateur.controler_la_relance(f"C'est noté. {QUESTION_DU_MODELE}")
-    assert seconde is not None and seconde.a_dire == RENDU, seconde
+# Une seule voix (lot C) : supprimé, ``test_le_modele_qui_pose_encore_sa_question_apres_la_relance_le_rendu_part_seul``. Il jouait le cas d'une question du modèle posée AVANT le rendu
+# dit par le code (relance du tour sur ``dit_ce_que_le_code_dit``, puis le rendu seul). Le code ne dit plus ni le rendu ni la question : Gemma dit le rendu, plus aucun producteur
+# de ``CE_QUE_LE_CODE_DIT``, la branche du contrôle est retirée. Le cas qui reste, la phrase de Gemma avec la suite réglée, est tenu par le test ci-dessus.
