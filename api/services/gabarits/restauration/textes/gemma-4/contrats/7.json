@@ -337,6 +337,10 @@
          "type": "string",
          "description": "Ta phrase, une ou deux phrases courtes."
         },
+        "allergie": {
+         "type": "string",
+         "description": "Une allergie ou un régime dit par la personne, avec ses mots, au tour où elle le dit (« allergique aux noix », « sans gluten »). Jamais une demande sans rapport."
+        },
         "annuler_la_commande": {
          "type": "boolean",
          "description": "Vrai si elle ne veut plus de sa commande et ne demande rien d'autre. Tout recommencer avec d'autres articles : vider_le_panier."

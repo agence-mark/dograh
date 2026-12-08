@@ -263,6 +263,22 @@
     "description": "Vrai si elle hésite ou veut un conseil."
    },
    "ou": "case conseil de l'outil lire de la commande (moteur, conseil au client qui hésite, D2 du 30/11)"
+  },
+  {
+   "n": "V10-allergie",
+   "apres": "a_dire",
+   "quand": [
+    "a_dire",
+    "ajouter",
+    "mode_de_retrait",
+    "c_est_tout"
+   ],
+   "case": "allergie",
+   "schema": {
+    "type": "string",
+    "description": "Une allergie ou un régime dit par la personne, avec ses mots, au tour où elle le dit (« allergique aux noix », « sans gluten »). Jamais une demande sans rapport."
+   },
+   "ou": "case allergie de la fiche de la commande (une seule voix, V10, geste 1t.3 : le modèle écrit l'allergie dans la fiche au tour où elle est dite, plus de greffier)"
   }
  ],
  "cases_decrites": [
