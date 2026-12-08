@@ -147,7 +147,7 @@ def vue_de_l_appel(fiche: dict) -> VueDeLaCommande:
 
 
 CASE_ALLERGIE = "allergie"
-CASE_ALLERGIE_DECLAREE = {"type": "string", "description": "Une allergie ou un régime dit par la personne, avec ses mots, au tour où elle le dit (« allergique aux noix », « sans gluten »). Jamais une demande sans rapport."}
+CASE_ALLERGIE_DECLAREE = {"type": "string", "description": "Allergie ou régime dit par la personne, mot pour mot."}
 
 
 def schema_complet_de_la_fiche(version: str | None = None, gabarit_version: int | None = None) -> dict[str, Any]:

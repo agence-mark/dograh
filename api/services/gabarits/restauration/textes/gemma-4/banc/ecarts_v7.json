@@ -276,7 +276,7 @@
    "case": "allergie",
    "schema": {
     "type": "string",
-    "description": "Une allergie ou un régime dit par la personne, avec ses mots, au tour où elle le dit (« allergique aux noix », « sans gluten »). Jamais une demande sans rapport."
+    "description": "Allergie ou régime dit par la personne, mot pour mot."
    },
    "ou": "case allergie de la fiche de la commande (une seule voix, V10, geste 1t.3 : le modèle écrit l'allergie dans la fiche au tour où elle est dite, plus de greffier)"
   }

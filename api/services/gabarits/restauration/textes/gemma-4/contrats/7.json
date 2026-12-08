@@ -339,7 +339,7 @@
         },
         "allergie": {
          "type": "string",
-         "description": "Une allergie ou un régime dit par la personne, avec ses mots, au tour où elle le dit (« allergique aux noix », « sans gluten »). Jamais une demande sans rapport."
+         "description": "Allergie ou régime dit par la personne, mot pour mot."
         },
         "annuler_la_commande": {
          "type": "boolean",
