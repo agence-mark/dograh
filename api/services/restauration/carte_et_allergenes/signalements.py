@@ -306,6 +306,10 @@ def _lire(texte: str, est_un_plat: Callable[[str], bool] | None) -> tuple[bool, 
     return signale or bool(codes) or bool(hors), codes, list(dict.fromkeys(hors))
 
 
+# Lot R3 (D-16) : le pseudo-code d'un mot d'allergie hors des quatorze (« kiwi ») ; la ligne soufflée le dit « non précisée ».
+NON_PRECISEE = "non_precisee"
+
+
 def signalement_d_allergie(texte: str, est_un_plat: Callable[[str], bool] | None = None) -> list[str] | None:
     """1t.4 (une seule voix), réécrit au lot R3 (D-15, D-16) : ``None`` = aucun signalement (aucun mot de la famille, une famille faible sans allergène,
     une négation simple et seule) ; sinon les codes des quatorze, plus ``"non_precisee"`` quand un mot hors des quatorze est nommé (liste vide : « je suis
@@ -313,7 +317,7 @@ def signalement_d_allergie(texte: str, est_un_plat: Callable[[str], bool] | None
     signale, codes, hors = _lire(texte, est_un_plat)
     if not signale:
         return None
-    return codes + (["non_precisee"] if hors else [])
+    return codes + ([NON_PRECISEE] if hors else [])
 
 
 def mots_hors_des_quatorze(texte: str, est_un_plat: Callable[[str], bool] | None = None) -> list[str]:

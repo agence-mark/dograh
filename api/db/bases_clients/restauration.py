@@ -29,6 +29,7 @@ from api.db.bases_clients.restauration_client import (
     client_par_numero,
     disponibilites_capacite,
     ecrire_consigne_client,
+    plat_de_la_carte_en_memoire,
 )
 from api.db.bases_clients.restauration_commande import (
     changer_statut,
@@ -55,6 +56,7 @@ __all__ = [
     "disponibilites_capacite",
     "remises_applicables",
     "ecrire_consigne_client",
+    "plat_de_la_carte_en_memoire",
     "importer_carte",
     "poser_rupture",
     "purger",

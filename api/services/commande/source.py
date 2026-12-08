@@ -79,10 +79,15 @@ class Source(Protocol):
         """A1 (lot 19 bis) : TOUS les signalements que le texte nomme, et si une partie du texte n'est pas reconnue. """
 
     def signalement_d_allergie(self, texte: str) -> list[str] | None:
-        """Une seule voix (1t.4) : les signalements d'une allergie SIGNALÉE dans la phrase (liste vide : signalée sans rien de reconnu), ``None`` : aucun signalement."""
+        """Une seule voix (1t.4) : les signalements d'une allergie SIGNALÉE dans la phrase (liste vide : signalée sans rien de reconnu), ``None`` : aucun signalement.
+        Lot R3 : la liste peut porter le pseudo-code ``"non_precisee"`` (un mot nommé que la source ne connaît pas)."""
+
+    def mots_non_reconnus(self, texte: str) -> list[str]:
+        """Lot R3 (B) : les mots qui ont fait dire ``"non_precisee"`` ; le souffle se tait quand chacun est déjà dans la note (lu par ``getattr`` : facultatif)."""
 
     def ligne_du_signalement(self, dits: list[str]) -> str:
-        """Lot R (8b) : la ligne soufflée pour des signalements lus (``dits`` : leurs codes, vide = rien de reconnu) ; le mot du métier vit dans la source."""
+        """Lot R (8b) : la ligne soufflée pour des signalements lus (``dits`` : leurs codes, vide = rien de reconnu ; ``"non_precisee"`` : un mot inconnu) ;
+        le mot du métier vit dans la source."""
 
     async def chiffrer(self, mode: str, lignes: list[dict[str, Any]], zone_id: int | None, regles: dict[str, Any]) -> Resultat:
         """Le panier chiffré depuis le catalogue : ``OK`` (lignes, sous_total, frais, total) ou le refus fermé du premier défaut. ``regles["remplace"]`` (10B-c, second audit de Pierre, point 9) : la commande remplacée, dont les lignes déjà commandées ne repassent ni la rupture ni les conditions de vente."""

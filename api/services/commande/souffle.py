@@ -10,6 +10,7 @@ si elle l'a). La ligne ne se dit jamais telle quelle à la personne : c'est une 
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from loguru import logger
@@ -239,6 +240,18 @@ def _panier(fiche: dict[str, Any] | None) -> dict[str, Any]:
     return existant if isinstance(existant, dict) else fiche
 
 
+# Lot R3 : le pseudo-code d'un signalement nommé que la source ne connaît pas (le même mot que la source rend, jamais un mot du métier).
+NON_PRECISEE = "non_precisee"
+
+
+def _deja_dans_la_note(source: Any, phrase: str, notee: str) -> bool:
+    """Lot R3 (B) : chaque mot inconnu de la phrase (``source.mots_non_reconnus``, facultatif) est-il déjà écrit dans la note ? Sans ce geste : non."""
+    lire = getattr(source, "mots_non_reconnus", None)
+    mots = lire(phrase) if callable(lire) else []
+    note = notee.casefold()
+    return bool(mots) and all(re.search(rf"(?<!\w){re.escape(m.casefold())}(?!\w)", note) for m in mots)
+
+
 async def souffler(source: Any, regles: Any, phrase: str, fiche: dict[str, Any] | None, tour: int | None) -> str | None:
     """La ligne de supposition d'une phrase du client, ou ``None``. Ne note rien, ne lève jamais."""
     try:
@@ -270,12 +283,14 @@ async def souffler(source: Any, regles: Any, phrase: str, fiche: dict[str, Any] 
             # lot R (3) : le souffle ne se tait que si TOUS les codes lus sont déjà notés ; une deuxième allergie dite après la première est soufflée
             lire_la_note = getattr(source, "signalements_dits", None)
             notes = set(lire_la_note(notee)[0]) if callable(lire_la_note) else set()
-            allergie = [c for c in allergie if c not in notes]
-            if not allergie:
-                allergie = None
+            reste = [c for c in allergie if c not in notes and c != NON_PRECISEE]
+            # lot R3 (B) : « non précisée » reste, sauf si chaque mot inconnu de la phrase est déjà écrit dans la note (le même mot redit : rien de neuf)
+            if NON_PRECISEE in allergie and not _deja_dans_la_note(source, phrase, notee):
+                reste.append(NON_PRECISEE)
+            allergie = reste or None  # [] (signalée, rien de nommé) avec une note : la note le dit déjà
         if allergie is not None:
             ligne = getattr(source, "ligne_du_signalement", None)  # le mot du métier vient de la source, jamais d'ici
-            dite = ", ".join(c.replace("_", " ") for c in allergie) or "non précisée"
+            dite = ", ".join("non précisée" if c == NON_PRECISEE else c.replace("_", " ") for c in allergie) or "non précisée"
             morceaux.append(ligne(allergie) if callable(ligne) else f"signalement possible : {dite}, à vérifier et noter")
         return DEBUT + " ; ".join(morceaux) if morceaux else None
     except Exception as erreur:  # noqa: BLE001 -- le tour doit partir sans ligne

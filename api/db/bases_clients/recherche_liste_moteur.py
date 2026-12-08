@@ -141,6 +141,11 @@ def norme_de_recherche(texte: str) -> str:
     return _UNITE_EN_LETTRES.sub(lambda m: " " + _UNITE_COURTE[m.group(1).rstrip("s")], norme)
 
 
+def mots_de(texte: str) -> frozenset[str]:
+    """Lot R3 : les mots d'un texte, préparés comme ceux de l'index (sans le son : un tri rapide avant une recherche)."""
+    return frozenset(_jetons(norme_de_recherche(texte)))
+
+
 def preparer_forme(texte: str) -> Forme | None:
     jetons = _jetons(norme_de_recherche(texte))
     if not jetons:

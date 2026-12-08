@@ -174,6 +174,35 @@ async def index_de_la_carte(connexion: asyncpg.Connection, etablissement_id: int
     return GESTIONNAIRE.etat(cle)
 
 
+def plat_de_la_carte_en_memoire(
+    connexion: asyncpg.Connection, etablissement_id: int, *, reglages: Reglages | None = None
+) -> Callable[[str], bool] | None:
+    """Lot R3 (D-16) : « ce texte nomme-t-il un plat de la carte ? », SYNCHRONE et sans aucune requête : l'index de la carte préparé au décroché
+    (``index_de_la_carte``), cherché par le même moteur que ``chercher_dans_la_liste`` ; un plat = un résultat ``RETENU``. ``None`` si l'index n'est pas
+    en mémoire ou si un autre moteur est posé (essai) : l'appelant lit alors sans la carte, jamais une lecture neuve."""
+    if recherche_liste._moteur is not recherche_liste_moteur.moteur_par_defaut:
+        return None
+    base = getattr(connexion, "nom_base", "")  # une connexion hors de la couche d'accès (essai) n'a pas d'index en mémoire : lecture sans la carte
+    etat = GESTIONNAIRE.etat((base, "carte", etablissement_id)) if base else None
+    if etat is None:
+        return None
+    index, exclus, regles = etat.index, etat.exclus, reglages or Reglages()
+    vocabulaire = frozenset(m for e in index.entrees for m in e.noms)
+    vus: dict[str, bool] = {}
+
+    def est_un_plat(texte: str) -> bool:
+        if texte not in vus:
+            # tri d'abord (la recherche coûte ≈ 0,3 ms) : un nom de plat porte des mots de la carte, tous, ou au moins deux ; sinon ce n'est pas un plat
+            mots = recherche_liste_moteur.mots_de(texte)
+            commun = mots & vocabulaire
+            vus[texte] = bool(mots) and (commun == mots or len(commun) >= 2) and (
+                recherche_liste_moteur.chercher_dans_l_index(index, texte, regles, exclus=exclus)["statut"] == "RETENU"
+            )
+        return vus[texte]
+
+    return est_un_plat
+
+
 async def chercher_dans_la_liste(
     connexion: asyncpg.Connection, liste: str, texte: str, etablissement_id: int, *, reglages: Reglages | None = None
 ) -> Resultat:

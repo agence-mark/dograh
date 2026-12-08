@@ -11,7 +11,7 @@ fin de l'appel, avec le SMS de confirmation et ``commande.creee`` (``caisse/envo
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
@@ -86,10 +86,12 @@ from api.services.restauration.caisse.prises.prise import Prise, capacites_de
 from api.services.restauration.carte_et_allergenes.signalements import (
     LES_QUATORZE,
     LES_REGIMES,
+    NON_PRECISEE,
     code_dit,
     codes_dits,
     signalement_d_allergie,
     codes_nommes,
+    mots_hors_des_quatorze,
     regime_code,
     regime_dit,
     signalements_de,
@@ -477,13 +479,23 @@ class SourceClasseur:
         """A1 : tous les signalements que le texte nomme, et si une partie n'est pas reconnue (« à confirmer par l'équipe »)."""
         return codes_dits(texte)
 
+    def _est_un_plat(self) -> Callable[[str], bool] | None:
+        """Lot R3 (D-16) : le plat de la carte lu dans l'index déjà en mémoire (aucune requête), ``None`` sans lui."""
+        return restauration.plat_de_la_carte_en_memoire(self.c, self.lieu.etablissement_id, reglages=self.reglages_de_recherche)
+
     def signalement_d_allergie(self, texte: str) -> list[str] | None:
-        """1t.4 : les allergènes d'une allergie SIGNALÉE dans la phrase (liste vide : signalée sans allergène reconnu), ``None`` : aucun signalement."""
-        return signalement_d_allergie(texte)
+        """1t.4 et lot R3 (D-15, D-16) : les allergènes d'une allergie SIGNALÉE dans la phrase, plus ``non_precisee`` quand un mot hors des quatorze
+        (et hors des plats de la carte) est nommé ; liste vide : signalée sans rien de nommé ; ``None`` : aucun signalement."""
+        return signalement_d_allergie(texte, self._est_un_plat())
+
+    def mots_non_reconnus(self, texte: str) -> list[str]:
+        """Lot R3 (B) : les mots d'une allergie dite qui ne sont ni des quatorze ni un plat de la carte (« kiwi »), pour savoir s'ils sont déjà notés."""
+        return mots_hors_des_quatorze(texte, self._est_un_plat())
 
     def ligne_du_signalement(self, dits: list[str]) -> str:
-        """Lot R (8b) : la ligne soufflée pour une allergie lue (le mot « allergie » reste dans le module du métier)."""
-        return f"allergie possible : {', '.join(c.replace('_', ' ') for c in dits) or 'non précisée'}, à vérifier et noter"
+        """Lot R (8b) : la ligne soufflée pour une allergie lue (le mot « allergie » reste dans le module du métier) ; lot R3 : ``non_precisee`` se dit « non précisée »."""
+        dite = ", ".join("non précisée" if c == NON_PRECISEE else c.replace("_", " ") for c in dits)
+        return f"allergie possible : {dite or 'non précisée'}, à vérifier et noter"
 
     def codes_d_un_nom(self, nom: str) -> list[str]:
         """Lot 4 (C13) : les signalements que le NOM d'un ingrédient affirme (« thon » : poissons), pour chercher « du poisson »."""
