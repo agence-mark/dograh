@@ -48,9 +48,18 @@ def test_allergie(cas):
     lu = signalement_d_allergie(cas["phrase"])
     # D-13 pt 3 : ``attendu`` = le JUSTE ; ``permis`` = d'autres sorties acceptées sans être exigées (liste de codes, ou "rien") ; tout le reste est INTERDIT,
     # et ``interdit`` nomme les codes qui ne doivent jamais sortir (rouge s'ils sortent, même si une autre règle les aurait permis).
-    acceptes = [cas["attendu"], *cas.get("permis", [])]  # liste de codes, ou "rien" (aucun signalement : Gemma juge, le code ne souffle rien)
+    acceptes = [cas["attendu"], *cas.get("permis", [])]  # liste de codes, "rien" (aucun souffle : Gemma juge) ou "non_precisee" (souffle sans allergène)
     assert not set(lu or []) & set(cas.get("interdit", [])), f"code interdit sorti : {lu}"
-    assert any((not lu) if a == "rien" else bool(lu) and sorted(lu) == sorted(a) for a in acceptes), f"attendu {acceptes}, obtenu {lu}"
+    # Lot R2 (Evan, 08/12) : « rien » = AUCUN souffle (None) ; « non_precisee » = liste vide, qui SOUFFLE « allergie possible : non précisée » à Gemma.
+    # Les deux étaient confondus : un souffle d'allergie passait pour un silence.
+    def _vaut(a):
+        if a == "rien":
+            return lu is None
+        if a == "non_precisee":
+            return lu == []
+        return bool(lu) and sorted(lu) == sorted(a)
+
+    assert any(_vaut(a) for a in acceptes), f"attendu {acceptes}, obtenu {lu}"
 
 
 # --------------------------------------------------------------------------- jours et heures

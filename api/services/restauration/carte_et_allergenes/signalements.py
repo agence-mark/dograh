@@ -120,13 +120,15 @@ _SIGNALE_FORT = re.compile(r"(?<!\w)(?:" + _VOCABULAIRE_FORT + r")(?!\w)")
 # E4 : « plus » (« je ne suis plus allergique ») et « jamais été » s'ajoutent à la négation.
 _NIE_UNE_ALLERGIE = re.compile(
     r"(?<!\w)(?:pas|plus|aucune?|sans|jamais)\s+(?:(?:été|ete)\s+)?(?:d['e]\s*|de\s+|d\s+)?(?:allergies?|allergiques?|intol[ée]rant(?:e|es|s)?|intol[ée]rances?)(?!\w)"
+    # Lot R2 : « allergique à rien », « intolérant à aucun aliment » nient aussi.
+    r"|(?<!\w)(?:allergiques?|intol[ée]rant(?:e|es|s)?)\s+(?:[àa]|de)\s+(?:rien|aucune?)(?!\w)"
 )
 # Une proposition qui nie ce qu'elle nomme sans mot de signalement (« mais pas au lait », « ni aux noix », « au lait non plus »).
 # « sans » n'en est pas : la personne allergique nomme justement ce qu'elle veut sans (« vous avez quoi sans gluten ? je suis allergique »).
 _NIE_SIMPLEMENT = re.compile(r"(?<!\w)(?:pas|plus|jamais|ni|aucune?|non plus)(?!\w)")
 # Les coupures d'une phrase (ConText) ; celles de CONTRASTE rouvrent ce qu'une négation avait fermé (« pas au gluten MAIS au lait »).
 # Lot R2 : « à part » agit comme « sauf » (« pas d'allergie, à part le gluten »).
-_CONTRASTE = r"(?<!\w)(?:mais|par contre|en revanche|alors que|sauf|[àa] part)(?!\w)"
+_CONTRASTE = r"(?<!\w)(?:mais|par contre|en revanche|alors que|sauf|[àa] part(?!\s+(?:ça|ca|cela|ceci|ce|tout)(?!\w)))(?!\w)"
 # Lot R2 : « c'est mon fils qui l'est » ouvre une proposition même sans virgule (le renvoi à un proche).
 _RENVOI_COUPE = r"(?<!\w)c'est\s+(?:mon|ma|mes|son|sa|ses)\s+\w+\s+qui\s+(?:l'est|l'a|en\s+(?:a|souffre))(?!\w)"
 _COUPE_PROPOSITIONS = re.compile(r"([,;.!?])|(" + _CONTRASTE + r")|(" + _RENVOI_COUPE + r")")
@@ -137,9 +139,12 @@ _ROUVRE_PAR_UN_SI = re.compile(
     r"^\s*(?:(?:ah|enfin|bah|ben|euh|oh)\s+)*si(?!\w)(?!\s+(?:(?:vous|tu|on|je|il|elle|ils|elles|nous|ça|ca|cela|y)(?!\w)|j'|c'|l'))"
 )
 # Lot R2 : le renvoi à soi ou à un proche (« c'est mon fils qui l'est », « ma femme oui », « moi c'est le gluten ») : l'allergène nommé juste avant, dans une
-# proposition niée ou une question, compte.
+# proposition niée ou une question, compte. « mon fils aussi », « ma femme non plus » CONFIRMENT la négation : pas un renvoi.
+# « moi c'est ... » après une négation ne compte que s'il nomme un des quatorze (« pas d'allergie, moi c'est la margherita » : rien ; Evan, 08/12 : un mot
+# inconnu juste après « pas d'allergie » n'est pas soufflé, Gemma entend la phrase).
+_MOI_C_EST = re.compile(r"^\s*moi\s+c'est(?!\w)")
 _RENVOI = re.compile(
-    r"^\s*(?:c'est\s+(?:mon|ma|mes|son|sa|ses)\s+\w+\s+qui\s+(?:l'est|l'a|en\s+(?:a|souffre))|moi\s+c'est|(?:mon|ma|mes|son|sa|ses)\s+\w+(?:\s+\w+)?\s+(?:oui|l'est|aussi))(?!\w)"
+    r"^\s*(?:c'est\s+(?:mon|ma|mes|son|sa|ses)\s+\w+\s+qui\s+(?:l'est|l'a|en\s+(?:a|souffre))|moi\s+c'est|(?:mon|ma|mes|son|sa|ses)\s+\w+(?:\s+\w+)?\s+(?:oui|l'est))(?!\w)"
 )
 # Lot R2 : « pas sans allergie » est une double négation, pas une négation (« je ne suis pas sans allergie, j'ai le gluten »).
 _PAS_SANS = re.compile(r"(?<!\w)pas\s+sans\s+(?=allergi|intol[ée]ran)")
@@ -194,6 +199,8 @@ def signalement_d_allergie(texte: str) -> list[str] | None:
         porte = _SIGNALE_UNE_ALLERGIE.search(p)
         precedente, avant = avant, (p if porte else None)
         if precedente and _RENVOI.search(p):
+            if _MOI_C_EST.search(p) and _NIE_UNE_ALLERGIE.search(precedente) and not codes_dits(p)[0]:
+                continue
             retenues += [precedente, p]
             continue
         if _NIE_UNE_ALLERGIE.search(p):

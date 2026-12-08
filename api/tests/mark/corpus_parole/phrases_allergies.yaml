@@ -86,7 +86,7 @@
   phrase: pas de fromage je suis allergique
   source: relecture lot E (jeu d'essai) 1
   attendu: [lait]
-- {id: AL025, phrase: 'sans oignon, je supporte pas', source: 'relecture lot E (jeu d''essai) 1 (oignon n''est pas un des quatorze : à voir par Gemma)', attendu: rien}
+- {id: AL025, phrase: 'sans oignon, je supporte pas', source: 'relecture lot E (jeu d''essai) 1 (oignon n''est pas un des quatorze : à voir par Gemma)', attendu: rien, permis: [non_precisee], decision: 'Evan, 08/12 (lot R2) : goût probable ; alerte permise (E-D2 penche vers l''alerte)'}
 - id: AL026
   phrase: une allergie aux noix, non, aux noisettes
   source: relecture lot E (jeu d'essai) 1
@@ -365,7 +365,7 @@
   phrase: allergique au sésame, vous avez des pizzas sans ?
   source: cas tordu (allergie dans une question)
   attendu: [sesame]
-- {id: AL104, phrase: je suis allergique aux noix de coco, source: 'cas tordu (noix de coco : pas un fruit à coque au sens des quatorze)', attendu: rien}
+- {id: AL104, phrase: je suis allergique aux noix de coco, source: 'cas tordu (noix de coco : pas un fruit à coque au sens des quatorze)', attendu: non_precisee, decision: 'Evan, 08/12 (lot R2) : vraie allergie alimentaire hors des quatorze : alerte non précisée, à vérifier'}
 - id: AL105
   phrase: allergique à la noix de Saint-Jacques
   source: cas tordu (mollusque, pas fruit à coque)
@@ -412,4 +412,22 @@
   attendu: [poissons]
 - {id: AL116, phrase: 'pas d''oignon, j''aime pas', source: 'cas tordu (goût, pas allergie)', attendu: rien}
 - {id: AL117, phrase: sans champignons s'il vous plaît, source: 'cas tordu (retrait, pas allergie)', attendu: rien}
-- {id: AL118, phrase: je suis allergique au pollen, source: 'cas tordu (allergie hors des quatorze : Gemma juge, le code ne souffle rien de faux)', attendu: rien}
+- {id: AL118, phrase: je suis allergique au pollen, source: 'cas tordu (allergie hors des quatorze : Gemma juge, le code ne souffle rien de faux)', attendu: rien, permis: [non_precisee], decision: 'Evan, 08/12 (lot R2) : pas alimentaire ; alerte permise'}
+- {id: AL119, phrase: "pas d'allergie à part les noix", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: [fruits_a_coque]}
+- {id: AL120, phrase: "aucune allergie, ah si, le sésame", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: [sesame]}
+- {id: AL121, phrase: "je ne suis pas allergique au lait, c'est ma fille qui l'est", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: [lait]}
+- {id: AL122, phrase: "pas d'intolérance, sauf au soja", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: [soja]}
+- {id: AL123, phrase: "ma copine est coeliaque", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: [gluten]}
+- {id: AL124, phrase: "j'ai une réaction aux arachides", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: [arachides]}
+- {id: AL125, phrase: "je peux plus manger de poisson", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: [poissons]}
+- {id: AL126, phrase: "on n'est pas sans allergie ici, mon mari c'est les crustacés", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: [crustaces]}
+- {id: AL127, phrase: "pas d'allergie, moi c'est la margherita", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: rien}
+- {id: AL128, phrase: "pas d'allergie, si vous pouvez faire vite", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: rien}
+- {id: AL129, phrase: "pas d'allergie, ma femme non plus", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: rien}
+- {id: AL130, phrase: "aucune allergie, mon fils aussi", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: rien}
+- {id: AL131, phrase: "pas d'allergie à part ça c'est tout", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: rien}
+- {id: AL132, phrase: "pas d'allergie, mon fils oui", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: non_precisee}
+- {id: AL133, phrase: "pas d'allergie, à part le kiwi", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: non_precisee}
+- {id: AL134, phrase: "pas d'allergie, moi c'est le gluten", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: [gluten]}
+- {id: AL135, phrase: "pas d'allergie, moi c'est le kiwi", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: rien}
+- {id: AL136, phrase: "je suis allergique à rien du tout", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: rien}
