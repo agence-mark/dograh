@@ -107,7 +107,7 @@ def _cascade(retour, a_dire, etat, paroles, p, textes, objet_en_cours):
         return Decision(SECOND_PASSAGE, motif="sans_phrase")
     if chiffre_dans_la_phrase(phrase, etat.executees, paroles):
         return Decision(SECOND_PASSAGE, motif="chiffre")
-    if (retour.get(CLE_DU) or {}).get("manque") and not P.pose_une_question(phrase):
+    if (retour.get(CLE_DU) or {}).get("manque") and not P.pose_une_question(phrase) and not etat.relance_du_fait:  # lot D 2.13 : une seule relance du fait par tour (décision du 08/12)
         return Decision(SECOND_PASSAGE, motif=P.MANQUE)
     return Decision(A_DIRE_SEUL, a_dire=phrase, motif="fait")
 
