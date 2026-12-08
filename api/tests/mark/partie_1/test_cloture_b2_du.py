@@ -109,13 +109,15 @@ async def test_une_fiche_qui_change_quelque_chose_n_est_pas_rien(essai_de):
     assert not r.get(RIEN_CHANGE), r
 
 
-async def test_tf2_un_changement_d_une_commande_enregistree_se_dit_par_le_code(essai_de):
+async def test_tf2_un_changement_d_une_commande_enregistree_se_dit_par_le_modele(essai_de):
     e = await essai_de()
     await jusqu_a_l_enregistrement_de_la_proposition(e)
     r = await e.tour("en fait deux", changer_quantite=[{"ligne": 1, "quantite": 2}])
+    exiges = (e.fiche_de_l_appel.get(CLE_TEXTES_DU_CODE) or {}).get("chiffres_exiges") or {}
     d = PF.decider_apres_la_fiche(e.fiche_de_l_appel, r, {"a_dire": ANNONCE, "changer_quantite": [{"ligne": 1, "quantite": 2}]})
-    # C6 n° 6 (décision d'Evan 25/11 9 h 30) : le modèle dit le changement, le code dit le nouveau total juste après sa phrase
-    assert d.motif == T.FAIT_ACCOMPLI and d.a_dire.startswith(ANNONCE) and "vingt et un euros quatre-vingts" in d.a_dire, d
+    # une seule voix (R1, V5) : le modèle dit le changement et le nouveau total ; sa phrase sans le total exigé repasse une fois (le code ne dit plus de total), le total exigé est lu dans les textes de la fiche
+    assert d.mode == PAROLE.SECOND_PASSAGE and d.motif == T.FAIT_ACCOMPLI and not d.a_dire, d
+    assert exiges.get("montant") == "vingt et un euros quatre-vingts", exiges  # ce que la phrase du modèle doit porter
 
 
 async def test_dc4_annuler_une_commande_enregistree_en_deux_temps(essai_de):

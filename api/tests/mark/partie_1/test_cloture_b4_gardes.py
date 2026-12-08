@@ -134,16 +134,10 @@ async def test_dc10_le_numero_dicte_est_relu_et_attend_le_oui(essai_de):
     await _jusqu_au_numero(e)
     q = CONV.question_de(e.p) or {}
     # C6 n° 12 (décision d'Evan 25/11 9 h 30, ordre de « C6 révisée ») : la question réglée suit la phrase du modèle (``suffixe``)
-    dit = str((e.fiche_de_l_appel.get("textes_du_code_de_la_fiche") or {}).get("suffixe") or "")
-    assert q.get("type") == RQ.TYPE_DU_NUMERO_DICTE and not e.p.get("enregistree") and "quatre-vingt-dix-neuf" in dit and dit.count("Je note") == 1, (q, dit)
+    # une seule voix (V1, V5) : le code ne dit plus la relecture du numéro ; il exige du modèle les paires du numéro dicté et lui demande de les relire, puis de demander si c'est bon
+    textes = e.fiche_de_l_appel.get("textes_du_code_de_la_fiche") or {}
+    assert q.get("type") == RQ.TYPE_DU_NUMERO_DICTE and q.get("texte") == "" and not e.p.get("enregistree"), q
+    assert "suffixe" not in textes and "quatre-vingt-dix-neuf" in str(textes.get("chiffres_exiges", {}).get("telephone")), textes
+    assert "numero_dicte" in textes.get("a_faire", "") and "si c'est bon" in textes["a_faire"], textes
     await e.tour("oui", reponse={"question_id": q["id"], "sens": "accepte"})
-    assert e.p.get("enregistree"), e.retours[-1]
-
-
-async def test_dc10_eteint_le_numero_dicte_est_enregistre_sans_relecture(essai_de, monkeypatch):
-    from api.services.commande import porte
-
-    monkeypatch.setattr(porte, "question_du_numero_dicte", lambda ctx: None)
-    e = await essai_de(carte=casa_sans_dessert())  # décor, L4-7 (F13 fin, C3) : la fin sans dessert, la relecture suit
-    await _jusqu_au_numero(e)
     assert e.p.get("enregistree"), e.retours[-1]

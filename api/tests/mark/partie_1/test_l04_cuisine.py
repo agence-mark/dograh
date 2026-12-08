@@ -18,7 +18,7 @@ from api.services.actions_communes import conversation as CONV
 from api.services.commande import moteur
 from api.services.commande import phrases_du_manque as PM
 from api.services.commande import panier as P
-from api.services.commande.etat_pour_le_modele import ce_qui_manque_ensuite
+from api.services.commande.etat_pour_le_modele import CLE_CONNU, _consigne_a_demander, ce_qui_manque_ensuite
 from api.services.restauration.carte_et_allergenes import voir_un_article as VOIR
 
 API = Path(__file__).resolve().parents[3]
@@ -317,14 +317,14 @@ async def test_consigne_demandee_une_fois_en_livraison(essai_de):
     await e.tour("en livraison au 12 rue de la République à Senlis", mode_de_retrait="livraison", adresse="12 rue de la République", commune="Senlis")
     await _premier_article(e)
     q = await _jusqu_au_recapitulatif(e)
-    demandes = [r for r in e.retours if '"consigne_livreur": "a_demander"' in json.dumps(r, ensure_ascii=False)]
-    assert len(demandes) == 1 and _q(e).get("type") == "relecture", e.retours[-1]  # demandée avec le récapitulatif
+    # une seule voix (V6, R2) : le fait « consigne_livreur: a_demander » n'est plus rendu au modèle ; la consigne se lit dans l'état (K3, une seule condition) : demandée avec le récapitulatif
+    assert _consigne_a_demander(e.p, e.p.get(CLE_CONNU) or {}) and _q(e).get("type") == "relecture", e.retours[-1]
     r = await e.tour("aucune consigne, oui c'est bon, par carte, 0612345678, Léa", reponse={"question_id": q["id"], "sens": "accepte"},
                      consigne_livreur="aucune", moyen_de_paiement="carte_bancaire", telephone="0612345678", prenom="Léa")
     await _oui_au_numero_dicte(e)
     r = e.retours[-1]
     assert e.p.get("enregistree") and e.p.get("consigne_livreur") == "aucune", r  # « aucune » est une réponse
-    assert sum('"consigne_livreur": "a_demander"' in json.dumps(r, ensure_ascii=False) for r in e.retours) == 1  # une fois
+    assert not _consigne_a_demander(e.p, e.p.get(CLE_CONNU) or {})  # une fois : répondue, elle n'est plus demandée
     note = await e.monde.c.fetchval("SELECT note FROM mark.resto_commande ORDER BY cree_le DESC LIMIT 1")
     assert "aucune" not in (note or ""), note
     assert await e.monde.c.fetchval("SELECT consigne_livreur FROM mark.resto_commande ORDER BY cree_le DESC LIMIT 1") is None  # « aucune » n'est pas une consigne
@@ -345,9 +345,8 @@ async def test_consigne_n_est_pas_une_habitude(essai_de):
 
 
 async def test_rendu_dit_a_la_confirmation(essai_de):
-    """C6 n° 5 (décision d'Evan 25/11 9 h 30) : le rendu n'est plus collé à la confirmation par le moteur ; la porte le dit après la phrase du modèle (motif ``rendu_de_monnaie``)."""
+    """Une seule voix : le rendu n'est collé à la confirmation ni par le moteur ni par la porte ; il est un fait du retour (billet, monnaie), le modèle le dit."""
     from api.services.commande import porte
-    from api.services.mots_dits import montant_en_lettres
 
     e = await essai_de()
     await _a_emporter(e)
@@ -355,8 +354,9 @@ async def test_rendu_dit_a_la_confirmation(essai_de):
     r = await _jusqu_a_l_enregistrement(e, moyen="especes", rendu_sur=50, telephone="0612345678", prenom="Léa")
     monnaie = e.p["enregistree"]["monnaie"]
     assert r["statut"] == "ENREGISTREE" and monnaie > 0 and "on vous rend" not in _faits(r), r
-    suite = (e.fiche_de_l_appel.get(porte.CLE_TEXTES_DU_CODE) or {}).get("suffixe") or ""
-    assert f"Sur votre billet de {montant_en_lettres(5000)}" in suite and montant_en_lettres(monnaie) in suite, suite
+    rendu = next(x["faits"]["rendu"] for x in r["resultats"] if x["faits"].get("rendu"))
+    assert rendu == {"billet": 5000, "monnaie": monnaie}, rendu  # le rendu est un fait du retour, que le modèle dit
+    assert "suffixe" not in (e.fiche_de_l_appel.get(porte.CLE_TEXTES_DU_CODE) or {}), e.fiche_de_l_appel.get(porte.CLE_TEXTES_DU_CODE)  # le code ne dit plus « Sur votre billet de … »
 
 
 async def test_en_carte_un_seul_moyen(essai_de):
