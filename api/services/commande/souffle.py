@@ -259,7 +259,15 @@ async def souffler(source: Any, regles: Any, phrase: str, fiche: dict[str, Any] 
             morceaux.append(f"numéro {numero_en_lettres(numero)}" + (" (à confirmer)" if a_confirmer else ""))
         signaler = getattr(source, "signalement_d_allergie", None)
         allergie = signaler(phrase) if callable(signaler) else None
-        if allergie is not None and not str(panier.get("allergie") or (fiche or {}).get("allergie") or "").strip():
+        notee = str(panier.get("allergie") or (fiche or {}).get("allergie") or "").strip()
+        if allergie is not None and notee:
+            # lot R (3) : le souffle ne se tait que si TOUS les codes lus sont déjà notés ; une deuxième allergie dite après la première est soufflée
+            lire_la_note = getattr(source, "signalements_dits", None)
+            notes = set(lire_la_note(notee)[0]) if callable(lire_la_note) else set()
+            allergie = [c for c in allergie if c not in notes]
+            if not allergie:
+                allergie = None
+        if allergie is not None:
             dite = ", ".join(c.replace("_", " ") for c in allergie) or "non précisée"
             morceaux.append(f"allergie possible : {dite}, à vérifier et noter")
         return DEBUT + " ; ".join(morceaux) if morceaux else None

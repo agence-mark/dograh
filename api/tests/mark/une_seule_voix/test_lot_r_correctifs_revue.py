@@ -130,3 +130,42 @@ def test_r2_allergie_revue(phrase, attendu):
     from api.services.restauration.carte_et_allergenes.signalements import signalement_d_allergie
 
     assert signalement_d_allergie(phrase) == attendu, phrase
+
+
+# --------------------------------------------------------------------------- R3 : une deuxième allergie n'est pas tue par la première déjà notée
+
+
+class SourceAvecAllergies(FauxClient):
+    """Une source qui lit « noix » et « lait » dans une allergie dite, et dans ce qui est déjà noté."""
+
+    def signalement_d_allergie(self, phrase):
+        return [c for c, m in (("fruits_a_coque", "noix"), ("lait", "lait")) if m in phrase] if "allergi" in phrase else None
+
+    def signalements_dits(self, texte):
+        return [c for c, m in (("fruits_a_coque", "noix"), ("lait", "lait")) if m in texte], False
+
+
+@pytest.mark.parametrize(
+    "notee, attendu",
+    [
+        ("", True),
+        ("noix", True),  # le lait n'est pas noté : il est soufflé
+        ("noix, lait", False),
+        ("lait et noix", False),
+    ],
+)
+async def test_r3_deuxieme_allergie_soufflee(recherche_fausse, notee, attendu):  # noqa: F811
+    from api.services.commande.souffle import souffler
+
+    ligne = await souffler(SourceAvecAllergies(), None, "je suis allergique aux noix et au lait", {"allergie": notee}, 1)
+    assert bool(ligne and "allergie possible" in ligne) is attendu, (notee, ligne)
+
+
+async def test_r3_allergie_seule_sans_code_reste_tue_si_une_est_notee(recherche_fausse):  # noqa: F811
+    from api.services.commande.souffle import souffler
+
+    class Seule(SourceAvecAllergies):
+        def signalement_d_allergie(self, phrase):
+            return []
+
+    assert not await souffler(Seule(), None, "je suis allergique", {"allergie": "noix"}, 1)
