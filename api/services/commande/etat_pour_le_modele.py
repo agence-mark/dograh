@@ -91,9 +91,14 @@ class SourceQuiRetient:
     async def chiffrer(self, mode: str, lignes: list[dict[str, Any]], zone_id: int | None, regles: dict[str, Any]) -> Any:
         r = await self._source.chiffrer(mode, lignes, zone_id, regles)
         try:
-            sous_total = (getattr(r, "faits", None) or {}).get("sous_total")
+            faits = getattr(r, "faits", None) or {}
+            sous_total = faits.get("sous_total")
             if isinstance(sous_total, int):
                 self.chiffrage = {"cle": cle_du_chiffrage(mode, lignes, zone_id), "sous_total": sous_total}
+                if isinstance(faits.get("total"), int) and not isinstance(faits.get("total"), bool):
+                    self.chiffrage["total"] = faits["total"]
+                if faits.get("frais_inconnus"):
+                    self.chiffrage["frais_inconnus"] = True
         except Exception:  # noqa: BLE001
             pass
         return r
@@ -352,6 +357,25 @@ def _objet_de_la_question(q: dict[str, Any]) -> str | None:
     return str(objet) if objet else None
 
 
+def _annonce_de_l_enregistree(enregistree: dict[str, Any], numero: Any, *, mode_du_panier: Any, modes_a_adresse: Any) -> list[str]:
+    """Ce que Gemma dit après l'enregistrement (une seule voix) : l'heure et le délai annoncés, ce qui manque ensuite (rien), le numéro de commande, le rendu de monnaie.
+    Les valeurs sont celles que l'enregistrement a posées dans ``enregistree`` ; une valeur absente n'écrit aucune ligne."""
+    lignes: list[str] = []
+    quand, delai = enregistree.get("quand_dit"), enregistree.get("delai_minutes")
+    if quand:
+        mode = enregistree.get("mode") or mode_du_panier
+        a_adresse = mode in (modes_a_adresse or ["livraison"])
+        environ = f", environ {delai} minutes (une estimation, jamais une promesse)" if isinstance(delai, int) and delai > 0 else ""
+        lignes.append(f"- {'Livraison' if a_adresse else 'Retrait'} annoncé{'e' if a_adresse else ''} : {quand}{environ}.")
+    lignes.append(
+        f"- Ce qui manque ensuite : rien ; tu lui dis que c'est enregistré, son numéro de commande ({numero}) et l'heure, puis tu lui demandes si elle a besoin d'autre chose."
+    )
+    rendu = enregistree.get("rendu")
+    if isinstance(rendu, dict) and isinstance(rendu.get("monnaie"), int) and rendu["monnaie"] > 0:
+        lignes.append(f"- Rendu de monnaie : {montant_en_lettres(rendu['monnaie'])} (sur un billet de {montant_en_lettres(int(rendu['billet']))})." if isinstance(rendu.get("billet"), int) else f"- Rendu de monnaie : {montant_en_lettres(rendu['monnaie'])}.")
+    return lignes
+
+
 def _question(q: dict[str, Any]) -> str:
     if q.get("type") == "proposition" and q.get("article_propose") and q.get("ecart_par_article"):
         # Q-N19 : la taille au-dessus : un écart PAR ARTICLE (la quantité dans le fait), jamais le prix de l'article ; à dire seulement si la personne le demande
@@ -439,29 +463,42 @@ def _moyen_pose(p: dict[str, Any]) -> str | None:
     return LIBELLES_POUR_LE_MODELE.get(moyen, moyen) if moyen else None
 
 
-# C6 (décision d'Evan 25/11 9 h 30) : le total est toujours un fait donné au modèle ; c'est le code qui le dit (motif réglable), jamais le modèle.
-LIGNE_DU_TOTAL = "- Total de la commande : {total}. C'est un fait pour toi : le code le dit lui-même après ta phrase, avec la question ; tu ne le dis pas et tu ne poses pas cette question."
+# Une seule voix (V1, V3) : le total est un fait de l'état, dès que le panier a une ligne ; c'est Gemma qui le dit, à la relecture.
+LIGNE_DU_TOTAL = "- Total de la commande : {total}. Tu le dis à la relecture, avant de demander si c'est bon."
+LIGNE_DU_TOTAL_SANS_FRAIS = "- Total de la commande : {total}, hors frais de livraison, qui lui seront confirmés. Tu le dis ainsi à la relecture."
 
 
-def _total_de_la_commande(p: dict[str, Any]) -> int | None:
-    """Le total connu de la commande, en centimes : celui de la relecture posée, sinon celui de la commande enregistrée ; ``None`` sans l'un ni l'autre ou quand elle est annulée."""
+def _total_de_la_commande(p: dict[str, Any]) -> tuple[int, bool] | None:
+    """Le total connu de la commande, en centimes, et si les frais de livraison sont inconnus : celui de la commande enregistrée, de la relecture posée, sinon
+    le chiffrage courant du panier (tant qu'il vaut encore pour ses lignes) ; ``None`` sans total ou quand elle est annulée."""
     if p.get("annulee"):
         return None
     for source in (p.get("enregistree"), p.get("relecture")):
         total = source.get("total") if isinstance(source, dict) else None
         if isinstance(total, int) and not isinstance(total, bool):
-            return total
-    return None
+            return total, bool(source.get("frais_inconnus"))
+    if not p.get("lignes"):
+        return None
+    chiffrage = (p.get(CLE_CONNU) or {}).get("chiffrage") or {}
+    pretes = P.pour_le_chiffrage(p)
+    if not pretes or chiffrage.get("cle") != cle_du_chiffrage(p.get("mode"), pretes, (p.get("zone") or {}).get("id")):
+        return None  # un chiffrage d'un autre panier : jamais un total qui n'est plus le bon
+    total = chiffrage.get("total", chiffrage.get("sous_total"))
+    return (total, bool(chiffrage.get("frais_inconnus"))) if isinstance(total, int) and not isinstance(total, bool) else None
 
 
 def _lignes_et_total(p: dict[str, Any]) -> list[str]:
-    """Les lignes de la commande, puis son total quand il est connu (C6 : toujours un fait donné au modèle)."""
+    """Les lignes de la commande, puis son total quand il est connu (un fait donné au modèle, qui le dit)."""
     if p.get("lignes"):
         sortie = ["- Lignes : " + " ; ".join(f"ligne {l['n']} : {P.pieces(l)} × {_libelle_de_la_ligne(l)}" for l in p["lignes"]) + "."]
     else:
         sortie = ["- Lignes : aucune."]
-    total = _total_de_la_commande(p)
-    return sortie + ([LIGNE_DU_TOTAL.format(total=montant_en_lettres(total))] if total is not None else [])
+    connu = _total_de_la_commande(p)
+    if connu is None:
+        return sortie
+    total, frais_inconnus = connu
+    ligne = (LIGNE_DU_TOTAL_SANS_FRAIS if frais_inconnus else LIGNE_DU_TOTAL).format(total=montant_en_lettres(total))
+    return sortie + [ligne + (" (déjà accepté par elle)" if ETAPE.accord(p) else "")]
 
 
 def texte(fiche: dict | None, appel: dict | None = None) -> str | None:
@@ -483,6 +520,7 @@ def texte(fiche: dict | None, appel: dict | None = None) -> str | None:
                 f"- Commande de cet appel enregistrée (numéro {numero}) : la changer passe par changer_quantite ou les cases du mode de retrait, de "
                 "l'adresse et de l'heure ; l'annuler, par annuler_une_commande_enregistree."
             )
+            lignes_de_l_etat.extend(_annonce_de_l_enregistree(enregistree, numero, mode_du_panier=p.get("mode"), modes_a_adresse=connu.get("modes_a_adresse")))
         if p.get("annulee"):
             lignes_de_l_etat.append("- Commande de cet appel annulée : rien n'est enregistré.")
         mode = p.get("mode")
