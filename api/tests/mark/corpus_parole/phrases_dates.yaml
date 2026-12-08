@@ -26,7 +26,7 @@
 - {id: DA023, phrase: 'samedi ou dimanche je sais pas', source: 'cas tordu (deux jours en balance)', attendu: {jour: "ambigu|rien", heure: rien}}
 - {id: DA024, phrase: 'pas samedi mais dimanche', source: 'cas tordu (négation du jour)', attendu: {jour: "2026-12-13", heure: rien}}
 - {id: DA025, phrase: 'pas samedi', source: 'cas tordu (jour refusé : jamais lu comme choisi)', attendu: {jour: "ambigu|rien", heure: rien}}
-- {id: DA026, phrase: 'est-ce que vous êtes ouverts samedi à 20h', source: 'cas tordu (question, pas un choix)', attendu: {jour: "ambigu|rien", heure: "ambigu|rien"}}
+- {id: DA026, phrase: 'est-ce que vous êtes ouverts samedi à 20h', source: 'cas tordu (question : le jour et l''heure restent dits, ni plat ni ville)', attendu: {jour: "2026-12-12", heure: "20:00"}, decision: 'E-D5 (lot R2) : une question garde son jour et son heure ; le corpus avait tort de les taire'}
 - {id: DA027, phrase: 'lundi', source: 'scénario banc B', attendu: {jour: "2026-12-14", heure: rien}}
 - {id: DA028, phrase: 'mardi', source: 'cas tordu (aujourd''hui ou mardi prochain)', attendu: {jour: "ambigu|rien", heure: rien}}
 - {id: DA029, phrase: 'ce soir à 20h', source: 'décision du coordinateur 08/12', attendu: {jour: "2026-12-08", heure: "20:00"}}

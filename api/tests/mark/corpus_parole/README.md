@@ -19,6 +19,12 @@ attendu pour faire passer ; on le change seulement si la règle elle-même est t
 
 `test_corpus_parole.py` lit les cinq fichiers : une phrase = un cas, identifiant lisible (`AL007|pas d'allergie, à part le gluten`).
 
+## Juste, permis, interdit (D-13 point 3, lot R2)
+
+Chaque phrase dit ce qui est **juste** (`attendu`), **permis** (accepté sans être exigé : `permis:` pour les allergies, `ou_rien: true` pour les plats et
+lieux = se taire, `a|b` pour les dates) et **interdit** (tout le reste ; `interdit:` nomme des codes d'allergie qui ne doivent jamais sortir, `refuses:` des
+plats). Une phrase dont l'attendu a changé porte `decision:` (E-D2, E-D5, D-12, D-13) : jamais un attendu changé pour faire passer un code.
+
 ## Ajouter une phrase
 
 Toute phrase d'un vrai appel **mal lue** entre ici, le jour même, avant la correction. Une entrée de plus dans le bon fichier :

@@ -46,11 +46,11 @@ def test_allergie(cas):
     from api.services.restauration.carte_et_allergenes.signalements import signalement_d_allergie
 
     lu = signalement_d_allergie(cas["phrase"])
-    attendu = cas["attendu"]  # liste de codes, ou "rien" (aucun signalement : Gemma juge, le code ne souffle rien)
-    if attendu == "rien":
-        assert not lu, f"attendu rien, obtenu {lu}"  # ``None`` ou liste vide : aucun signalement
-    else:
-        assert lu and sorted(lu) == sorted(attendu), f"attendu {attendu}, obtenu {lu}"
+    # D-13 pt 3 : ``attendu`` = le JUSTE ; ``permis`` = d'autres sorties acceptées sans être exigées (liste de codes, ou "rien") ; tout le reste est INTERDIT,
+    # et ``interdit`` nomme les codes qui ne doivent jamais sortir (rouge s'ils sortent, même si une autre règle les aurait permis).
+    acceptes = [cas["attendu"], *cas.get("permis", [])]  # liste de codes, ou "rien" (aucun signalement : Gemma juge, le code ne souffle rien)
+    assert not set(lu or []) & set(cas.get("interdit", [])), f"code interdit sorti : {lu}"
+    assert any((not lu) if a == "rien" else bool(lu) and sorted(lu) == sorted(a) for a in acceptes), f"attendu {acceptes}, obtenu {lu}"
 
 
 # --------------------------------------------------------------------------- jours et heures
@@ -104,6 +104,12 @@ def carte_fixe(monkeypatch):
             from api.services.restauration.carte_et_allergenes.signalements import signalement_d_allergie
 
             return signalement_d_allergie(phrase)
+
+        def ligne_du_signalement(self, dits):
+            # la vraie source du métier fournit le texte (lot R, 8b) ; la carte fixe l'imite pour que la ligne soufflée soit celle de la production
+            from api.services.restauration.source_commande import SourceClasseur
+
+            return SourceClasseur.ligne_du_signalement(None, dits)
 
     return Source()
 

@@ -236,8 +236,8 @@
   phrase: intolérance lactose sévère
   source: relecture lot E (jeu d'essai) 2
   attendu: [lait]
-- {id: AL064, phrase: je suis allergique au gluten finalement non, source: 'relecture lot E (jeu d''essai) 2 (l''allergie est retirée : si le client retire, rien à signaler ; mais l''alerte est préférable)', attendu: rien}
-- {id: AL065, phrase: 'je suis allergique au gluten, non je rigole', source: relecture lot E (jeu d'essai) 2 (retirée), attendu: rien}
+- {id: AL064, phrase: je suis allergique au gluten finalement non, source: 'relecture lot E (jeu d''essai) 2 (l''allergie est retirée : si le client retire, rien à signaler ; mais l''alerte est préférable)', attendu: rien, permis: [[gluten]], decision: 'D-13 pt 2 et 3 (lot R2) : « allergie possible, à vérifier » est PERMIS (on penche vers l''alerte) ; affirmer une allergie sûre reste interdit'}
+- {id: AL065, phrase: 'je suis allergique au gluten, non je rigole', source: relecture lot E (jeu d'essai) 2 (retirée), attendu: rien, permis: [[gluten]], decision: 'D-13 pt 2 et 3 (lot R2) : « allergie possible, à vérifier » est PERMIS (on penche vers l''alerte) ; affirmer une allergie sûre reste interdit'}
 - id: AL066
   phrase: je supporte pas le lait
   source: relecture lot E (jeu d'essai) 2
@@ -279,6 +279,8 @@
   phrase: je suis allergique au gluten et je ne veux pas de lait non plus
   source: relecture lot E (jeu d'essai) 2 (le lait est un refus de goût, l'allergie est au gluten ; lait toléré en plus)
   attendu: [gluten]
+  permis: [[gluten, lait]]
+  decision: 'D-13 pt 2 et 3 (lot R2) : lait en plus est PERMIS (une fausse alerte coûte une question, une allergie tue est dangereux) ; juste = gluten seul'
 - id: AL077
   phrase: allergique aux noix, pas aux amandes
   source: relecture lot E (jeu d'essai) 2
