@@ -116,7 +116,7 @@ CAS_ALLERGIE = [
 ("je suis allergique au gluten mais pas au lait",["gluten"]),
 ("je suis allergique au gluten, au lait aussi",["gluten","lait"]),
 ("le gluten, j'y suis allergique",["gluten"]),
-("pas d'allergie, une regina avec du fromage",None),
+("pas d'allergie, une regina avec du fromage",["lait"]),  # lot R3, D-15 : « fromage » est hors du complément nié, la famille est dite (fausse alerte acceptée)
 ("pas d'allergie, je suis juste intolérant au lactose",["lait"]),
 ("je crois que je suis allergique au gluten",["gluten"]),
 ("mon fils est allergique à l'arachide",["arachides"]),
@@ -131,7 +131,7 @@ CAS_ALLERGIE = [
 ("je suis allergique aux noix",["fruits_a_coque"]),
 ("je suis allergique",[]),
 ("pas allergique au gluten, ni au lait",None),
-("allergique au gluten et aux noix de coco",["gluten"]),
+("allergique au gluten et aux noix de coco",["gluten","non_precisee"]),  # lot R3, D-16 : « coco » est hors des quatorze, il donne « non précisée »
 ("je suis allergique au gluten et au lait",["gluten","lait"]),
 ]
 

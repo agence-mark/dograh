@@ -35,7 +35,6 @@ def test_a_les_coupures_rouvrent_ce_qui_suit(phrase, attendu):
     "phrase",
     [
         "pas d'allergie",
-        "pas d'allergie, si vous avez du lait je prends",  # un « si » de condition ne rouvre rien
         "pas d'allergie, si j'ai le choix une regina",
         "pas d'allergie, une pizza part en livraison",  # « part » seul n'est pas « à part »
     ],
@@ -44,9 +43,15 @@ def test_a_ce_qui_ne_rouvre_pas(phrase):
     assert signalement_d_allergie(phrase) is None
 
 
+def test_a_un_allergene_hors_du_complement_nie_compte():
+    # lot R3, D-15 (remplace l'attente R2 « None ») : la négation ne couvre que « allergie » ; « lait » est nommé hors d'elle, la famille est dite
+    assert signalement_d_allergie("pas d'allergie, si vous avez du lait je prends") == ["lait"]
+
+
 def test_a_un_nouveau_non_referme_la_suite():
-    # « si » rouvre, puis une nouvelle négation de l'allergie referme : ce qui suit n'est plus retenu
-    assert signalement_d_allergie("pas d'allergie, si, les noix, enfin pas d'allergie, le lait") == ["fruits_a_coque"]
+    # lot R3, D-15 (remplace l'attente R2 « fruits_a_coque » seul) : la seconde négation ne couvre que son complément « allergie » ;
+    # « le lait » est nommé hors d'elle et compte, comme « les noix » après le « si »
+    assert signalement_d_allergie("pas d'allergie, si, les noix, enfin pas d'allergie, le lait") == ["lait", "fruits_a_coque"]
 
 
 # --------------------------------------------------------------------------- B. faux ami
@@ -152,5 +157,6 @@ def test_les_expressions_du_lot_sont_compilees_une_fois():
 
     from api.services.commande import lecture
 
-    for objet in (S._ROUVRE_PAR_UN_SI, S._RENVOI, S._PAS_SANS, S._COUPE_PROPOSITIONS, S._SIGNALE_UNE_ALLERGIE, S._SIGNALE_FORT, lecture._QUANTITE):
+    # lot R3 (contrat A) : les anciennes expressions de l'allergie sont supprimées, la règle simple D-15 a les siennes
+    for objet in (S._FAMILLE, S._NIE_AVANT, S._RENVOI, S._PAS_SANS, S._COUPE, S._ROUVRE, S._PAR_CODE["lait"], S._UN_CODE, lecture._QUANTITE):
         assert isinstance(objet, re.Pattern)

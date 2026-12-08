@@ -429,5 +429,5 @@
 - {id: AL132, phrase: "pas d'allergie, mon fils oui", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: non_precisee}
 - {id: AL133, phrase: "pas d'allergie, à part le kiwi", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: non_precisee}
 - {id: AL134, phrase: "pas d'allergie, moi c'est le gluten", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: [gluten]}
-- {id: AL135, phrase: "pas d'allergie, moi c'est le kiwi", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: rien}
+- {id: AL135, phrase: "pas d'allergie, moi c'est le kiwi", source: "au fil de l'eau, lot R2 (08/12) ; attendu changé au lot R3 par D-16 (hors des 14 après une négation : non précisée)", attendu: non_precisee}
 - {id: AL136, phrase: "je suis allergique à rien du tout", source: "au fil de l'eau, lot R2 (08/12) : vérification du mécanisme hors corpus", attendu: rien}

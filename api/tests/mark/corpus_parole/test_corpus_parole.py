@@ -40,12 +40,40 @@ def test_identifiants_uniques_et_sources_notees():
     assert all(str(c.get("phrase") or "").strip() for c in tous)
 
 
+# Lot R3 (A) : la carte de test, sur le VRAI moteur de la liste fermée ; ``_est_un_plat`` est ce que la vraie source fournit (carte en mémoire, synchrone).
+CARTE_DE_TEST = ("Regina", "Reine", "Calzone", "Margherita", "4 Fromages", "4 Saisons", "Tonno", "Napoli", "Coca", "Orangina", "Tiramisu", "3 Fromages")
+
+
+def _index():
+    from api.db.bases_clients import recherche_liste_moteur
+    from api.db.bases_clients.recherche_liste import Element
+
+    boissons = ("Coca", "Orangina")
+    elements = [
+        Element(n.lower(), n, categorie="boissons" if n in boissons else ("desserts" if n == "Tiramisu" else "pizzas")) for n in CARTE_DE_TEST
+    ]
+    return recherche_liste_moteur, recherche_liste_moteur.index_de(elements)
+
+
+_MOTEUR, _INDEX = _index()
+
+
+def _cherche(texte: str) -> dict:
+    from api.db.bases_clients.recherche_liste_moteur import Reglages
+
+    return _MOTEUR.chercher_dans_l_index(_INDEX, texte, Reglages())
+
+
+def _est_un_plat(texte: str) -> bool:
+    return _cherche(texte)["statut"] == "RETENU"
+
+
 # --------------------------------------------------------------------------- allergies
 @pytest.mark.parametrize("cas", _params("phrases_allergies.yaml"))
 def test_allergie(cas):
     from api.services.restauration.carte_et_allergenes.signalements import signalement_d_allergie
 
-    lu = signalement_d_allergie(cas["phrase"])
+    lu = signalement_d_allergie(cas["phrase"], est_un_plat=_est_un_plat)
     # D-13 pt 3 : ``attendu`` = le JUSTE ; ``permis`` = d'autres sorties acceptées sans être exigées (liste de codes, ou "rien") ; tout le reste est INTERDIT,
     # et ``interdit`` nomme les codes qui ne doivent jamais sortir (rouge s'ils sortent, même si une autre règle les aurait permis).
     acceptes = [cas["attendu"], *cas.get("permis", [])]  # liste de codes, "rien" (aucun souffle : Gemma juge) ou "non_precisee" (souffle sans allergène)
@@ -56,8 +84,9 @@ def test_allergie(cas):
         if a == "rien":
             return lu is None
         if a == "non_precisee":
-            return lu == []
-        return bool(lu) and sorted(lu) == sorted(a)
+            # Lot R3 (D-16) : rien des quatorze, signalé ; liste vide (« je suis allergique ») ou le seul pseudo-code (« allergique au kiwi »)
+            return lu in ([], ["non_precisee"])
+        return bool(lu) and sorted(lu) == sorted(a)  # « gluten et kiwi » s'écrit [gluten, non_precisee]
 
     assert any(_vaut(a) for a in acceptes), f"attendu {acceptes}, obtenu {lu}"
 
