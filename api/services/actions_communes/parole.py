@@ -148,17 +148,33 @@ def etat_du_tour(fiche_de_l_appel: Any) -> EtatDuTour:
     return EtatDuTour(tour=tour)
 
 
+# Une seule voix (B2, geste 1.6) : Gemma dit tout, le code lui donne les valeurs dans l'état ou le retour d'une lecture ; elles passent la barrière des chiffres jusqu'à la fin du tour.
+# Le total, le sous-total, le prix des lignes, les frais, le rendu, l'heure, le délai, le numéro court et le numéro (affiché ou dicté) sont admis ; toute autre valeur est retenue.
+CLES_DES_VALEURS_ADMISES = ("prix", "total", "sous_total", "frais", "rendu_monnaie", "numero_court", "numero_affiche", "numero_dicte", "numero_de_commande")
+CLES_DU_PRIX_D_UNE_LIGNE = ("prix_unitaire", "prix", "total_ligne", "montant")
+
+
+def _valeurs_a_admettre(faits: Any) -> list[dict[str, Any]]:
+    if not isinstance(faits, dict):
+        return []
+    admises = [{k: faits[k]} for k in CLES_DES_VALEURS_ADMISES if faits.get(k) not in (None, "", False)]
+    lignes = faits.get("lignes")
+    if isinstance(lignes, list):
+        admises += [{k: l[k]} for l in lignes if isinstance(l, dict) for k in CLES_DU_PRIX_D_UNE_LIGNE if l.get(k) not in (None, "", False)]
+    return admises
+
+
 def admettre_les_valeurs(fiche_de_l_appel: Any, faits: Any) -> None:
-    """C6 n° 11 (décision d'Evan 25/11 9 h 30, § 8 bis : les prix D33 passent au modèle, vérifiés par la barrière) : les valeurs que le code donne au modèle hors d'une fiche (le prix
-    d'une lecture, PRX5) passent la barrière des chiffres jusqu'à la fin du tour, dans sa réponse à la lecture comme dans la phrase de sa fiche ; une autre valeur est retenue.
-    Seul le prix (``faits["prix"]``) est admis : jamais le total ni le sous-total d'une lecture du panier, que la phrase réglée du code dit (brief C6 § 7, reprise R2)."""
+    """C6 n° 11 puis « une seule voix » (B2) : les valeurs que le code donne au modèle hors d'une fiche passent la barrière des chiffres jusqu'à la fin du tour, dans sa réponse comme dans
+    la phrase de sa fiche : le prix d'une lecture (PRX5), le total, le sous-total, le prix des lignes, les frais, le rendu, le numéro court, le numéro affiché ou dicté, le délai et l'heure
+    dite. Une autre valeur est retenue (le modèle ne dit que ce que l'état ou le retour porte)."""
     from api.services.actions_communes.du import le_delai_annonce
 
-    prix = faits.get("prix") if isinstance(faits, dict) else None
-    delai = le_delai_annonce(faits)  # clôture du lot 4 : le délai et l'heure qu'une lecture ou un outil de l'accueil rend passent aussi (jamais d'autre valeur)
-    if isinstance(fiche_de_l_appel, dict) and (prix or delai):
+    delai = le_delai_annonce(faits)  # clôture du lot 4 : le délai et l'heure qu'une lecture ou un outil de l'accueil rend passent aussi
+    admises = [*_valeurs_a_admettre(faits), *([delai] if delai else [])]
+    if isinstance(fiche_de_l_appel, dict) and admises:
         etat = etat_du_tour(fiche_de_l_appel)
-        etat.faits_du_refus.extend(x for x in ({"prix": prix} if prix else None, delai) if x)
+        etat.faits_du_refus.extend(admises)
         garder(fiche_de_l_appel, etat)
 
 
