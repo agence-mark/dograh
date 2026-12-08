@@ -59,9 +59,79 @@ async def test_u14_sans_plat_connu_aucune_ligne(monkeypatch, faire_monde):
     assert not await _souffle(partie, "bonsoir, vous êtes ouverts ce soir ?")
 
 
-def test_u14_la_requete_qui_suit_un_outil_ne_recoit_aucune_ligne():
-    source = (SERVICES / "pipecat" / "avant_la_requete.py").read_text(encoding="utf-8")
-    assert "souffle" in source and "derniere_parole_de_la_personne" in source, "le souffle n'est pas branché avant la requête (1b.2)"
+def _requete(derniers_messages, outils=None):
+    """Une requête vue par ``_souffler_avant_la_requete`` : un moteur, son cerveau, la trame et un journal qui garde ce qu'on y écrit."""
+    from types import SimpleNamespace
+
+    from api.services.analyse_run.incidents_appel import ATTRIBUT_JOURNAL
+
+    class Journal:
+        def __init__(self):
+            self.lignes = []
+
+        async def append(self, ligne):
+            self.lignes.append(ligne)
+
+    llm = object()
+    moteur = SimpleNamespace(active_agent=SimpleNamespace(llm=llm))
+    journal = Journal()
+    setattr(moteur, ATTRIBUT_JOURNAL, journal)
+    contexte = SimpleNamespace(get_messages=lambda: list(derniers_messages), tools=outils)
+    return moteur, llm, SimpleNamespace(context=contexte), journal
+
+
+async def _souffler_la_requete(monkeypatch, messages, lecture):
+    """Joue ``_souffler_avant_la_requete`` avec une lecture de remplacement ; rend (ce qui est rangé sur le moteur, journal, nombre de lectures)."""
+    from api.services.pipecat import avant_la_requete as AR
+    from api.services.workflow import etat_des_connecteurs as E
+
+    lectures = []
+
+    async def lire(moteur, phrase):
+        lectures.append(phrase)
+        return await lecture(phrase)
+
+    monkeypatch.setattr(AR, "_lire_pour_le_souffle", lire)
+    monkeypatch.setattr(E, "connecteurs_de_la_requete", lambda moteur, outils: {"commande"})
+    moteur, llm, trame, journal = _requete(messages)
+    await AR._souffler_avant_la_requete(moteur, llm, trame)
+    return getattr(moteur, E.ATTRIBUT_SOUFFLE, None), journal.lignes, lectures
+
+
+async def test_u14_la_phrase_neuve_du_client_recoit_son_souffle_et_un_evenement(monkeypatch):
+    async def lecture(phrase):
+        return "D'après ce que le code a lu (à vérifier, rien n'est noté) : 2 × Regina ; Senlis."
+
+    ligne, journal, lectures = await _souffler_la_requete(monkeypatch, [{"role": "user", "content": "deux regina à Senlis"}], lecture)
+    assert ligne and "2 × Regina" in ligne and lectures == ["deux regina à Senlis"], (ligne, lectures)
+    assert len(journal) == 1 and journal[0]["type"] == "mark-souffle", journal
+    assert journal[0]["payload"]["coupe"] is False and journal[0]["payload"]["parties"] == 2, journal
+    assert "Regina" not in str(journal), "l'événement porte une valeur lue"
+
+
+async def test_u14_la_requete_qui_suit_un_outil_ne_recoit_aucune_ligne(monkeypatch):
+    async def lecture(phrase):
+        raise AssertionError("aucune lecture sur une requête qui suit un retour d'outil")
+
+    messages = [{"role": "user", "content": "deux regina"}, {"role": "assistant", "content": None, "tool_calls": [{"id": "t1"}]}, {"role": "tool", "tool_call_id": "t1", "content": "ok"}]
+    ligne, journal, lectures = await _souffler_la_requete(monkeypatch, messages, lecture)
+    assert ligne is None and journal == [] and lectures == [], (ligne, journal, lectures)
+
+
+async def test_u14_une_lecture_plus_lente_que_50_ms_laisse_partir_la_requete_sans_souffle(monkeypatch):
+    import asyncio
+
+    from api.services.pipecat import avant_la_requete as AR
+
+    monkeypatch.setattr(AR, "DELAI_DU_SOUFFLE", 0.01)
+
+    async def lente(phrase):
+        await asyncio.sleep(1)
+        return "D'après ce que le code a lu (à vérifier, rien n'est noté) : 2 × Regina."
+
+    ligne, journal, _ = await _souffler_la_requete(monkeypatch, [{"role": "user", "content": "deux regina"}], lente)
+    assert ligne is None, "le souffle tardif est quand même parti"
+    assert len(journal) == 1 and journal[0]["payload"]["coupe"] is True and journal[0]["payload"]["parties"] == 0, journal
 
 
 def test_u14_un_evenement_mark_souffle_sans_valeur():
@@ -104,8 +174,22 @@ async def test_u16_le_souffle_dit_l_allergie_possible_sauf_case_remplie(monkeypa
 
 
 def test_u16_la_case_allergie_est_dans_l_outil_fiche():
-    source = (SERVICES / "commande" / "contrat.py").read_text(encoding="utf-8")
-    assert '"allergie"' in source, "la case allergie de l'outil fiche manque (1t.3)"
+    from api.services.commande.contrat import parametres_de_la_fiche, schema_complet_de_la_fiche
+
+    assert schema_complet_de_la_fiche()["allergie"]["type"] == "string"
+    assert "allergie" in {p.nom for p in parametres_de_la_fiche()}, "la case allergie de l'outil fiche manque (1t.3)"
+
+
+async def test_u16_la_case_allergie_posee_par_la_fiche_va_au_billet_et_retire_l_accord(essai_de):
+    """Sans greffier ni note générale : seule la case ``allergie`` de la fiche dit l'allergie ; elle retire l'accord de la commande enregistrée comme avant."""
+    from api.services.commande.moteur.socle import allergie_de_la_commande
+    from api.tests.mark.partie_1.test_p1f_lot8_a1_allergie_apres_le_oui import _enregistree, _la_marque, _lignes
+
+    e, numero = await _enregistree(essai_de)
+    r = await e.tour("ah, et mon fils est allergique aux noix", allergie="allergique aux noix")
+    assert not e.p.get("enregistree"), r  # l'accord est retiré
+    assert "noix" in (allergie_de_la_commande(e.p) or "").casefold(), e.p.get("allergie")  # elle va sur le billet
+    assert await _lignes(e) == [(numero, "retenue")] and await _la_marque(e, numero) is not None
 
 
 # --------------------------------------------------------------------------- U17 : une seule requête par tour, aucun greffier (V10)
@@ -138,15 +222,62 @@ def test_u17_un_agent_greffier_garde_son_greffier():
 
 # --------------------------------------------------------------------------- U18 : la fiche d'après l'appel au clavier (V10 ; case CLOSE × fin par l'agent ou par la personne)
 
-def test_u18_l_appel_clos_par_l_agent_releve_la_fiche():
-    source = (SERVICES / "workflow" / "text_chat_session_service.py").read_text(encoding="utf-8")
-    debut = source.index("if execution.is_completed:")
-    assert "extract_text_chat_final_variables" in source[debut:debut + 2500], "un appel clos par l'agent n'écrit pas la fiche d'après l'appel (1t.7)"
+async def test_u18_l_appel_clos_par_l_agent_releve_la_fiche(monkeypatch):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from api.services.workflow import text_chat_session_service as S
+
+    tour = {"id": "t1", "status": "pending", "created_at": "2026-12-08T00:00:00+00:00", "user_message": {"text": "au revoir", "created_at": "2026-12-08T00:00:00+00:00"},
+            "assistant_message": None, "events": [], "usage": {}}
+    session = SimpleNamespace(
+        revision=1, created_at=datetime.now(UTC), checkpoint={}, session_data={"status": "pending_assistant_turn", "turns": [tour]},
+        workflow_run=SimpleNamespace(usage_info={}, is_completed=False, created_at=datetime.now(UTC), workflow=SimpleNamespace(organization_id=7)),
+    )
+    execution = SimpleNamespace(
+        assistant_text="Au revoir !", assistant_created_at="2026-12-08T00:00:01+00:00", events=[], usage={}, checkpoint={"current_node_id": "fin"},
+        initial_context={}, gathered_context={"call_disposition": "end_call_tool"}, state="completed", is_completed=True,
+    )
+    relue = AsyncMock(return_value={"allergie": "noix"})
+    ecrite = AsyncMock()
+    monkeypatch.setattr(S, "execute_text_chat_pending_turn", AsyncMock(return_value=execution))
+    monkeypatch.setattr(S, "extract_text_chat_final_variables", relue)
+    monkeypatch.setattr(S.db_client, "complete_workflow_run_text_session", ecrite)
+    monkeypatch.setattr(S, "_enqueue_text_chat_completion", AsyncMock())
+    monkeypatch.setattr(S, "_upload_text_chat_transcript", AsyncMock())
+    monkeypatch.setattr(S, "_reload_text_chat_session", AsyncMock(return_value=SimpleNamespace()))
+
+    await S.execute_pending_text_chat_turn(workflow_id=3, run_id=42, text_session=session)
+
+    relue.assert_awaited_once()
+    assert relue.await_args.kwargs["organization_id"] == 7 and relue.await_args.kwargs["workflow_run_id"] == 42
+    ecrit = ecrite.await_args.kwargs["gathered_context"]
+    assert ecrit["allergie"] == "noix" and ecrit["call_disposition"] == "end_call_tool", ecrit  # la fiche relue est écrite avec le reste
 
 
-def test_u18_l_essai_quitte_releve_la_fiche():
-    source = (SERVICES / "builder" / "tests_agent" / "jeu.py").read_text(encoding="utf-8")
-    assert "extract_text_chat_final_variables" in source, "l'essai quitté par la personne n'écrit pas la fiche d'après l'appel (1t.7)"
+async def test_u18_l_essai_quitte_releve_la_fiche(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from api.db import db_client
+    from api.services.builder.tests_agent import jeu
+    from api.services.workflow import text_chat_runner
+
+    relue = AsyncMock(return_value={"allergie": "noix"})
+    maj = AsyncMock()
+    monkeypatch.setattr(text_chat_runner, "extract_text_chat_final_variables", relue)  # ``moteur_texte`` l'importe à l'appel
+    monkeypatch.setattr(db_client, "update_workflow_run", maj)
+    monkeypatch.setattr(jeu, "_contexte_du_run", AsyncMock(return_value={"nom": "Léa"}))
+    texte = SimpleNamespace(checkpoint={}, session_data={"status": "idle", "turns": []}, workflow_run=SimpleNamespace(workflow=SimpleNamespace(organization_id=7)))
+    session = jeu.Session(run_id=42, etat={"texte": texte, "workflow": SimpleNamespace(id=3)})
+
+    await jeu.moteur_texte().clore(session)
+
+    relue.assert_awaited_once()
+    assert relue.await_args.kwargs["workflow_run_id"] == 42 and relue.await_args.kwargs["organization_id"] == 7
+    ecrit = maj.await_args.kwargs["gathered_context"]
+    assert ecrit == {"nom": "Léa", "allergie": "noix"} and maj.await_args.kwargs["is_completed"] is True, maj.await_args
 
 
 # --------------------------------------------------------------------------- Gestes du lot B : lecture unique du souffle, connexion abandonnée sur annulation

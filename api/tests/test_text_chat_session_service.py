@@ -143,6 +143,7 @@ async def test_completed_pending_turn_enqueues_workflow_completion(monkeypatch):
             usage_info={},
             is_completed=False,
             created_at=started_at,
+            workflow=SimpleNamespace(organization_id=1),
         ),
     )
     execution = SimpleNamespace(
@@ -165,6 +166,11 @@ async def test_completed_pending_turn_enqueues_workflow_completion(monkeypatch):
         text_chat_session_service,
         "execute_text_chat_pending_turn",
         AsyncMock(return_value=execution),
+    )
+    monkeypatch.setattr(
+        text_chat_session_service,
+        "extract_text_chat_final_variables",
+        AsyncMock(return_value={}),
     )
     monkeypatch.setattr(
         text_chat_session_service.db_client,
