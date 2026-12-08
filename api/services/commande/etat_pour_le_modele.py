@@ -28,6 +28,7 @@ from api.services.actions_communes.moyens_de_paiement import LIBELLES_POUR_LE_MO
 from api.services.commande import etape as ETAPE
 from api.services.commande import panier as P
 from api.services.commande.phrases_du_manque import Manque
+from api.services.commande.registre import TYPE_DU_NUMERO_DICTE
 from api.services.commande.source import Source
 from api.services.commande.contrat import CASES_DE_FIN
 from api.services.mots_dits import liste_dite, liste_dite_et, montant_en_lettres, numero_en_lettres
@@ -390,7 +391,7 @@ def _annonce_de_l_enregistree(enregistree: dict[str, Any], numero: Any, *, mode_
     return lignes
 
 
-def _numero_dicte_lu(fiche: Any) -> str | None:
+def _numero_lu_dans_la_parole(fiche: Any) -> str | None:
     """V9 : le dernier numéro de dix chiffres que la lecture de l'appelant a lu dans sa parole (``nombres_lus``), ou ``None``. Ne lève jamais."""
     try:
         from api.services.pipecat.relecture_numeros import numero_de_reference
@@ -425,7 +426,7 @@ def _question(q: dict[str, Any], telephone_affiche: str | None = None, telephone
         d_ou_elle_appelle = f" ({numero_dit(telephone_affiche)})" if telephone_affiche else ""
         return (f"- Question en attente : {q['id']} ({nom}) : garder pour la commande le numéro d'où elle appelle{d_ou_elle_appelle}, que tu lui relis ; réponses : accepte (ce numéro-là), "
                 "refuse, autre (un autre numéro qu'elle dit, dans la case telephone).")
-    if q.get("type") == "numero_dicte":
+    if q.get("type") == TYPE_DU_NUMERO_DICTE:
         # Une seule voix (DC10, K2) : le numéro qu'elle a dicté est dans l'état, en paires, pour que Gemma le relise et pose la question ; le code ne dit rien
         le_numero = f" ({numero_dit(telephone_dicte)})" if telephone_dicte else ""
         return f"- Question en attente : {q['id']} ({nom}) : le numéro qu'elle vient de dicter{le_numero}, que tu lui relis par paires ; réponses : accepte, refuse, autre."
@@ -576,7 +577,7 @@ def texte(fiche: dict | None, appel: dict | None = None) -> str | None:
         infos = [i for i in infos if i]
         if infos:
             lignes_de_l_etat.append("- Déjà posé : " + ", ".join(infos) + ".")
-        if not telephone and (lu := _numero_dicte_lu(fiche)):
+        if not telephone and (lu := _numero_lu_dans_la_parole(fiche)):
             # Une seule voix (V9) : les chiffres sont lus par le code (``nombres_lus``), jamais recopiés par le modèle ; en lettres, par paires, jamais écrit dans un journal (K10).
             lignes_de_l_etat.append(f"- Numéro lu par le code dans ce que la personne a dicté : {numero_dit(lu)} (à relire avant de le noter dans la case telephone, rien n'est noté).")
         if note := _au_code(p.get("note"), gardees.get("note")):
