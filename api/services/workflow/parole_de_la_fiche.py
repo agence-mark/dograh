@@ -119,7 +119,6 @@ class VerificateurDeLaFiche:
         if raison is None:
             # la phrase est dite ; la phrase réglée du code la suit (le total de la relecture, ou le rendu et la question après la confirmation : C6)
             etat.exiges = None
-            noter_la_consigne_demandee(p, sortie=True)  # U7 : la phrase sort du contrôle, la consigne due est demandée
             if PAROLE.pose_une_question(corrigee) and not PAROLE.demande_ce_qui_est_du(corrigee, p) and (consigne := consigne_de_relance(p, fiche, etat, connecteur)):
                 # R4 / K12 : la question de la phrase ne nomme aucun des choix que la question en attente attend : le modèle repasse une fois avec elle
                 PAROLE.garder(fiche, etat)
@@ -129,6 +128,7 @@ class VerificateurDeLaFiche:
                 # Lot 20 : rien n'a changé dans ce tour et une question attend, la phrase (« je n'ai pas compris ») ne la pose pas : le modèle repasse avec elle (C5)
                 PAROLE.garder(fiche, etat)
                 return Retenue(PAROLE.REPRISE, SANS_LE_TEXTE, consigne)
+            noter_la_consigne_demandee(p, sortie=True)  # U7 : seulement ici la phrase sort (ni MANQUE ni REPRISE ne l'ont rendue au modèle), la consigne due est demandée
             if not dit:
                 PAROLE.noter_le_total_dit(p, etat, corrigee)  # C6 n° 8 : la relecture de la réservation part seule (sans phrase réglée après elle) : entendue si elle dit les valeurs exigées
             PAROLE.garder(fiche, etat)

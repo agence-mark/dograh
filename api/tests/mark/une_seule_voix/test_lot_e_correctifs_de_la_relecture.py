@@ -129,3 +129,22 @@ def test_m3_la_phrase_libre_ne_retient_le_chiffre_que_pour_le_repli_k11():
         corrigee = remplacer_les_chiffres("Ça fait vingt euros, c'est bon ?", etat.executees, [], etat.faits_du_refus, PAROLE.exiges_du_moment(etat))
         raison = PAROLE.phrase_libre_retenue(corrigee, etat, objet_en_cours=False, question_en_attente=False, paroles=[])
         assert raison == retenue, (faits, raison)
+
+
+# --------------------------------------------------------------------------- M5 : la consigne n'est « demandée » que si la phrase sort vraiment (U7, K3, K12)
+
+async def test_m5_une_phrase_retenue_en_manque_ne_note_pas_la_consigne_demandee(monkeypatch, faire_monde):
+    from api.services.actions_communes import journal_du_dit as J
+    from api.services.commande.etat_pour_le_modele import Manque, manque_de_la_consigne  # noqa: F401
+    from api.tests.mark.une_seule_voix.test_lot_c_accord_et_consigne import _livraison_reglee, _manque
+
+    partie = await _livraison_reglee(monkeypatch, faire_monde)
+    p = partie.e.p
+    assert _manque(p) == Manque.CONSIGNE_LIVREUR, "précondition : la consigne est due"
+    monkeypatch.setattr(PAROLE, "demande_ce_qui_est_du", lambda *a, **k: False)
+    monkeypatch.setattr(PF, "consigne_de_relance", lambda *a, **k: "Dis-lui la consigne.")  # K12 : la question de la phrase ne nomme pas le choix dû
+    moteur = SimpleNamespace(_gathered_context=partie.e.fiche_de_l_appel)
+    retenue = PF.VerificateurDeLaFiche(moteur).controler("Vous voulez autre chose ?")
+    assert retenue is not None and retenue.raison == PAROLE.MANQUE, retenue
+    assert J.fois(p, "consigne_demandee") == 0, "la phrase est rendue au modèle : elle n'a pas été dite"
+    assert _manque(p) == Manque.CONSIGNE_LIVREUR, "le tour suivant doit la demander encore"
