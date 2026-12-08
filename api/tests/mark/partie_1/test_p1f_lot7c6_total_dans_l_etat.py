@@ -80,7 +80,7 @@ def test_une_relance_qui_oublie_encore_le_total_exige_n_est_pas_dite_et_n_en_rel
 
 def test_le_total_dit_par_le_modele_est_retenu_par_la_barriere_des_chiffres():
     retenue = _verificateur(_fiche_avec_relecture()).controler("Alors deux Regina, ça fait vingt-quatre euros.")
-    assert retenue is not None and retenue.raison in (PAROLE.CHIFFRE, PAROLE.SANS_OUTIL, PAROLE.CE_QUE_LE_CODE_DIT) and retenue.a_dire is None
+    assert retenue is not None and retenue.raison in (PAROLE.CHIFFRE, PAROLE.SANS_OUTIL) and retenue.a_dire is None
 
 
 def test_un_suffixe_sans_question_ne_retient_pas_une_phrase_qui_pose_une_question():

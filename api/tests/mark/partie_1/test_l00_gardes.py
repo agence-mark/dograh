@@ -71,11 +71,14 @@ async def test_requetes_par_fiche(appel_de):
 
 
 def test_aucun_prix_dans_a_dire():
-    """Une fiche dont `a_dire` porte un montant n'est jamais dite telle quelle : codé au lot 6 (registre, § 2)."""
-    from api.services.commande.parole import a_dire_dicible  # créé au lot 6
+    """Une phrase qui porte un prix faux n'est jamais dite telle quelle : la barrière remplace le prix par celui du moteur (R1, I-3 ; lot D de « une seule voix »)."""
+    from api.services.actions_communes.barriere_des_chiffres import remplacer_les_chiffres
+    from api.services.mots_dits import montant_en_lettres
 
-    assert not a_dire_dicible("C'est noté, ça fera douze euros cinquante.", executes=[], paroles=["une reine"])
-    assert a_dire_dicible("C'est noté. Vous voulez autre chose ?", executes=[], paroles=["une reine"])
+    faits = {"total": 1250 + 100}
+    dite = remplacer_les_chiffres("C'est noté, ça fera douze euros cinquante.", (), ["une reine"], faits, None)
+    assert "douze euros cinquante" not in dite and montant_en_lettres(1350) in dite, dite
+    assert remplacer_les_chiffres("C'est noté. Vous voulez autre chose ?", (), ["une reine"], faits, None) == "C'est noté. Vous voulez autre chose ?"
 
 
 def test_aucun_appel_a_scaleway_dans_les_tests():

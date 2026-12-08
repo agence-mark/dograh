@@ -38,7 +38,6 @@ RAPPEL_SANS_OUTIL = "- Ta réponse précédente n'avait pas d'appel d'outil : el
 # Raisons de retenue d'une phrase libre (liste fermée, au glossaire)
 SANS_OUTIL, APRES_REFUS, REPLI_A, CHIFFRE = "sans_outil", "rattrapage_apres_refus", "repli_a", "chiffre"
 # C6 : la phrase du modèle (la relecture) dit déjà ce que le CODE dit juste après elle (la question, le total) : retenue, le modèle est relancé une fois.
-CE_QUE_LE_CODE_DIT = "dit_ce_que_le_code_dit"
 CHIFFRES_EXIGES = "chiffres_exiges"  # C6 n° 5 : la phrase du modèle ne dit pas les valeurs exigées du fait accompli (l'heure) : relancée une fois, puis la suite réglée seule, sinon P3 (reprise R1)
 SILENCE = "silence"  # point de contrôle du lot 7 : le modèle n'a rien rendu, ni texte ni appel, au bout des passes : le modèle est relancé avec le fait (C5)
 SUFFIXE = "suffixe_du_code"  # pas une retenue : la phrase dite, suivie de la phrase réglée du code (le total, le rendu, M108)
@@ -319,12 +318,6 @@ def question_due_sans_suite(phrase: str, suite: str | None, en_attente: bool, p:
 def suite_sans_question(suite: str | None) -> bool:
     """PE-2 (Q5, choix A du point d'étape) : le code dit une suite après la phrase du modèle (le rendu de monnaie, le numéro retenu) qui ne pose pas de question. Forme seulement."""
     return bool(suite) and not pose_une_question(str(suite))
-
-
-def dit_ce_que_le_code_dit(texte: str, etat: EtatDuTour) -> bool:
-    """C6 : le code dit une suite après la phrase du modèle (``etat.suffixe``) et la phrase du modèle pose déjà une question : deux questions, ou (PE-2 Q5) la question avant la suite sans
-    question d'un fait accompli du modèle (le rendu de monnaie ; ``etat.exiges`` posé). Elle est relancée sans question ; la question du modèle attend le tour suivant (elle reste au registre). Forme seulement."""
-    return bool(etat.suffixe) and pose_une_question(texte) and (pose_une_question(etat.suffixe) or etat.exiges is not None)
 
 
 REPRISE = "reprise_de_la_question"  # motif : la phrase dite n'a pas posé la question en attente ; le modèle est relancé avec elle (lot 20, C5)
