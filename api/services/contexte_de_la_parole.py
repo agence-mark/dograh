@@ -1,10 +1,10 @@
 """[.mark] Lot E (lecture sûre de la parole) : ce que la personne dit d'une mention, à la manière de ConText (Chapman, 2009), sans modèle.
 
 Une mention (un plat, une ville, un numéro, un jour, une heure) lue dans une phrase reçoit UNE étiquette :
-- ``DIT``      : affirmée (« une regina ») ;
-- ``ANNULE``   : niée ou retirée (« pas de regina », « sauf samedi »), ou remplacée par une correction (« Senlis, non pardon Chantilly » : Senlis) ;
-- ``HESITE``   : supposée (« peut-être une regina », « je crois samedi ») ;
-- ``QUESTION`` : demandée (« vous avez des regina ? », « c'est ouvert samedi ? »).
+- ``DIT``      : affirmée (« une chemise ») ;
+- ``ANNULE``   : niée ou retirée (« pas de chemise », « sauf samedi »), ou remplacée par une correction (« Senlis, non pardon Chantilly » : Senlis) ;
+- ``HESITE``   : supposée (« peut-être une chemise », « je crois samedi ») ;
+- ``QUESTION`` : demandée (« vous avez des chemise ? », « c'est ouvert samedi ? »).
 Les mots déclencheurs portent sur la mention qui les SUIT, jusqu'à une coupure (« mais », « par contre », « , », « . ») ; les faux amis
 (« pas de problème », « pas avant », « pas mal ») ne déclenchent rien. ⛔ Zéro faux sûr : dans le doute, la mention n'est pas ``DIT``.
 Pur, sans mot du métier, sans horloge, sans base : quelques expressions régulières, moins d'une milliseconde.
@@ -101,13 +101,13 @@ def est_une_question(proposition: str) -> bool:
     return "?" in t or _QUESTION.search(t) is not None
 
 
-# Une suite qui AJOUTE (« finalement une calzone aussi ») ne remplace rien.
+# Une suite qui AJOUTE (« finalement une veste aussi ») ne remplace rien.
 _AJOUT = re.compile(r"\b(?:aussi|en plus|egalement|avec ca|en supplement)\b")
 
 
 def etiquette(texte: str, debut: int, fin: int, morceau: bool = False) -> str:
     """L'étiquette de la mention ``texte[debut:fin]`` : regarde sa proposition, et les déclencheurs placés AVANT elle dans cette proposition.
-    ``morceau`` : la mention est un morceau de commande entier (« pas de calzone ») ; ses propres mots de tête comptent aussi."""
+    ``morceau`` : la mention est un morceau de commande entier (« pas de veste ») ; ses propres mots de tête comptent aussi."""
     t = _plat(texte)
     a, b = _proposition_de(texte, debut)
     avant = _FAUX_AMIS.sub(" ", t[a:fin] if morceau else t[a:debut])
@@ -118,7 +118,7 @@ def etiquette(texte: str, debut: int, fin: int, morceau: bool = False) -> str:
     m = _CORRECTION.search(apres)
     if m and apres[m.end():].strip(" ,"):
         return ANNULE
-    # une correction qui ouvre la proposition SUIVANTE (« deux regina, non pardon trois ») : idem
+    # une correction qui ouvre la proposition SUIVANTE (« deux chemise, non pardon trois ») : idem
     suivante = t[b:]
     m = re.match(r"\s*(?:" + _CORRECTION.pattern + r")", suivante)
     if m and suivante[m.end():].strip(" ,.") and not re.match(r"\s*non\s*[,.]?\s*$", suivante) and not _AJOUT.search(_proposition_suivante(t, b)):
@@ -133,7 +133,7 @@ def etiquette(texte: str, debut: int, fin: int, morceau: bool = False) -> str:
 
 def apres_la_correction(texte: str) -> tuple[str, str]:
     """Une proposition corrigée en elle-même (« une 4 fromages non pardon une reine ») : (le reparandum, la réparation). Sans correction : ("", texte).
-    La réparation est le texte après la DERNIÈRE marque ; « non » en tête de phrase (« non, deux regina ») n'a pas de reparandum."""
+    La réparation est le texte après la DERNIÈRE marque ; « non » en tête de phrase (« non, deux chemise ») n'a pas de reparandum."""
     t = _plat(texte)
     dernier = None
     for m in _CORRECTION.finditer(t):
@@ -145,7 +145,7 @@ def apres_la_correction(texte: str) -> tuple[str, str]:
 
 
 def ouvre_par_une_correction(texte: str) -> str | None:
-    """« finalement une regina », « non pardon trois » : le texte après la marque, sinon ``None``. « non » seul en tête n'est pas une correction
+    """« finalement une chemise », « non pardon trois » : le texte après la marque, sinon ``None``. « non » seul en tête n'est pas une correction
     (c'est une réponse) ; « non pas » est une négation."""
     t = _plat(texte)
     m = re.match(r"\s*(?:" + _CORRECTION.pattern + r")\b", t)
@@ -158,7 +158,7 @@ def ouvre_par_une_correction(texte: str) -> str | None:
 
 
 def alternatives(texte: str) -> list[str]:
-    """« une regina ou une calzone » : les deux branches ; « ou plutôt » est une correction, jamais une alternative. Sans « ou » : [texte]."""
+    """« une chemise ou une veste » : les deux branches ; « ou plutôt » est une correction, jamais une alternative. Sans « ou » : [texte]."""
     t = _plat(texte)
     if re.search(r"\bou plutot\b", t):
         return [texte]
