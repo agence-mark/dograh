@@ -376,6 +376,16 @@ def _annonce_de_l_enregistree(enregistree: dict[str, Any], numero: Any, *, mode_
     return lignes
 
 
+def _numero_dicte_lu(fiche: Any) -> str | None:
+    """V9 : le dernier numéro de dix chiffres que la lecture de l'appelant a lu dans sa parole (``nombres_lus``), ou ``None``. Ne lève jamais."""
+    try:
+        from api.services.pipecat.relecture_numeros import numero_de_reference
+
+        return numero_de_reference(fiche if isinstance(fiche, dict) else None)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def numero_dit(numero: Any) -> str:
     """Un numéro de téléphone retenu (E.164) en lettres par paires, pour être relu ; une valeur qui n'en est pas un (« gardée par le code ») reste telle quelle.
     ⛔ K10 : donné au modèle pour qu'il le relise, jamais écrit dans un journal."""
@@ -550,6 +560,9 @@ def texte(fiche: dict | None, appel: dict | None = None) -> str | None:
         infos = [i for i in infos if i]
         if infos:
             lignes_de_l_etat.append("- Déjà posé : " + ", ".join(infos) + ".")
+        if not telephone and (lu := _numero_dicte_lu(fiche)):
+            # Une seule voix (V9) : les chiffres sont lus par le code (``nombres_lus``), jamais recopiés par le modèle ; en lettres, par paires, jamais écrit dans un journal (K10).
+            lignes_de_l_etat.append(f"- Numéro lu par le code dans ce que la personne a dicté : {numero_dit(lu)} (à relire avant de le noter dans la case telephone, rien n'est noté).")
         if note := _au_code(p.get("note"), gardees.get("note")):
             lignes_de_l_etat.append(f"- Notes de la commande : {note if note == GARDEE_AU_CODE else f'« {note} »'}.")
         q = CONV.question_de(p)

@@ -105,6 +105,8 @@ async def preparer_la_forme(moteur: Any, llm: Any, trame: LLMContextFrame) -> LL
         la_lecture_est_vue(getattr(moteur, "_gathered_context", None))
     except Exception as erreur:  # noqa: BLE001
         logger.warning(f"[parole] lecture vue non notée : {type(erreur).__name__}")
+    # Une seule voix (V8, V9) : ce que le code a lu dans la phrase du client, soufflé en supposition à CE tour seulement.
+    await _souffler_avant_la_requete(moteur, llm, trame)
     # figeage-v12 (D4) : l'état de la fiche, calculé APRÈS les passages ci-dessus (l'étape d'arrivée écrit pour la sienne), rangé
     # dans l'instruction système quand la case de l'agent est allumée.
     try:
@@ -162,6 +164,85 @@ async def preparer_la_forme(moteur: Any, llm: Any, trame: LLMContextFrame) -> LL
     if copie is None:
         return trame
     return LLMContextFrame(context=copie, speculation=trame.speculation)
+
+
+DELAI_DU_SOUFFLE = 0.05  # 50 ms : 2,5 fois la cible de 20 ms (revue d'ingénierie D2) ; au-delà, ce tour part sans souffle
+
+
+def _phrase_de_la_personne(context: Any) -> str:
+    """Le texte du dernier message de la personne (une chaîne, ou les parties texte d'un message en blocs)."""
+    messages = list(context.get_messages()) if hasattr(context, "get_messages") else []
+    contenu = messages[-1].get("content") if messages and isinstance(messages[-1], dict) else None
+    if isinstance(contenu, list):
+        contenu = " ".join(str(b.get("text") or "") for b in contenu if isinstance(b, dict))
+    return contenu.strip() if isinstance(contenu, str) else ""
+
+
+async def _lire_pour_le_souffle(moteur: Any, phrase: str) -> str | None:
+    """Ouvre la source de la commande (comme un outil le ferait) et rend la ligne soufflée. Aucune valeur n'est écrite ailleurs que sur le moteur."""
+    from api.services.commande.porte import ouvrir_la_source, regles_de_la_commande
+    from api.services.commande.souffle import souffler
+    from api.services.integrations.connectors.catalogue import trouver
+    from api.services.integrations.connectors.execution import contexte_de
+    from api.services.pipecat.verification_communes import CLE_TOUR
+    from api.services.workflow import etat_des_connecteurs as etat
+
+    config = (getattr(moteur, etat.ATTRIBUT_CONFIGS, None) or {}).get("commande") or {}
+    trouve = trouver("commande", config.get("action") or "")
+    if trouve is None:
+        return None
+    fiche = getattr(moteur, "_gathered_context", None)
+    appel = getattr(moteur, "_call_context_vars", None) or {}
+    ctx = contexte_de(
+        trouve[1], config.get("reglages"), fiche, appel.get("caller_number"),
+        organization_id=getattr(moteur, "_organization_id", None), appel=appel, run_id=getattr(moteur, "_workflow_run_id", None),
+        configurations=getattr(moteur.active_agent, "reglages", None) or getattr(moteur, "configurations_des_modules", None),
+    )
+    regles = regles_de_la_commande(ctx)
+    if regles is None:
+        return None
+    async with ouvrir_la_source(ctx) as source:
+        return await souffler(source, regles, phrase, fiche, (fiche or {}).get(CLE_TOUR))
+
+
+async def _souffler_avant_la_requete(moteur: Any, llm: Any, trame: LLMContextFrame) -> None:
+    """1b.2 : seulement sur une phrase NEUVE du client et un agent qui offre l'outil de la commande ; sous 50 ms, sinon pas de souffle à ce tour (événement ``mark-souffle``
+    sans valeur lue). Le résultat est rangé sur le moteur, lu une fois par ``texte_de_l_etat``. ⛔ Ne lève jamais (l'annulation d'une interruption est propagée)."""
+    try:
+        from api.services.workflow import etat_des_connecteurs as etat
+        from api.services.workflow import passage_sur_la_fiche as passage
+
+        setattr(moteur, etat.ATTRIBUT_SOUFFLE, None)
+        if getattr(moteur.active_agent, "llm", None) is not llm or not passage.derniere_parole_de_la_personne(trame.context):
+            return
+        if "commande" not in etat.connecteurs_de_la_requete(moteur, trame.context.tools):
+            return
+        phrase = _phrase_de_la_personne(trame.context)
+        if not phrase:
+            return
+        from api.services.commande.souffle import evenement_du_souffle
+
+        depart = time.monotonic()
+        coupe = False
+        ligne = None
+        try:
+            ligne = await asyncio.wait_for(_lire_pour_le_souffle(moteur, phrase), DELAI_DU_SOUFFLE)
+        except asyncio.CancelledError:
+            raise
+        except Exception as erreur:  # noqa: BLE001 -- dépassement ou panne : pas de souffle à ce tour
+            coupe = True
+            logger.warning(f"[souffle] tour sans souffle : {type(erreur).__name__}")
+        setattr(moteur, etat.ATTRIBUT_SOUFFLE, ligne)
+        evenement = evenement_du_souffle(round((time.monotonic() - depart) * 1000), coupe)
+        from api.services.analyse_run.incidents_appel import ATTRIBUT_JOURNAL
+
+        journal = getattr(moteur, ATTRIBUT_JOURNAL, None)
+        if journal is not None:
+            await journal.append({"type": evenement.pop("type"), "payload": evenement})
+    except asyncio.CancelledError:
+        raise
+    except Exception as erreur:  # noqa: BLE001
+        logger.warning(f"[souffle] non préparé : {type(erreur).__name__}")
 
 
 def phrase_si_les_cases_sont_illisibles(moteur: Any, llm: Any = None) -> str:

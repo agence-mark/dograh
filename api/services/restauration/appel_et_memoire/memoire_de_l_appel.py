@@ -144,7 +144,14 @@ async def geste(ctx: Any) -> AsyncIterator[tuple[Any, Lieu]]:
         await _poser_le_lieu_et_l_instantane(appel, connexion, ctx)
         appel.instantane.nouveau_geste()
         appel.dernier_geste = time.perf_counter()
-        yield connexion, appel.lieu
+        try:
+            yield connexion, appel.lieu
+        except asyncio.CancelledError:
+            # Une seule voix (1b.5) : le souffle coupé par sa garde de 50 ms en pleine lecture laisse la connexion dans un état inconnu : elle est abandonnée
+            # (le geste suivant en rouvre une, ``_connexion_prete``), un outil n'hérite jamais d'une connexion abîmée. Même règle que ``geste_sans_attendre``.
+            if not connexion.is_closed():
+                connexion.terminate()
+            raise
 
 
 @asynccontextmanager

@@ -24,6 +24,10 @@ from loguru import logger
 ATTRIBUT = "_mark_connecteur_des_fonctions"
 # Chantier Partie 1, lot 6 : l'ACTION de chaque fonction de connecteur (``config.action``), lue par les cases selon l'état.
 ATTRIBUT_ACTIONS = "_mark_action_des_fonctions"
+# Une seule voix (1b.2) : la ``config`` de l'outil de chaque connecteur inscrit (connecteur -> config), pour ouvrir la source HORS d'un appel d'outil (le souffle).
+ATTRIBUT_CONFIGS = "_mark_config_des_connecteurs"
+# Une seule voix (1b.2) : la ligne de supposition du tour, rangée par ``avant_la_requete`` et lue UNE fois par ``texte_de_l_etat`` (jamais dans la fiche, jamais enregistrée).
+ATTRIBUT_SOUFFLE = "_mark_souffle"
 # Posé sur le service : le texte du bloc rangé à la dernière requête (retrouvé pour le remplacer).
 REPERE = "_mark_bloc_etat_des_connecteurs"
 
@@ -50,6 +54,11 @@ def inscrire_l_outil(moteur: Any, nom_fonction: str, outil: Any) -> None:
         action = (((getattr(outil, "definition", None) or {}).get("config")) or {}).get("action")
         if connecteur:
             table[nom] = str(connecteur)
+            configs = getattr(moteur, ATTRIBUT_CONFIGS, None)
+            if not isinstance(configs, dict):
+                configs = {}
+                setattr(moteur, ATTRIBUT_CONFIGS, configs)
+            configs[str(connecteur)] = dict((getattr(outil, "definition", None) or {}).get("config") or {})
             if action:
                 actions[nom] = str(action)
             else:
