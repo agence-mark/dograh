@@ -255,6 +255,9 @@ def test_ville_ou_numero(cas):
 
 
 # --------------------------------------------------------------------------- la ligne soufflée entière (plats + allergie + ville + numéro)
+from api.services.restauration.carte_et_allergenes.signalements import nom_de_l_allergene  # noqa: E402
+
+
 def _parties(ligne: str | None) -> dict:
     sortie = {"plats": [], "ville": None, "numero": None, "allergie": None}
     if not ligne:
@@ -297,6 +300,6 @@ def test_ligne_soufflee(cas, carte_fixe):
         "ville": (a.get("ville") or None) and a["ville"].lower(),
         "numero": a.get("numero"),
         # Lot R3 (D) : « non_precisee » s'écrit « non précisée » dans la ligne
-        "allergie": (", ".join("non précisée" if c == "non_precisee" else c.replace("_", " ") for c in a["allergie"]) if a.get("allergie") else None),
+        "allergie": (", ".join("non précisée" if c == "non_precisee" else nom_de_l_allergene(c) for c in a["allergie"]) if a.get("allergie") else None),
     }
     assert _parties(ligne) == attendu, f"attendu {attendu}, obtenu {_parties(ligne)}\nligne : {ligne}"

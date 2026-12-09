@@ -23,9 +23,10 @@ _MOTS = {
 }
 # Lot R2 : la quantité se lit aussi après un verbe de commande (« donnez-moi 3 chemises », « je voudrais deux vestes ») et après une hésitation sur le nombre
 # (« euh deux… trois chemises » : le dernier nombre dit remplace le premier). Liste fermée : un mot inconnu devant le nombre n'en fait pas une quantité.
+# Clôture (09/12) : « ah » et « rajoutez » en tête (« Ah et rajoutez-moi une chemise » gardait la formule, le souffle se taisait).
 # Lot R4 (Evan, 09/12) : les formules de commande courantes (« je prendrais bien », « ce sera », « on va prendre », « pour moi ») y entrent.
 _VERBES_DE_COMMANDE = (
-    r"euh+|hum+|bah|ben|alors|donnez|donne|mettez|mets|ajoutez|ajoute|je\s+voudrais|je\s+veux|je\s+prends|je\s+prendrai|je\s+prendrais|je\s+vais\s+prendre|"
+    r"euh+|hum+|ah+|bah|ben|alors|donnez|donne|mettez|mets|remettez|remets|ajoutez|ajoute|rajoutez|rajoute|je\s+voudrais|je\s+veux|je\s+prends|je\s+prendrai|je\s+prendrais|je\s+vais\s+prendre|"
     r"on\s+va\s+prendre|on\s+prend|on\s+prendra|nous\s+prendrons|j'aimerais|j’aimerais|je\s+souhaiterais|ce\s+sera|ça\s+sera|ca\s+sera|pour\s+moi|"
     r"il\s+me\s+faut"
 )
@@ -75,6 +76,10 @@ def une_quantite(morceau: str) -> tuple[int, str]:
     return (int(m["n"]) if m["n"] else _MOTS[m["mot"].casefold()]), m["reste"].strip()
 
 
+# Clôture (09/12) : un morceau qui n'est qu'une interjection (« Ah » devant « et rajoutez-moi une chemise ») n'est pas un plat.
+_INTERJECTION_SEULE = re.compile(r"(?:euh+|hum+|ah+|oh+|bah|ben|alors)[\s,.!…]*", re.IGNORECASE)
+
+
 def decouper(texte: str) -> list[Morceau]:
     """Les morceaux d'une phrase de commande, chacun avec sa quantité. Vide : liste vide."""
     texte = en_chiffres((texte or "").strip())
@@ -82,7 +87,7 @@ def decouper(texte: str) -> list[Morceau]:
     for morceau in _SEPARATEURS.split(texte):
         if morceau.strip():
             quantite, reste = une_quantite(morceau)
-            if reste:
+            if reste and not _INTERJECTION_SEULE.fullmatch(reste):
                 sortie.append(Morceau(quantite, reste, morceau.strip()))
     return sortie
 

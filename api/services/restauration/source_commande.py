@@ -85,6 +85,7 @@ from api.services.restauration.caisse.prises.capacites import Capacites
 from api.services.restauration.caisse.prises.prise import Prise, capacites_de
 from api.services.restauration.carte_et_allergenes.signalements import (
     LES_QUATORZE,
+    nom_de_l_allergene,
     LES_REGIMES,
     NON_PRECISEE,
     code_dit,
@@ -493,8 +494,8 @@ class SourceClasseur:
         return mots_hors_des_quatorze(texte, self._est_un_plat())
 
     def ligne_du_signalement(self, dits: list[str]) -> str:
-        """Lot R (8b) : la ligne soufflée pour une allergie lue (le mot « allergie » reste dans le module du métier) ; lot R3 : ``non_precisee`` se dit « non précisée »."""
-        dite = ", ".join("non précisée" if c == NON_PRECISEE else c.replace("_", " ") for c in dits)
+        """Lot R (8b) : la ligne soufflée pour une allergie lue (le mot « allergie » reste dans le module du métier) ; lot R3 : ``non_precisee`` se dit « non précisée » ; un allergène se dit par son nom, accents compris."""
+        dite = ", ".join("non précisée" if c == NON_PRECISEE else nom_de_l_allergene(c) for c in dits)
         return f"allergie possible : {dite or 'non précisée'}, à vérifier et noter"
 
     def codes_d_un_nom(self, nom: str) -> list[str]:

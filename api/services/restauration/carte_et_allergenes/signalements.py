@@ -39,6 +39,12 @@ _MOTS_DE_L_APPELANT: dict[str, tuple[str, ...]] = {
 _MOTS_PARLES: dict[str, tuple[str, ...]] = {c: mots + _MOTS_DE_L_APPELANT.get(c, ()) for c, (_, mots) in LES_QUATORZE.items()}
 
 
+def nom_de_l_allergene(code: str) -> str:
+    """Le nom d'un des quatorze, sans article, avec ses accents (« fruits_a_coque » -> « fruits à coque ») ; un code inconnu garde ses mots."""
+    libelle = LES_QUATORZE[code][0] if code in LES_QUATORZE else code.replace("_", " ")
+    return re.sub(r"^(?:le|la|les)\s+|^l['’]\s*", "", libelle)
+
+
 def signalements_de(allergenes: list[str] | None) -> list[dict[str, Any]] | None:
     """``None`` : la fiche ne dit rien (inconnu). Sinon la liste, vide quand le produit n'en porte aucun."""
     if allergenes is None:
