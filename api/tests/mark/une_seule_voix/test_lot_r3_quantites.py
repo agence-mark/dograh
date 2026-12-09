@@ -22,10 +22,14 @@ CAS = [
     ("une calzone, finalement quatre fromages", ["1 × 4 Fromages"]),
     # C.2 : chiffre non lu devant le plat (aucune amorce connue)
     ("oui deux regina", []),
-    ("alors deux regina", []),
-    ("on va prendre deux regina", []),
-    ("ce sera deux regina", []),
-    ("on prend 2 regina", []),
+    # lot R4 (D-17, Evan 09/12) : ces formules de commande sont lues, la quantité aussi
+    ("alors deux regina", ["2 × Regina"]),
+    ("on va prendre deux regina", ["2 × Regina"]),
+    ("ce sera deux regina", ["2 × Regina"]),
+    ("on prend 2 regina", ["2 × Regina"]),
+    # relecture R4 : un nombre répété devant un plat qui porte ce nombre est une quantité, jamais « 1 × »
+    ("quatre quatre fromages", ["4 × 4 Fromages"]),
+    ("4 4 fromages", ["4 × 4 Fromages"]),
     # « un », « une » ne contredisent pas la quantité 1 par défaut
     ("je prendrais bien une calzone", ["1 × Calzone"]),
     # C.3 : deux quantités dans un morceau

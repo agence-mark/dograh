@@ -319,3 +319,23 @@
   phrase: pour moi la même chose
   source: lot R4 (reprise sans plat nommé)
   attendu: {}
+# Relecture R4 (Fable, 09/12) : un nombre répété devant un plat qui porte ce nombre est la quantité, jamais « 1 × ».
+- id: PL054
+  phrase: trois trois fromages
+  source: relecture R4 (nombre répété)
+  attendu:
+    commande:
+    - [3, 3 fromages]
+- id: PL055
+  phrase: on va prendre quatre quatre saisons
+  source: relecture R4 (nombre répété après une formule)
+  attendu:
+    commande:
+    - [4, 4 saisons]
+- id: PL056
+  phrase: je voudrais une regina, enfin non, une reine, enfin si, la regina
+  source: relecture R4 (deux retournements dans la même phrase)
+  attendu:
+    ou_rien: true
+    commande:
+    - [1, regina]

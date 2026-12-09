@@ -121,7 +121,7 @@ async def _article_retenu(source: Any, regles: Any, texte: str, mode: str) -> di
         avant = _avant_le_lieu(texte)
         trouve = await chercher_l_article(source, avant, regles) if avant and avant != texte.strip() else trouve
     if trouve.statut != "RETENU":
-        # lot R4 : sans la formule de commande, l'article ni la politesse (« je prendrais bien une calzone », « la regina alors »)
+        # lot R4 : sans la formule de commande, l'article ni la politesse (« je prendrais bien une veste », « la chemise alors »)
         from api.services.commande.lecture import sans_enrobage, une_quantite
 
         nu = sans_enrobage(une_quantite(sans_enrobage(texte))[1])
@@ -167,6 +167,8 @@ async def _plats(source: Any, regles: Any, phrase: str, mode: str) -> list[str]:
     from api.services.commande.moteur.articles import question_ouverte
 
     texte = en_chiffres(phrase)
+    if C.revient_sur_une_correction(texte):
+        return []  # relecture R4 : retiré puis repris dans la même phrase, rien n'est sûr (jamais l'article abandonné soufflé comme commandé)
     lignes: list[list[Any]] = []  # [quantité, nom dit, préfixe, nom de l'article] ; quantité 0 = ligne d'hésitation déjà écrite
     dernier_annule: list[Any] | None = None  # [quantité, nom de l'article] du dernier morceau nié (« deux chemise, finalement trois »)
     curseur = 0

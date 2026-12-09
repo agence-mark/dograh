@@ -8,6 +8,7 @@ Le découpage ne décide de rien : le moteur essaie aussi le texte entier quand 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from typing import NamedTuple
 
 # Lot E (E10) : « plus » après un verbe de commande ou une négation (« je veux plus de veste », « je n'en prends plus ») est une
@@ -60,7 +61,7 @@ class Morceau(NamedTuple):
 
 
 def sans_enrobage(texte: str) -> str:
-    """Lot R4 : le texte d'un morceau sans la formule de commande, l'article ni la politesse (« bah je vais prendre la regina alors » -> « regina »).
+    """Lot R4 : le texte d'un morceau sans la formule de commande, l'article ni la politesse (« bah je vais prendre la chemise alors » -> « chemise »).
     Ne sert qu'à un second essai de la recherche : c'est elle qui tranche (``RETENU`` seulement)."""
     m = _ENROBAGE.match((texte or "").strip())
     return m["plat"].strip() if m else (texte or "").strip()
@@ -97,8 +98,8 @@ def morceaux_d_options(texte: str) -> list[Morceau]:
     return sortie
 
 
-# Lot R3 (C) : aides propres au souffle, qui ne dit une quantité que si elle est CERTAINE. ``une_quantite`` et ``decouper`` restent tels quels (le moteur
-# de commande les lit) ; ces deux aides servent au souffle à se taire dès qu'un nombre n'est pas expliqué.
+# Lot R3 (C) : aides propres au souffle, qui ne dit une quantité que si elle est CERTAINE. ``une_quantite`` et ``decouper`` sont aussi lus par le moteur
+# de commande (leur amorce, élargie au lot R4, vaut pour les deux) ; ces deux aides servent au souffle à se taire dès qu'un nombre n'est pas expliqué.
 _NOMBRE = re.compile(rf"(?<![\w-])(?:\d{{1,2}}(?!\d)(?!\s*{_UNITES})|{'|'.join(_MOTS)})(?![\w-])", re.IGNORECASE)
 _NOMBRE_EN_TETE = re.compile(rf"^{_AMORCE}{_NOMBRE_REPRIS}(?P<avec>(?P<nb>\d{{1,2}}(?!\d)(?!\s*{_UNITES})|{'|'.join(_MOTS)})\s+.+)$", re.IGNORECASE)
 
@@ -123,5 +124,10 @@ def nombre_en_trop(reste: str, nom: str, *, quantite_lue: bool = True) -> bool:
     """C.2 à C.4 : le texte cherché porte-t-il un nombre que le nom de l'article n'explique pas ? (« oui 2 chemise », « minutes pour choisir une chemise »,
     « 3 chemise » après « euh 2 » : oui ; « 4 fromages » pour « 4 Fromages » : non). Le souffle se tait alors pour ce morceau.
     Quantité non lue (1 par défaut) : « un », « une » ne la contredisent pas (« je prendrais bien une veste » : 1)."""
-    en_trop = nombres_de(reste) - nombres_de(nom)
+    # relecture R4 : compté avec sa répétition (« 4 4 fromages » porte un 4 de plus que « 4 Fromages » : ce 4 est une quantité, jamais 1 ×)
+    en_trop = set(_compte_des_nombres(reste) - _compte_des_nombres(nom))
     return bool(en_trop if quantite_lue else en_trop - {1})
+
+
+def _compte_des_nombres(texte: str) -> Counter[int]:
+    return Counter(_valeur(n) for n in _NOMBRE.findall(en_chiffres(texte or "")))

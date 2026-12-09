@@ -146,6 +146,17 @@ def apres_la_correction(texte: str) -> tuple[str, str]:
     return texte[: dernier.start()].strip(" ,"), texte[dernier.end():].strip(" ,.")
 
 
+# Relecture R4 : le retour sur une correction (« une chemise, enfin non, une veste, enfin si, la chemise ») : deux retournements, ce qui reste n'est pas sûr.
+_RETOUR = re.compile(r"\b(?:enfin|ah|oh|en fait|finalement|non|mais)\s+si\b|\bsi si\b")
+
+
+def revient_sur_une_correction(texte: str) -> bool:
+    """Une correction suivie d'un retour (« enfin non … enfin si … ») : le souffle se tait sur les articles de la phrase."""
+    t = _plat(texte)
+    correction = _CORRECTION.search(t)
+    return bool(correction and _RETOUR.search(t, correction.end()))
+
+
 def ouvre_par_une_correction(texte: str) -> str | None:
     """« finalement une chemise », « non pardon trois » : le texte après la marque, sinon ``None``. « non » seul en tête n'est pas une correction
     (c'est une réponse) ; « non pas » est une négation."""
