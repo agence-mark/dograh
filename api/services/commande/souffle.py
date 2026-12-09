@@ -11,6 +11,7 @@ si elle l'a). La ligne ne se dit jamais telle quelle à la personne : c'est une 
 from __future__ import annotations
 
 import re
+from contextvars import ContextVar
 from typing import Any
 
 from loguru import logger
@@ -111,21 +112,35 @@ def _nombre_seul(texte: str) -> int | None:
     return int(seul) if 0 < len(seul) <= 2 and seul.isascii() and seul.isdecimal() else None
 
 
-async def _article_retenu(source: Any, regles: Any, texte: str, mode: str) -> dict[str, Any] | None:
-    """L'article d'un texte dit, seulement si la recherche est CERTAINE (``RETENU``), sinon ``None``."""
+_MEMOIRE_DE_LA_PHRASE: ContextVar[dict[str, Any] | None] = ContextVar("memoire_du_souffle", default=None)
+
+
+async def _chercher(source: Any, texte: str, regles: Any) -> Any:
+    """La recherche d'un texte, gardée le temps d'une phrase (relecture R4 : la même recherche revenait jusqu'à trois fois par morceau)."""
     from api.services.commande.moteur.articles import chercher_l_article
 
-    trouve = await chercher_l_article(source, texte, regles)
+    memoire = _MEMOIRE_DE_LA_PHRASE.get()
+    cle = texte.strip()
+    if memoire is None:
+        return await chercher_l_article(source, texte, regles)
+    if cle not in memoire:
+        memoire[cle] = await chercher_l_article(source, texte, regles)
+    return memoire[cle]
+
+
+async def _article_retenu(source: Any, regles: Any, texte: str, mode: str) -> dict[str, Any] | None:
+    """L'article d'un texte dit, seulement si la recherche est CERTAINE (``RETENU``), sinon ``None``."""
+    trouve = await _chercher(source, texte, regles)
     if trouve.statut != "RETENU":
         # la phrase entière porte aussi le mode, l'adresse : le texte jusqu'à la première préposition d'un lieu est essayé ; la recherche tranche toujours
         avant = _avant_le_lieu(texte)
-        trouve = await chercher_l_article(source, avant, regles) if avant and avant != texte.strip() else trouve
+        trouve = await _chercher(source, avant, regles) if avant and avant != texte.strip() else trouve
     if trouve.statut != "RETENU":
         # lot R4 : sans la formule de commande, l'article ni la politesse (« je prendrais bien une veste », « la chemise alors »)
         from api.services.commande.lecture import sans_enrobage, une_quantite
 
         nu = sans_enrobage(une_quantite(sans_enrobage(texte))[1])
-        trouve = await chercher_l_article(source, nu, regles) if nu and nu != texte.strip() else trouve
+        trouve = await _chercher(source, nu, regles) if nu and nu != texte.strip() else trouve
     if trouve.statut != "RETENU":
         return None
     article = await source.article(trouve.faits["retenu"], mode)
@@ -158,6 +173,15 @@ async def _lu_sur(source: Any, regles: Any, dit: str, mode: str) -> tuple[int, d
 
 
 async def _plats(source: Any, regles: Any, phrase: str, mode: str) -> list[str]:
+    """Les plats affirmés de la phrase (voir ``_plats_lus``), chaque recherche faite une seule fois pour toute la phrase."""
+    jeton = _MEMOIRE_DE_LA_PHRASE.set({})
+    try:
+        return await _plats_lus(source, regles, phrase, mode)
+    finally:
+        _MEMOIRE_DE_LA_PHRASE.reset(jeton)
+
+
+async def _plats_lus(source: Any, regles: Any, phrase: str, mode: str) -> list[str]:
     """Les plats que la phrase AFFIRME (lot E, E1) : chaque morceau est étiqueté (``contexte_de_la_parole``) avant d'être cherché.
     Demandé (« vous avez des cravates ? ») : rien. Nié (« pas de cravate », « enlevez la chemise ») : retiré de ce qui précède. Corrigé (« une 4 fromages
     non pardon une reine », « deux chemise, finalement trois ») : la réparation seule. Supposé (« peut-être une cravate ») : « peut-être ». Deux plats reliés

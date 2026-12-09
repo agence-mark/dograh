@@ -27,6 +27,7 @@ the file in a worker thread, so the audio is never held while it loads.
 from __future__ import annotations
 
 import asyncio
+import functools
 import gzip
 import json
 import math
@@ -63,9 +64,15 @@ def cle_phonetique(norm: str) -> str:
     """``phonetic_fr`` key, words glued: "beau vais" and "beauvais" match."""
     # Imported lazily, like ``text_to_num`` in ``conversion_nombres.py``: a
     # dependency missing from the image must not stop the API from starting.
+    return "".join(_phonetique_du_mot(m) for m in norm.split() if m)
+
+
+@functools.lru_cache(maxsize=8192)
+def _phonetique_du_mot(mot: str) -> str:
+    """[.mark] Le son d'un mot, gardé : fonction pure, les mêmes mots reviennent à chaque tour (relecture R4 : la moitié du temps d'une recherche)."""
     from phonetic_fr import phonetic
 
-    return "".join(phonetic(m) for m in norm.split() if m)
+    return phonetic(mot)
 
 
 def _son_mot(m: str) -> str:

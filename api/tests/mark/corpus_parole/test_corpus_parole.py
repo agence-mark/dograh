@@ -217,6 +217,30 @@ def test_plats(cas, carte_fixe):
     assert not any(n in pris for n in refuses), f"un plat refusé est soufflé : {refuses}"
 
 
+def test_vitesse_sur_le_vrai_moteur(carte_fixe):
+    """E12 rejoué sur le VRAI moteur de recherche (relecture R4, point 4 : la fausse recherche cachait le coût) : toutes les phrases de plats et
+    d'allergies du recueil, souffle entier, 90e centile < 3 ms (seuil E12 du plan, inchangé)."""
+    import time
+
+    from api.services.commande import souffle
+
+    phrases = [c["phrase"] for nom in ("phrases_plats.yaml", "phrases_allergies.yaml") for c in _charger(nom)]
+
+    async def mesurer() -> list[float]:
+        durees = []
+        for phrase in phrases:
+            debut = time.perf_counter()
+            await souffle.souffler(carte_fixe, _regles(), phrase, None, 1)
+            durees.append((time.perf_counter() - debut) * 1000)
+        return sorted(durees)
+
+    asyncio.run(mesurer())  # premier passage : les sons des mots se gardent, comme pendant un appel
+    durees = asyncio.run(mesurer())
+    p90 = durees[int(len(durees) * 0.9)]
+    print(f"vitesse du souffle (vrai moteur, {len(phrases)} phrases) : p90={p90:.2f} ms max={durees[-1]:.2f} ms")
+    assert p90 < 3, f"90e centile {p90:.2f} ms"
+
+
 # --------------------------------------------------------------------------- ville et numéro dictés
 @pytest.mark.parametrize("cas", _params("phrases_lieux_numeros.yaml"))
 def test_ville_ou_numero(cas):
