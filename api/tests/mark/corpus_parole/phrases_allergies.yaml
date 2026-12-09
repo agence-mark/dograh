@@ -578,3 +578,25 @@
 - {id: AL280, phrase: 'il évite les oeufs, mettez une margherita', source: 'lot R4 (Evan 09/12)', attendu: [oeufs]}
 - {id: AL281, phrase: 'surtout pas d''oignons sur la calzone', source: 'lot R4 (Evan 09/12) : aucun des quatorze, rien', attendu: rien}
 - {id: AL282, phrase: 'il est très sensible aux crustacés', source: 'lot R4 (Evan 09/12)', attendu: [crustaces]}
+# Lot R5 (Evan, 09/12) : le vocabulaire du corps, des soins et de la prudence, compté seulement avec un des quatorze (même règle que D-17).
+- {id: AL283, phrase: mon fils fait de l'urticaire avec les oeufs, source: 'lot R5 (Evan 09/12)', attendu: [oeufs]}
+- {id: AL284, phrase: il fait un choc avec les arachides, source: 'lot R5 (Evan 09/12)', attendu: [arachides]}
+- {id: AL285, phrase: il gonfle dès qu'il touche à la noisette, source: 'lot R5 (Evan 09/12)', attendu: [fruits_a_coque]}
+- {id: AL286, phrase: 'il a son épipen à cause des cacahuètes', source: 'lot R5 (Evan 09/12)', attendu: [arachides]}
+- {id: AL287, phrase: 'faites attention, les fruits à coque', source: 'lot R5 (Evan 09/12)', attendu: [fruits_a_coque]}
+- {id: AL288, phrase: ma fille a des plaques rouges quand elle mange du lait, source: 'lot R5 (Evan 09/12)', attendu: [lait]}
+- {id: AL289, phrase: il réagit au sésame, source: 'lot R5 (Evan 09/12)', attendu: [sesame]}
+- {id: AL290, phrase: elle fait une réaction avec les crevettes, source: 'lot R5 (Evan 09/12)', attendu: [crustaces]}
+- {id: AL291, phrase: 'le gluten le rend malade, une calzone sans pâte c''est possible ?', source: 'lot R5 (Evan 09/12)', attendu: [gluten]}
+- {id: AL292, phrase: mon mari a la gorge qui enfle avec la moutarde, source: 'lot R5 (Evan 09/12)', attendu: [moutarde]}
+- {id: AL293, phrase: il ne tolère pas le lactose, source: 'lot R5 (Evan 09/12)', attendu: [lait]}
+- {id: AL294, phrase: 'même pas de traces de soja, il a fini aux urgences la dernière fois', source: 'lot R5 (Evan 09/12)', attendu: [soja]}
+- {id: AL295, phrase: le médecin lui a interdit le poisson, source: 'lot R5 (Evan 09/12)', attendu: [poissons]}
+- {id: AL296, phrase: il fait de l'asthme avec les sulfites, source: 'lot R5 (Evan 09/12)', attendu: [sulfites]}
+- {id: AL297, phrase: les moules ça lui donne des boutons, source: 'lot R5 (Evan 09/12)', attendu: [mollusques]}
+- {id: AL298, phrase: 'il a fait une crise avec le céleri, ça le gratte partout', source: 'lot R5 (Evan 09/12)', attendu: [celeri]}
+- {id: AL299, phrase: le lupin il vomit tout de suite, source: 'lot R5 (Evan 09/12)', attendu: [lupin]}
+- {id: AL300, phrase: 'c''est dangereux, il peut s''étouffer avec les noix', source: 'lot R5 (Evan 09/12)', attendu: [fruits_a_coque]}
+- {id: AL301, phrase: 'j''ai eu un choc en voyant le prix, une regina quand même', source: 'lot R5 (Evan 09/12) : aucun des quatorze, rien', attendu: rien}
+- {id: AL302, phrase: 'attention c''est à emporter, une margherita', source: 'lot R5 (Evan 09/12) : aucun des quatorze, rien', attendu: rien}
+- {id: AL303, phrase: 'il est malade, une soupe et une regina', source: 'lot R5 (Evan 09/12) : aucun des quatorze, rien', attendu: rien}

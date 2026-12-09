@@ -124,7 +124,13 @@ _FAIBLE = (
     r"dangereux\s+pour|attention(?=\s+(?:aux?|[àa])(?!\w))|"
     # Lot R4 (Evan, 09/12) : les mots du corps et du régime, comptés seulement avec un des quatorze ; jamais « sans » seul (« une regina sans fromage »)
     r"anaphylacti\w*|(?:œ|oe)d[èe]mes?|sensibles?(?=\s+(?:aux?|[àa])(?!\w))|r[ée]gime\s+sans|[ée]vit(?:e|es|ent|er|ons|ez)|dig[èe]re\s+mal|"
-    r"surtout\s+pas"
+    r"surtout\s+pas|"
+    # Lot R5 (Evan, 09/12) : le vocabulaire large du corps, des soins et de la prudence, toujours compté seulement avec un des quatorze
+    r"urticaires?|plaques?|boutons?|rougeurs?|d[ée]mange\w*|gratte\w*|ecz[ée]ma|asthme|crises?|chocs?|"
+    r"gonfl\w*|enfl\w*|[ée]touff\w*|respire\s+mal|vomi\w*|malades?|mal\s+au\s+ventre|"
+    r"[ée]pi\s*pens?|stylo\s+d'adr[ée]naline|adr[ée]naline|antihistaminiques?|m[ée]decins?|urgences|h[ôo]pital|"
+    r"r[ée]agi\w*|r[ée]actions?|(?:tol[èe]re|supporte)\s+(?:pas|mal|plus)|interdi\w*|proscrit\w*|contre[- ]indiqu\w*|"
+    r"pas\s+le\s+droit|traces?|dangereu\w*|danger|attention"
 )
 _FAMILLE = re.compile(rf"(?<!\w)(?:(?P<forte>{_FORTE})|(?P<faible>{_FAIBLE}))(?!\w)")
 # La négation qui précède un mot de la famille forte (« pas d'allergie », « jamais été allergique », « personne n'est allergique ») ; « plus d'une allergie »
