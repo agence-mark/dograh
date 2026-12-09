@@ -15,7 +15,9 @@ from api.tests.mark.partie_1.conftest import AppelAUnFournisseurDeModele
 # D29 : la taille des textes finaux de B9 plus 10 %, système plus outils d'une requête, en caractères. Mesuré le 19/11 sur le rendu de B9
 # (`banc-b9/resultats/conv-*entier*final*.jsonl`, maximum de `car_systeme + car_outils` par étape) : accueil 8 309, commande 11 365,
 # réservation 7 886, service 6 735.
-PLAFONDS = {"accueil": 9139, "commande": 12501, "reservation": 8674, "service": 7408}
+# Evan, 09/12 (gabarit 12) : le prompt général commun (≈ 4 900 caractères, figé le 09/12) fait monter accueil, réservation et service ; leurs plafonds
+# passent à la taille mesurée plus 3 % (9 813, 9 334, 8 285 avec les descriptions du contrat 8). La commande garde 12 501 (mesurée 12 326).
+PLAFONDS = {"accueil": 10100, "commande": 12501, "reservation": 9650, "service": 8550}
 MOTS_DU_METIER = frozenset(COMMUNS) | frozenset(CATEGORIES_DE_PLATS)
 
 

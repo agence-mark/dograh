@@ -243,12 +243,6 @@
       "donnee": "style",
       "liste_fermee": "styles-agent"
     },
-    "phrase_du_lieu": {
-      "calcul": "phrase_du_lieu"
-    },
-    "places_du_lieu": {
-      "calcul": "places_du_lieu"
-    },
     "une_table_du_lieu": {
       "calcul": "une_table_du_lieu"
     },
@@ -261,20 +255,11 @@
     "accueil_ligne_motif": {
       "calcul": "accueil_ligne_motif"
     },
-    "accueil_ligne_parler": {
-      "calcul": "accueil_ligne_parler"
-    },
     "accueil_ligne_place": {
       "calcul": "accueil_ligne_place"
     },
     "ce_que_prend_le_restaurant": {
       "calcul": "ce_que_prend_le_restaurant"
-    },
-    "accueil_minimum": {
-      "calcul": "accueil_minimum"
-    },
-    "accueil_ligne_paiement": {
-      "calcul": "accueil_ligne_paiement"
     },
     "accueil_ligne_passage_en_panne": {
       "calcul": "accueil_ligne_passage_en_panne"
@@ -298,23 +283,22 @@
       "constante": "En cas de malaise, appelez tout de suite le quinze ou le cent douze."
     },
     "consigne_merci_ok": {
-      "constante": "Un merci ou un ok n'est pas une fin."
+      "constante": "Un merci, un d'accord ou un ok n'est pas une fin : tu continues ce qui reste à faire."
     },
     "consigne_nom": {
-      "constante": "Tu ne dis jamais son nom ni son prénom."
+      "constante": "Tu ne dis jamais le nom ni le prénom de la personne."
     },
     "consigne_alcool": {
       "constante": "Tu ne proposes jamais d'alcool."
+    },
+    "role_du_collegue": {
+      "constante": "# Ton rôle\n- On t'a passé la personne pour une demande déjà dite : ta première réponse y répond.\n- Elle demande clairement autre chose que ta mission : rendre_la_main, sans la traiter. Ce qui est commencé ici reste gardé.\n- Une réponse à ta question (oui, non, ou ce que tu lui as demandé) n'est jamais une autre demande.\n- Ta mission finie : tu demandes une seule fois si tu peux faire autre chose."
     }
   },
   "variables_d_appel": [
     "initial_context.date_appel",
     "initial_context.heure_appel",
-    "initial_context.etat_ouverture",
-    "initial_context.reouverture",
     "adresse_etablissement",
-    "horaires_ouverture",
-    "livraison_phrase_des_zones",
     "commande_minimum",
     "commande_paiements_acceptes",
     "commande_types_ouverts",

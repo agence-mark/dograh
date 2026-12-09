@@ -11,6 +11,7 @@ Une règle de test (``test_p1f_lot5_contrat``) vérifie qu'aucun module du fonct
 
 from __future__ import annotations
 
+import copy
 import json
 from functools import lru_cache
 from typing import Any
@@ -166,10 +167,33 @@ def etats_de_reference() -> dict[str, tuple[str, str]]:
     return {e: (d["noeuds"][0]["texte"], d["etat_de_reference"]) for e, d in G.charger().definition["etapes"].items()}
 
 
+def _descriptions_du_contrat(rendu_: Any, contrat_: Any) -> None:
+    """Pose sur un rendu du banc les descriptions du contrat de la version courante (outil, cases, sous-cases) : le banc garde la forme, le contrat
+    dit les textes que le modèle lit vraiment à cette version."""
+    if not (isinstance(rendu_, dict) and isinstance(contrat_, dict)):
+        return
+    if "description" in rendu_ and "description" in contrat_:
+        rendu_["description"] = contrat_["description"]
+    for cle in ("parameters", "items"):
+        _descriptions_du_contrat(rendu_.get(cle), contrat_.get(cle))
+    proprietes, du_contrat = rendu_.get("properties"), contrat_.get("properties")
+    if isinstance(proprietes, dict) and isinstance(du_contrat, dict):
+        for nom, case in proprietes.items():
+            _descriptions_du_contrat(case, du_contrat.get(nom))
+
+
 def requetes_types(version: str = TEMOIN):
-    """(étape, prompt système, outils en JSON) des requêtes types de la carte du témoin, pour le budget de caractères (L00-08)."""
+    """(étape, prompt système, outils en JSON) des requêtes types de la carte du témoin, pour le budget de caractères (L00-08). Version 12 du gabarit :
+    les outils portent les descriptions du contrat de la version courante (sinon le budget mesurerait les textes de la version 7)."""
+    from api.services.gabarits import gabarit as G
+
+    g = G.charger()
     for etape, (fichier, etat) in etats_de_reference().items():
-        yield etape, prompt(fichier, version=version), json.dumps(rendu(etape, etat, version=version), ensure_ascii=False)
+        outils = copy.deepcopy(rendu(etape, etat, version=version))  # le rendu vient d'un cache partagé : jamais modifié en place
+        du_contrat = {o["function"]["name"]: o["function"] for o in g.outils_de(etape)}
+        for o in outils:
+            _descriptions_du_contrat(o["function"], du_contrat.get(o["function"]["name"]))
+        yield etape, prompt(fichier, version=version), json.dumps(outils, ensure_ascii=False)
 
 
 # --------------------------------------------------------------------------- la dérivation du contrat

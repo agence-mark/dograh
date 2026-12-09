@@ -1,0 +1,912 @@
+{
+  "variantes": {
+    "c_est_tout.proposition": "Vrai quand elle dit qu'elle a fini sa liste. Si une proposition attend, finir sa liste la refuse (reponse refuse).",
+    "reponse.obligatoire": "Obligatoire : sa réponse à la question qui attend (un choix, une taille, oui ou non). Pas ici : un article de plus (→ ajouter).",
+    "changer_quantite[].composition.ligne_de_formule": "Seulement le choix qu'elle change dans l'article, avec ses mots ; le reste de l'article est gardé.",
+    "reponse.valeurs.etape": "Son choix pour cette étape, avec ses mots.",
+    "passer_a": "Confie la personne au collègue de sa demande, sans un mot de plus."
+  },
+  "etapes": {
+    "accueil": {
+      "outils": [
+        {
+          "type": "function",
+          "function": {
+            "name": "passer_a",
+            "description": "Confie la personne au collègue de sa demande, sans un mot de plus.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "cible": {
+                  "type": "string",
+                  "enum": [
+                    "commande",
+                    "reservation",
+                    "service"
+                  ],
+                  "description": "Le collègue de sa demande."
+                },
+                "demande": {
+                  "type": "string",
+                  "description": "Sa demande en une phrase, avec ses mots, sans rien corriger."
+                }
+              },
+              "required": [
+                "cible",
+                "demande"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "ouverture_en_ce_moment",
+            "description": "Dit si le restaurant prend des commandes en ce moment.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "mode_de_retrait": {
+                  "type": "string",
+                  "enum": [
+                    "emporter",
+                    "livraison",
+                    "autre"
+                  ],
+                  "description": "À emporter ou en livraison, si elle l'a dit."
+                }
+              },
+              "required": []
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "heure_annoncee",
+            "description": "Dit pour quand une commande serait prête ou livrée maintenant.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "mode_de_retrait": {
+                  "type": "string",
+                  "enum": [
+                    "emporter",
+                    "livraison",
+                    "autre"
+                  ],
+                  "description": "À emporter ou en livraison, si elle l'a dit."
+                }
+              },
+              "required": []
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "envoyer_un_sms",
+            "description": "Envoie la carte ou le lien d'avis au numéro qui appelle, quand elle le demande. Une fois par appel.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "quoi": {
+                  "type": "string",
+                  "enum": [
+                    "carte",
+                    "avis"
+                  ]
+                }
+              },
+              "required": [
+                "quoi"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "remises_disponibles",
+            "description": "Dit les offres du moment.",
+            "parameters": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "infos_pratiques",
+            "description": "Lit une information pratique du restaurant, sur le sujet de sa question.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "sujet": {
+                  "type": "string",
+                  "enum": [
+                    "horaires",
+                    "acces",
+                    "stationnement",
+                    "paiement",
+                    "accessibilite",
+                    "animaux",
+                    "groupes_et_evenements",
+                    "contact",
+                    "autre"
+                  ]
+                }
+              },
+              "required": [
+                "sujet"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "fin",
+            "description": "L'appel se termine : elle dit au revoir, ou n'a besoin de rien d'autre.",
+            "parameters": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "signaler_un_probleme",
+            "description": "Sans rien dire à la personne, quand tu es perdu. Lu par l'équipe après l'appel. Deux fois au plus.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "categorie": {
+                  "type": "string",
+                  "enum": [
+                    "demande ambiguë",
+                    "règle inconnue",
+                    "outil en échec",
+                    "autre"
+                  ]
+                },
+                "ce_qui_bloque": {
+                  "type": "string",
+                  "description": "Ce qui te bloque, en une phrase."
+                }
+              },
+              "required": [
+                "ce_qui_bloque",
+                "categorie"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "commande": {
+      "outils": [
+        {
+          "type": "function",
+          "function": {
+            "name": "fiche",
+            "description": "Ce qu'elle vient de dire pour sa commande : une case par chose dite, les autres absentes. Le code exécute et rend un seul retour.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "ajouter": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "article": {
+                        "type": "string",
+                        "description": "Le nom de l'article, avec ses mots."
+                      },
+                      "quantite": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "variante": {
+                        "type": "string",
+                        "description": "Seulement si elle l'a dite : la taille ou la déclinaison. Pas ici : un choix de menu (→ composition)."
+                      },
+                      "sans": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "Ce qu'elle ne veut pas dedans."
+                      },
+                      "moities": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "description": "Les deux moitiés, quand la carte le permet."
+                      },
+                      "precision_article": {
+                        "type": "string",
+                        "description": "Une demande sur cet article seul, avec ses mots."
+                      },
+                      "supplements": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "Ce qu'elle ajoute en plus dans l'article, avec ses mots."
+                      },
+                      "composition": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "Ses choix pour composer l'article, avec ses mots : chaque choix d'un menu ou d'une formule, une sauce, une garniture. Pas ici : un article à part."
+                      },
+                      "personnes": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Pour combien de personnes, quand elle le dit pour un plat ou un menu à partager."
+                      },
+                      "poids": {
+                        "type": "string",
+                        "description": "Le poids qu'elle demande, avec ses mots, pour un article vendu au poids."
+                      }
+                    },
+                    "required": [
+                      "article",
+                      "quantite"
+                    ]
+                  },
+                  "description": "Les articles qu'elle demande dans ce tour, un objet par article et par variante. Seule case qui additionne. Pas ici : un article proposé qu'elle accepte (→ reponse)."
+                },
+                "retrouver_une_commande_enregistree": {
+                  "type": "object",
+                  "description": "Elle veut retrouver une commande d'un appel d'avant : seulement ce qu'elle dit. Le numéro qui appelle suffit, sinon deux données dont une qui la désigne.",
+                  "properties": {
+                    "numero_de_commande": {
+                      "type": "string",
+                      "description": "Le numéro de commande dit, avec sa lettre."
+                    },
+                    "telephone": {
+                      "type": "string",
+                      "description": "Le téléphone dit pour la commande, en chiffres."
+                    },
+                    "prenom": {
+                      "type": "string",
+                      "description": "Le prénom de la commande, tel que dit."
+                    },
+                    "articles": {
+                      "type": "array",
+                      "maxItems": 2,
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Un ou deux articles de la commande, ses mots."
+                    },
+                    "total": {
+                      "type": "number",
+                      "description": "Le total dit, en euros."
+                    },
+                    "adresse": {
+                      "type": "string",
+                      "description": "L'adresse de livraison dite."
+                    }
+                  }
+                },
+                "annuler_une_commande_enregistree": {
+                  "type": "boolean",
+                  "description": "Vrai si elle veut annuler une commande déjà enregistrée : celle de cet appel, ou celle retrouvée."
+                },
+                "garder_la_commande": {
+                  "type": "boolean",
+                  "description": "Vrai quand elle revient sur sa demande pour une commande déjà enregistrée : elle la garde au lieu de l'annuler, la laisse telle quelle, ou veut une commande à part."
+                },
+                "mode_de_retrait": {
+                  "type": "string",
+                  "description": "À emporter ou en livraison."
+                },
+                "adresse": {
+                  "type": "string",
+                  "description": "Le numéro et la rue de livraison, sans la commune."
+                },
+                "commune": {
+                  "type": "string",
+                  "description": "La commune de livraison."
+                },
+                "consigne_livreur": {
+                  "type": "string",
+                  "description": "Une consigne pour le livreur."
+                },
+                "heure": {
+                  "type": "string",
+                  "description": "L'heure voulue, avec ses mots, et le jour si ce n'est pas aujourd'hui."
+                },
+                "note_generale": {
+                  "type": "string",
+                  "description": "Une demande sur tout le repas, avec ses mots. Pas ici : une allergie (→ allergie)."
+                },
+                "c_est_tout": {
+                  "type": "boolean",
+                  "description": "Vrai quand elle dit qu'elle a fini sa liste."
+                },
+                "a_dire": {
+                  "type": "string",
+                  "description": "Ta phrase, une ou deux phrases courtes."
+                },
+                "allergie": {
+                  "type": "string",
+                  "description": "Une allergie ou un régime, avec ses mots."
+                },
+                "annuler_la_commande": {
+                  "type": "boolean",
+                  "description": "Vrai si elle ne veut plus de sa commande en cours, et rien d'autre. Pas ici : tout recommencer avec d'autres articles (→ vider_le_panier)."
+                },
+                "confirme": {
+                  "type": "boolean",
+                  "description": "Vrai seulement quand elle vient de dire oui à ta question pour annuler ou vider la commande en cours."
+                },
+                "changer_quantite": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ligne": {
+                        "type": "integer",
+                        "description": "Le numéro de ligne de l'état."
+                      },
+                      "quantite": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "La nouvelle quantité totale."
+                      },
+                      "variante": {
+                        "type": "string"
+                      },
+                      "sans": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "precision_article": {
+                        "type": "string"
+                      },
+                      "supplements": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "Ce qu'elle ajoute en plus dans l'article, avec ses mots."
+                      },
+                      "composition": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "Ses choix pour composer l'article, avec ses mots : chaque choix d'un menu ou d'une formule, une sauce, une garniture. Pas ici : un article à part."
+                      }
+                    },
+                    "required": [
+                      "ligne"
+                    ]
+                  },
+                  "description": "Une ligne de l'état dont elle change la quantité, la variante ou le contenu : la valeur donnée remplace l'ancienne."
+                },
+                "retirer_article": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "Les numéros des lignes qu'elle ne veut plus du tout. Pas ici : moins d'exemplaires (→ changer_quantite)."
+                },
+                "reponse": {
+                  "type": "object",
+                  "description": "Sa réponse à la question qui attend (un choix, une taille, oui ou non). Obligatoire tant qu'une question attend. Pas ici : un article de plus (→ ajouter).",
+                  "properties": {
+                    "question_id": {
+                      "type": "string",
+                      "description": "L'identifiant de la question, recopié de l'état."
+                    },
+                    "sens": {
+                      "type": "string",
+                      "enum": [
+                        "accepte",
+                        "refuse",
+                        "autre"
+                      ],
+                      "description": "accepte (oui), refuse (non), autre (ni oui ni non)."
+                    },
+                    "valeurs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Avec autre : sa réponse, avec ses mots."
+                    }
+                  },
+                  "required": [
+                    "question_id",
+                    "sens"
+                  ]
+                },
+                "presse": {
+                  "type": "boolean",
+                  "description": "Vrai si elle se dit pressée ou refuse sèchement une proposition."
+                },
+                "vider_le_panier": {
+                  "type": "boolean",
+                  "description": "Vrai si elle veut tout recommencer de zéro."
+                },
+                "moyen_de_paiement": {
+                  "type": "string",
+                  "description": "Comment elle paie."
+                },
+                "rendu_sur": {
+                  "type": "number",
+                  "description": "En espèces : le billet qu'elle donne, en euros."
+                },
+                "part": {
+                  "type": "number",
+                  "description": "Si elle paie avec deux moyens : le montant du premier, en euros."
+                },
+                "moyen_reste": {
+                  "type": "string",
+                  "description": "Si elle paie avec deux moyens : celui du reste."
+                },
+                "telephone": {
+                  "type": "string",
+                  "description": "Un numéro qu'elle dicte, en chiffres."
+                },
+                "prenom": {
+                  "type": "string",
+                  "description": "Le prénom qu'elle donne."
+                },
+                "second_numero": {
+                  "type": "string",
+                  "description": "Un autre numéro, pour la joindre si le premier ne répond pas, en chiffres."
+                },
+                "code_de_remise": {
+                  "type": "string",
+                  "description": "Le code, tel qu'elle le dit ou l'épelle."
+                },
+                "reduction_annoncee": {
+                  "type": "boolean",
+                  "description": "Vrai quand elle dit avoir un code sans le donner."
+                }
+              },
+              "required": [
+                "a_dire"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "lire",
+            "description": "Lit sans rien changer, sur le sujet de sa question.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "sujet": {
+                  "type": "string",
+                  "enum": [
+                    "panier",
+                    "carte",
+                    "article",
+                    "allergenes",
+                    "delai",
+                    "frais",
+                    "offres",
+                    "horaires",
+                    "paiement",
+                    "acces"
+                  ]
+                },
+                "article": {
+                  "type": "string",
+                  "description": "L'article dont elle parle, avec ses mots."
+                },
+                "a_eviter": {
+                  "type": "string",
+                  "description": "Ce qu'elle veut éviter, un ingrédient ou un allergène, avec ses mots. Pas ici : un régime de la liste (→ regime)."
+                },
+                "contient": {
+                  "type": "string",
+                  "description": "Une seule chose qu'elle veut dans le plat, avec ses mots, quand elle cherche dans la carte. Deux choses : deux appels. Jamais avec article."
+                },
+                "rubrique": {
+                  "type": "string",
+                  "description": "La rubrique de la carte, seulement si elle la nomme ; « autre » si elle n'est pas dans la liste."
+                },
+                "regime": {
+                  "type": "string",
+                  "description": "Le régime, seulement si elle le nomme ; « autre » s'il n'est pas dans la liste."
+                },
+                "la_liste": {
+                  "type": "boolean",
+                  "description": "Vrai quand elle demande la liste des allergènes d'un article (→ article)."
+                },
+                "conseil": {
+                  "type": "boolean",
+                  "description": "Vrai si elle hésite ou veut un conseil."
+                }
+              },
+              "required": [
+                "sujet"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "transferer_au_restaurant",
+            "description": "Passe la personne au restaurant, quand un retour dit transfert possible et : elle redemande quelqu'un après ta proposition de continuer, ou une commande déjà prête ne peut plus être changée. Tu lui dis d'abord que tu la passes.",
+            "parameters": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "rendre_la_main",
+            "description": "Elle demande ce que la commande ne traite pas : une réservation, une réclamation, un message, ou une commande d'un appel d'avant quand sa case n'est pas là. Pas ici : une réponse, un article de plus, une question sur un plat.",
+            "parameters": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "signaler_un_probleme",
+            "description": "Sans rien dire à la personne, quand tu es perdu. Lu par l'équipe après l'appel. Deux fois au plus.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "categorie": {
+                  "type": "string",
+                  "enum": [
+                    "demande ambiguë",
+                    "règle inconnue",
+                    "outil en échec",
+                    "autre"
+                  ]
+                },
+                "ce_qui_bloque": {
+                  "type": "string",
+                  "description": "Ce qui te bloque, en une phrase."
+                }
+              },
+              "required": [
+                "ce_qui_bloque",
+                "categorie"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "fin",
+            "description": "L'appel se termine : après ta question « autre chose », elle n'a besoin de rien, ou elle dit au revoir.",
+            "parameters": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            }
+          }
+        }
+      ]
+    },
+    "reservation": {
+      "outils": [
+        {
+          "type": "function",
+          "function": {
+            "name": "fiche",
+            "description": "Ce qu'elle vient de dire pour sa réservation : une case par chose dite, les autres absentes. Le code exécute et rend un seul retour.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "personnes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Le nombre de personnes."
+                },
+                "jour": {
+                  "type": "string",
+                  "description": "Le jour, avec ses mots."
+                },
+                "heure": {
+                  "type": "string",
+                  "description": "L'heure, avec ses mots."
+                },
+                "nom": {
+                  "type": "string",
+                  "description": "Le nom pour la réservation, tel qu'elle le dit."
+                },
+                "telephone": {
+                  "type": "string",
+                  "description": "Un numéro qu'elle dicte, en chiffres."
+                },
+                "precision": {
+                  "type": "string",
+                  "description": "Une précision sur la réservation, avec ses mots."
+                },
+                "reponse": {
+                  "type": "object",
+                  "description": "Sa réponse à la question qui attend. Pour désigner l'une de ses réservations : ses mots dans valeurs.",
+                  "properties": {
+                    "question_id": {
+                      "type": "string",
+                      "description": "L'identifiant de la question, recopié de l'état."
+                    },
+                    "sens": {
+                      "type": "string",
+                      "enum": [
+                        "accepte",
+                        "refuse",
+                        "autre"
+                      ],
+                      "description": "accepte (oui), refuse (non), autre (ni oui ni non)."
+                    },
+                    "valeurs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Avec autre : sa réponse, avec ses mots."
+                    }
+                  },
+                  "required": [
+                    "question_id",
+                    "sens"
+                  ]
+                },
+                "retrouver_une_reservation_enregistree": {
+                  "type": "object",
+                  "description": "Elle parle d'une réservation déjà enregistrée (la déplacer, la changer, l'annuler, la retrouver), avec le nom et le jour si elle les dit.",
+                  "properties": {
+                    "nom": {
+                      "type": "string",
+                      "description": "Le nom de cette réservation, avec ses mots."
+                    },
+                    "jour": {
+                      "type": "string",
+                      "description": "Le jour de cette réservation, avec ses mots."
+                    }
+                  }
+                },
+                "a_dire": {
+                  "type": "string",
+                  "description": "Ta phrase, une ou deux phrases courtes."
+                },
+                "annuler_la_reservation": {
+                  "type": "boolean",
+                  "description": "Vrai si elle ne veut plus de la réservation en cours, pas encore enregistrée."
+                },
+                "annuler_une_reservation_enregistree": {
+                  "type": "boolean",
+                  "description": "Vrai si elle veut annuler la réservation enregistrée que montre l'état."
+                },
+                "en_plus_de_la_premiere": {
+                  "type": "boolean",
+                  "description": "Vrai si elle veut une réservation de plus et garde celle de l'état (« et aussi dimanche »). Absente pour la déplacer (« plutôt dimanche »)."
+                }
+              },
+              "required": [
+                "a_dire"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "lire",
+            "description": "Lit sans rien changer ni réserver, sur le sujet de sa question.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "sujet": {
+                  "type": "string",
+                  "enum": [
+                    "places_libres",
+                    "horaires",
+                    "acces",
+                    "autre"
+                  ]
+                },
+                "jour": {
+                  "type": "string",
+                  "description": "Le jour dont elle parle, avec ses mots."
+                },
+                "personnes": {
+                  "type": "integer",
+                  "description": "Le nombre de personnes, s'il est dit."
+                }
+              },
+              "required": [
+                "sujet"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "rendre_la_main",
+            "description": "Elle demande ce que la réservation ne traite pas : une commande, une commande d'un appel d'avant, une réclamation, un message. Pas ici : une réponse.",
+            "parameters": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "signaler_un_probleme",
+            "description": "Sans rien dire à la personne, quand tu es perdu. Lu par l'équipe après l'appel. Deux fois au plus.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "categorie": {
+                  "type": "string",
+                  "enum": [
+                    "demande ambiguë",
+                    "règle inconnue",
+                    "outil en échec",
+                    "autre"
+                  ]
+                },
+                "ce_qui_bloque": {
+                  "type": "string",
+                  "description": "Ce qui te bloque, en une phrase."
+                }
+              },
+              "required": [
+                "ce_qui_bloque",
+                "categorie"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "fin",
+            "description": "L'appel se termine : après ta question « autre chose », elle n'a besoin de rien, ou elle dit au revoir.",
+            "parameters": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            }
+          }
+        }
+      ]
+    },
+    "service": {
+      "outils": [
+        {
+          "type": "function",
+          "function": {
+            "name": "fiche",
+            "description": "Ce qu'elle vient de dire pour sa demande au service : une case par chose dite, les autres absentes. Le code exécute et rend un seul retour.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "retrouver_une_commande_enregistree": {
+                  "type": "object",
+                  "description": "Elle demande où en est une commande d'un appel d'avant.",
+                  "properties": {
+                    "numero_de_commande": {
+                      "type": "string",
+                      "description": "Son numéro de commande, s'il est dit."
+                    },
+                    "telephone": {
+                      "type": "string",
+                      "description": "Le numéro qui a commandé, s'il est dicté, en chiffres."
+                    }
+                  }
+                },
+                "laisser_un_message": {
+                  "type": "object",
+                  "description": "Un message pour l'équipe, qui rappelle la personne.",
+                  "properties": {
+                    "objet": {
+                      "type": "string",
+                      "description": "L'objet du message, en une phrase courte, avec ses mots."
+                    },
+                    "urgent": {
+                      "type": "boolean",
+                      "description": "Vrai seulement si elle dit que ça ne peut pas attendre. Pas pour une commande en cours : le code le sait."
+                    }
+                  },
+                  "required": [
+                    "objet"
+                  ]
+                },
+                "a_dire": {
+                  "type": "string",
+                  "description": "Ta phrase, une ou deux phrases courtes."
+                }
+              },
+              "required": [
+                "a_dire"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "rendre_la_main",
+            "description": "Elle demande ce que le service ne traite pas : une commande, une réservation. Pas ici : une réponse.",
+            "parameters": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "signaler_un_probleme",
+            "description": "Sans rien dire à la personne, quand tu es perdu. Lu par l'équipe après l'appel. Deux fois au plus.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "categorie": {
+                  "type": "string",
+                  "enum": [
+                    "demande ambiguë",
+                    "règle inconnue",
+                    "outil en échec",
+                    "autre"
+                  ]
+                },
+                "ce_qui_bloque": {
+                  "type": "string",
+                  "description": "Ce qui te bloque, en une phrase."
+                }
+              },
+              "required": [
+                "ce_qui_bloque",
+                "categorie"
+              ]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "fin",
+            "description": "L'appel se termine : après ta question « autre chose », elle n'a besoin de rien, ou elle dit au revoir.",
+            "parameters": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -126,20 +126,22 @@ async def test_t10_la_question_du_numero_affiche_donne_le_numero_en_paires(monke
 # --------------------------------------------------------------------------- U9, T12 : le gabarit 10
 
 def test_u9_gabarit_10_seule_voix():
-    assert (GABARIT / "version").read_text(encoding="utf-8").strip() == "11"  # lot E : la puce « D'après ce que le code a lu » (E.7)
+    assert (GABARIT / "version").read_text(encoding="utf-8").strip() == "12"  # gabarit 12 (09/12) : textes réécrits ; la 11 : lot E : la puce « D'après ce que le code a lu » (E.7)
     for nom in TEXTES:
         t = (GABARIT / "textes_a_trous" / nom).read_text(encoding="utf-8")
         assert "le code dit" not in t, nom
         assert "deja_dit_par_le_code" not in t, nom
         assert "jamais un prix" not in t, nom
-    for nom in ("commande.txt", "reservation.txt"):
-        assert "Tu es la seule voix" in (GABARIT / "textes_a_trous" / nom).read_text(encoding="utf-8"), nom
+    for nom in ("commande.txt", "reservation.txt"):  # gabarit 12 : la phrase « Tu es la seule voix » est retirée (refusée par Evan le 09/12) ; le prompt général dit la parole et les outils
+        t = (GABARIT / "textes_a_trous" / nom).read_text(encoding="utf-8")
+        assert "Tu es la seule voix" not in t, nom
+        assert "L'outil a une place pour ta phrase : tu l'y écris." in t, nom
 
 
 def test_t12_jamais_un_numero_qui_n_est_pas_dans_l_etat():
     for nom in TEXTES:
         t = (GABARIT / "textes_a_trous" / nom).read_text(encoding="utf-8")
-        assert "Jamais un numéro de téléphone qui n'est pas dans l'état" in t, nom
+        assert "Jamais un numéro de téléphone qui ne vient pas de l'état ou d'un outil" in t, nom  # gabarit 12 (Evan, 09/12) : le numéro du restaurant vient de l'outil des infos pratiques
 
 
 # --------------------------------------------------------------------------- T2 : l'impasse muette sur le gabarit 10 (K6)

@@ -300,8 +300,8 @@ async def test_agent_sans_marque_repli_dit():
         logger.remove(jeton)
     assert sum("sans version du gabarit" in ligne for ligne in journal) == 1, journal  # une ligne par appel
     assert engine._call_context_vars == {}  # la version n'est jamais posée dans le contexte partagé
-    # sans marque : le schéma courant (la 7)
-    assert _canon(_fonction_vue("fiche", None)) == _canon(_du_contrat("fiche", 7))
+    # sans marque : le schéma courant (le contrat 8, gabarit 12)
+    assert _canon(_fonction_vue("fiche", None)) == _canon(_du_contrat("fiche", 8))
 
 
 def test_la_reservation_ignore_la_version():

@@ -105,9 +105,10 @@ def test_la_phrase_d_urgence_est_ecrite_une_fois_et_dite_dans_chaque_prompt():
 
 
 CONSIGNES = {  # trou constant -> (la consigne, les textes qui la portent) : écrites UNE fois, le code ne les tient pas (un merci ne finit pas l'appel, le nom, l'alcool)
-    "consigne_merci_ok": ("Un merci ou un ok n'est pas une fin.", PROMPTS),
-    "consigne_nom": ("Tu ne dis jamais son nom ni son prénom.", PROMPTS),
-    "consigne_alcool": ("Tu ne proposes jamais d'alcool.", ("commande", "reservation", "service")),
+    # Gabarit 12 (Evan, 09/12) : merci et nom reformulés ; le prompt général est commun, l'alcool est donc dit dans les cinq prompts.
+    "consigne_merci_ok": ("Un merci, un d'accord ou un ok n'est pas une fin : tu continues ce qui reste à faire.", PROMPTS),
+    "consigne_nom": ("Tu ne dis jamais le nom ni le prénom de la personne.", PROMPTS),
+    "consigne_alcool": ("Tu ne proposes jamais d'alcool.", PROMPTS),
 }
 
 
@@ -130,11 +131,13 @@ def test_les_textes_ne_portent_plus_les_phrases_retirees_ni_le_mauvais_nom_de_so
     g = G.charger()
     for nom, texte in g.textes.items():
         assert "sortie retour" not in texte and "personne ici ne traite" not in texte, nom
-    assert "la sortie rendre_la_main" in g.textes["service"]
+    assert "rendre_la_main" in g.trous["role_du_collegue"]["constante"]  # gabarit 12 : la sortie est nommée dans le rôle du collègue, commun aux trois collègues
+    for nom in ("commande", "reservation", "service"):
+        assert "{{role_du_collegue}}" in g.textes[nom], nom
 
 
 def test_le_gabarit_est_a_la_version_7_et_la_6_garde_son_empreinte():
-    assert G.charger().version == 11  # la 11 : lot E, lecture sûre (la 10 : une seule voix (Gemma dit tout, l'impasse éteinte) ; la 9 retire trois phrases fausses (récapitulatif dit, horaires libres, groupe refusé) ; D2-P1 : la 8 portait la ligne « jamais » et les lignes d'accueil d'après les étapes installées (la 7 était modifiée sans changer de version)
+    assert G.charger().version == 12  # la 12 : textes réécrits façon Tala, prompt général commun, rôle du collègue, contrat 8 (Evan, 09/12) ; la 11 : lot E, lecture sûre (la 10 : une seule voix (Gemma dit tout, l'impasse éteinte) ; la 9 retire trois phrases fausses (récapitulatif dit, horaires libres, groupe refusé) ; D2-P1 : la 8 portait la ligne « jamais » et les lignes d'accueil d'après les étapes installées (la 7 était modifiée sans changer de version)
     d, t, r = {"etapes": ["accueil"]}, {"accueil": "texte"}, {"modele": {}}
     assert G._empreinte(d, t, r, 6, "outils-a") == G._empreinte(d, t, r, 6, "outils-b")  # la version 6, figée, n'est jamais réécrite
 
