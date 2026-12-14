@@ -40,7 +40,22 @@ controler TRUNK_IDENTIFIANT "${LETTRES}._+-" oui
 # Tout caractère imprimable sauf l'espace, le point-virgule (commentaire
 # d'Asterisk) et la barre oblique inversée.
 controler TRUNK_MOT_DE_PASSE '!-:<-[]-~' oui
-controler TRUNK_PLAGES_SIP "${LETTRES}.:/,-" oui
+# Des adresses et des plages, pas des noms : la liste sert aussi de liste
+# d'adresses permises, qu'un nom ne peut pas porter.
+controler TRUNK_PLAGES_SIP '0-9a-fA-F.:/,' oui
+# Une plage plus large que /16 n'est pas « l'opérateur » : c'est une faute de
+# frappe qui ouvrirait la ligne à une part d'Internet.
+ancien_ifs="$IFS"
+IFS=,
+for plage in ${TRUNK_PLAGES_SIP}; do
+  case "$plage" in
+    */[0-9] | */1[0-5])
+      echo "demarrer-trunk : plage trop large dans TRUNK_PLAGES_SIP (attendu : /16 ou plus étroit)" >&2
+      exit 64
+      ;;
+  esac
+done
+IFS="$ancien_ifs"
 controler TRUNK_DOMAINE "${LETTRES}._-" non
 controler TRUNK_INDICATIF_PAYS '0-9' non
 controler TRUNK_EXPIRATION '0-9' non
@@ -48,13 +63,14 @@ controler TRUNK_ADRESSE_PUBLIQUE "${LETTRES}.:-" non
 controler TRUNK_RESEAUX_LOCAUX '0-9a-fA-F.:/,' non
 controler TRUNK_APPLICATION_STASIS "${LETTRES}_-" non
 
-# Une ligne par réseau local : Asterisk n'annonce l'adresse publique qu'aux
-# correspondants hors de ces réseaux.
-reseaux_locaux() {
+# Écrit une ligne « <option> = <valeur> » par élément d'une liste à virgules.
+une_ligne_par_element() {
+  option="$1"
+  liste="$2"
   ancien_ifs="$IFS"
   IFS=,
-  for reseau in ${TRUNK_RESEAUX_LOCAUX:-}; do
-    echo "local_net = $reseau"
+  for element in $liste; do
+    echo "$option = $element"
   done
   IFS="$ancien_ifs"
 }
@@ -80,7 +96,9 @@ EOF
     # dans les messages SIP et dans l'annonce du son.
     echo "external_signaling_address = ${TRUNK_ADRESSE_PUBLIQUE}"
     echo "external_media_address = ${TRUNK_ADRESSE_PUBLIQUE}"
-    reseaux_locaux
+    # Asterisk n'annonce l'adresse publique qu'aux correspondants hors de ces
+    # réseaux.
+    une_ligne_par_element local_net "${TRUNK_RESEAUX_LOCAUX:-}"
   fi
   cat <<EOF
 
@@ -139,9 +157,16 @@ force_rport = yes
 dtmf_mode = rfc4733
 ; Le numéro de l'appelant vient de l'opérateur (P-Asserted-Identity).
 trust_id_inbound = yes
+; Seules les plages de l'opérateur parlent à cette entrée, même avec le jeton
+; de la ligne dans l'adresse visée. Le pare-feu de la machine pose la même
+; barrière : celle-ci tient encore s'il est retiré.
+deny = 0.0.0.0/0.0.0.0
+EOF
+  une_ligne_par_element permit "${TRUNK_PLAGES_SIP}"
+  cat <<EOF
 
-; Les adresses depuis lesquelles l'opérateur envoie ses appels. Toute autre
-; adresse est déjà arrêtée par le pare-feu de la machine.
+; Les adresses depuis lesquelles l'opérateur envoie ses appels : un appel venu
+; d'elles est rattaché à l'entrée « trunk » sans le jeton de la ligne.
 [trunk]
 type = identify
 endpoint = trunk

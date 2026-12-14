@@ -1,0 +1,5 @@
+# Image d'outillage des essais de l'installation : elle joue le poste de la
+# personne qui administre (ssh, age, docker) et les correspondants du réseau.
+FROM docker:cli
+RUN apk add --no-cache bash python3 iproute2 openssh-client age
+COPY echo.py sonder.py /outil/

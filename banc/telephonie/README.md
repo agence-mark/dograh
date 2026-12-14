@@ -109,6 +109,40 @@ Trois choses à savoir sur le chronomètre du fork :
 - **Pas de stockage.** L'image MinIO que le dépôt référence (`quay.io/minio/minio`) est refusée au téléchargement
   (401, relevé le 19/11/2026). L'API démarre sans elle, l'envoi des enregistrements est coupé sur le banc.
 
+## Le trunk opérateur, rejoué sans opérateur
+
+La configuration du trunk qui ira sur l'instance (`../deploiement/`) se rejoue ici face à un faux opérateur :
+un second Asterisk (`faux-ovh/`) qui exige le mot de passe de la ligne, et SIPp qui envoie les appels entrants
+depuis la plage d'adresses « de l'opérateur ».
+
+```bash
+./banc.sh trunk faux-ovh        # l'Asterisk du banc redémarre avec le trunk et s'enregistre
+./banc.sh trunk                 # le trunk en cours et l'état de l'enregistrement
+./banc.sh numero +33199000042 1 # rattache le numéro d'essai à l'agent 1 (aucun : détache ; retirer : supprime)
+./banc.sh appeler-trunk 0033199000042 ma-mesure 17000 essai-3v   # un appel entrant par le trunk, en parlant
+./banc.sh latence ma-mesure
+./banc.sh trunk banc            # retour à l'Asterisk du banc sans trunk
+```
+
+`appeler-trunk <numéro du To> <mesure> [durée ms] [voix|-] [charges] [variante]` :
+
+- le numéro est écrit dans l'en-tête `To` tel qu'on le donne (`0033...`, `+33...`, `33...`, `0...`) : le plan d'appels
+  du trunk le ramène à `+33...` avant d'entrer dans le fork ;
+- `charges` est l'offre de codecs (`"8 0"` par défaut, `8` pour la loi A seule, `0` pour la loi mu seule) ;
+- `variante` choisit d'où part l'appel et vers quoi : `ligne` (défaut : depuis l'opérateur, vers l'adresse de contact
+  enregistrée), `adresse` (depuis l'opérateur, sans le jeton de la ligne), `ailleurs` et `ailleurs-ligne` (depuis une
+  adresse hors des plages de l'opérateur : les deux doivent être refusées, `401`).
+
+Tant qu'un trunk est actif, `appeler`, `appeler-en-parlant` et `sonder` sont refusés : l'Asterisk du trunk ne
+reconnaît plus que l'opérateur. `flux`, `relais`, `sans-fournisseur`, `latence` et `coupures` marchent comme sans
+trunk : c'est ainsi que le lot 1 et les quatre appels qui finissent mal ont été rejoués par le trunk.
+
+Un appel sortant passe par le trunk avec `./banc.sh appeler-sortant PJSIP/<numéro>@trunk` : le faux opérateur
+décroche et renvoie le son.
+
+`./banc.sh trunk instance` ne se lance que sur la machine (Linux), avec le pare-feu en place et les valeurs de
+`/etc/mark-telephonie/trunk.env`. Sur un poste, il est refusé.
+
 ## Les extensions du banc
 
 | Extension | Va vers | Sert à |

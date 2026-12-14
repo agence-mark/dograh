@@ -98,6 +98,11 @@ composer_selon() {
       [[ -r "$TRUNK_FICHIER" ]] \
         || { echo "Valeurs du trunk illisibles : $TRUNK_FICHIER (voir ../deploiement/trunk.exemple.env)." >&2; exit 1; }
       set -a && . "$TRUNK_FICHIER" && set +a
+      # Asterisk tourne dans un conteneur, derrière une traduction d'adresse :
+      # sans son adresse publique, il annoncerait à l'opérateur une adresse du
+      # réseau de Docker, et le son de l'appelant n'arriverait jamais.
+      [[ -n "${TRUNK_ADRESSE_PUBLIQUE:-}" && -n "${TRUNK_RESEAUX_LOCAUX:-}" ]] \
+        || { echo "TRUNK_ADRESSE_PUBLIQUE et TRUNK_RESEAUX_LOCAUX sont obligatoires sur la machine (voir ../deploiement/trunk.exemple.env)." >&2; exit 1; }
       export TRUNK_MODE=instance
       ;;
     *)
@@ -691,6 +696,12 @@ except urllib.error.HTTPError as refus:
       faux-ovh | instance)
         if [[ "$2" == instance && "$(uname -s)" != Linux ]]; then
           echo "Le trunk « instance » ne se lance que sur la machine (Linux), pas sur un poste." >&2
+          exit 1
+        fi
+        # Docker publie les ports du trunk sans regarder d'où vient le paquet :
+        # sans le pare-feu de la machine, SIP serait ouvert à tout Internet.
+        if [[ "$2" == instance ]] && ! sudo -n nft list chain inet mark_filtre transit > /dev/null 2>&1; then
+          echo "Pare-feu de la machine absent (table mark_filtre) : le trunk ne démarre pas. Voir ../deploiement/machine/installer.sh pare-feu." >&2
           exit 1
         fi
         composer_selon "$(mode_du_banc)" "$2"
