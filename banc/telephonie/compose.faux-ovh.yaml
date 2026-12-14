@@ -1,0 +1,45 @@
+# Le faux opérateur du banc, pour rejouer la configuration du trunk sans OVH.
+#
+# Ce fichier se charge EN PLUS de compose.yaml et de
+# ../deploiement/compose.trunk.yaml, par « ./banc.sh trunk faux-ovh ». Rien ne
+# sort : les deux services qu'il ajoute vivent sur le réseau fermé du banc.
+#
+# Les deux adresses fixes tiennent la place des plages de l'opérateur
+# (10.213.7.60/31) : l'Asterisk du banc ne reconnaît le trunk que depuis elles.
+services:
+  # L'opérateur : il reçoit l'enregistrement de la ligne et ses appels sortants.
+  faux-ovh:
+    image: "${BANC_IMAGE_ASTERISK:-banc-telephonie-mark/asterisk:22.12.0}"
+    command: ["sh", "/usr/local/bin/demarrer-faux-ovh.sh"]
+    environment:
+      FAUX_OVH_IDENTIFIANT: "${TRUNK_IDENTIFIANT:?lancer ./banc.sh trunk faux-ovh}"
+      FAUX_OVH_MOT_DE_PASSE: "${TRUNK_MOT_DE_PASSE:?lancer ./banc.sh trunk faux-ovh}"
+    volumes:
+      - ./faux-ovh/demarrer.sh:/usr/local/bin/demarrer-faux-ovh.sh:ro
+      - ./faux-ovh/extensions.conf:/etc/faux-ovh/extensions.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "asterisk -rx 'core show uptime' > /dev/null"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks:
+      banc:
+        ipv4_address: 10.213.7.60
+
+  # Le réseau téléphonique côté opérateur : SIPp envoie les appels entrants à
+  # l'adresse de contact enregistrée par la ligne, depuis une adresse de la
+  # plage de l'opérateur.
+  sipp-ovh:
+    image: banc-telephonie-mark/sipp:1
+    build:
+      context: ./sipp
+    volumes:
+      - ./resultats:/resultats
+    networks:
+      banc:
+        ipv4_address: 10.213.7.61
+
+  asterisk:
+    depends_on:
+      faux-ovh:
+        condition: service_healthy

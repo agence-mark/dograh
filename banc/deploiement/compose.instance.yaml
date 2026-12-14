@@ -1,0 +1,28 @@
+# Le banc sur l'instance, relié au vrai opérateur.
+#
+# Ce fichier se charge EN PLUS de compose.yaml et de compose.trunk.yaml, par
+# « ./banc.sh trunk instance », et seulement sur la machine. Il ouvre à
+# Asterisk, et à lui seul, un réseau qui sort : sans lui Asterisk ne joint pas
+# l'opérateur et l'opérateur ne le joint pas.
+#
+# Ports publiés : la signalisation SIP et la plage du son de rtp.conf
+# (10000 à 10100, soit 50 canaux). Docker ouvre ces ports sans regarder d'où
+# vient le paquet : c'est le pare-feu de la machine (machine/installer.sh,
+# chaîne de transit) qui ne laisse passer que les plages de l'opérateur.
+services:
+  asterisk:
+    ports:
+      - "5060:5060/udp"
+      - "10000-10100:10000-10100/udp"
+    networks:
+      banc:
+        ipv4_address: 10.213.7.10
+      operateur: {}
+
+networks:
+  # Le seul réseau du banc par lequel Asterisk sort. Aucun autre conteneur ne
+  # le rejoint.
+  operateur:
+    ipam:
+      config:
+        - subnet: 10.213.8.0/24

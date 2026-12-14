@@ -1,0 +1,29 @@
+# Trunk SIP d'un opérateur sur l'Asterisk du banc.
+#
+# Ce fichier se charge EN PLUS de banc/telephonie/compose.yaml, par
+# « ./banc.sh trunk ... ». Il ne change que le service asterisk, et dans
+# celui-ci deux fichiers : pjsip.conf (écrit au démarrage depuis les variables
+# TRUNK_*) et extensions.conf (le plan d'appels du trunk). L'image, ARI et le
+# canal média sont ceux du banc.
+#
+# Les chemins partent du dossier du premier fichier chargé : banc/telephonie.
+services:
+  asterisk:
+    command: ["sh", "/usr/local/bin/demarrer-trunk.sh"]
+    labels:
+      # Lu par banc.sh pour savoir sur quel trunk le banc tourne.
+      mark.trunk: "${TRUNK_MODE:?lancer ./banc.sh trunk faux-ovh ou instance}"
+    environment:
+      TRUNK_SERVEUR: "${TRUNK_SERVEUR:?variable TRUNK_SERVEUR manquante}"
+      TRUNK_IDENTIFIANT: "${TRUNK_IDENTIFIANT:?variable TRUNK_IDENTIFIANT manquante}"
+      TRUNK_MOT_DE_PASSE: "${TRUNK_MOT_DE_PASSE:?variable TRUNK_MOT_DE_PASSE manquante}"
+      TRUNK_PLAGES_SIP: "${TRUNK_PLAGES_SIP:?variable TRUNK_PLAGES_SIP manquante}"
+      TRUNK_DOMAINE: "${TRUNK_DOMAINE:-}"
+      TRUNK_INDICATIF_PAYS: "${TRUNK_INDICATIF_PAYS:-33}"
+      TRUNK_EXPIRATION: "${TRUNK_EXPIRATION:-}"
+      TRUNK_ADRESSE_PUBLIQUE: "${TRUNK_ADRESSE_PUBLIQUE:-}"
+      TRUNK_RESEAUX_LOCAUX: "${TRUNK_RESEAUX_LOCAUX:-}"
+      TRUNK_APPLICATION_STASIS: "${TRUNK_APPLICATION_STASIS:-}"
+    volumes:
+      - ../deploiement/asterisk/demarrer-trunk.sh:/usr/local/bin/demarrer-trunk.sh:ro
+      - ../deploiement/asterisk/extensions.trunk.conf:/etc/asterisk-trunk/extensions.conf:ro

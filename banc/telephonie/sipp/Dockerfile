@@ -8,8 +8,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /banc
 COPY scenarios/ /banc/scenarios/
-COPY appeler.sh /banc/appeler.sh
-RUN chmod 0755 /banc/appeler.sh
+COPY appeler.sh appeler_trunk.sh /banc/
+RUN chmod 0755 /banc/appeler.sh /banc/appeler_trunk.sh
 
 # Le conteneur reste en vie : chaque appel est lancé par « docker compose exec ».
 CMD ["sleep", "infinity"]

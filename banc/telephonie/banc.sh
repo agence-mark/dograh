@@ -35,6 +35,9 @@
 #   ./banc.sh relais on|off   fait passer le flux audio par le relais qui lit la file d'Asterisk
 #   ./banc.sh flux <fork|relais|muet|absent> [plain-text|json]   met Asterisk dans une situation d'essai
 #   ./banc.sh sans-fournisseur on|off   retire ou remet les fournisseurs de l'organisation du banc
+#   ./banc.sh trunk [faux-ovh|instance|banc]   le trunk opérateur : faux OVH du banc, vrai opérateur, ou aucun
+#   ./banc.sh appeler-trunk <numéro du To> <mesure> [durée ms] [voix|-] [charges] [variante]
+#   ./banc.sh numero <numéro> <agent|aucun|retirer>   rattache un numéro à un agent du banc
 #   ./banc.sh arreter         arrête les conteneurs, garde les données
 #   ./banc.sh supprimer       arrête et supprime conteneurs, volumes et réseau
 set -euo pipefail
@@ -54,11 +57,79 @@ mode_du_banc() {
     echo faux
   fi
 }
-# En mode vrai, chaque commande lit les deux fichiers de composition : un
-# « demarrer-fork » ne ramène pas le banc au mode faux par mégarde.
-if [[ "$(mode_du_banc)" == vrai ]]; then
-  export COMPOSE_FILE=compose.yaml:compose.vrai.yaml
-fi
+# Le trunk du banc se lit lui aussi sur l'état réel : l'étiquette que
+# ../deploiement/compose.trunk.yaml pose sur le conteneur d'Asterisk. Vide :
+# l'Asterisk du banc tel quel, sans trunk (appels de SIPp reconnus par leur réseau).
+trunk_du_banc() {
+  docker inspect --format '{{index .Config.Labels "mark.trunk"}}' \
+    banc-telephonie-mark-asterisk-1 2> /dev/null || true
+}
+
+# Le faux opérateur du banc (compose.faux-ovh.yaml). Le numéro est pris dans une
+# tranche que l'Arcep réserve aux œuvres de fiction : il n'appartient à personne.
+FAUX_OVH_IDENTIFIANT=0033199000042
+FAUX_OVH_ADRESSES=10.213.7.60/31
+# Le fichier des valeurs du vrai trunk, sur la machine seulement. Jamais dans le dépôt.
+TRUNK_FICHIER="${TRUNK_FICHIER:-/etc/mark-telephonie/trunk.env}"
+
+# Chaque commande lit les fichiers de composition du mode et du trunk en cours :
+# un « demarrer-fork » ne ramène pas le banc au mode faux par mégarde, et ne
+# recrée pas Asterisk sans son trunk.
+composer_selon() {
+  local mode="$1" trunk="$2" fichiers=compose.yaml
+  if [[ "$mode" == vrai ]]; then
+    fichiers+=":compose.vrai.yaml"
+  fi
+  case "$trunk" in
+    "") ;;
+    faux-ovh)
+      fichiers+=":../deploiement/compose.trunk.yaml:compose.faux-ovh.yaml"
+      grep -Eq "^BANC_FAUX_OVH_MOT_DE_PASSE=.+" .env 2> /dev/null \
+        || { echo "Mot de passe du faux opérateur absent de .env : lancer ./banc.sh preparer." >&2; exit 1; }
+      export TRUNK_MODE=faux-ovh
+      export TRUNK_SERVEUR=faux-ovh
+      export TRUNK_IDENTIFIANT="$FAUX_OVH_IDENTIFIANT"
+      export TRUNK_PLAGES_SIP="$FAUX_OVH_ADRESSES"
+      TRUNK_MOT_DE_PASSE="$(sed -n 's/^BANC_FAUX_OVH_MOT_DE_PASSE=//p' .env)"
+      export TRUNK_MOT_DE_PASSE
+      ;;
+    instance)
+      fichiers+=":../deploiement/compose.trunk.yaml:../deploiement/compose.instance.yaml"
+      [[ -r "$TRUNK_FICHIER" ]] \
+        || { echo "Valeurs du trunk illisibles : $TRUNK_FICHIER (voir ../deploiement/trunk.exemple.env)." >&2; exit 1; }
+      set -a && . "$TRUNK_FICHIER" && set +a
+      export TRUNK_MODE=instance
+      ;;
+    *)
+      echo "Trunk inconnu : $trunk" >&2
+      exit 1
+      ;;
+  esac
+  export COMPOSE_FILE="$fichiers"
+}
+composer_selon "$(mode_du_banc)" "$(trunk_du_banc)"
+
+# Avec un trunk, l'Asterisk du banc ne reconnaît plus que l'opérateur : les
+# appels directs de SIPp et la sonde n'ont plus d'entrée.
+sans_trunk_seulement() {
+  if [[ -n "$(trunk_du_banc)" ]]; then
+    echo "Le banc tourne sur le trunk « $(trunk_du_banc) » : $1 Revenir par ./banc.sh trunk banc." >&2
+    exit 1
+  fi
+}
+
+# Attend que la ligne soit enregistrée chez l'opérateur.
+attendre_l_enregistrement() {
+  for _ in $(seq 1 60); do
+    if docker compose exec -T asterisk asterisk -rx "pjsip show registrations" | grep -q "Registered"; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "La ligne ne s'est pas enregistrée chez l'opérateur :" >&2
+  docker compose exec -T asterisk asterisk -rx "pjsip show registrations" >&2 || true
+  exit 1
+}
 
 # En mode vrai, un appel vers le fork passe par de vrais fournisseurs et coûte de
 # l'argent. Seules les extensions des agents en français sont permises, et le
@@ -174,6 +245,10 @@ regler_asterisk() {
   done
   docker compose exec -T asterisk asterisk -rx "ari show apps" | grep -q "$application" \
     || { echo "Le fork ne s'est pas reconnecté à Asterisk." >&2; exit 1; }
+  # Avec un trunk, la ligne se réenregistre au redémarrage, sous un nouveau jeton.
+  if [[ -n "$(trunk_du_banc)" ]]; then
+    attendre_l_enregistrement
+  fi
   echo "Asterisk : flux audio du fork « $flux », messages de contrôle en $format."
 }
 
@@ -195,6 +270,7 @@ case "${1:-}" in
     poser BANC_WS_TOKEN_ENFORCE false
     poser BANC_LIMITE_APPELS 10
     poser BANC_CLE_FACTICE "$(hasard 32)"
+    poser BANC_FAUX_OVH_MOT_DE_PASSE "$(hasard 32)"
     mkdir -p resultats
     echo ".env à jour (valeurs locales, jamais commitées)."
     ;;
@@ -244,7 +320,7 @@ except urllib.error.HTTPError as refus:
         for cle in BANC_VRAI_SONIOX_STT_CLE BANC_VRAI_SONIOX_TTS_CLE BANC_VRAI_SCALEWAY_CLE; do
           grep -Eq "^${cle}=.+" .env || { echo "Clé absente ou vide dans .env : $cle" >&2; exit 1; }
         done
-        export COMPOSE_FILE=compose.yaml:compose.vrai.yaml
+        composer_selon vrai "$(trunk_du_banc)"
         "${compose[@]}" up -d --wait passerelle faux api > /dev/null 2>&1 \
           || { echo "Le banc ne démarre pas en mode vrai." >&2; exit 1; }
         attendre_le_fork
@@ -265,7 +341,7 @@ except urllib.error.HTTPError as refus:
         # L'ordre compte : la clé du faux Soniox se vérifie sur api.soniox.com, que
         # seul le mode faux mène au faux fournisseur. L'API repasse donc en mode
         # faux AVANT que les faux fournisseurs lui soient renvoyés.
-        export COMPOSE_FILE=compose.yaml
+        composer_selon faux "$(trunk_du_banc)"
         "${compose[@]}" up -d --wait faux api > /dev/null 2>&1 \
           || { echo "Le banc ne redémarre pas en mode faux." >&2; exit 1; }
         attendre_le_fork
@@ -322,6 +398,17 @@ except urllib.error.HTTPError as refus:
     # Appel sortant du fork vers SIPp en réception.
     if [[ "$(mode_du_banc)" == vrai ]]; then
       echo "Mode vrais fournisseurs : pas d'appel sortant, il coûterait sans être compté." >&2
+      exit 1
+    fi
+    # Sur la machine, un appel sortant passe par le vrai opérateur et se paie.
+    if [[ "$(trunk_du_banc)" == instance ]]; then
+      echo "Trunk du vrai opérateur : pas d'appel sortant depuis le banc, il se paierait." >&2
+      exit 1
+    fi
+    # Avec le faux opérateur, la destination nomme le trunk :
+    #   ./banc.sh appeler-sortant PJSIP/0033199000099@trunk
+    if [[ -n "$(trunk_du_banc)" && "${2:-}" != */* ]]; then
+      echo "Avec un trunk, nommer la destination entière, par exemple PJSIP/0033199000099@trunk." >&2
       exit 1
     fi
     set -a && . ./.env && set +a
@@ -473,6 +560,7 @@ except urllib.error.HTTPError as refus:
     docker compose exec -T asterisk asterisk -rx "module show like res_websocket_client"
     ;;
   appeler)
+    sans_trunk_seulement "les appels passent par ./banc.sh appeler-trunk."
     shift
     garde_des_appels_payants "${1:?extension}" "${2:?nom de la mesure}"
     docker compose exec -T sipp /banc/appeler.sh "$@"
@@ -491,12 +579,14 @@ except urllib.error.HTTPError as refus:
     mesure="${3:?nom de la mesure}"
     nom="${4:?nom de la voix}"
     duree="${5:-30000}"
+    sans_trunk_seulement "les appels passent par ./banc.sh appeler-trunk."
     garde_des_appels_payants "$extension" "$mesure"
     docker compose exec -T sipp /banc/appeler.sh "$extension" "$mesure" "$duree" 0100000000 "/resultats/voix/$nom.pcap"
     ;;
   sonder)
     extension="${2:?extension de la sonde (9100 à 9115)}"
     repetitions="${3:-1}"
+    sans_trunk_seulement "la sonde n'a plus d'entrée."
     for ((i = 1; i <= repetitions; i++)); do
       docker compose exec -T sipp /banc/appeler.sh "$extension" "sonde-${extension}-$(printf '%02d' "$i")"
     done
@@ -585,6 +675,107 @@ except urllib.error.HTTPError as refus:
       *) echo "on ou off" >&2; exit 1 ;;
     esac
     ;;
+  trunk)
+    # Le trunk opérateur de l'Asterisk du banc.
+    #   ./banc.sh trunk             dit le trunk en cours et l'état de l'enregistrement
+    #   ./banc.sh trunk faux-ovh    la configuration du trunk, face au faux opérateur du banc
+    #   ./banc.sh trunk instance    sur la machine : le vrai opérateur (valeurs de $TRUNK_FICHIER)
+    #   ./banc.sh trunk banc        retour à l'Asterisk du banc sans trunk
+    case "${2:-}" in
+      "")
+        echo "Trunk du banc : $(trunk_du_banc | sed 's/^$/aucun/')."
+        if [[ -n "$(trunk_du_banc)" ]]; then
+          docker compose exec -T asterisk asterisk -rx "pjsip show registrations"
+        fi
+        ;;
+      faux-ovh | instance)
+        if [[ "$2" == instance && "$(uname -s)" != Linux ]]; then
+          echo "Le trunk « instance » ne se lance que sur la machine (Linux), pas sur un poste." >&2
+          exit 1
+        fi
+        composer_selon "$(mode_du_banc)" "$2"
+        if [[ "$2" == faux-ovh ]]; then
+          docker compose up -d --build --wait faux-ovh sipp-ovh sipp asterisk > /dev/null 2>&1 \
+            || { echo "Le banc ne démarre pas sur le trunk faux-ovh." >&2; exit 1; }
+        else
+          docker compose up -d --wait asterisk > /dev/null 2>&1 \
+            || { echo "Asterisk ne démarre pas sur le trunk du vrai opérateur." >&2; exit 1; }
+        fi
+        regler_plan > /dev/null
+        attendre_le_fork
+        attendre_l_enregistrement
+        echo "Trunk du banc : $(trunk_du_banc). Ligne enregistrée chez l'opérateur."
+        ;;
+      banc)
+        composer_selon "$(mode_du_banc)" ""
+        docker compose up -d --wait asterisk > /dev/null 2>&1 \
+          || { echo "L'Asterisk du banc ne redémarre pas sans trunk." >&2; exit 1; }
+        docker rm -f banc-telephonie-mark-faux-ovh-1 banc-telephonie-mark-sipp-ovh-1 > /dev/null 2>&1 || true
+        docker network rm banc-telephonie-mark_operateur > /dev/null 2>&1 || true
+        regler_plan > /dev/null
+        attendre_le_fork
+        echo "Trunk du banc : $(trunk_du_banc | sed 's/^$/aucun/')."
+        ;;
+      *)
+        echo "trunk : faux-ovh, instance, banc, ou rien pour lire l'état" >&2
+        exit 1
+        ;;
+    esac
+    ;;
+  appeler-trunk)
+    # Un appel entrant par le trunk, envoyé par le faux opérateur du banc.
+    #   ./banc.sh appeler-trunk 0033199000042 essai 17000 essai-3v
+    # <numéro du To> : le numéro composé, sous la forme à jouer.
+    # [voix] : une voix de ./banc.sh voix, ou « - » pour un appelant muet.
+    # [charges] : codecs offerts, « 8 0 » par défaut (loi A puis loi mu).
+    # [variante] : d'où vient l'appel et ce qu'il vise.
+    #   ligne           (défaut) depuis l'opérateur, vers l'adresse de contact enregistrée
+    #   adresse         depuis l'opérateur, sans le jeton de la ligne : reconnu par l'adresse seule
+    #   ailleurs        depuis une adresse hors des plages de l'opérateur, sans jeton
+    #   ailleurs-ligne  depuis une adresse hors des plages, avec le jeton de la ligne
+    numero="${2:?numéro composé, tel qu'il s'écrit dans le To}"
+    mesure="${3:?nom de la mesure}"
+    duree="${4:-12000}"
+    nom_de_voix="${5:--}"
+    charges="${6:-8 0}"
+    variante="${7:-ligne}"
+    if [[ "$(trunk_du_banc)" != faux-ovh ]]; then
+      echo "appeler-trunk ne joue que face au faux opérateur : ./banc.sh trunk faux-ovh." >&2
+      exit 1
+    fi
+    if [[ "$(mode_du_banc)" == vrai ]]; then
+      echo "Mode vrais fournisseurs : pas d'appel par le faux opérateur, il coûterait sans être compté." >&2
+      exit 1
+    fi
+    # L'adresse de contact que la ligne a enregistrée, lue chez le faux opérateur.
+    contact="$(docker compose exec -T faux-ovh asterisk -rx "database show registrar/contact" \
+      | sed -n 's/.*"uri":"\([^"]*\)".*/\1/p' | head -n 1)"
+    [[ -n "$contact" ]] || { echo "Aucun contact enregistré chez le faux opérateur." >&2; exit 1; }
+    sans_jeton="sip:${FAUX_OVH_IDENTIFIANT}@asterisk:5060"
+    case "$variante" in
+      ligne) simulateur=sipp-ovh; demande="$contact" ;;
+      adresse) simulateur=sipp-ovh; demande="$sans_jeton" ;;
+      ailleurs) simulateur=sipp; demande="$sans_jeton" ;;
+      ailleurs-ligne) simulateur=sipp; demande="$contact" ;;
+      *) echo "variante : ligne, adresse, ailleurs ou ailleurs-ligne" >&2; exit 1 ;;
+    esac
+    voix=-
+    if [[ "$nom_de_voix" != - ]]; then
+      voix="/resultats/voix/$nom_de_voix.pcap"
+    fi
+    docker compose exec -T "$simulateur" /banc/appeler_trunk.sh \
+      "$demande" "$numero" "$mesure" "$duree" "$voix" "$charges"
+    ;;
+  numero)
+    # Rattache un numéro à un agent du banc, par les routes de l'écran.
+    #   ./banc.sh numero +33199000042 agent
+    #   ./banc.sh numero +33199000042 aucun      ./banc.sh numero +33199000042 retirer
+    shift
+    set -a && . ./.env && set +a
+    docker compose exec -T \
+      -e BANC_COMPTE_COURRIEL -e BANC_COMPTE_MOT_DE_PASSE \
+      sonde python /banc/fork/rattacher_numero.py "$@"
+    ;;
   arreter)
     "${compose[@]}" stop
     ;;
@@ -592,7 +783,7 @@ except urllib.error.HTTPError as refus:
     "${compose[@]}" down --volumes --remove-orphans
     ;;
   *)
-    sed -n '2,25p' "${BASH_SOURCE[0]}"
+    sed -n '2,42p' "${BASH_SOURCE[0]}"
     exit 1
     ;;
 esac
