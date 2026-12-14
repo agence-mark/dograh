@@ -1,0 +1,81 @@
+{
+ "essais": [
+  "tests/mark/test_vidage_dans_le_format_annonce_par_le_canal_asterisk.py",
+  "tests/mark/test_coupure_de_parole_vide_la_file_asterisk.py",
+  "tests/mark/test_annulation_remise_au_serialiseur_asterisk.py"
+ ],
+ "mutants": [
+  {
+   "nom": "avant tout message, le canal est pris pour du JSON",
+   "fichier": "services/telephony/providers/ari/serializers.py",
+   "avant": "    _control_in_json = False\n",
+   "apres": "    _control_in_json = True\n"
+  },
+  {
+   "nom": "la commande JSON porte un autre nom",
+   "fichier": "services/telephony/providers/ari/serializers.py",
+   "avant": "FLUSH_MEDIA_JSON_COMMAND = '{\"command\":\"FLUSH_MEDIA\"}'",
+   "apres": "FLUSH_MEDIA_JSON_COMMAND = '{\"command\":\"MEDIA_FLUSH\"}'"
+  },
+  {
+   "nom": "la condition du format est inversée",
+   "fichier": "services/telephony/providers/ari/serializers.py",
+   "avant": "            if self._control_in_json:\n",
+   "apres": "            if not self._control_in_json:\n"
+  },
+  {
+   "nom": "un canal en JSON reçoit le vidage en texte brut",
+   "fichier": "services/telephony/providers/ari/serializers.py",
+   "avant": "                return FLUSH_MEDIA_JSON_COMMAND\n",
+   "apres": "                return FLUSH_MEDIA_COMMAND\n"
+  },
+  {
+   "nom": "tout message fait passer en JSON",
+   "fichier": "services/telephony/providers/ari/serializers.py",
+   "avant": "            self._control_in_json = data.startswith(\"{\")\n",
+   "apres": "            self._control_in_json = True\n"
+  },
+  {
+   "nom": "la lecture du format est inversée",
+   "fichier": "services/telephony/providers/ari/serializers.py",
+   "avant": "            self._control_in_json = data.startswith(\"{\")\n",
+   "apres": "            self._control_in_json = not data.startswith(\"{\")\n"
+  },
+  {
+   "nom": "le JSON est reconnu à un autre caractère",
+   "fichier": "services/telephony/providers/ari/serializers.py",
+   "avant": "            self._control_in_json = data.startswith(\"{\")\n",
+   "apres": "            self._control_in_json = data.startswith(\"[\")\n"
+  },
+  {
+   "nom": "le son de l'appelant fait oublier le format annoncé",
+   "fichier": "services/telephony/providers/ari/serializers.py",
+   "avant": "        if isinstance(data, str):\n            self._control_in_json = data.startswith(\"{\")\n",
+   "apres": "        self._control_in_json = isinstance(data, str) and data.startswith(\"{\")\n"
+  },
+  {
+   "nom": "le son de l'appelant est lu comme un message de contrôle",
+   "fichier": "services/telephony/providers/ari/serializers.py",
+   "avant": "        if isinstance(data, str):\n",
+   "apres": "        if True:\n"
+  },
+  {
+   "nom": "le format n'est jamais lu",
+   "fichier": "services/telephony/providers/ari/serializers.py",
+   "avant": "        if isinstance(data, str):\n            self._control_in_json = data.startswith(\"{\")\n",
+   "apres": ""
+  },
+  {
+   "nom": "plus rien n'est remis au parent",
+   "fichier": "services/telephony/providers/ari/serializers.py",
+   "avant": "        return await super().deserialize(data)\n",
+   "apres": "        return None\n"
+  },
+  {
+   "nom": "les messages de contrôle ne sont plus remis au parent",
+   "fichier": "services/telephony/providers/ari/serializers.py",
+   "avant": "        return await super().deserialize(data)\n",
+   "apres": "        return await super().deserialize(data) if isinstance(data, bytes) else None\n"
+  }
+ ]
+}
